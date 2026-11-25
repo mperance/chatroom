@@ -1,0 +1,5 @@
+node_modules/
+chatroom.tar.gz
+remote.py
+*.log
+.DS_Store
