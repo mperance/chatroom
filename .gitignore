@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Runtime user uploads (auto-created by server.js on startup)
+public/uploads/
+
+# Environment & logs
+.env
+.env.*
+*.log
+npm-debug.log*
+
+# OS / Editor / Test artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.tmp
+playwright-report/
+test-results/

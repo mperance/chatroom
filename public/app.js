@@ -1,0 +1,3903 @@
+/**
+ * ======================================================================
+ * 局域网多媒体聊天室 - 前端核心客户端 (app.js v2.5)
+ * 进阶支持：用户自定义资料、点对点私聊 (1v1)、多房间群组、表情贴纸系统、你画我猜互动小游戏
+ * 设计守则：纯原生实现、零外部包、免授权音频、DOM 纯净防 XSS、断线自愈
+ * ======================================================================
+ */
+
+// ======================================================================
+// 1. 免授权阻断的 Web Audio 提示音系统
+// ======================================================================
+class SoundPlayer {
+  constructor() {
+    this.ctx = null;
+    this.isMuted = localStorage.getItem("chat_audio_muted") === "true";
+
+    const unlock = () => this.ensureAudioContext();
+    ["click", "keydown", "touchstart", "mousedown"].forEach((evt) => {
+      window.addEventListener(evt, unlock, { once: true, passive: true });
+    });
+  }
+
+  toggleMute() {
+    this.isMuted = !this.isMuted;
+    localStorage.setItem("chat_audio_muted", String(this.isMuted));
+    return this.isMuted;
+  }
+
+  ensureAudioContext() {
+    const AudioClass = window.AudioContext || window.webkitAudioContext;
+    if (!this.ctx && AudioClass) {
+      this.ctx = new AudioClass();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  playPop() {
+    if (this.isMuted) return;
+    this.ensureAudioContext();
+    if (!this.ctx || this.ctx.state !== "running") return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(600, t);
+      osc.frequency.exponentialRampToValueAtTime(1200, t + 0.08);
+
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    } catch (_) {}
+  }
+
+  playEat() {
+    if (this.isMuted) return;
+    this.ensureAudioContext();
+    if (!this.ctx || this.ctx.state !== "running") return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(900, t);
+      osc.frequency.exponentialRampToValueAtTime(1400, t + 0.06);
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.07);
+    } catch (_) {}
+  }
+
+  playDeath() {
+    if (this.isMuted) return;
+    this.ensureAudioContext();
+    if (!this.ctx || this.ctx.state !== "running") return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(260, t);
+      osc.frequency.exponentialRampToValueAtTime(70, t + 0.35);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    } catch (_) {}
+  }
+
+  playChime() {
+    if (this.isMuted) return;
+    this.ensureAudioContext();
+    if (!this.ctx || this.ctx.state !== "running") return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc1 = this.ctx.createOscillator();
+      const gain1 = this.ctx.createGain();
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(880, t);
+      gain1.gain.setValueAtTime(0.14, t);
+      gain1.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc1.connect(gain1);
+      gain1.connect(this.ctx.destination);
+      osc1.start(t);
+      osc1.stop(t + 0.18);
+
+      const t2 = t + 0.12;
+      const osc2 = this.ctx.createOscillator();
+      const gain2 = this.ctx.createGain();
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(659.25, t2);
+      gain2.gain.setValueAtTime(0.16, t2);
+      gain2.gain.exponentialRampToValueAtTime(0.001, t2 + 0.32);
+      osc2.connect(gain2);
+      gain2.connect(this.ctx.destination);
+      osc2.start(t2);
+      osc2.stop(t2 + 0.32);
+    } catch (_) {}
+  }
+}
+const sound = new SoundPlayer();
+
+// ======================================================================
+// 2. 身份状态持久化与管理 (User Profile)
+// ======================================================================
+const PRESET_AVATARS = [
+  "🚀", "🌟", "🐱", "🤖", "🎮", "🦄", "🐼", "⚡",
+  "🎈", "🎨", "👾", "🦊", "🦁", "🐯", "🐰", "🐶", "🌈", "👑"
+];
+
+const CODENAME_POOL = [
+  "同学", "同桌", "值日生", "小组长", "课代表",
+  "学习委员", "记录员", "小助手", "阅读者", "分享者"
+];
+
+// 仅用于把浏览器里保存的旧版主题昵称迁移为普通班级昵称，不作为新用户文案。
+const LEGACY_CODENAMES = new Set([
+  "太空宇航员", "火星队长", "银河探险家", "极客先锋", "量子黑客",
+  "星际领航员", "深空观察员", "代码小达人", "星云旅行者", "光速少年"
+]);
+
+function normalizeLegacyAutoName(username) {
+  const value = String(username || "").trim();
+  const match = value.match(/^(\d{2})-(.+)$/);
+  const legacyName = match ? match[2] : value;
+  if (!LEGACY_CODENAMES.has(legacyName)) return value;
+  const seat = match ? match[1] : String(Math.floor(Math.random() * 40 + 1)).padStart(2, "0");
+  const replacement = CODENAME_POOL[(Number(seat) - 1) % CODENAME_POOL.length];
+  return `${seat}-${replacement}`;
+}
+
+function normalizeLegacyStatus(status) {
+  const value = String(status || "").trim();
+  if (value === "极客在线 · 准备就绪" || value === "五年级小站长 · 在线" || value === "在线 · 准备就绪") {
+    return "在线";
+  }
+  return value;
+}
+
+let myIdentity = {
+  userId: localStorage.getItem("chat_uid") || "",
+  username: localStorage.getItem("chat_nickname") || "",
+  avatar: localStorage.getItem("chat_avatar") || "",
+  avatarType: localStorage.getItem("chat_avatar_type") || "preset",
+  statusText: localStorage.getItem("chat_status_text") || "在线"
+};
+
+function ensureIdentity() {
+  if (!myIdentity.userId) {
+    myIdentity.userId = `usr_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 5)}`;
+    localStorage.setItem("chat_uid", myIdentity.userId);
+  }
+
+  if (!myIdentity.avatar) {
+    myIdentity.avatar = "同";
+    myIdentity.avatarType = "preset";
+    localStorage.setItem("chat_avatar", myIdentity.avatar);
+    localStorage.setItem("chat_avatar_type", myIdentity.avatarType);
+  }
+
+  if (!myIdentity.username || !myIdentity.username.trim()) {
+    const randomSeat = String(Math.floor(Math.random() * 40 + 1)).padStart(2, "0");
+    const randomCodename = CODENAME_POOL[Math.floor(Math.random() * CODENAME_POOL.length)];
+    myIdentity.username = `${randomSeat}-${randomCodename}`;
+    localStorage.setItem("chat_nickname", myIdentity.username);
+  }
+
+  const normalizedName = normalizeLegacyAutoName(myIdentity.username);
+  if (normalizedName !== myIdentity.username) {
+    myIdentity.username = normalizedName;
+    localStorage.setItem("chat_nickname", myIdentity.username);
+  }
+
+  const normalizedStatus = normalizeLegacyStatus(myIdentity.statusText);
+  if (normalizedStatus !== myIdentity.statusText) {
+    myIdentity.statusText = normalizedStatus;
+    localStorage.setItem("chat_status_text", myIdentity.statusText);
+  }
+
+  updateProfileUI();
+}
+
+function updateProfileUI() {
+  const avatarEl = document.getElementById("rail-avatar-content");
+  if (avatarEl) {
+    if (myIdentity.avatarType === "custom" && myIdentity.avatar.startsWith("/")) {
+      avatarEl.textContent = "";
+      let img = avatarEl.querySelector("img");
+      if (!img) {
+        img = document.createElement("img");
+        img.style.width = "100%";
+        img.style.height = "100%";
+        img.style.borderRadius = "50%";
+        img.style.objectFit = "cover";
+        avatarEl.appendChild(img);
+      }
+      img.src = myIdentity.avatar;
+    } else {
+      avatarEl.textContent = myIdentity.avatar;
+    }
+  }
+
+  const nameEl = document.getElementById("my-name-display");
+  if (nameEl) {
+    const adminPrefix = myIdentity.isAdmin ? "管理员 · " : "";
+    const lockSuffix = myIdentity.isNameLocked && !myIdentity.isAdmin ? " · 已核验" : "";
+    nameEl.textContent = `${adminPrefix}${myIdentity.username}${lockSuffix}`;
+    nameEl.title = myIdentity.isAdmin ? "教师机管理员身份" : (myIdentity.isNameLocked ? "昵称已由老师完成实名核验" : "");
+  }
+
+  const statusEl = document.getElementById("my-status-display");
+  if (statusEl) statusEl.textContent = normalizeLegacyStatus(myIdentity.statusText) || "在线";
+}
+
+// ======================================================================
+// 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
+// ======================================================================
+let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
+let isGlobalMuted = false;
+let mutedUsersSet = new Set();
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true };
+let adminRenameTargetUserId = null;
+let myMuteUntil = 0;
+let muteCountdownTimer = null;
+let globalMuteUndoUntil = 0;
+let handRaiseCooldownUntil = 0;
+let adminPanelCollapsed = false;
+let gameShutdownTimer = null;
+let undoCountdownTimer = null;
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0 };
+let authBlockedReason = null;
+
+let activeSession = {
+  type: "group",
+  targetId: "grp_lobby",
+  name: "局域网全员大厅",
+  avatar: "群",
+  desc: ""
+};
+
+const sessionMessages = {
+  "group:grp_lobby": []
+};
+
+const sessionUnreadCounts = {};
+const onlineUsersMap = new Map();
+const myGroupsMap = new Map();
+
+function getSessionKey(chatType, targetId) {
+  return `${chatType}:${targetId}`;
+}
+
+// 🎨 你画我猜游戏客户端状态
+let currentGameState = {
+  roomId: "grp_lobby",
+  status: "idle", // "idle" | "drawing" | "revealed" | "ended"
+  isDrawer: false,
+  round: 1,
+  totalRounds: 5,
+  drawerId: "",
+  drawerName: "",
+  drawerAvatar: "",
+  category: "",
+  hint: "",
+  secretWord: "",
+  wordLength: 0,
+  timeLeft: 60,
+  scores: {},
+  isStageOpen: false
+};
+
+// ======================================================================
+// 4. WebSocket 连接与信令调度引擎
+// ======================================================================
+let ws = null;
+let retryCount = 0;
+let reconnectTimer = null;
+const statusBadge = document.getElementById("network-status");
+
+function setNetworkStatus(status) {
+  if (!statusBadge) return;
+  if (status === "online") {
+    statusBadge.className = "status-tag online";
+    statusBadge.textContent = "在线";
+  } else if (status === "reconnecting") {
+    statusBadge.className = "status-tag offline";
+    statusBadge.textContent = "正在重连...";
+  } else if (status === "disconnected") {
+    statusBadge.className = "status-tag disconnected";
+    statusBadge.textContent = "已断开";
+  }
+}
+
+function connect() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const wsUrl = `${protocol}//${window.location.host}`;
+
+  try {
+    ws = new WebSocket(wsUrl);
+  } catch (_) {
+    scheduleReconnect();
+    return;
+  }
+
+  ws.onopen = () => {
+    retryCount = 0;
+    authBlockedReason = null;
+    setNetworkStatus("online");
+    ws.send(JSON.stringify({
+      type: "auth",
+      payload: { user: myIdentity, adminSecret: cachedAdminSecret }
+    }));
+
+    // 若处于群聊或大厅中，主动探测当前游戏状态
+    if (activeSession.type === "group") {
+      ws.send(JSON.stringify({
+        type: "draw_game_sync",
+        payload: { roomId: activeSession.targetId }
+      }));
+    }
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      handleIncomingMessage(data);
+    } catch (_) {}
+  };
+
+  ws.onclose = (event) => {
+    if (typeof window.handleArenaDisconnect === "function") {
+      window.handleArenaDisconnect();
+    }
+    if (typeof window.handleFps3dDisconnect === "function") {
+      window.handleFps3dDisconnect();
+    }
+    if (event?.code === 4004 || event?.code === 4005 || event?.code === 4006) {
+      setNetworkStatus("disconnected");
+      return;
+    }
+    setNetworkStatus("reconnecting");
+    if (event?.code === 4003) {
+      cachedAdminSecret = "";
+      sessionStorage.removeItem("chat_admin_secret");
+      fetchServerInfo().finally(scheduleReconnect);
+    } else {
+      scheduleReconnect();
+    }
+  };
+
+  ws.onerror = () => {
+    setNetworkStatus("disconnected");
+    try { ws.close(); } catch (_) {}
+  };
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  const delay = Math.min(1000 * Math.pow(1.5, retryCount++), 5000);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connect();
+  }, delay);
+}
+
+// ======================================================================
+// 5. 报文分发与核心逻辑
+// ======================================================================
+const chatBox = document.getElementById("chat-messages");
+
+function handleIncomingMessage(data) {
+  if (!data || typeof data !== "object") return;
+
+  if (data.type === "auth_error") {
+    const payload = data.payload || {};
+    authBlockedReason = payload;
+    if (payload.code === "USERNAME_TAKEN") {
+      openProfileModalWithError(payload.message || "该昵称已被占用，请更换昵称后再进入。");
+    } else if (payload.code === "IP_LIMIT_REACHED") {
+      showToast(payload.message || "当前 IP 已登录其他账号，一个 IP 仅限一个账号。", "warning", 6500);
+    }
+    return;
+  }
+
+  if (data.type === "profile_update_rejected") {
+    const payload = data.payload || {};
+    if (payload.currentUsername) {
+      myIdentity.username = payload.currentUsername;
+      localStorage.setItem("chat_nickname", myIdentity.username);
+      updateProfileUI();
+    }
+    openProfileModalWithError(payload.message || "昵称已被占用，请换一个昵称。");
+    return;
+  }
+
+  if (data.type === "auth_ack") {
+    const payload = data.payload || {};
+    if (payload.self) {
+      myIdentity = { ...myIdentity, ...payload.self };
+      myIdentity.handRaise = payload.self.handRaise || null;
+      myMuteUntil = Number(payload.self.coolingUntil || 0);
+      updateProfileUI();
+    }
+    if (payload.gameConfig) {
+      gameConfig = { ...gameConfig, ...payload.gameConfig };
+      updateGameControlsUI();
+    }
+    if (typeof payload.isGlobalMuted === "boolean") {
+      isGlobalMuted = payload.isGlobalMuted;
+      updateGlobalMuteUI();
+    }
+    if (Array.isArray(payload.mutedUsers)) {
+      mutedUsersSet = new Set(payload.mutedUsers);
+    }
+    if (payload.gameShutdowns) {
+      pendingGameShutdowns.snake = payload.gameShutdowns.snake?.active ? payload.gameShutdowns.snake.endsAt : 0;
+      pendingGameShutdowns.draw = payload.gameShutdowns.draw?.active ? payload.gameShutdowns.draw.endsAt : 0;
+      pendingGameShutdowns.arena = payload.gameShutdowns.arena?.active ? payload.gameShutdowns.arena.endsAt : 0;
+      pendingGameShutdowns.fps3d = payload.gameShutdowns.fps3d?.active ? payload.gameShutdowns.fps3d.endsAt : 0;
+    }
+    if (typeof payload.globalMuteUndoUntil === "number") {
+      globalMuteUndoUntil = payload.globalMuteUndoUntil;
+    }
+
+    if (Array.isArray(payload.onlineUsers)) {
+      onlineUsersMap.clear();
+      payload.onlineUsers.forEach((u) => {
+        if (u.userId !== myIdentity.userId) {
+          onlineUsersMap.set(u.userId, u);
+        }
+      });
+      renderOnlineUsersSidebar();
+    }
+
+    if (Array.isArray(payload.myGroups)) {
+      myGroupsMap.clear();
+      payload.myGroups.forEach((g) => {
+        if (g.groupId !== "grp_lobby") {
+          myGroupsMap.set(g.groupId, g);
+        }
+      });
+      renderGroupsSidebar();
+    }
+
+    if (typeof payload.isGlobalMuted === "boolean") {
+      updateGlobalMuteUI();
+    } else {
+      recalculateInputState();
+    }
+    updateAdminUI();
+    updateGameControlsUI();
+    syncGlobalMuteUndoUI();
+
+    if (Array.isArray(payload.lobbyHistory)) {
+      sessionMessages["group:grp_lobby"] = payload.lobbyHistory;
+      if (activeSession.targetId === "grp_lobby") {
+        renderCurrentSessionMessages();
+      }
+    }
+    if (typeof window.handleArenaAuthAck === "function") {
+      window.handleArenaAuthAck();
+    }
+    if (typeof window.handleFps3dAuthAck === "function") {
+      window.handleFps3dAuthAck();
+    }
+    return;
+  }
+
+  if (data.type === "admin_mute_update") {
+    const { targetUserId, isMuted, mutedUsers, coolingUntil } = data.payload || {};
+    if (Array.isArray(mutedUsers)) {
+      mutedUsersSet = new Set(mutedUsers);
+    } else if (targetUserId) {
+      if (isMuted) mutedUsersSet.add(targetUserId);
+      else mutedUsersSet.delete(targetUserId);
+    }
+    if (targetUserId === myIdentity.userId) {
+      myIdentity.isMuted = !!isMuted;
+      myMuteUntil = isMuted ? Number(coolingUntil || 0) : 0;
+    }
+    const peer = onlineUsersMap.get(targetUserId);
+    if (peer) {
+      peer.isMuted = !!isMuted;
+      peer.coolingUntil = Number(coolingUntil || 0);
+      onlineUsersMap.set(targetUserId, peer);
+    }
+    recalculateInputState();
+    renderOnlineUsersSidebar();
+    return;
+  }
+
+  if (data.type === "admin_global_mute_update") {
+    isGlobalMuted = !!data.payload?.isGlobalMuted;
+    globalMuteUndoUntil = Number(data.payload?.undoAvailableUntil || 0);
+    updateGlobalMuteUI();
+    updateAdminUI();
+    syncGlobalMuteUndoUI();
+    return;
+  }
+
+  if (data.type === "admin_game_config_update") {
+    if (data.payload?.gameConfig) {
+      gameConfig = { ...gameConfig, ...data.payload.gameConfig };
+      const game = data.payload.game;
+      if (game) pendingGameShutdowns[game] = 0;
+      if (data.payload?.phase === "resumed") {
+        if (gameShutdownTimer) {
+          clearInterval(gameShutdownTimer);
+          gameShutdownTimer = null;
+        }
+        document.getElementById("game-shutdown-overlay")?.classList.remove("show");
+      } else if (game && gameConfig[`${game}Enabled`] === false) {
+        showGameShutdownOverlay(game, "locked");
+      }
+      updateGameControlsUI();
+      updateAdminUI();
+    }
+    return;
+  }
+
+  if (data.type === "admin_game_phased_shutdown") {
+    const game = data.payload?.game;
+    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d") {
+      pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
+      showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
+      updateGameControlsUI();
+      updateAdminUI();
+      sound.playChime();
+    }
+    return;
+  }
+
+  if (data.type === "profile_force_update") {
+    if (data.payload?.username) {
+      myIdentity.username = data.payload.username;
+      myIdentity.isNameLocked = data.payload.isNameLocked !== false;
+      localStorage.setItem("chat_nickname", myIdentity.username);
+      updateProfileUI();
+      showToast(
+        data.payload.reasonTip || `老师已协助完成实名核验，当前课堂代号为【${myIdentity.username}】。`,
+        "teacher",
+        4800
+      );
+      sound.playChime();
+    }
+    return;
+  }
+
+  if (data.type === "admin_action_ack") {
+    if (data.payload?.message) showToast(data.payload.message, "success");
+    return;
+  }
+
+  if (data.type === "hand_raise_ack") {
+    myIdentity.handRaise = data.payload?.handRaise || { raisedAt: Date.now() };
+    showToast(data.payload?.message || "老师已收到你的举手，请稍候。", "success", 4200);
+    updateGlobalMuteUI();
+    return;
+  }
+
+  if (data.type === "hand_raise_cleared") {
+    myIdentity.handRaise = null;
+    showToast(data.payload?.message || "老师已经看到并处理了你的求助。", "success", 4200);
+    updateGlobalMuteUI();
+    return;
+  }
+
+  if (data.type === "admin_hand_raise_update") {
+    const payload = data.payload || {};
+    const peer = onlineUsersMap.get(payload.userId);
+    if (payload.action === "raised") {
+      if (peer) {
+        peer.handRaise = {
+          reasonCode: payload.reasonCode,
+          reasonText: payload.reasonText,
+          raisedAt: payload.raisedAt
+        };
+        onlineUsersMap.set(payload.userId, peer);
+      }
+      showToast(`【${payload.username || "同学"}】举手求助：${payload.reasonText || "需要老师协助"}`, "teacher", 5200);
+      sound.playChime();
+    } else if (payload.action === "cleared" && peer) {
+      peer.handRaise = null;
+      onlineUsersMap.set(payload.userId, peer);
+    }
+    renderOnlineUsersSidebar();
+    return;
+  }
+
+  if (data.type === "presence_change") {
+    const { userId, isOnline, user } = data.payload || {};
+    if (userId && userId !== myIdentity.userId) {
+      if (isOnline && user) {
+        if (typeof user.isMuted === "boolean") {
+          if (user.isMuted) mutedUsersSet.add(userId);
+          else mutedUsersSet.delete(userId);
+        }
+        onlineUsersMap.set(userId, user);
+      } else {
+        onlineUsersMap.delete(userId);
+      }
+      renderOnlineUsersSidebar();
+    }
+    return;
+  }
+
+  if (data.type === "new_msg") {
+    const msg = data.payload?.message;
+    if (!msg) return;
+
+    let sKey = "";
+    if (msg.chatType === "direct") {
+      const peerId = msg.sender.userId === myIdentity.userId ? msg.targetId : msg.sender.userId;
+      sKey = `direct:${peerId}`;
+    } else {
+      sKey = `group:${msg.targetId}`;
+    }
+
+    if (!sessionMessages[sKey]) sessionMessages[sKey] = [];
+    if (!sessionMessages[sKey].some(m => m.id === msg.id)) {
+      sessionMessages[sKey].push(msg);
+      if (sessionMessages[sKey].length > 100) sessionMessages[sKey].shift();
+    }
+
+    updateSessionLastMessage(sKey, msg);
+
+    const currentActiveKey = getSessionKey(activeSession.type, activeSession.targetId);
+    if (sKey === currentActiveKey) {
+      appendMessageToDOM(msg);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    } else {
+      sessionUnreadCounts[sKey] = (sessionUnreadCounts[sKey] || 0) + 1;
+      updateUnreadBadge(sKey);
+      sound.playChime();
+    }
+
+    if (msg.sender.userId !== myIdentity.userId && sKey === currentActiveKey) {
+      sound.playChime();
+    }
+    return;
+  }
+
+  if (data.type === "group_updated") {
+    const group = data.payload?.group;
+    if (group) {
+      myGroupsMap.set(group.groupId, group);
+      renderGroupsSidebar();
+      sound.playPop();
+    }
+    return;
+  }
+
+  if (data.type === "chat") {
+    const sKey = "group:grp_lobby";
+    const msg = {
+      id: data.id || `msg_${Date.now()}`,
+      chatType: "group",
+      targetId: "grp_lobby",
+      contentType: "text",
+      content: data.content,
+      sender: {
+        userId: "legacy_user",
+        username: data.sender?.nickname || "同学",
+        avatar: data.sender?.avatar || "同"
+      },
+      timestamp: data.timestamp || Date.now()
+    };
+
+    if (msg.id && seenMessageIds.has(msg.id)) return;
+
+    if (!sessionMessages[sKey]) sessionMessages[sKey] = [];
+    if (!sessionMessages[sKey].some(m => m.id === msg.id)) {
+      sessionMessages[sKey].push(msg);
+      if (sessionMessages[sKey].length > 100) sessionMessages[sKey].shift();
+    }
+
+    const currentActiveKey = getSessionKey(activeSession.type, activeSession.targetId);
+    if (currentActiveKey === sKey) {
+      appendMessageToDOM(msg);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      if (msg.sender.username !== myIdentity.username) {
+        sound.playChime();
+      }
+    } else {
+      sessionUnreadCounts[sKey] = (sessionUnreadCounts[sKey] || 0) + 1;
+      updateUnreadBadge(sKey);
+      sound.playChime();
+    }
+    return;
+  }
+
+  if (data.type === "system" || data.type === "warning") {
+    const emptyState = document.getElementById("empty-state");
+    if (emptyState && emptyState.parentNode === chatBox) {
+      chatBox.removeChild(emptyState);
+    }
+    const sysRow = document.createElement("div");
+    sysRow.className = data.type === "warning" ? "sys-msg warning" : "sys-msg";
+    sysRow.textContent = data.content || "";
+    chatBox.appendChild(sysRow);
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    if (data.onlineCount !== undefined) {
+      const countEl = document.getElementById("online-count");
+      if (countEl) countEl.textContent = `${data.onlineCount} 人在线`;
+    }
+    return;
+  }
+
+  // ======================================================================
+  // 🎯 平台枪战客户端信令接收
+  // ======================================================================
+  if (data.type.startsWith("arena_")) {
+    if (typeof window.handleArenaMessage === "function") {
+      window.handleArenaMessage(data);
+    }
+    return;
+  }
+
+  // ======================================================================
+  // 🔫 3D 团队死斗 (Dust2) 客户端信令接收
+  // ======================================================================
+  if (data.type.startsWith("fps3d_")) {
+    if (typeof window.handleFps3dMessage === "function") {
+      window.handleFps3dMessage(data);
+    }
+    return;
+  }
+
+  // ======================================================================
+  // 🐍 贪吃蛇大作战客户端信令接收
+  // ======================================================================
+  if (data.type === "snake_tick") {
+    handleSnakeTick(data.payload);
+    return;
+  }
+
+  if (data.type === "snake_joined_ack") {
+    handleSnakeJoined(data.payload);
+    return;
+  }
+
+  if (data.type === "snake_died") {
+    handleSnakeDied(data.payload);
+    return;
+  }
+
+  if (data.type === "reaction") {
+    handleReactionEffect(data);
+    return;
+  }
+
+  // ======================================================================
+  // 🎨 你画我猜客户端信令接收
+  // ======================================================================
+  if (data.type === "draw_game_state" || data.type === "draw_game_sync_ack") {
+    handleDrawGameStateUpdate(data.payload);
+    return;
+  }
+
+  if (data.type === "draw_game_tick") {
+    if (data.payload && data.payload.roomId === activeSession.targetId) {
+      currentGameState.timeLeft = data.payload.timeLeft;
+      updateTimerBadge();
+    }
+    return;
+  }
+
+  if (data.type === "draw_game_stroke") {
+    if (data.payload && data.payload.roomId === activeSession.targetId) {
+      // 非画师本人在画板上重现笔触
+      if (!currentGameState.isDrawer) {
+        drawStroke(data.payload.stroke);
+      }
+    }
+    return;
+  }
+
+  if (data.type === "draw_game_correct") {
+    const p = data.payload;
+    if (p && p.roomId === activeSession.targetId) {
+      triggerConfetti();
+      sound.playChime();
+    }
+    return;
+  }
+}
+
+// ======================================================================
+// 6. DOM 安全渲染与消息去重上屏 (Strict textContent / Safe Image)
+// ======================================================================
+const seenMessageIds = new Set();
+
+function appendMessageToDOM(msg) {
+  if (msg && msg.id) {
+    if (seenMessageIds.has(msg.id)) return;
+    seenMessageIds.add(msg.id);
+    if (seenMessageIds.size > 500) {
+      const firstKey = seenMessageIds.values().next().value;
+      seenMessageIds.delete(firstKey);
+    }
+  }
+
+  const emptyState = document.getElementById("empty-state");
+  if (emptyState && emptyState.parentNode === chatBox) {
+    chatBox.removeChild(emptyState);
+  }
+
+  const isSelf = msg.sender?.userId === myIdentity.userId || msg.sender?.username === myIdentity.username;
+
+  const row = document.createElement("div");
+  row.className = `msg-row ${isSelf ? "msg-self" : "msg-peer"}`;
+
+  const avatar = document.createElement("div");
+  avatar.className = "msg-avatar";
+  if (typeof msg.sender?.avatar === "string" && msg.sender.avatar.startsWith("/")) {
+    const img = document.createElement("img");
+    img.src = msg.sender.avatar;
+    img.style.width = "100%";
+    img.style.height = "100%";
+    img.style.borderRadius = "50%";
+    img.style.objectFit = "cover";
+    avatar.appendChild(img);
+  } else {
+    avatar.textContent = msg.sender?.avatar || "同";
+  }
+
+  const body = document.createElement("div");
+  body.className = "msg-bubble";
+
+  const nick = document.createElement("div");
+  nick.className = "msg-nickname";
+  nick.textContent = msg.sender?.username || "神秘同学";
+  body.appendChild(nick);
+
+  if (msg.contentType === "sticker") {
+    body.classList.add("msg-sticker-bubble");
+    if (typeof msg.content === "string" && msg.content.startsWith("/")) {
+      const stkImg = document.createElement("img");
+      stkImg.className = "msg-sticker-img";
+      stkImg.src = msg.content;
+      stkImg.alt = "贴纸";
+      body.appendChild(stkImg);
+    } else {
+      const stkSpan = document.createElement("span");
+      stkSpan.className = "msg-sticker-content";
+      stkSpan.textContent = msg.content || "🎉";
+      body.appendChild(stkSpan);
+    }
+  } else {
+    const content = document.createElement("div");
+    content.className = "msg-text";
+    content.textContent = msg.content || "";
+    body.appendChild(content);
+  }
+
+  row.appendChild(avatar);
+  row.appendChild(body);
+  chatBox.appendChild(row);
+
+  while (chatBox.children.length > 100) {
+    chatBox.removeChild(chatBox.firstChild);
+  }
+}
+
+function renderCurrentSessionMessages() {
+  chatBox.textContent = "";
+
+  const sKey = getSessionKey(activeSession.type, activeSession.targetId);
+  const list = sessionMessages[sKey] || [];
+
+  if (list.length === 0) {
+    const emptyState = document.createElement("div");
+    emptyState.id = "empty-state";
+    emptyState.className = "empty-state feishu-empty";
+
+    const ill = document.createElement("div");
+    ill.className = "empty-illustration";
+    const emo = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    emo.setAttribute("class", "ui-icon empty-emoji");
+    emo.setAttribute("aria-hidden", "true");
+    const iconUse = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    const emptyIcon = activeSession.type === "direct"
+      ? "icon-circle-user-round"
+      : (activeSession.type === "group" ? "icon-hash" : "icon-message-circle");
+    iconUse.setAttribute("href", `assets/icons.svg#${emptyIcon}`);
+    emo.appendChild(iconUse);
+    ill.appendChild(emo);
+
+    const title = document.createElement("h2");
+    title.className = "empty-title";
+    title.textContent = activeSession.type === "direct"
+      ? activeSession.name
+      : activeSession.name;
+
+    emptyState.appendChild(ill);
+    emptyState.appendChild(title);
+    chatBox.appendChild(emptyState);
+    return;
+  }
+
+  list.forEach((msg) => appendMessageToDOM(msg));
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+// ======================================================================
+// 7. 会话切换与侧边栏渲染 (Session Navigation)
+// ======================================================================
+function switchSession(type, targetId, name, avatar, desc) {
+  activeSession = {
+    type,
+    targetId,
+    name,
+    avatar: avatar || (type === "direct" ? "同" : "群"),
+    desc: desc || (type === "direct" ? "与同学一对一私聊 · 仅双方可见" : "小组群聊")
+  };
+
+  const sKey = getSessionKey(type, targetId);
+  sessionUnreadCounts[sKey] = 0;
+  updateUnreadBadge(sKey);
+
+  const headerTitle = document.getElementById("chat-header-title");
+  if (headerTitle) {
+    headerTitle.textContent = type === "direct" ? `与 ${name} 私聊` : `# ${name}`;
+  }
+  const pill = document.getElementById("chat-session-pill");
+  if (pill) {
+    pill.textContent = type === "direct" ? "私聊 · 仅双方可见" : "小组群聊";
+  }
+  const topicDesc = document.getElementById("chat-topic-desc");
+  if (topicDesc) {
+    topicDesc.textContent = activeSession.desc;
+  }
+
+  document.querySelectorAll(".channel-card").forEach((card) => {
+    const cardType = card.dataset.sessionType;
+    const cardTarget = card.dataset.targetId;
+    if (cardType === type && cardTarget === targetId) {
+      card.classList.add("active");
+    } else {
+      card.classList.remove("active");
+    }
+  });
+
+  renderCurrentSessionMessages();
+
+  // 若切换到支持游戏的房间，同步该房间的画板状态
+  if (type === "group" && ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({
+      type: "draw_game_sync",
+      payload: { roomId: targetId }
+    }));
+  }
+
+  sound.playPop();
+  closeSidebar();
+}
+
+function renderOnlineUsersSidebar() {
+  const container = document.getElementById("sidebar-direct-list");
+  const countBadge = document.getElementById("sidebar-online-count-badge");
+  if (!container) return;
+
+  container.textContent = "";
+  const list = Array.from(onlineUsersMap.values());
+
+  if (countBadge) {
+    countBadge.textContent = `${list.length} 人在线`;
+  }
+
+  if (list.length === 0) {
+    const tip = document.createElement("div");
+    tip.style.padding = "8px 12px";
+    tip.style.fontSize = "12px";
+    tip.style.color = "#64748b";
+    tip.textContent = "0 人";
+    container.appendChild(tip);
+    return;
+  }
+
+  list.forEach((u) => {
+    const card = document.createElement("div");
+    card.className = "channel-card";
+    card.dataset.sessionType = "direct";
+    card.dataset.targetId = u.userId;
+
+    if (activeSession.type === "direct" && activeSession.targetId === u.userId) {
+      card.classList.add("active");
+    }
+
+    const av = document.createElement("div");
+    av.className = "channel-avatar";
+    if (typeof u.avatar === "string" && u.avatar.startsWith("/")) {
+      const img = document.createElement("img");
+      img.src = u.avatar;
+      img.style.width = "100%";
+      img.style.height = "100%";
+      img.style.borderRadius = "50%";
+      img.style.objectFit = "cover";
+      av.appendChild(img);
+    } else {
+      av.textContent = u.avatar || "同";
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "channel-meta";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "channel-meta-top";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "channel-name";
+    nameSpan.textContent = u.username || "神秘同学";
+
+    const nameWrap = document.createElement("div");
+    nameWrap.className = "channel-name-wrap";
+    nameWrap.appendChild(nameSpan);
+
+    if (u.isAdmin) {
+      const roleBadge = document.createElement("span");
+      roleBadge.className = "user-role-badge admin-badge";
+      roleBadge.textContent = "教师";
+      nameWrap.appendChild(roleBadge);
+    }
+    if (u.isMuted) {
+      const muteBadge = document.createElement("span");
+      muteBadge.className = "user-role-badge mute-badge";
+      muteBadge.textContent = "静音";
+      muteBadge.title = "定向静思中";
+      nameWrap.appendChild(muteBadge);
+    }
+    if (u.isNameLocked) {
+      const lockBadge = document.createElement("span");
+      lockBadge.className = "user-role-badge lock-badge";
+      lockBadge.textContent = "已核验";
+      lockBadge.title = "已完成实名核验";
+      nameWrap.appendChild(lockBadge);
+    }
+    if (u.handRaise && myIdentity.isAdmin) {
+      const handBtn = document.createElement("button");
+      handBtn.type = "button";
+      handBtn.className = "hand-raise-indicator";
+      handBtn.textContent = "需协助";
+      handBtn.title = `举手求助：${u.handRaise.reasonText || "需要老师协助"}（点击标记已处理）`;
+      handBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "admin_clear_hand_raise",
+            payload: { targetUserId: u.userId }
+          }));
+        }
+      });
+      nameWrap.appendChild(handBtn);
+    }
+
+    const badge = document.createElement("span");
+    badge.className = "channel-unread-badge";
+    badge.id = `unread-badge-direct-${u.userId}`;
+    const unread = sessionUnreadCounts[`direct:${u.userId}`] || 0;
+    badge.textContent = String(unread);
+    badge.style.display = unread > 0 ? "inline-flex" : "none";
+
+    titleRow.appendChild(nameWrap);
+    titleRow.appendChild(badge);
+
+    const statusRow = document.createElement("div");
+    statusRow.className = "channel-preview channel-user-status";
+    const dot = document.createElement("span");
+    dot.className = "channel-status-dot online";
+    statusRow.appendChild(dot);
+    const statusText = u.handRaise && myIdentity.isAdmin
+      ? `需协助：${u.handRaise.reasonText || "举手"}`
+      : (u.isMuted ? "静思" : (normalizeLegacyStatus(u.statusText) || "在线"));
+    statusRow.appendChild(document.createTextNode(statusText));
+
+    meta.appendChild(titleRow);
+    meta.appendChild(statusRow);
+
+    card.appendChild(av);
+    card.appendChild(meta);
+
+    if (myIdentity.isAdmin && !u.isAdmin) {
+      const actions = document.createElement("div");
+      actions.className = "admin-user-actions";
+
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "admin-user-action-btn";
+      renameBtn.textContent = "改名";
+      renameBtn.title = "实名核验并锁定昵称";
+      renameBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openAdminRenameModal(u.userId, u.username);
+      });
+      actions.appendChild(renameBtn);
+
+      const muteBtn = document.createElement("button");
+      muteBtn.type = "button";
+      muteBtn.className = `admin-user-action-btn${u.isMuted ? " btn-unmute" : ""}`;
+      muteBtn.textContent = u.isMuted ? "解禁" : "静音";
+      muteBtn.title = u.isMuted ? "解除定向静思" : "开启 3 分钟定向静思";
+      muteBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify({
+          type: "admin_mute_user",
+          payload: {
+            targetUserId: u.userId,
+            mute: !u.isMuted,
+            durationSeconds: 180
+          }
+        }));
+      });
+      actions.appendChild(muteBtn);
+      card.appendChild(actions);
+    }
+
+    card.addEventListener("click", () => {
+      switchSession("direct", u.userId, u.username, u.avatar, u.statusText);
+    });
+
+    container.appendChild(card);
+  });
+}
+
+function renderGroupsSidebar() {
+  const container = document.getElementById("sidebar-groups-list");
+  if (!container) return;
+
+  container.textContent = "";
+  const list = Array.from(myGroupsMap.values())
+    .filter((group) => group.groupId !== "snake_lobby" && group.groupId !== "draw_lobby" && group.groupId !== "arena_lobby" && group.groupId !== "fps3d_lobby");
+
+  if (list.length === 0) {
+    const tip = document.createElement("div");
+    tip.style.padding = "6px 12px";
+    tip.style.fontSize = "12px";
+    tip.style.color = "#64748b";
+    tip.textContent = "暂无学习小组";
+    container.appendChild(tip);
+    return;
+  }
+
+  list.forEach((g) => {
+    const card = document.createElement("div");
+    card.className = "channel-card";
+    card.dataset.sessionType = "group";
+    card.dataset.targetId = g.groupId;
+
+    if (activeSession.type === "group" && activeSession.targetId === g.groupId) {
+      card.classList.add("active");
+    }
+
+    const av = document.createElement("div");
+    av.className = "channel-avatar";
+    av.textContent = g.avatar || "群";
+
+    const meta = document.createElement("div");
+    meta.className = "channel-meta";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "channel-meta-top";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "channel-name";
+    nameSpan.textContent = g.name || "讨论组";
+
+    const badge = document.createElement("span");
+    badge.className = "channel-unread-badge";
+    badge.id = `unread-badge-group-${g.groupId}`;
+    const unread = sessionUnreadCounts[`group:${g.groupId}`] || 0;
+    badge.textContent = String(unread);
+    badge.style.display = unread > 0 ? "inline-flex" : "none";
+
+    titleRow.appendChild(nameSpan);
+    titleRow.appendChild(badge);
+
+    const prevRow = document.createElement("div");
+    prevRow.className = "channel-preview";
+    prevRow.id = `sidebar-preview-group-${g.groupId}`;
+    prevRow.textContent = `${g.memberCount || 2} 位小组成员`;
+
+    meta.appendChild(titleRow);
+    meta.appendChild(prevRow);
+
+    card.appendChild(av);
+    card.appendChild(meta);
+
+    card.addEventListener("click", () => {
+      switchSession("group", g.groupId, g.name, g.avatar, `${g.memberCount || 2} 位小组成员群聊`);
+    });
+
+    container.appendChild(card);
+  });
+}
+
+function updateUnreadBadge(sKey) {
+  const [type, targetId] = sKey.split(":");
+  let badgeEl = null;
+  if (targetId === "grp_lobby") {
+    badgeEl = document.getElementById("unread-badge-lobby");
+  } else if (type === "direct") {
+    badgeEl = document.getElementById(`unread-badge-direct-${targetId}`);
+  } else if (type === "group") {
+    badgeEl = document.getElementById(`unread-badge-group-${targetId}`);
+  }
+
+  if (badgeEl) {
+    const count = sessionUnreadCounts[sKey] || 0;
+    badgeEl.textContent = count > 99 ? "99+" : String(count);
+    badgeEl.style.display = count > 0 ? "inline-flex" : "none";
+  }
+}
+
+function updateSessionLastMessage(sKey, msg) {
+  const [type, targetId] = sKey.split(":");
+  let previewEl = null;
+
+  if (targetId === "grp_lobby") {
+    previewEl = document.getElementById("sidebar-last-msg");
+  } else if (type === "group") {
+    previewEl = document.getElementById(`sidebar-preview-group-${targetId}`);
+  }
+
+  if (previewEl) {
+    const sender = msg.sender?.username || "同学";
+    const text = msg.contentType === "sticker" ? "[表情贴纸]" : (msg.content || "");
+    previewEl.textContent = `${sender}: ${text}`;
+  }
+}
+
+const lobbyCard = document.getElementById("channel-card-lobby");
+if (lobbyCard) {
+  lobbyCard.addEventListener("click", () => {
+    switchSession("group", "grp_lobby", "局域网全员大厅", "群", "");
+  });
+}
+
+// ======================================================================
+// 8. 消息发送控制 (Send Message & Cooldown)
+// ======================================================================
+const msgInput = document.getElementById("msg-input");
+const sendBtn = document.getElementById("send-btn");
+let isCoolingDown = false;
+
+function sendMessage() {
+  const locked = !myIdentity.isAdmin && (isGlobalMuted || isSingleMuted());
+  if (locked) {
+    sendHandRaise();
+    return;
+  }
+
+  const text = msgInput.value.trim();
+  if (!text) return;
+  if (isCoolingDown) return;
+
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    alert("聊天室正在连接中，请稍候再发送...");
+    return;
+  }
+
+  const safeText = text.slice(0, 500);
+
+  ws.send(JSON.stringify({
+    type: "send_msg",
+    payload: {
+      chatType: activeSession.type,
+      targetId: activeSession.targetId,
+      contentType: "text",
+      content: safeText,
+      sender: {
+        userId: myIdentity.userId,
+        username: myIdentity.username,
+        avatar: myIdentity.avatar
+      }
+    }
+  }));
+
+  msgInput.value = "";
+  const charCounter = document.getElementById("char-counter");
+  if (charCounter) charCounter.textContent = "0/500";
+  sound.playPop();
+
+  isCoolingDown = true;
+  sendBtn.disabled = true;
+  const sendText = sendBtn.querySelector(".send-btn-text");
+  if (sendText) sendText.textContent = "冷却中";
+
+  setTimeout(() => {
+    isCoolingDown = false;
+    recalculateInputState();
+    if (!msgInput.disabled) msgInput.focus();
+  }, 400);
+}
+
+function sendHandRaise() {
+  const now = Date.now();
+  if (now < handRaiseCooldownUntil) {
+    showToast("举手已经送达，请给老师一点时间哦。", "info", 2200);
+    return;
+  }
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    showToast("网络正在重连，请稍后再举手。", "info", 2600);
+    return;
+  }
+
+  const reasonCode = isGlobalMuted ? "task_question" : "need_help";
+  const reasonText = isGlobalMuted
+    ? "讲师专注时间需要老师协助"
+    : "当前发言受限，需要老师协助";
+  ws.send(JSON.stringify({
+    type: "student_hand_raise",
+    payload: { reasonCode, reasonText }
+  }));
+  handRaiseCooldownUntil = now + 5000;
+  showToast("已向老师举手，正在等待回应…", "success", 2500);
+  sound.playPop();
+}
+
+function sendReaction(emoji, effect) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+  ws.send(JSON.stringify({
+    type: "reaction",
+    chatType: activeSession.type,
+    targetId: activeSession.targetId,
+    sender: { nickname: myIdentity.username },
+    emoji,
+    effect
+  }));
+
+  sound.playPop();
+}
+window.sendReaction = sendReaction;
+
+// ======================================================================
+// 9. 个人资料设置弹窗 (Profile Settings Modal)
+// ======================================================================
+const profileModal = document.getElementById("profile-modal");
+const profileModalClose = document.getElementById("profile-modal-close");
+const profileModalCancel = document.getElementById("profile-modal-cancel");
+const profileModalSave = document.getElementById("profile-modal-save");
+const modalAvatarPreview = document.getElementById("modal-avatar-preview");
+const modalPresetsGrid = document.getElementById("modal-avatar-presets");
+const profileNickInput = document.getElementById("profile-nickname-input");
+const profileStatusInput = document.getElementById("profile-status-input");
+const avatarFileInput = document.getElementById("avatar-file-input");
+const profileModalError = document.getElementById("profile-modal-error");
+
+let tempProfile = { ...myIdentity };
+
+function setProfileModalError(msgText) {
+  if (!profileModalError) return;
+  if (!msgText) {
+    profileModalError.textContent = "";
+    profileModalError.style.display = "none";
+  } else {
+    profileModalError.textContent = msgText;
+    profileModalError.style.display = "block";
+  }
+}
+
+function openProfileModal() {
+  tempProfile = { ...myIdentity };
+  setProfileModalError("");
+  if (profileNickInput) {
+    profileNickInput.value = tempProfile.username;
+    const nameLocked = !!myIdentity.isNameLocked && !myIdentity.isAdmin;
+    profileNickInput.disabled = nameLocked;
+    profileNickInput.placeholder = nameLocked
+      ? "昵称已由老师完成实名核验"
+      : "例如：08-小明";
+  }
+  if (profileStatusInput) profileStatusInput.value = tempProfile.statusText || "";
+  renderModalAvatarPreview();
+  renderModalPresets();
+  if (profileModal) profileModal.classList.add("active");
+  sound.playPop();
+}
+
+function openProfileModalWithError(errorMsg) {
+  openProfileModal();
+  setProfileModalError(errorMsg);
+  setTimeout(() => {
+    if (profileNickInput && !profileNickInput.disabled) {
+      profileNickInput.focus();
+      profileNickInput.select();
+    }
+  }, 60);
+}
+
+function closeProfileModal() {
+  if (profileModal) profileModal.classList.remove("active");
+}
+
+function renderModalAvatarPreview() {
+  if (!modalAvatarPreview) return;
+  modalAvatarPreview.textContent = "";
+  if (tempProfile.avatarType === "custom" && tempProfile.avatar.startsWith("/")) {
+    const img = document.createElement("img");
+    img.src = tempProfile.avatar;
+    modalAvatarPreview.appendChild(img);
+  } else {
+    modalAvatarPreview.textContent = tempProfile.avatar || "同";
+  }
+}
+
+function renderModalPresets() {
+  if (!modalPresetsGrid) return;
+  modalPresetsGrid.textContent = "";
+  PRESET_AVATARS.forEach((emoji) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "avatar-preset-btn";
+    if (tempProfile.avatarType === "preset" && tempProfile.avatar === emoji) {
+      btn.classList.add("selected");
+    }
+    btn.textContent = emoji;
+    btn.addEventListener("click", () => {
+      tempProfile.avatar = emoji;
+      tempProfile.avatarType = "preset";
+      renderModalAvatarPreview();
+      renderModalPresets();
+      sound.playPop();
+    });
+    modalPresetsGrid.appendChild(btn);
+  });
+}
+
+if (avatarFileInput) {
+  avatarFileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 2 * 1024 * 1024) {
+      alert("头像图片不能超过 2MB 哦！");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const base64Data = reader.result;
+        const res = await fetch("/api/upload/avatar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            data: base64Data,
+            ext: file.name.split(".").pop() || "png"
+          })
+        });
+        const data = await res.json();
+        if (data.status === "ok" && data.url) {
+          tempProfile.avatar = data.url;
+          tempProfile.avatarType = "custom";
+          renderModalAvatarPreview();
+          renderModalPresets();
+          sound.playPop();
+        } else {
+          alert("上传失败: " + (data.message || "未知错误"));
+        }
+      } catch (err) {
+        alert("头像上传遇到网络问题: " + err.message);
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+if (profileModalSave) {
+  profileModalSave.addEventListener("click", () => {
+    const newName = profileNickInput.value.trim().slice(0, 16);
+    if (!newName) {
+      alert("昵称不能为空哦！");
+      return;
+    }
+    const newStatus = profileStatusInput.value.trim().slice(0, 30);
+
+    myIdentity.username = newName;
+    myIdentity.avatar = tempProfile.avatar;
+    myIdentity.avatarType = tempProfile.avatarType;
+    myIdentity.statusText = newStatus;
+
+    localStorage.setItem("chat_nickname", myIdentity.username);
+    localStorage.setItem("chat_avatar", myIdentity.avatar);
+    localStorage.setItem("chat_avatar_type", myIdentity.avatarType);
+    localStorage.setItem("chat_status_text", myIdentity.statusText);
+
+    updateProfileUI();
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: "profile_update",
+        payload: {
+          userId: myIdentity.userId,
+          username: myIdentity.username,
+          avatar: myIdentity.avatar,
+          avatarType: myIdentity.avatarType,
+          statusText: myIdentity.statusText
+        }
+      }));
+    } else if (authBlockedReason?.code === "USERNAME_TAKEN" || !ws || ws.readyState === WebSocket.CLOSED) {
+      authBlockedReason = null;
+      connect();
+    }
+
+    setProfileModalError("");
+    closeProfileModal();
+    sound.playPop();
+  });
+}
+
+if (profileModalClose) profileModalClose.addEventListener("click", closeProfileModal);
+if (profileModalCancel) profileModalCancel.addEventListener("click", closeProfileModal);
+
+const avatarDisplayEl = document.getElementById("my-avatar-display");
+if (avatarDisplayEl) avatarDisplayEl.addEventListener("click", openProfileModal);
+
+const renameBtn = document.getElementById("rename-btn");
+if (renameBtn) renameBtn.addEventListener("click", openProfileModal);
+
+const userFooterCard = document.getElementById("sidebar-user-footer");
+if (userFooterCard) userFooterCard.addEventListener("click", openProfileModal);
+
+// ======================================================================
+// 10. 创建协作小组弹窗 (Create Group Modal)
+// ======================================================================
+const createGroupModal = document.getElementById("create-group-modal");
+const createGroupBtn = document.getElementById("create-group-btn");
+const groupModalClose = document.getElementById("group-modal-close");
+const groupModalCancel = document.getElementById("group-modal-cancel");
+const groupModalSubmit = document.getElementById("group-modal-submit");
+const groupNameInput = document.getElementById("group-name-input");
+const groupMemberChecklist = document.getElementById("group-member-checklist");
+
+function openCreateGroupModal() {
+  if (groupNameInput) groupNameInput.value = "";
+  renderGroupMemberChecklist();
+  if (createGroupModal) createGroupModal.classList.add("active");
+  sound.playPop();
+}
+
+function closeCreateGroupModal() {
+  if (createGroupModal) createGroupModal.classList.remove("active");
+}
+
+function renderGroupMemberChecklist() {
+  if (!groupMemberChecklist) return;
+  groupMemberChecklist.textContent = "";
+
+  const list = Array.from(onlineUsersMap.values());
+  if (list.length === 0) {
+    const tip = document.createElement("div");
+    tip.style.fontSize = "12px";
+    tip.style.color = "#94a3b8";
+    tip.textContent = "无在线成员";
+    groupMemberChecklist.appendChild(tip);
+    return;
+  }
+
+  list.forEach((u) => {
+    const label = document.createElement("label");
+    label.className = "member-check-item";
+
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.value = u.userId;
+
+    const span = document.createElement("span");
+    span.textContent = `${u.avatar || "同"} ${u.username}`;
+
+    label.appendChild(chk);
+    label.appendChild(span);
+    groupMemberChecklist.appendChild(label);
+  });
+}
+
+if (createGroupBtn) createGroupBtn.addEventListener("click", openCreateGroupModal);
+if (groupModalClose) groupModalClose.addEventListener("click", closeCreateGroupModal);
+if (groupModalCancel) groupModalCancel.addEventListener("click", closeCreateGroupModal);
+
+if (groupModalSubmit) {
+  groupModalSubmit.addEventListener("click", () => {
+    const groupName = groupNameInput.value.trim().slice(0, 20);
+    if (!groupName) {
+      alert("请输入小组名称！");
+      return;
+    }
+
+    const selectedMembers = [];
+    if (groupMemberChecklist) {
+      groupMemberChecklist.querySelectorAll("input[type=checkbox]:checked").forEach((chk) => {
+        selectedMembers.push(chk.value);
+      });
+    }
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: "group_create",
+        payload: {
+          name: groupName,
+          memberUserIds: selectedMembers
+        }
+      }));
+    }
+
+    closeCreateGroupModal();
+    sound.playPop();
+  });
+}
+
+// ======================================================================
+// 11. 表情与贴纸弹窗 (Emoji & Sticker Picker)
+// ======================================================================
+const popover = document.getElementById("emoji-sticker-popover");
+const btnToggleEmoji = document.getElementById("btn-toggle-emoji");
+const tabBtnEmoji = document.getElementById("tab-btn-emoji");
+const tabBtnStickers = document.getElementById("tab-btn-stickers");
+const emojiView = document.getElementById("popover-emoji-view");
+const stickerView = document.getElementById("popover-sticker-view");
+
+const EMOJI_PALETTE = [
+  "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇",
+  "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😗", "😙", "😚",
+  "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🤩",
+  "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "😣", "😖",
+  "👍", "👎", "👏", "🙌", "👐", "🤲", "🤝", "🙏", "✌️", "🤞",
+  "🚀", "🔥", "🎉", "🏆", "🌟", "💡", "💻", "🤖", "🎮", "🕹️"
+];
+
+const DEEPSEEK_STICKERS = [
+  {
+    "name": "给大佬点赞",
+    "url": "/assets/stickers/deepseek/deepseek_01_thumbsup.png"
+  },
+  {
+    "name": "深度求索中",
+    "url": "/assets/stickers/deepseek/deepseek_02_thinking.png"
+  },
+  {
+    "name": "比心心",
+    "url": "/assets/stickers/deepseek/deepseek_03_love.png"
+  },
+  {
+    "name": "算力挤爆啦",
+    "url": "/assets/stickers/deepseek/deepseek_04_crying.png"
+  },
+  {
+    "name": "冲鸭",
+    "url": "/assets/stickers/deepseek/deepseek_05_cheering.png"
+  },
+  {
+    "name": "暗中观察",
+    "url": "/assets/stickers/deepseek/deepseek_06_peeking.png"
+  },
+  {
+    "name": "啥玩意啊",
+    "url": "/assets/stickers/deepseek/deepseek_07_confused.png"
+  },
+  {
+    "name": "快乐吃瓜",
+    "url": "/assets/stickers/deepseek/deepseek_08_eating_melon.png"
+  },
+  {
+    "name": "惊呆了",
+    "url": "/assets/stickers/deepseek/deepseek_09_shocked.png"
+  },
+  {
+    "name": "摸摸头",
+    "url": "/assets/stickers/deepseek/deepseek_10_pat.png"
+  },
+  {
+    "name": "算力休眠",
+    "url": "/assets/stickers/deepseek/deepseek_11_sleepy.png"
+  },
+  {
+    "name": "大佬登场",
+    "url": "/assets/stickers/deepseek/deepseek_12_cool.png"
+  },
+  {
+    "name": "收到",
+    "url": "/assets/stickers/deepseek/deepseek_13_ok_salute.png"
+  },
+  {
+    "name": "达咩",
+    "url": "/assets/stickers/deepseek/deepseek_14_no_way.png"
+  },
+  {
+    "name": "笑不活了",
+    "url": "/assets/stickers/deepseek/deepseek_15_laughing.png"
+  },
+  {
+    "name": "生气气",
+    "url": "/assets/stickers/deepseek/deepseek_16_pout.png"
+  },
+  {
+    "name": "666",
+    "url": "/assets/stickers/deepseek/deepseek_17_six_six_six.png"
+  },
+  {
+    "name": "干饭啦",
+    "url": "/assets/stickers/deepseek/deepseek_18_hungry.png"
+  },
+  {
+    "name": "要迟到啦",
+    "url": "/assets/stickers/deepseek/deepseek_19_running_late.png"
+  },
+  {
+    "name": "拜拜啦",
+    "url": "/assets/stickers/deepseek/deepseek_20_bye.png"
+  },
+  {
+    "name": "没眼看",
+    "url": "/assets/stickers/deepseek/deepseek_21_facepalm.png"
+  },
+  {
+    "name": "害羞了",
+    "url": "/assets/stickers/deepseek/deepseek_22_shy.png"
+  },
+  {
+    "name": "码住",
+    "url": "/assets/stickers/deepseek/deepseek_23_coding.png"
+  },
+  {
+    "name": "赢麻了",
+    "url": "/assets/stickers/deepseek/deepseek_24_victory.png"
+  }
+];
+
+const PRESET_STICKERS = [
+  { name: "疯狂点赞", emoji: "👍" },
+  { name: "火速起飞", emoji: "🚀" },
+  { name: "狂欢胜利", emoji: "🎉" },
+  { name: "电脑学习", emoji: "💻" },
+  { name: "头脑风暴", emoji: "💡" },
+  { name: "冠军金杯", emoji: "🏆" },
+  { name: "能量满满", emoji: "🔥" },
+  { name: "闪耀之星", emoji: "🌟" },
+  { name: "小猫探头", emoji: "🐱" }
+];
+
+function initPopover() {
+  if (emojiView) {
+    emojiView.textContent = "";
+    EMOJI_PALETTE.forEach((emoji) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "popover-emoji-item";
+      btn.textContent = emoji;
+      btn.addEventListener("click", () => {
+        msgInput.value += emoji;
+        msgInput.focus();
+        sound.playPop();
+      });
+      emojiView.appendChild(btn);
+    });
+  }
+
+  if (stickerView) {
+    stickerView.textContent = "";
+
+    // 1. DeepSeek 鲸鱼娘专属表情专区
+    const dsHeader = document.createElement("div");
+    dsHeader.className = "popover-section-header";
+    dsHeader.style.gridColumn = "1 / -1";
+    dsHeader.textContent = "🐋 DeepSeek 鲸鱼娘";
+    stickerView.appendChild(dsHeader);
+
+    DEEPSEEK_STICKERS.forEach((stk) => {
+      const item = document.createElement("div");
+      item.className = "popover-sticker-item";
+
+      const img = document.createElement("img");
+      img.className = "popover-sticker-img";
+      img.src = stk.url;
+      img.alt = stk.name;
+
+      const nm = document.createElement("span");
+      nm.className = "popover-sticker-title";
+      nm.textContent = stk.name;
+
+      item.appendChild(img);
+      item.appendChild(nm);
+
+      item.addEventListener("click", () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "send_msg",
+            payload: {
+              chatType: activeSession.type,
+              targetId: activeSession.targetId,
+              contentType: "sticker",
+              content: stk.url,
+              sender: {
+                userId: myIdentity.userId,
+                username: myIdentity.username,
+                avatar: myIdentity.avatar
+              }
+            }
+          }));
+          popover.classList.remove("active");
+          sound.playPop();
+        }
+      });
+      stickerView.appendChild(item);
+    });
+
+    // 2. 常用表情贴纸专区
+    const stickerHeader = document.createElement("div");
+    stickerHeader.className = "popover-section-header";
+    stickerHeader.style.gridColumn = "1 / -1";
+    stickerHeader.textContent = "常用表情贴纸";
+    stickerView.appendChild(stickerHeader);
+
+    PRESET_STICKERS.forEach((stk) => {
+      const item = document.createElement("div");
+      item.className = "popover-sticker-item";
+      const em = document.createElement("span");
+      em.className = "popover-sticker-emoji";
+      em.textContent = stk.emoji;
+      const nm = document.createElement("span");
+      nm.className = "popover-sticker-title";
+      nm.textContent = stk.name;
+
+      item.appendChild(em);
+      item.appendChild(nm);
+
+      item.addEventListener("click", () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "send_msg",
+            payload: {
+              chatType: activeSession.type,
+              targetId: activeSession.targetId,
+              contentType: "sticker",
+              content: stk.emoji,
+              sender: {
+                userId: myIdentity.userId,
+                username: myIdentity.username,
+                avatar: myIdentity.avatar
+              }
+            }
+          }));
+          popover.classList.remove("active");
+          sound.playPop();
+        }
+      });
+      stickerView.appendChild(item);
+    });
+  }
+}
+
+if (btnToggleEmoji && popover) {
+  btnToggleEmoji.addEventListener("click", (e) => {
+    e.stopPropagation();
+    popover.classList.toggle("active");
+    sound.playPop();
+  });
+}
+
+if (tabBtnEmoji && tabBtnStickers) {
+  tabBtnEmoji.addEventListener("click", () => {
+    tabBtnEmoji.classList.add("active");
+    tabBtnStickers.classList.remove("active");
+    if (emojiView) emojiView.style.display = "grid";
+    if (stickerView) stickerView.style.display = "none";
+    sound.playPop();
+  });
+
+  tabBtnStickers.addEventListener("click", () => {
+    tabBtnStickers.classList.add("active");
+    tabBtnEmoji.classList.remove("active");
+    if (emojiView) emojiView.style.display = "none";
+    if (stickerView) stickerView.style.display = "grid";
+    sound.playPop();
+  });
+}
+
+document.addEventListener("click", (e) => {
+  if (popover && popover.classList.contains("active")) {
+    if (!popover.contains(e.target) && e.target !== btnToggleEmoji) {
+      popover.classList.remove("active");
+    }
+  }
+});
+
+// ======================================================================
+// 12. 🎨 你画我猜画板前端引擎 (Canvas Engine & Game Controls)
+// ======================================================================
+const gameStage = document.getElementById("draw-game-stage");
+const gameCanvas = document.getElementById("game-canvas");
+const gameCtx = gameCanvas ? gameCanvas.getContext("2d") : null;
+
+const gameRoundPill = document.getElementById("game-round-pill");
+const gameTimerPill = document.getElementById("game-timer-pill");
+const gameCategoryTag = document.getElementById("game-category-tag");
+const gamePromptRole = document.getElementById("game-prompt-role");
+const gamePromptText = document.getElementById("game-prompt-text");
+const gameMainActionBtn = document.getElementById("game-main-action-btn");
+const gameSkipBtn = document.getElementById("game-skip-btn");
+const gameCloseStageBtn = document.getElementById("game-close-stage-btn");
+const gameScoresList = document.getElementById("game-scores-list");
+const gameCanvasToolbar = document.getElementById("game-canvas-toolbar");
+const gameGuesserHintbar = document.getElementById("game-guesser-hintbar");
+const gameClearCanvasBtn = document.getElementById("game-clear-canvas-btn");
+
+const railToggleGameBtn = document.getElementById("rail-toggle-game-btn");
+const headerToggleGameBtn = document.getElementById("header-toggle-game-btn");
+const btnToggleGame = document.getElementById("btn-toggle-game");
+
+let isDrawing = false;
+let lastX = 0;
+let lastY = 0;
+let lastSentX = 0;
+let lastSentY = 0;
+let currentColor = "#000000";
+let currentSize = 3;
+let pendingDrawStroke = null;
+let drawSendTimer = null;
+let lastDrawSendAt = 0;
+const DRAW_STROKE_SEND_INTERVAL_MS = 50;
+
+if (gameCtx) {
+  gameCtx.lineCap = "round";
+  gameCtx.lineJoin = "round";
+}
+
+function openGameStage() {
+  if (!gameStage) return;
+  if (typeof closeSnakeStage === "function") closeSnakeStage();
+  if (typeof window.closeArenaStage === "function") window.closeArenaStage();
+  if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+  gameStage.style.display = "flex";
+  currentGameState.isStageOpen = true;
+  if (ws && ws.readyState === WebSocket.OPEN && activeSession.type === "group") {
+    ws.send(JSON.stringify({
+      type: "draw_game_sync",
+      payload: { roomId: activeSession.targetId }
+    }));
+  }
+}
+
+function closeGameStage() {
+  if (!gameStage) return;
+  if (typeof window.exitGameFullscreen === "function") {
+    window.exitGameFullscreen(gameStage);
+  }
+  gameStage.style.display = "none";
+  currentGameState.isStageOpen = false;
+}
+
+function toggleGameStage() {
+  if (gameStage && gameStage.style.display === "none") {
+    openGameStage();
+  } else {
+    closeGameStage();
+  }
+}
+
+if (railToggleGameBtn) railToggleGameBtn.addEventListener("click", toggleGameStage);
+if (headerToggleGameBtn) headerToggleGameBtn.addEventListener("click", toggleGameStage);
+if (btnToggleGame) btnToggleGame.addEventListener("click", toggleGameStage);
+if (gameCloseStageBtn) gameCloseStageBtn.addEventListener("click", closeGameStage);
+
+// 画布坐标转换函数 (归一化 0.0 ~ 1.0)
+function getCanvasPos(e) {
+  if (!gameCanvas) return { x: 0, y: 0 };
+  const rect = gameCanvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x01: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+    y01: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+  };
+}
+
+function drawStroke(stroke) {
+  if (!gameCtx || !gameCanvas) return;
+
+  if (stroke.type === "clear") {
+    gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+    return;
+  }
+
+  if (stroke.type === "draw") {
+    gameCtx.strokeStyle = stroke.color || "#000000";
+    gameCtx.lineWidth = stroke.size || 3;
+    gameCtx.beginPath();
+    gameCtx.moveTo(stroke.x0 * gameCanvas.width, stroke.y0 * gameCanvas.height);
+    gameCtx.lineTo(stroke.x1 * gameCanvas.width, stroke.y1 * gameCanvas.height);
+    gameCtx.stroke();
+  }
+}
+
+function sendDrawStrokeNow(stroke) {
+  if (!stroke || !ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({
+    type: "draw_game_stroke",
+    payload: {
+      roomId: activeSession.targetId,
+      stroke
+    }
+  }));
+  lastSentX = stroke.x1;
+  lastSentY = stroke.y1;
+  lastDrawSendAt = Date.now();
+}
+
+function cancelPendingDrawStroke() {
+  if (drawSendTimer !== null) {
+    clearTimeout(drawSendTimer);
+    drawSendTimer = null;
+  }
+  pendingDrawStroke = null;
+}
+
+function flushPendingDrawStroke() {
+  if (drawSendTimer !== null) {
+    clearTimeout(drawSendTimer);
+    drawSendTimer = null;
+  }
+  const stroke = pendingDrawStroke;
+  pendingDrawStroke = null;
+  if (stroke) sendDrawStrokeNow(stroke);
+}
+
+function queueDrawStroke(pos) {
+  pendingDrawStroke = {
+    type: "draw",
+    x0: lastSentX,
+    y0: lastSentY,
+    x1: pos.x01,
+    y1: pos.y01,
+    color: currentColor,
+    size: currentSize
+  };
+
+  const elapsed = Date.now() - lastDrawSendAt;
+  const wait = Math.max(0, DRAW_STROKE_SEND_INTERVAL_MS - elapsed);
+  if (wait === 0) {
+    flushPendingDrawStroke();
+  } else if (drawSendTimer === null) {
+    drawSendTimer = setTimeout(flushPendingDrawStroke, wait);
+  }
+}
+
+function handlePointerDown(e) {
+  if (!currentGameState.isDrawer || currentGameState.status !== "drawing") return;
+  if (e.touches && e.touches.length > 1) return;
+  flushPendingDrawStroke();
+  isDrawing = true;
+  const pos = getCanvasPos(e);
+  lastX = pos.x01;
+  lastY = pos.y01;
+  lastSentX = pos.x01;
+  lastSentY = pos.y01;
+}
+
+function handlePointerMove(e) {
+  if (!isDrawing || !currentGameState.isDrawer || currentGameState.status !== "drawing") return;
+  if (e.cancelable) e.preventDefault();
+
+  const pos = getCanvasPos(e);
+  const stroke = {
+    type: "draw",
+    x0: lastX,
+    y0: lastY,
+    x1: pos.x01,
+    y1: pos.y01,
+    color: currentColor,
+    size: currentSize
+  };
+
+  // 本地先行渲染
+  drawStroke(stroke);
+
+  // 远端按 20Hz 合并发送，避免高频指针事件耗尽课堂消息令牌。
+  queueDrawStroke(pos);
+
+  lastX = pos.x01;
+  lastY = pos.y01;
+}
+
+function handlePointerUp() {
+  if (isDrawing) flushPendingDrawStroke();
+  isDrawing = false;
+}
+
+if (gameCanvas) {
+  gameCanvas.addEventListener("mousedown", handlePointerDown);
+  window.addEventListener("mousemove", handlePointerMove);
+  window.addEventListener("mouseup", handlePointerUp);
+
+  gameCanvas.addEventListener("touchstart", handlePointerDown, { passive: false });
+  gameCanvas.addEventListener("touchmove", handlePointerMove, { passive: false });
+  window.addEventListener("touchend", handlePointerUp);
+}
+
+function clearLocalCanvas() {
+  if (!gameCtx || !gameCanvas) return;
+  cancelPendingDrawStroke();
+  gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+  lastSentX = lastX;
+  lastSentY = lastY;
+  lastDrawSendAt = 0;
+
+  if (currentGameState.isDrawer && ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({
+      type: "draw_game_stroke",
+      payload: {
+        roomId: activeSession.targetId,
+        stroke: { type: "clear" }
+      }
+    }));
+  }
+}
+
+if (gameClearCanvasBtn) {
+  gameClearCanvasBtn.addEventListener("click", clearLocalCanvas);
+}
+
+// 颜色选择器点击绑定
+document.querySelectorAll(".color-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".color-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentColor = btn.dataset.color || "#000000";
+    sound.playPop();
+  });
+});
+
+// 笔刷粗细点击绑定
+document.querySelectorAll(".size-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".size-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentSize = parseInt(btn.dataset.size, 10) || 3;
+    sound.playPop();
+  });
+});
+
+// 操作按钮点击
+if (gameMainActionBtn) {
+  gameMainActionBtn.addEventListener("click", () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (currentGameState.status === "idle" || currentGameState.status === "ended") {
+      if (!gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now()) {
+        showToast("你画我猜正在平稳封盘，请等待管理员重新开放。", "info", 3000);
+        return;
+      }
+      ws.send(JSON.stringify({
+        type: "draw_game_start",
+        payload: { roomId: activeSession.targetId }
+      }));
+    } else {
+      if (confirm("确定要提前结束本场你画我猜比赛吗？")) {
+        ws.send(JSON.stringify({
+          type: "draw_game_end",
+          payload: { roomId: activeSession.targetId }
+        }));
+      }
+    }
+    sound.playPop();
+  });
+}
+
+if (gameSkipBtn) {
+  gameSkipBtn.addEventListener("click", () => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: "draw_game_skip",
+        payload: { roomId: activeSession.targetId }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+function updateTimerBadge() {
+  if (!gameTimerPill) return;
+  gameTimerPill.textContent = `${currentGameState.timeLeft}s`;
+  if (currentGameState.timeLeft <= 10) {
+    gameTimerPill.classList.add("urgent");
+  } else {
+    gameTimerPill.classList.remove("urgent");
+  }
+}
+
+function updateGameScores(scores) {
+  if (!gameScoresList) return;
+  gameScoresList.textContent = "";
+
+  const list = Object.values(scores || {});
+  if (list.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "scores-empty";
+    empty.textContent = "猜中 +10 分，画师 +5 分";
+    gameScoresList.appendChild(empty);
+    return;
+  }
+
+  list.sort((a, b) => b.score - a.score);
+
+  list.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "score-item";
+
+    const userBox = document.createElement("div");
+    userBox.className = "score-item-user";
+
+    const rank = String(idx + 1).padStart(2, "0");
+    userBox.textContent = `${rank}  ${item.username || "同学"}`;
+
+    const pts = document.createElement("span");
+    pts.className = "score-item-pts";
+    pts.textContent = `${item.score}分`;
+
+    row.appendChild(userBox);
+    row.appendChild(pts);
+    gameScoresList.appendChild(row);
+  });
+}
+
+function handleDrawGameStateUpdate(payload) {
+  if (!payload) return;
+  if (payload.roomId !== activeSession.targetId) return;
+
+  const isNewRound = (payload.status === "drawing" && payload.round !== currentGameState.round);
+  const shouldOpen = isNewRound || (currentGameState.isStageOpen && payload.status !== "ended");
+
+  currentGameState = {
+    ...currentGameState,
+    ...payload,
+    isStageOpen: shouldOpen
+  };
+
+  if (shouldOpen) {
+    openGameStage();
+  }
+
+  if (gameRoundPill) {
+    gameRoundPill.textContent = `第 ${currentGameState.round}/${currentGameState.totalRounds} 轮`;
+  }
+  updateTimerBadge();
+
+  if (gameCategoryTag) {
+    gameCategoryTag.textContent = currentGameState.category || "你画我猜";
+  }
+
+  // 角色与词语展示
+  if (currentGameState.status === "drawing") {
+    if (currentGameState.isDrawer) {
+      if (gamePromptRole) gamePromptRole.textContent = "画师";
+      if (gamePromptText) { gamePromptText.textContent = currentGameState.secretWord || ""; gamePromptText.style.display = "inline"; }
+      if (gameCanvasToolbar) gameCanvasToolbar.style.display = "flex";
+      if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
+      if (gameSkipBtn) gameSkipBtn.style.display = "inline-block";
+      if (gameCanvas) gameCanvas.classList.remove("disabled");
+    } else {
+      if (gamePromptRole) gamePromptRole.textContent = currentGameState.drawerName || "";
+      if (gamePromptText) {
+        gamePromptText.textContent = `${currentGameState.wordLength}字 · ${currentGameState.hint || ""}`;
+        gamePromptText.style.display = "inline";
+      }
+      if (gameCanvasToolbar) gameCanvasToolbar.style.display = "none";
+      if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
+      if (gameSkipBtn) gameSkipBtn.style.display = "none";
+      if (gameCanvas) gameCanvas.classList.add("disabled");
+    }
+    if (gameMainActionBtn) gameMainActionBtn.textContent = "结束";
+  } else if (currentGameState.status === "revealed") {
+    if (gamePromptRole) gamePromptRole.textContent = "答案";
+    if (gamePromptText) { gamePromptText.textContent = currentGameState.secretWord || ""; gamePromptText.style.display = "inline"; }
+    if (gameCanvasToolbar) gameCanvasToolbar.style.display = "none";
+    if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
+    if (gameSkipBtn) gameSkipBtn.style.display = "none";
+  } else if (currentGameState.status === "ended") {
+    if (gamePromptRole) gamePromptRole.textContent = "结束";
+    if (gamePromptText) { gamePromptText.textContent = ""; gamePromptText.style.display = "none"; }
+    if (gameCanvasToolbar) gameCanvasToolbar.style.display = "none";
+    if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
+    if (gameSkipBtn) gameSkipBtn.style.display = "none";
+    if (gameMainActionBtn) gameMainActionBtn.textContent = "开始";
+  }
+
+  updateGameScores(currentGameState.scores);
+
+  // 若带画笔笔触，进行画板笔触重放
+  if (Array.isArray(payload.strokes)) {
+    if (gameCtx && gameCanvas) {
+      gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+      payload.strokes.forEach(s => drawStroke(s));
+    }
+  } else if (currentGameState.status === "drawing" && payload.strokes === undefined) {
+    // 新一轮清空画板
+    if (gameCtx && gameCanvas) {
+      gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+    }
+  }
+}
+
+// ======================================================================
+// 13. 特效动效处理 (Shake / Confetti / Rainbow)
+// ======================================================================
+let shakeTimer = null;
+let rainbowTimer = null;
+
+function triggerShake() {
+  document.body.classList.add("screen-shake");
+  if (shakeTimer) clearTimeout(shakeTimer);
+  shakeTimer = setTimeout(() => {
+    document.body.classList.remove("screen-shake");
+    shakeTimer = null;
+  }, 500);
+}
+
+function triggerConfetti() {
+  const canvas = document.createElement("canvas");
+  canvas.style.position = "fixed";
+  canvas.style.top = "0";
+  canvas.style.left = "0";
+  canvas.style.width = "100vw";
+  canvas.style.height = "100vh";
+  canvas.style.pointerEvents = "none";
+  canvas.style.zIndex = "99999";
+  document.body.appendChild(canvas);
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    canvas.remove();
+    return;
+  }
+
+  const width = (canvas.width = window.innerWidth);
+  const height = (canvas.height = window.innerHeight);
+
+  const colors = ["#f43f5e", "#ec4899", "#8b5cf6", "#3b82f6", "#10b981", "#f59e0b", "#06b6d4"];
+  const particles = [];
+  const count = 75;
+
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: width * 0.5 + (Math.random() - 0.5) * 160,
+      y: height * 0.4 + (Math.random() - 0.5) * 80,
+      vx: (Math.random() - 0.5) * 12,
+      vy: Math.random() * -10 - 4,
+      gravity: 0.28,
+      rotation: Math.random() * 360,
+      rotSpeed: (Math.random() - 0.5) * 12,
+      size: Math.random() * 7 + 6,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      alpha: 1.0
+    });
+  }
+
+  const startTime = performance.now();
+  let animId = null;
+
+  function updateFrame(now) {
+    const elapsed = now - startTime;
+    ctx.clearRect(0, 0, width, height);
+
+    let livingCount = 0;
+    for (const p of particles) {
+      p.x += p.vx;
+      p.vy += p.gravity;
+      p.y += p.vy;
+      p.rotation += p.rotSpeed;
+
+      if (elapsed > 1500) {
+        p.alpha -= 0.025;
+      }
+
+      if (p.alpha > 0 && p.y < height + 40) {
+        livingCount++;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.translate(p.x, p.y);
+        ctx.rotate((p.rotation * Math.PI) / 180);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.7);
+        ctx.restore();
+      }
+    }
+
+    if (livingCount > 0 && elapsed < 2600) {
+      animId = requestAnimationFrame(updateFrame);
+    } else {
+      cancelAnimationFrame(animId);
+      canvas.remove();
+    }
+  }
+
+  animId = requestAnimationFrame(updateFrame);
+}
+
+function triggerRainbow() {
+  const target = document.querySelector(".chat-app") || document.body;
+  target.classList.add("rainbow-glow");
+  if (rainbowTimer) clearTimeout(rainbowTimer);
+  rainbowTimer = setTimeout(() => {
+    target.classList.remove("rainbow-glow");
+    rainbowTimer = null;
+  }, 2500);
+}
+
+function handleReactionEffect(msg) {
+  if (msg.sender?.nickname !== myIdentity.username) {
+    sound.playPop();
+  }
+
+  if (msg.effect === "shake") {
+    triggerShake();
+  } else if (msg.effect === "confetti") {
+    triggerConfetti();
+  } else if (msg.effect === "rainbow") {
+    triggerRainbow();
+  }
+
+  const emptyState = document.getElementById("empty-state");
+  if (emptyState && emptyState.parentNode === chatBox) {
+    chatBox.removeChild(emptyState);
+  }
+
+  const tip = document.createElement("div");
+  tip.className = "sys-msg";
+  const senderName = msg.sender?.nickname || "同学";
+  tip.textContent = `${senderName} 发送了互动表情 ${msg.emoji || "🎉"}`;
+  chatBox.appendChild(tip);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+// ======================================================================
+// 14. 自动探测服务端访问地址与辅助功能
+// ======================================================================
+function copyTextToClipboard(text, onSuccess) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(onSuccess).catch(() => {
+      fallbackExecCopy(text, onSuccess);
+    });
+  } else {
+    fallbackExecCopy(text, onSuccess);
+  }
+}
+
+function fallbackExecCopy(text, onSuccess) {
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.left = "-9999px";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const successful = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    if (successful && onSuccess) onSuccess();
+  } catch (_) {}
+}
+
+async function fetchServerInfo() {
+  try {
+    const res = await fetch("/api/info");
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.status === "ok" && data.serverIp && data.port) {
+      renderServerRoomBadge(data.serverIp, data.port);
+      if (data.isHost && data.adminSecret) {
+        cachedAdminSecret = data.adminSecret;
+        sessionStorage.setItem("chat_admin_secret", cachedAdminSecret);
+        myIdentity.isAdmin = true;
+        updateProfileUI();
+      } else {
+        cachedAdminSecret = "";
+        sessionStorage.removeItem("chat_admin_secret");
+        myIdentity.isAdmin = false;
+      }
+      if (data.gameConfig) gameConfig = { ...gameConfig, ...data.gameConfig };
+      if (typeof data.isGlobalMuted === "boolean") isGlobalMuted = data.isGlobalMuted;
+      if (data.gameShutdowns) {
+        pendingGameShutdowns.snake = data.gameShutdowns.snake?.active ? data.gameShutdowns.snake.endsAt : 0;
+        pendingGameShutdowns.draw = data.gameShutdowns.draw?.active ? data.gameShutdowns.draw.endsAt : 0;
+        pendingGameShutdowns.arena = data.gameShutdowns.arena?.active ? data.gameShutdowns.arena.endsAt : 0;
+        pendingGameShutdowns.fps3d = data.gameShutdowns.fps3d?.active ? data.gameShutdowns.fps3d.endsAt : 0;
+      }
+      if (typeof data.globalMuteUndoUntil === "number") {
+        globalMuteUndoUntil = data.globalMuteUndoUntil;
+      }
+      updateAdminUI();
+      updateGlobalMuteUI();
+      updateGameControlsUI();
+      syncGlobalMuteUndoUI();
+      return data;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function renderServerRoomBadge(ip, port) {
+  const header = document.querySelector(".chat-header");
+  const indicators = document.querySelector(".network-indicators");
+  if (!header) return;
+
+  let badge = document.getElementById("server-room-badge");
+  if (!badge) {
+    badge = document.createElement("div");
+    badge.id = "server-room-badge";
+    badge.className = "server-room-badge";
+    if (indicators) {
+      header.insertBefore(badge, indicators);
+    } else {
+      header.appendChild(badge);
+    }
+  }
+
+  const fullUrl = `http://${ip}:${port}`;
+  badge.textContent = "";
+
+  const titleSpan = document.createElement("span");
+  titleSpan.textContent = `访问地址 ${ip}:${port}`;
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "server-room-copy-btn";
+  copyBtn.textContent = "复制";
+
+  copyBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    copyTextToClipboard(fullUrl, () => {
+      sound.playPop();
+      copyBtn.textContent = "已复制";
+      setTimeout(() => {
+        copyBtn.textContent = "复制";
+      }, 1500);
+    });
+  });
+
+  badge.appendChild(titleSpan);
+  badge.appendChild(copyBtn);
+
+  const sidebarIpEl = document.getElementById("sidebar-server-ip");
+  if (sidebarIpEl) sidebarIpEl.textContent = `${ip}:${port}`;
+
+  const sidebarCopyBtn = document.getElementById("sidebar-copy-btn");
+  if (sidebarCopyBtn && !sidebarCopyBtn.dataset.bound) {
+    sidebarCopyBtn.dataset.bound = "true";
+    sidebarCopyBtn.addEventListener("click", () => {
+      copyTextToClipboard(fullUrl, () => {
+        sound.playPop();
+        sidebarCopyBtn.textContent = "已复制访问链接";
+        setTimeout(() => {
+          sidebarCopyBtn.textContent = "复制访问链接";
+        }, 1500);
+      });
+    });
+  }
+}
+
+const sidebarEl = document.getElementById("feishu-sidebar");
+const mobileToggleBtn = document.getElementById("mobile-toggle-btn");
+const sidebarCloseBtn = document.getElementById("sidebar-close-btn");
+const sidebarOverlay = document.getElementById("sidebar-overlay");
+
+function openSidebar() {
+  if (sidebarEl) sidebarEl.classList.add("open");
+  if (sidebarOverlay) sidebarOverlay.classList.add("active");
+}
+
+function closeSidebar() {
+  if (sidebarEl) sidebarEl.classList.remove("open");
+  if (sidebarOverlay) sidebarOverlay.classList.remove("active");
+}
+
+function toggleSidebar() {
+  if (sidebarEl && sidebarEl.classList.contains("open")) {
+    closeSidebar();
+  } else {
+    openSidebar();
+  }
+}
+
+if (mobileToggleBtn) mobileToggleBtn.addEventListener("click", toggleSidebar);
+if (sidebarCloseBtn) sidebarCloseBtn.addEventListener("click", closeSidebar);
+if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
+
+const audioToggleBtn = document.getElementById("audio-toggle-btn");
+const audioIcon = document.getElementById("audio-icon");
+function syncAudioIcon(isMuted) {
+  if (!audioIcon) return;
+  const use = audioIcon.querySelector("use");
+  if (use) {
+    use.setAttribute("href", `assets/icons.svg#${isMuted ? "icon-volume-x" : "icon-volume-2"}`);
+  }
+  audioIcon.classList.toggle("is-muted", isMuted);
+}
+if (audioToggleBtn) {
+  if (sound.isMuted) {
+    audioToggleBtn.classList.add("muted");
+  }
+  syncAudioIcon(sound.isMuted);
+  audioToggleBtn.addEventListener("click", () => {
+    const isMuted = sound.toggleMute();
+    audioToggleBtn.classList.toggle("muted", isMuted);
+    syncAudioIcon(isMuted);
+    if (!isMuted) sound.playPop();
+  });
+}
+
+const charCounter = document.getElementById("char-counter");
+if (charCounter && msgInput) {
+  msgInput.addEventListener("input", () => {
+    charCounter.textContent = `${msgInput.value.length}/500`;
+  });
+}
+
+if (sendBtn) sendBtn.addEventListener("click", sendMessage);
+if (msgInput) {
+  msgInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      if (e.isComposing) return;
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+}
+
+async function initClientApp() {
+  ensureIdentity();
+  initPopover();
+  await fetchServerInfo();
+  connect();
+}
+
+initClientApp().catch(() => connect());
+
+
+// ======================================================================
+// 15. 🐍 多人贪吃蛇大作战前端引擎 (Snake Battle Client Engine)
+// ======================================================================
+const snakeStage = document.getElementById("snake-game-stage");
+const snakeCanvas = document.getElementById("snake-canvas");
+const snakeCtx = snakeCanvas ? snakeCanvas.getContext("2d") : null;
+
+const snakeAlivePill = document.getElementById("snake-alive-pill");
+const snakeMyScoreTag = document.getElementById("snake-my-score-tag");
+const snakePromptTip = document.getElementById("snake-prompt-tip");
+const snakeJoinBtn = document.getElementById("snake-join-btn");
+const snakeCloseStageBtn = document.getElementById("snake-close-stage-btn");
+const snakeLeaderboardList = document.getElementById("snake-leaderboard-list");
+const snakeDeathOverlay = document.getElementById("snake-death-overlay");
+const snakeDeathStats = document.getElementById("snake-death-stats");
+const snakeRespawnBtn = document.getElementById("snake-respawn-btn");
+
+const railSnakeBtn = document.getElementById("rail-snake-btn");
+const headerToggleSnakeBtn = document.getElementById("header-toggle-snake-btn");
+const btnToggleSnake = document.getElementById("btn-toggle-snake");
+const channelCardSnake = document.getElementById("channel-card-snake");
+const channelCardDraw = document.getElementById("channel-card-draw");
+
+const dpadUp = document.getElementById("dpad-up");
+const dpadDown = document.getElementById("dpad-down");
+const dpadLeft = document.getElementById("dpad-left");
+const dpadRight = document.getElementById("dpad-right");
+
+let isSnakeStageOpen = false;
+let isMySnakeAlive = false;
+let lastKnownSnakeScore = 0;
+let lastKnownSnakeLength = 4;
+let latestSnakeTickData = null;
+let snakePreviousFrame = null;
+let snakeCurrentFrame = null;
+let snakePreviousFrameById = new Map();
+let snakeCurrentFrameById = new Map();
+let snakeFrameStartedAt = 0;
+let snakeLastTickReceivedAt = 0;
+let snakeInterpolationMs = 50;
+let snakeRenderFrameId = null;
+let snakeFrameDirty = true;
+let snakeMyHeadCache = null;
+let lastSnakeAliveCount = -1;
+let lastSnakeBadgeCount = -1;
+let lastSnakeSidebarStatus = "";
+let lastSnakeScoreLabel = "";
+let snakeLeaderboardSignature = "";
+const SNAKE_ROOM_ID = "snake_lobby";
+
+function startSnakeRenderLoop() {
+  if (snakeRenderFrameId !== null) return;
+  snakeRenderFrameId = requestAnimationFrame(renderSnakeFrame);
+}
+
+function stopSnakeRenderLoop() {
+  if (snakeRenderFrameId === null) return;
+  cancelAnimationFrame(snakeRenderFrameId);
+  snakeRenderFrameId = null;
+}
+
+function openSnakeStage() {
+  if (!snakeStage) return;
+  snakeStage.style.display = "flex";
+  isSnakeStageOpen = true;
+  snakeFrameDirty = true;
+  startSnakeRenderLoop();
+
+  if (typeof closeGameStage === "function") closeGameStage();
+  if (typeof window.closeArenaStage === "function") window.closeArenaStage();
+  if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+
+  if (channelCardSnake) channelCardSnake.classList.add("active");
+  if (channelCardDraw) channelCardDraw.classList.remove("active");
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({
+      type: "snake_sync",
+      payload: { roomId: SNAKE_ROOM_ID }
+    }));
+  }
+}
+
+function closeSnakeStage() {
+  if (!snakeStage) return;
+  if (typeof window.exitGameFullscreen === "function") {
+    window.exitGameFullscreen(snakeStage);
+  }
+  snakeStage.style.display = "none";
+  isSnakeStageOpen = false;
+  stopSnakeRenderLoop();
+  if (channelCardSnake) channelCardSnake.classList.remove("active");
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({
+      type: "snake_unwatch",
+      payload: { roomId: SNAKE_ROOM_ID }
+    }));
+  }
+}
+
+function toggleSnakeStage() {
+  if (snakeStage && snakeStage.style.display === "none") {
+    openSnakeStage();
+  } else {
+    closeSnakeStage();
+  }
+}
+
+if (railSnakeBtn) railSnakeBtn.addEventListener("click", toggleSnakeStage);
+if (headerToggleSnakeBtn) headerToggleSnakeBtn.addEventListener("click", toggleSnakeStage);
+if (btnToggleSnake) btnToggleSnake.addEventListener("click", toggleSnakeStage);
+if (snakeCloseStageBtn) snakeCloseStageBtn.addEventListener("click", closeSnakeStage);
+
+if (channelCardSnake) {
+  channelCardSnake.addEventListener("click", () => {
+    closeGameStage();
+    switchSession("group", "snake_lobby", "多人贪吃蛇大作战", "蛇", "实时局域网对战 · 冲刺吃光点 · 争夺最高分");
+    openSnakeStage();
+    sound.playPop();
+    closeSidebar();
+  });
+}
+
+if (channelCardDraw) {
+  channelCardDraw.addEventListener("click", () => {
+    closeSnakeStage();
+    switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
+    openGameStage();
+    channelCardDraw.classList.add("active");
+    sound.playPop();
+    closeSidebar();
+  });
+}
+
+function joinSnakeGame() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    alert("聊天室正在连接中，请稍候...");
+    return;
+  }
+  if (!gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now()) {
+    showToast("贪吃蛇正在封盘冲刺，暂时不能加入新挑战。", "info", 3000);
+    return;
+  }
+  ws.send(JSON.stringify({
+    type: "snake_join",
+    payload: { roomId: SNAKE_ROOM_ID }
+  }));
+  sound.playPop();
+}
+
+function respawnSnakeGame() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({
+    type: "snake_respawn",
+    payload: { roomId: SNAKE_ROOM_ID }
+  }));
+  if (snakeDeathOverlay) snakeDeathOverlay.style.display = "none";
+  sound.playPop();
+}
+
+if (snakeJoinBtn) snakeJoinBtn.addEventListener("click", joinSnakeGame);
+if (snakeRespawnBtn) snakeRespawnBtn.addEventListener("click", respawnSnakeGame);
+
+let myLastSnakeAngle = 0;
+let isSnakeBoosting = false;
+let pendingSnakeAngle = null;
+let snakeAngleSendTimer = null;
+let lastSnakeAngleSentAt = 0;
+const SNAKE_ANGLE_SEND_INTERVAL_MS = 50;
+
+function sendSnakeAngleNow(angle) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (Math.abs(angle - myLastSnakeAngle) < 0.04) return;
+  myLastSnakeAngle = angle;
+  lastSnakeAngleSentAt = Date.now();
+  ws.send(JSON.stringify({
+    type: "snake_input",
+    payload: {
+      roomId: SNAKE_ROOM_ID,
+      angle: Number(angle.toFixed(3))
+    }
+  }));
+}
+
+function flushPendingSnakeAngle() {
+  if (snakeAngleSendTimer !== null) {
+    clearTimeout(snakeAngleSendTimer);
+    snakeAngleSendTimer = null;
+  }
+  const angle = pendingSnakeAngle;
+  pendingSnakeAngle = null;
+  if (angle !== null) sendSnakeAngleNow(angle);
+}
+
+function sendSnakeAngle(angle) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const latestAngle = pendingSnakeAngle === null ? myLastSnakeAngle : pendingSnakeAngle;
+  if (Math.abs(angle - latestAngle) < 0.04) return;
+
+  pendingSnakeAngle = angle;
+  const elapsed = Date.now() - lastSnakeAngleSentAt;
+  const wait = Math.max(0, SNAKE_ANGLE_SEND_INTERVAL_MS - elapsed);
+  if (wait === 0) {
+    flushPendingSnakeAngle();
+  } else if (snakeAngleSendTimer === null) {
+    snakeAngleSendTimer = setTimeout(flushPendingSnakeAngle, wait);
+  }
+}
+
+function sendSnakeBoost(isBoosting) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (isSnakeBoosting === isBoosting) return;
+  isSnakeBoosting = isBoosting;
+  ws.send(JSON.stringify({
+    type: "snake_input",
+    payload: {
+      roomId: SNAKE_ROOM_ID,
+      isBoosting
+    }
+  }));
+}
+
+function sendSnakeDirection(dir) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({
+    type: "snake_input",
+    payload: {
+      roomId: SNAKE_ROOM_ID,
+      dir
+    }
+  }));
+}
+
+if (snakeCanvas) {
+  // 🖱️ 鼠标全向游动引导
+  snakeCanvas.addEventListener("mousemove", (e) => {
+    if (!isSnakeStageOpen || !isMySnakeAlive) return;
+    const rect = snakeCanvas.getBoundingClientRect();
+    const mouseX = (e.clientX - rect.left) / rect.width * 1200;
+    const mouseY = (e.clientY - rect.top) / rect.height * 800;
+
+    if (snakeMyHeadCache) {
+      const angle = Math.atan2(mouseY - snakeMyHeadCache.y, mouseX - snakeMyHeadCache.x);
+      sendSnakeAngle(angle);
+    }
+  });
+
+  // 🖱️ 鼠标左键长按冲刺加速
+  snakeCanvas.addEventListener("mousedown", (e) => {
+    if (e.button === 0) sendSnakeBoost(true);
+  });
+  window.addEventListener("mouseup", () => {
+    sendSnakeBoost(false);
+  });
+
+  // 📱 触屏滑动全向游动 (手机/平板移动端兼容)
+  snakeCanvas.addEventListener("touchmove", (e) => {
+    if (!isSnakeStageOpen || !isMySnakeAlive || !e.touches[0]) return;
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = snakeCanvas.getBoundingClientRect();
+    const touchX = (touch.clientX - rect.left) / rect.width * 1200;
+    const touchY = (touch.clientY - rect.top) / rect.height * 800;
+
+    if (snakeMyHeadCache) {
+      const angle = Math.atan2(touchY - snakeMyHeadCache.y, touchX - snakeMyHeadCache.x);
+      sendSnakeAngle(angle);
+    }
+  }, { passive: false });
+}
+
+// ⚡ 冲刺按钮绑定 (手机端与桌面兼具)
+const snakeBoostBtn = document.getElementById("snake-boost-btn");
+if (snakeBoostBtn) {
+  snakeBoostBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    sendSnakeBoost(true);
+  });
+  snakeBoostBtn.addEventListener("pointerup", () => sendSnakeBoost(false));
+  snakeBoostBtn.addEventListener("pointerleave", () => sendSnakeBoost(false));
+  snakeBoostBtn.addEventListener("pointercancel", () => sendSnakeBoost(false));
+}
+
+// ⌨️ 键盘控制 (WASD / 方向键 / 空格冲刺)
+window.addEventListener("keydown", (e) => {
+  if (!isSnakeStageOpen) return;
+  if (document.activeElement === msgInput || document.activeElement?.tagName === "INPUT") return;
+
+  if (e.code === "Space") {
+    e.preventDefault();
+    sendSnakeBoost(true);
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if (k === "arrowup" || k === "w") {
+    e.preventDefault();
+    sendSnakeDirection("up");
+  } else if (k === "arrowdown" || k === "s") {
+    e.preventDefault();
+    sendSnakeDirection("down");
+  } else if (k === "arrowleft" || k === "a") {
+    e.preventDefault();
+    sendSnakeDirection("left");
+  } else if (k === "arrowright" || k === "d") {
+    e.preventDefault();
+    sendSnakeDirection("right");
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.code === "Space") {
+    sendSnakeBoost(false);
+  }
+});
+
+if (dpadUp) dpadUp.addEventListener("click", () => sendSnakeDirection("up"));
+if (dpadDown) dpadDown.addEventListener("click", () => sendSnakeDirection("down"));
+if (dpadLeft) dpadLeft.addEventListener("click", () => sendSnakeDirection("left"));
+if (dpadRight) dpadRight.addEventListener("click", () => sendSnakeDirection("right"));
+
+function handleSnakeJoined(payload) {
+  isMySnakeAlive = true;
+  if (snakeDeathOverlay) snakeDeathOverlay.style.display = "none";
+  if (snakeJoinBtn) {
+    snakeJoinBtn.textContent = "战斗中";
+    snakeJoinBtn.style.opacity = "0.7";
+  }
+  if (snakePromptTip) {
+    snakePromptTip.textContent = "已进入游戏：吞食光点变长，注意不要撞到其他同学。";
+  }
+}
+
+function handleSnakeDied(payload) {
+  isMySnakeAlive = false;
+  sound.playDeath();
+  if (snakeDeathOverlay) {
+    snakeDeathOverlay.style.display = "flex";
+  }
+  if (snakeDeathStats) {
+    snakeDeathStats.textContent = `最终得分: ${payload.score || 0} · 终局长度: ${payload.length || 4} 节`;
+  }
+  if (snakeJoinBtn) {
+    snakeJoinBtn.textContent = "重新加入";
+    snakeJoinBtn.style.opacity = "1";
+  }
+}
+
+function handleSnakeTick(payload) {
+  latestSnakeTickData = payload;
+  const receivedAt = performance.now();
+  if (snakeLastTickReceivedAt > 0) {
+    const observedInterval = receivedAt - snakeLastTickReceivedAt;
+    if (observedInterval >= 20 && observedInterval <= 150) {
+      snakeInterpolationMs = snakeInterpolationMs * 0.65 + observedInterval * 0.35;
+    }
+  }
+  snakeLastTickReceivedAt = receivedAt;
+
+  const frameById = new Map();
+  for (const snake of payload.snakes || []) {
+    frameById.set(snake.userId, snake);
+  }
+  snakePreviousFrame = snakeCurrentFrame;
+  snakePreviousFrameById = snakeCurrentFrameById;
+  snakeCurrentFrame = payload;
+  snakeCurrentFrameById = frameById;
+  snakeFrameStartedAt = receivedAt;
+  snakeFrameDirty = true;
+
+  const mySnake = frameById.get(myIdentity.userId);
+  if (mySnake) {
+    if (mySnake.length > lastKnownSnakeLength) {
+      sound.playEat();
+    }
+    lastKnownSnakeLength = mySnake.length;
+    lastKnownSnakeScore = mySnake.score;
+    snakeMyHeadCache = mySnake.body && mySnake.body[0]
+      ? { x: mySnake.body[0].x, y: mySnake.body[0].y }
+      : null;
+
+    const scoreLabel = `${mySnake.length} · ${mySnake.score}分`;
+    if (snakeMyScoreTag && scoreLabel !== lastSnakeScoreLabel) {
+      snakeMyScoreTag.textContent = scoreLabel;
+      lastSnakeScoreLabel = scoreLabel;
+    }
+  } else {
+    snakeMyHeadCache = null;
+  }
+
+  const aliveCount = payload.aliveCount || 0;
+  if (snakeAlivePill && aliveCount !== lastSnakeAliveCount) {
+    snakeAlivePill.textContent = `${aliveCount} 人`;
+    lastSnakeAliveCount = aliveCount;
+  }
+
+  const badgeSnake = document.getElementById("badge-snake-count");
+  if (badgeSnake && aliveCount !== lastSnakeBadgeCount) {
+    badgeSnake.textContent = `${aliveCount}条`;
+    badgeSnake.style.display = aliveCount > 0 ? "inline-flex" : "none";
+    lastSnakeBadgeCount = aliveCount;
+  }
+
+  const sidebarSnakeStatus = document.getElementById("sidebar-snake-status");
+  if (sidebarSnakeStatus) {
+    const sidebarStatus = aliveCount > 0 ? `${aliveCount} 人` : "";
+    if (sidebarStatus !== lastSnakeSidebarStatus) {
+      sidebarSnakeStatus.textContent = sidebarStatus;
+      sidebarSnakeStatus.style.display = sidebarStatus ? "block" : "none";
+      lastSnakeSidebarStatus = sidebarStatus;
+    }
+  }
+
+  updateSnakeLeaderboard(payload.leaderboard);
+
+  if (isSnakeStageOpen && snakeCtx && snakeCanvas) {
+    startSnakeRenderLoop();
+  }
+}
+
+function updateSnakeLeaderboard(leaderboard) {
+  if (!snakeLeaderboardList) return;
+  const nextSignature = (leaderboard || [])
+    .map((item) => `${item.userId}:${item.score}:${item.length}:${item.isAlive ? 1 : 0}`)
+    .join("|");
+  if (nextSignature === snakeLeaderboardSignature) return;
+  snakeLeaderboardSignature = nextSignature;
+  snakeLeaderboardList.textContent = "";
+
+  if (!leaderboard || leaderboard.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "scores-empty";
+    empty.textContent = "还没有同学加入";
+    snakeLeaderboardList.appendChild(empty);
+    return;
+  }
+
+  leaderboard.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "score-item";
+
+    const userBox = document.createElement("div");
+    userBox.className = "score-item-user";
+
+    const rank = String(idx + 1).padStart(2, "0");
+    const isMe = item.userId === myIdentity.userId;
+    userBox.textContent = `${rank}  ${item.username || "同学"}${isMe ? "（我）" : ""}`;
+    if (isMe) userBox.style.color = "#2f6b5b";
+
+    const pts = document.createElement("span");
+    pts.className = "score-item-pts";
+    pts.textContent = `${item.score}分`;
+
+    row.appendChild(userBox);
+    row.appendChild(pts);
+    snakeLeaderboardList.appendChild(row);
+  });
+}
+
+let snakeBackgroundCache = null;
+const snakeLabelMetrics = new Map();
+
+function getSnakeBackground(w, h) {
+  if (snakeBackgroundCache && snakeBackgroundCache.width === w && snakeBackgroundCache.height === h) {
+    return snakeBackgroundCache.canvas;
+  }
+
+  const background = document.createElement("canvas");
+  background.width = w;
+  background.height = h;
+  const bgCtx = background.getContext("2d");
+
+  bgCtx.fillStyle = "#090d16";
+  bgCtx.fillRect(0, 0, w, h);
+  bgCtx.strokeStyle = "rgba(16, 185, 129, 0.08)";
+  bgCtx.lineWidth = 1;
+  const gridStep = Math.max(24, w / 20);
+  bgCtx.beginPath();
+  for (let x = 0; x <= w; x += gridStep) {
+    bgCtx.moveTo(x, 0);
+    bgCtx.lineTo(x, h);
+  }
+  for (let y = 0; y <= h; y += gridStep) {
+    bgCtx.moveTo(0, y);
+    bgCtx.lineTo(w, y);
+  }
+  bgCtx.stroke();
+  bgCtx.strokeStyle = "rgba(16, 185, 129, 0.4)";
+  bgCtx.lineWidth = 2;
+  bgCtx.strokeRect(1, 1, w - 2, h - 2);
+
+  snakeBackgroundCache = { width: w, height: h, canvas: background };
+  return background;
+}
+
+function interpolateSnakeAngle(previousAngle, currentAngle, alpha) {
+  let diff = (currentAngle || 0) - (previousAngle || 0);
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return (previousAngle || 0) + diff * alpha;
+}
+
+function renderSnakeFrame(now) {
+  snakeRenderFrameId = null;
+  if (!isSnakeStageOpen || !snakeCtx || !snakeCanvas || !snakeCurrentFrame) return;
+
+  const tickMs = Math.max(33, Math.min(120, snakeInterpolationMs || Number(snakeCurrentFrame.tickMs) || 50));
+  const alpha = snakePreviousFrame
+    ? Math.max(0, Math.min(1, (now - snakeFrameStartedAt) / tickMs))
+    : 1;
+  const hasInvincibleSnake = (snakeCurrentFrame.snakes || []).some((snake) => snake.isInvincible);
+  if (snakeFrameDirty || alpha < 1 || hasInvincibleSnake) {
+    renderSnakeCanvas(snakeCurrentFrame, snakePreviousFrame, alpha);
+    snakeFrameDirty = false;
+  }
+  if (alpha < 1 || hasInvincibleSnake) {
+    snakeRenderFrameId = requestAnimationFrame(renderSnakeFrame);
+  }
+}
+
+function renderSnakeCanvas(data, previousData, alpha) {
+  if (!snakeCtx || !snakeCanvas) return;
+  const w = snakeCanvas.width;
+  const h = snakeCanvas.height;
+  const arenaW = data.arenaWidth || 1200;
+  const arenaH = data.arenaHeight || 800;
+  const scaleX = w / arenaW;
+  const scaleY = h / arenaH;
+  const previousById = previousData ? snakePreviousFrameById : null;
+
+  snakeCtx.globalAlpha = 1;
+  snakeCtx.drawImage(getSnakeBackground(w, h), 0, 0);
+
+  const foodsByColor = new Map();
+  const specialFoods = [];
+  for (const food of data.foods || []) {
+    const color = food.color || "#f59e0b";
+    let group = foodsByColor.get(color);
+    if (!group) {
+      group = [];
+      foodsByColor.set(color, group);
+    }
+    group.push(food);
+    if (food.value > 1) specialFoods.push(food);
+  }
+
+  for (const [color, foods] of foodsByColor) {
+    snakeCtx.fillStyle = color;
+    snakeCtx.beginPath();
+    for (const food of foods) {
+      const fx = food.x * scaleX;
+      const fy = food.y * scaleY;
+      const rad = Math.max(2.2, (food.rad || 3.5) * scaleX * 1.65);
+      snakeCtx.moveTo(fx + rad, fy);
+      snakeCtx.arc(fx, fy, rad, 0, Math.PI * 2);
+    }
+    snakeCtx.fill();
+  }
+
+  if (specialFoods.length > 0) {
+    snakeCtx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+    snakeCtx.lineWidth = 1;
+    snakeCtx.beginPath();
+    for (const food of specialFoods) {
+      const fx = food.x * scaleX;
+      const fy = food.y * scaleY;
+      const rad = Math.max(3.4, (food.rad || 5.5) * scaleX * 1.9);
+      snakeCtx.moveTo(fx + rad, fy);
+      snakeCtx.arc(fx, fy, rad, 0, Math.PI * 2);
+    }
+    snakeCtx.stroke();
+  }
+
+  const bodyWidth = Math.max(5.5, 17 * scaleX);
+  const headR = Math.max(4.5, 11 * scaleX);
+  const blinkBlue = Math.floor(Date.now() / 150) % 2 === 0;
+  snakeCtx.lineCap = "round";
+  snakeCtx.lineJoin = "round";
+
+  for (const snake of data.snakes || []) {
+    if (!snake.body || snake.body.length === 0) continue;
+    const isMe = snake.userId === myIdentity.userId;
+    const baseColor = snake.color || "#10b981";
+    const bodyColor = snake.isInvincible && blinkBlue ? "#60a5fa" : baseColor;
+    const previousSnake = previousById ? previousById.get(snake.userId) : null;
+    const previousBody = previousSnake?.body;
+    const currentBody = snake.body;
+    const currentHead = currentBody[0];
+    const previousHead = previousBody?.[0] || currentHead;
+    const hx = (previousHead.x + (currentHead.x - previousHead.x) * alpha) * scaleX;
+    const hy = (previousHead.y + (currentHead.y - previousHead.y) * alpha) * scaleY;
+
+    snakeCtx.beginPath();
+    snakeCtx.moveTo(hx, hy);
+    for (let i = 1; i < currentBody.length; i++) {
+      const current = currentBody[i];
+      const previous = previousBody?.[Math.min(i, previousBody.length - 1)] || current;
+      const sx = (previous.x + (current.x - previous.x) * alpha) * scaleX;
+      const sy = (previous.y + (current.y - previous.y) * alpha) * scaleY;
+      snakeCtx.lineTo(sx, sy);
+    }
+    snakeCtx.strokeStyle = "rgba(2, 6, 23, 0.62)";
+    snakeCtx.lineWidth = bodyWidth + 2.5;
+    snakeCtx.stroke();
+    snakeCtx.strokeStyle = bodyColor;
+    snakeCtx.lineWidth = bodyWidth;
+    snakeCtx.stroke();
+
+    if (isMe) {
+      snakeCtx.strokeStyle = "rgba(52, 211, 153, 0.72)";
+      snakeCtx.lineWidth = 2;
+      snakeCtx.beginPath();
+      snakeCtx.arc(hx, hy, headR + 3.5, 0, Math.PI * 2);
+      snakeCtx.stroke();
+    }
+
+    snakeCtx.fillStyle = snake.isInvincible ? "#93c5fd" : baseColor;
+    snakeCtx.beginPath();
+    snakeCtx.arc(hx, hy, headR, 0, Math.PI * 2);
+    snakeCtx.fill();
+    if (snake.isInvincible) {
+      snakeCtx.strokeStyle = "rgba(255, 255, 255, 0.88)";
+      snakeCtx.lineWidth = 1.5;
+      snakeCtx.stroke();
+    }
+
+    const angle = interpolateSnakeAngle(previousSnake?.angle, snake.angle, alpha);
+    const eyeDist = headR * 0.55;
+    const ex1 = hx + Math.cos(angle + 0.6) * eyeDist;
+    const ey1 = hy + Math.sin(angle + 0.6) * eyeDist;
+    const ex2 = hx + Math.cos(angle - 0.6) * eyeDist;
+    const ey2 = hy + Math.sin(angle - 0.6) * eyeDist;
+
+    snakeCtx.fillStyle = "#ffffff";
+    snakeCtx.beginPath();
+    snakeCtx.arc(ex1, ey1, headR * 0.32, 0, Math.PI * 2);
+    snakeCtx.moveTo(ex2 + headR * 0.32, ey2);
+    snakeCtx.arc(ex2, ey2, headR * 0.32, 0, Math.PI * 2);
+    snakeCtx.fill();
+
+    const pupilDist = headR * 0.12;
+    const pupilR = headR * 0.18;
+    const px1 = ex1 + Math.cos(angle) * pupilDist;
+    const py1 = ey1 + Math.sin(angle) * pupilDist;
+    const px2 = ex2 + Math.cos(angle) * pupilDist;
+    const py2 = ey2 + Math.sin(angle) * pupilDist;
+    snakeCtx.fillStyle = "#020617";
+    snakeCtx.beginPath();
+    snakeCtx.arc(px1, py1, pupilR, 0, Math.PI * 2);
+    snakeCtx.moveTo(px2 + pupilR, py2);
+    snakeCtx.arc(px2, py2, pupilR, 0, Math.PI * 2);
+    snakeCtx.fill();
+
+    const label = `${snake.username || "神秘同学"} (${snake.score || 0})`;
+    let labelWidth = snakeLabelMetrics.get(label);
+    if (labelWidth === undefined) {
+      snakeCtx.font = "bold 11px sans-serif";
+      labelWidth = snakeCtx.measureText(label).width;
+      if (snakeLabelMetrics.size > 240) snakeLabelMetrics.clear();
+      snakeLabelMetrics.set(label, labelWidth);
+    }
+    const tagY = hy - headR - 6;
+    snakeCtx.font = "bold 11px sans-serif";
+    snakeCtx.textAlign = "center";
+    snakeCtx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    snakeCtx.fillRect(hx - labelWidth / 2 - 4, tagY - 11, labelWidth + 8, 14);
+    snakeCtx.fillStyle = isMe ? "#6ee7b7" : "#f8fafc";
+    snakeCtx.fillText(label, hx, tagY);
+  }
+}
+
+
+// ======================================================================
+// 👑 管理员控制台与管控前端逻辑 (Admin Management Engine)
+// ======================================================================
+function showToast(message, variant = "info", duration = 3200) {
+  const stack = document.getElementById("toast-stack");
+  if (!stack || !message) return;
+  const toast = document.createElement("div");
+  toast.className = `chat-toast ${variant}`;
+  toast.textContent = message;
+  stack.appendChild(toast);
+  while (stack.children.length > 4) {
+    stack.removeChild(stack.firstElementChild);
+  }
+  setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateY(-5px)";
+    setTimeout(() => toast.remove(), 220);
+  }, duration);
+}
+
+function formatCountdown(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function isSingleMuted() {
+  return !!myIdentity.isMuted ||
+    mutedUsersSet.has(myIdentity.userId) ||
+    (myMuteUntil > Date.now());
+}
+
+function startMuteCountdown() {
+  if (muteCountdownTimer) {
+    clearInterval(muteCountdownTimer);
+    muteCountdownTimer = null;
+  }
+  if (myIdentity.isAdmin || !isSingleMuted()) return;
+
+  muteCountdownTimer = setInterval(() => {
+    if (myMuteUntil > 0 && myMuteUntil <= Date.now()) {
+      myMuteUntil = 0;
+      myIdentity.isMuted = false;
+      myIdentity.coolingUntil = 0;
+      mutedUsersSet.delete(myIdentity.userId);
+      clearInterval(muteCountdownTimer);
+      muteCountdownTimer = null;
+    }
+    recalculateInputState();
+  }, 500);
+}
+
+function recalculateInputState() {
+  if (!msgInput || !sendBtn) return;
+  const banner = document.getElementById("global-mute-banner");
+  const bannerText = document.getElementById("global-mute-banner-text");
+  const singleMuted = isSingleMuted();
+  const locked = !myIdentity.isAdmin && (isGlobalMuted || singleMuted);
+
+  if (banner) banner.style.display = isGlobalMuted ? "flex" : "none";
+  if (bannerText) {
+    bannerText.textContent = myIdentity.isAdmin
+      ? "讲师专注模式进行中 · 管理员发言通道保持开放"
+      : "老师正在讲解，请抬头看大屏幕；需要帮助可点【举手求助】";
+  }
+
+  const iconUse = sendBtn.querySelector(".send-btn-icon use");
+  const text = sendBtn.querySelector(".send-btn-text");
+  sendBtn.classList.remove("hand-raise-mode");
+
+  const setSendIcon = (symbolId) => {
+    if (iconUse) iconUse.setAttribute("href", `assets/icons.svg#${symbolId}`);
+  };
+
+  if (myIdentity.isAdmin) {
+    msgInput.disabled = false;
+    msgInput.placeholder = isGlobalMuted
+      ? "管理员发言..."
+      : "消息...";
+    sendBtn.disabled = !!isCoolingDown;
+    setSendIcon("icon-arrow-up");
+    if (text) text.textContent = isCoolingDown ? "冷却" : "发送";
+    return;
+  }
+
+  if (locked) {
+    msgInput.disabled = true;
+    if (isGlobalMuted) {
+      msgInput.placeholder = "专注模式";
+    } else {
+      const remaining = myMuteUntil > 0 ? myMuteUntil - Date.now() : 0;
+      msgInput.placeholder = remaining > 0
+        ? `${formatCountdown(remaining)}`
+        : "静思";
+    }
+    sendBtn.disabled = false;
+    sendBtn.classList.add("hand-raise-mode");
+    setSendIcon("icon-bell-ring");
+    if (text) text.textContent = "举手";
+    startMuteCountdown();
+    return;
+  }
+
+  msgInput.disabled = false;
+  msgInput.placeholder = "消息...";
+  sendBtn.disabled = !!isCoolingDown;
+  setSendIcon("icon-arrow-up");
+  if (text) text.textContent = isCoolingDown ? "冷却中" : "发送";
+  if (muteCountdownTimer) {
+    clearInterval(muteCountdownTimer);
+    muteCountdownTimer = null;
+  }
+}
+
+function syncGlobalMuteUndoUI() {
+  const toast = document.getElementById("admin-undo-toast");
+  const button = document.getElementById("admin-undo-btn");
+  if (!toast || !button) return;
+
+  const remaining = globalMuteUndoUntil - Date.now();
+  if (!myIdentity.isAdmin || !isGlobalMuted || remaining <= 0) {
+    toast.classList.remove("show");
+    if (undoCountdownTimer) {
+      clearInterval(undoCountdownTimer);
+      undoCountdownTimer = null;
+    }
+    return;
+  }
+
+  toast.classList.add("show");
+  const updateLabel = () => {
+    const left = Math.max(0, globalMuteUndoUntil - Date.now());
+    button.textContent = `撤销 (${Math.ceil(left / 1000)}s)`;
+    if (left <= 0) {
+      toast.classList.remove("show");
+      if (undoCountdownTimer) {
+        clearInterval(undoCountdownTimer);
+        undoCountdownTimer = null;
+      }
+    }
+  };
+  updateLabel();
+  if (undoCountdownTimer) clearInterval(undoCountdownTimer);
+  undoCountdownTimer = setInterval(updateLabel, 250);
+}
+
+function showGameShutdownOverlay(game, phase, endsAt = 0) {
+  const overlay = document.getElementById("game-shutdown-overlay");
+  const icon = document.getElementById("game-shutdown-icon");
+  const title = document.getElementById("game-shutdown-title");
+  const desc = document.getElementById("game-shutdown-desc");
+  if (!overlay || !icon || !title || !desc) return;
+
+  if (gameShutdownTimer) {
+    clearInterval(gameShutdownTimer);
+    gameShutdownTimer = null;
+  }
+
+  const gameName = game === "snake"
+    ? "贪吃蛇大作战"
+    : (game === "arena" ? "平台枪战" : (game === "fps3d" ? "3D团队死斗" : "你画我猜"));
+  overlay.classList.add("show");
+
+  if (phase === "countdown") {
+    icon.textContent = "暂停";
+    title.textContent = `${gameName} · 封盘`;
+    const update = () => {
+      const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      desc.textContent = `${left}s`;
+    };
+    update();
+    gameShutdownTimer = setInterval(update, 500);
+    return;
+  }
+
+  icon.textContent = "结束";
+  title.textContent = `${gameName} · 已锁定`;
+  desc.textContent = "";
+  setTimeout(() => overlay.classList.remove("show"), 3600);
+}
+
+function updateAdminUI() {
+  const panel = document.getElementById("sidebar-admin-panel");
+  if (!panel) return;
+  if (!myIdentity.isAdmin) {
+    panel.style.display = "none";
+    return;
+  }
+  panel.style.display = "block";
+  panel.classList.toggle("collapsed", adminPanelCollapsed);
+  const toggle = document.getElementById("admin-panel-toggle");
+  if (toggle) toggle.setAttribute("aria-expanded", String(!adminPanelCollapsed));
+
+  const muteBtn = document.getElementById("admin-global-mute-btn");
+  const muteText = document.getElementById("admin-mute-text");
+  const muteIcon = document.getElementById("admin-mute-icon");
+  if (muteBtn && muteText) {
+    if (isGlobalMuted) {
+      muteBtn.className = "admin-pill-btn active-danger";
+      muteText.textContent = "专注已开启";
+      if (muteIcon) muteIcon.querySelector("use")?.setAttribute("href", "assets/icons.svg#icon-monitor-cog");
+    } else {
+      muteBtn.className = "admin-pill-btn";
+      muteText.textContent = "专注已关闭";
+      if (muteIcon) muteIcon.querySelector("use")?.setAttribute("href", "assets/icons.svg#icon-radio");
+    }
+  }
+
+  const drawBtn = document.getElementById("admin-toggle-draw-btn");
+  const drawText = document.getElementById("admin-draw-text");
+  if (drawBtn && drawText) {
+    const pending = pendingGameShutdowns.draw > Date.now();
+    if (pending) {
+      drawBtn.className = "admin-pill-btn active-danger";
+      drawText.textContent = "画画封盘中";
+    } else if (gameConfig.drawEnabled) {
+      drawBtn.className = "admin-pill-btn active-success";
+      drawText.textContent = "画画运行中";
+    } else {
+      drawBtn.className = "admin-pill-btn active-danger";
+      drawText.textContent = "画画已关闭";
+    }
+  }
+
+  const snakeBtn = document.getElementById("admin-toggle-snake-btn");
+  const snakeText = document.getElementById("admin-snake-text");
+  if (snakeBtn && snakeText) {
+    const pending = pendingGameShutdowns.snake > Date.now();
+    if (pending) {
+      snakeBtn.className = "admin-pill-btn active-danger";
+      snakeText.textContent = "贪吃蛇封盘中";
+    } else if (gameConfig.snakeEnabled) {
+      snakeBtn.className = "admin-pill-btn active-success";
+      snakeText.textContent = "贪吃蛇运行中";
+    } else {
+      snakeBtn.className = "admin-pill-btn active-danger";
+      snakeText.textContent = "贪吃蛇已关闭";
+    }
+  }
+
+  const arenaBtn = document.getElementById("admin-toggle-arena-btn");
+  const arenaText = document.getElementById("admin-arena-text");
+  if (arenaBtn && arenaText) {
+    const pending = pendingGameShutdowns.arena > Date.now();
+    if (pending) {
+      arenaBtn.className = "admin-pill-btn active-danger";
+      arenaText.textContent = "枪战封盘中";
+    } else if (gameConfig.arenaEnabled) {
+      arenaBtn.className = "admin-pill-btn active-success";
+      arenaText.textContent = "枪战运行中";
+    } else {
+      arenaBtn.className = "admin-pill-btn active-danger";
+      arenaText.textContent = "枪战已关闭";
+    }
+  }
+
+  const fps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
+  const fps3dText = document.getElementById("admin-fps3d-text");
+  if (fps3dBtn && fps3dText) {
+    const pending = pendingGameShutdowns.fps3d > Date.now();
+    if (pending) {
+      fps3dBtn.className = "admin-pill-btn active-danger";
+      fps3dText.textContent = "3D封盘中";
+    } else if (gameConfig.fps3dEnabled) {
+      fps3dBtn.className = "admin-pill-btn active-success";
+      fps3dText.textContent = "3D运行中";
+    } else {
+      fps3dBtn.className = "admin-pill-btn active-danger";
+      fps3dText.textContent = "3D已关闭";
+    }
+  }
+}
+
+function updateGlobalMuteUI() {
+  recalculateInputState();
+}
+
+function updateGameControlsUI() {
+  const snakeBtn = document.getElementById("header-toggle-snake-btn");
+  const drawBtn = document.getElementById("header-toggle-game-btn");
+  const arenaBtn = document.getElementById("header-toggle-arena-btn");
+  const fps3dBtn = document.getElementById("header-toggle-fps3d-btn");
+  const snakeCard = document.getElementById("channel-card-snake");
+  const drawCard = document.getElementById("channel-card-draw");
+  const arenaCard = document.getElementById("channel-card-arena");
+  const fps3dCard = document.getElementById("channel-card-fps3d");
+  const snakePending = pendingGameShutdowns.snake > Date.now();
+  const drawPending = pendingGameShutdowns.draw > Date.now();
+  const arenaPending = pendingGameShutdowns.arena > Date.now();
+  const fps3dPending = pendingGameShutdowns.fps3d > Date.now();
+  const snakeUnavailable = !gameConfig.snakeEnabled || snakePending;
+  const drawUnavailable = !gameConfig.drawEnabled || drawPending;
+  const arenaUnavailable = !gameConfig.arenaEnabled || arenaPending;
+  const fps3dUnavailable = !gameConfig.fps3dEnabled || fps3dPending;
+
+  if (snakeBtn) {
+    if (snakeUnavailable) {
+      snakeBtn.classList.add("game-disabled");
+      if (!gameConfig.snakeEnabled && !snakePending && isSnakeStageOpen) closeSnakeStage();
+    } else {
+      snakeBtn.classList.remove("game-disabled");
+    }
+  }
+
+  if (drawBtn) {
+    if (drawUnavailable) {
+      drawBtn.classList.add("game-disabled");
+      if (!gameConfig.drawEnabled && !drawPending && currentGameState?.isStageOpen) closeGameStage();
+    } else {
+      drawBtn.classList.remove("game-disabled");
+    }
+  }
+
+  if (arenaBtn) {
+    if (arenaUnavailable) {
+      arenaBtn.classList.add("game-disabled");
+      if (!gameConfig.arenaEnabled && !arenaPending && typeof window.closeArenaStage === "function") {
+        window.closeArenaStage();
+      }
+    } else {
+      arenaBtn.classList.remove("game-disabled");
+    }
+  }
+
+  if (snakeJoinBtn) snakeJoinBtn.disabled = snakeUnavailable;
+
+  if (snakeCard) {
+    const status = document.getElementById("sidebar-snake-status");
+    if (status) {
+      if (snakePending) status.textContent = "封盘冲刺中 · 停止新加入";
+      else if (!gameConfig.snakeEnabled) status.textContent = "管理员已关闭该游戏";
+      else status.textContent = "多人争霸 · 吃光点变长";
+    }
+  }
+  if (drawCard) {
+    const status = document.getElementById("sidebar-draw-status");
+    if (status) {
+      if (drawPending) status.textContent = "封盘冲刺中 · 完成本轮挑战";
+      else if (!gameConfig.drawEnabled) status.textContent = "管理员已关闭该游戏";
+      else status.textContent = "脑洞画板 · 你画我猜";
+    }
+  }
+  if (arenaCard) {
+    const status = document.getElementById("sidebar-arena-status");
+    const joinBtn = document.getElementById("arena-join-btn");
+    if (joinBtn) joinBtn.disabled = arenaUnavailable;
+    if (status) {
+      if (arenaPending) status.textContent = "封盘倒计时中 · 停止新加入";
+      else if (!gameConfig.arenaEnabled) status.textContent = "管理员已关闭该游戏";
+      else status.textContent = "平台跳跃 · 8 人射击对战";
+    }
+  }
+  if (fps3dBtn) {
+    if (fps3dUnavailable) {
+      fps3dBtn.classList.add("game-disabled");
+      if (!gameConfig.fps3dEnabled && !fps3dPending && typeof window.closeFps3dStage === "function") {
+        window.closeFps3dStage();
+      }
+    } else {
+      fps3dBtn.classList.remove("game-disabled");
+    }
+  }
+  if (fps3dCard) {
+    const status = document.getElementById("sidebar-fps3d-status");
+    const joinBtn = document.getElementById("fps3d-join-btn");
+    if (joinBtn) joinBtn.disabled = fps3dUnavailable;
+    if (status) {
+      if (fps3dPending) status.textContent = "封盘倒计时中 · 停止新加入";
+      else if (!gameConfig.fps3dEnabled) status.textContent = "管理员已关闭该游戏";
+      else status.textContent = "红蓝死斗 · 倍镜机瞄 · 瓦式击杀";
+    }
+  }
+}
+
+// 👑 管理员控制按钮绑定
+const adminGlobalMuteBtn = document.getElementById("admin-global-mute-btn");
+const adminToggleDrawBtn = document.getElementById("admin-toggle-draw-btn");
+const adminToggleSnakeBtn = document.getElementById("admin-toggle-snake-btn");
+const adminToggleArenaBtn = document.getElementById("admin-toggle-arena-btn");
+const adminToggleFps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
+const adminPanelToggle = document.getElementById("admin-panel-toggle");
+const adminUndoBtn = document.getElementById("admin-undo-btn");
+
+function setAdminPanelCollapsed(collapsed) {
+  adminPanelCollapsed = !!collapsed;
+  const panel = document.getElementById("sidebar-admin-panel");
+  const toggle = document.getElementById("admin-panel-toggle");
+  if (panel) panel.classList.toggle("collapsed", adminPanelCollapsed);
+  if (toggle) toggle.setAttribute("aria-expanded", String(!adminPanelCollapsed));
+}
+
+if (adminPanelToggle) {
+  const togglePanel = () => setAdminPanelCollapsed(!adminPanelCollapsed);
+  adminPanelToggle.addEventListener("click", togglePanel);
+  adminPanelToggle.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      togglePanel();
+    }
+  });
+}
+
+if (adminGlobalMuteBtn) {
+  adminGlobalMuteBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: "admin_global_mute",
+        payload: { isGlobalMuted: !isGlobalMuted }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleDrawBtn) {
+  adminToggleDrawBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "draw",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleSnakeBtn) {
+  adminToggleSnakeBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "snake",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleArenaBtn) {
+  adminToggleArenaBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "arena",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleFps3dBtn) {
+  adminToggleFps3dBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        !gameConfig.fps3dEnabled || pendingGameShutdowns.fps3d > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "fps3d",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminUndoBtn) {
+  adminUndoBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin || !ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({
+      type: "admin_global_mute",
+      payload: { isGlobalMuted: false, isUndo: true }
+    }));
+    document.getElementById("admin-undo-toast")?.classList.remove("show");
+    sound.playPop();
+  });
+}
+
+// 👑 管理员改名弹窗
+const adminRenameModal = document.getElementById("admin-rename-modal");
+const adminRenameClose = document.getElementById("admin-rename-close");
+const adminRenameCancel = document.getElementById("admin-rename-cancel");
+const adminRenameSubmit = document.getElementById("admin-rename-submit");
+const adminRenameInput = document.getElementById("admin-rename-input");
+const adminRenameTargetTip = document.getElementById("admin-rename-target-tip");
+
+function openAdminRenameModal(targetUserId, currentName) {
+  adminRenameTargetUserId = targetUserId;
+  if (adminRenameTargetTip) {
+    adminRenameTargetTip.textContent = "正在为选中的同学完成实名核验（原名不会公开广播）：";
+  }
+  if (adminRenameInput) {
+    adminRenameInput.value = currentName || "";
+  }
+  if (adminRenameModal) adminRenameModal.classList.add("active");
+  sound.playPop();
+  setTimeout(() => { if (adminRenameInput) adminRenameInput.focus(); }, 100);
+}
+
+function fillDeskName(deskName) {
+  if (!adminRenameInput) return;
+  adminRenameInput.value = String(deskName || "").slice(0, 16);
+  adminRenameInput.focus();
+  adminRenameInput.select();
+}
+window.fillDeskName = fillDeskName;
+
+function closeAdminRenameModal() {
+  if (adminRenameModal) adminRenameModal.classList.remove("active");
+  adminRenameTargetUserId = null;
+}
+
+if (adminRenameClose) adminRenameClose.addEventListener("click", closeAdminRenameModal);
+if (adminRenameCancel) adminRenameCancel.addEventListener("click", closeAdminRenameModal);
+if (adminRenameSubmit) {
+  adminRenameSubmit.addEventListener("click", () => {
+    if (!adminRenameTargetUserId) return;
+    const newName = (adminRenameInput?.value || "").trim().slice(0, 16);
+    if (!newName) {
+      alert("学生昵称不能为空！");
+      return;
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: "admin_rename_user",
+        payload: {
+          targetUserId: adminRenameTargetUserId,
+          newUsername: newName
+        }
+      }));
+      sound.playPop();
+    }
+    closeAdminRenameModal();
+  });
+}

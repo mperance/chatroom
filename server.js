@@ -1,0 +1,5296 @@
+/**
+ * ============================================================================
+ * 🎒 机房局域网多媒体聊天室 - 进阶信息总邮局服务端 (server.js v2.5)
+ * 支持：用户自定义资料、点对点私聊 (1v1)、多房间群组、表情包贴纸、你画我猜互动小游戏
+ * 兼备：零新依赖、双引擎网卡探测、端口防冲突自增、会话隔离与全局容灾金钟罩
+ * ============================================================================
+ */
+
+const http = require("http");
+const path = require("path");
+const os = require("os");
+const fs = require("fs");
+const dgram = require("dgram");
+const crypto = require("crypto");
+const express = require("express");
+const { WebSocketServer } = require("ws");
+const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
+
+let currentPort = 3000;
+
+// ============================================================================
+// 0. 上传存储目录初始化
+// ============================================================================
+// ============================================================================
+// 管理员安全凭据与课堂管控状态机
+// ============================================================================
+const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
+const mutedUsers = new Set();
+const muteCoolingTimers = new Map();
+let isGlobalMuted = false;
+let globalMuteUndoTimeout = null;
+let globalMuteUndoUntil = 0;
+const gameConfig = {
+  snakeEnabled: true,
+  drawEnabled: true,
+  arenaEnabled: true,
+  fps3dEnabled: true
+};
+const GAME_GRACE_MS = Math.max(100, Number(process.env.CHAT_GAME_GRACE_MS) || 15000);
+const gameGraceTimers = {
+  snake: null,
+  draw: null,
+  arena: null,
+  fps3d: null
+};
+const gameShutdownGenerations = {
+  snake: 0,
+  draw: 0,
+  arena: 0,
+  fps3d: 0
+};
+const gameShutdownEndsAt = {
+  snake: 0,
+  draw: 0,
+  arena: 0,
+  fps3d: 0
+};
+const gameArchives = {
+  snake: null,
+  draw: null,
+  arena: null,
+  fps3d: null
+};
+const GAME_CONFIG_KEYS = {
+  snake: "snakeEnabled",
+  draw: "drawEnabled",
+  arena: "arenaEnabled",
+  fps3d: "fps3dEnabled"
+};
+const GAME_DISPLAY_NAMES = {
+  snake: "多人贪吃蛇大作战",
+  draw: "你画我猜趣味画板",
+  arena: "平台枪战",
+  fps3d: "3D团队死斗(Dust2)"
+};
+let currentServerLANIP = "127.0.0.1";
+let activeWss = null;
+
+const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+const FORBIDDEN_NAMES = new Set(["系统", "管理员", "教师机", "system", "admin", "全员广播"]);
+
+function normalizeAddress(value) {
+  return String(value || "")
+    .trim()
+    .replace(/^\[|\]$/g, "")
+    .replace(/^::ffff:/i, "")
+    .split("%")[0];
+}
+
+function getHostIpAllowlist() {
+  const allowlist = new Set(LOOPBACK_ADDRESSES);
+  const interfaces = os.networkInterfaces();
+  for (const list of Object.values(interfaces)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || item.internal) continue;
+      if (item.family === "IPv4" || item.family === 4) {
+        allowlist.add(normalizeAddress(item.address));
+      }
+    }
+  }
+  return allowlist;
+}
+
+function sanitizeUsername(rawName) {
+  if (typeof rawName !== "string") return "规范学员";
+  let clean = rawName
+    .normalize("NFKC")
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
+    .replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g, "")
+    .trim();
+
+  if (!clean) clean = "规范学员";
+
+  for (const forbidden of FORBIDDEN_NAMES) {
+    const escaped = forbidden.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    clean = clean.replace(new RegExp(escaped, "gi"), "学员");
+  }
+
+  clean = clean.trim();
+  if (!clean) clean = "规范学员";
+  return Array.from(clean).slice(0, 16).join("");
+}
+
+function sanitizeDisplayText(rawText, maxCodePoints = 120) {
+  if (typeof rawText !== "string") return "";
+  return Array.from(
+    rawText
+      .normalize("NFKC")
+      .replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
+      .replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g, "")
+      .trim()
+  ).slice(0, maxCodePoints).join("");
+}
+
+function verifyAdminSecret(clientSecret) {
+  if (!clientSecret || typeof clientSecret !== "string") return false;
+  const expected = Buffer.from(SERVER_ADMIN_SECRET, "utf8");
+  const received = Buffer.from(clientSecret, "utf8");
+  if (expected.length !== received.length) return false;
+  return crypto.timingSafeEqual(expected, received);
+}
+
+function hasProxyHeaders(req) {
+  const headers = req?.headers || {};
+  return Boolean(
+    headers["x-forwarded-for"] ||
+    headers["x-forwarded-host"] ||
+    headers["x-forwarded-proto"] ||
+    headers["x-real-ip"] ||
+    headers.forwarded
+  );
+}
+
+function isHostRequest(req) {
+  if (!req || !req.socket || hasProxyHeaders(req)) return false;
+
+  const remote = normalizeAddress(req.socket.remoteAddress);
+  const local = normalizeAddress(req.socket.localAddress);
+  const hostHeader = String(req.headers.host || "")
+    .replace(/^\[([^\]]+)\](?::\d+)?$/, "$1")
+    .split(":")[0]
+    .toLowerCase();
+  const allowlist = getHostIpAllowlist();
+
+  // Reverse proxies usually connect from loopback. Only a direct localhost visit
+  // is allowed to bootstrap the host token, never a proxied request.
+  if (LOOPBACK_ADDRESSES.has(req.socket.remoteAddress) || remote === "127.0.0.1" || remote === "::1") {
+    return LOOPBACK_HOSTS.has(hostHeader);
+  }
+
+  return allowlist.has(remote) && (!local || allowlist.has(local) || remote === local);
+}
+
+const PUBLIC_DIR = path.join(__dirname, "public");
+const UPLOADS_DIR = path.join(PUBLIC_DIR, "uploads");
+const AVATARS_DIR = path.join(UPLOADS_DIR, "avatars");
+const STICKERS_DIR = path.join(UPLOADS_DIR, "stickers");
+
+try {
+  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  if (!fs.existsSync(AVATARS_DIR)) fs.mkdirSync(AVATARS_DIR, { recursive: true });
+  if (!fs.existsSync(STICKERS_DIR)) fs.mkdirSync(STICKERS_DIR, { recursive: true });
+} catch (err) {
+  console.warn("[Storage Init Warn] 创建上传目录警告:", err.message);
+}
+
+// ============================================================================
+// 1. 双引擎物理网卡探测算法
+// ============================================================================
+
+function getRoutingIP(targetHost = "223.5.5.5", targetPort = 53) {
+  return new Promise((resolve) => {
+    let finished = false;
+    let socket = null;
+
+    const cleanup = (ip) => {
+      if (finished) return;
+      finished = true;
+      if (socket) {
+        try { socket.close(); } catch (_) {}
+      }
+      resolve(ip);
+    };
+
+    try {
+      socket = dgram.createSocket("udp4");
+      socket.on("error", () => cleanup(null));
+      socket.connect(targetPort, targetHost, () => {
+        try {
+          const addr = socket.address().address;
+          cleanup(addr);
+        } catch (_) {
+          cleanup(null);
+        }
+      });
+    } catch (_) {
+      cleanup(null);
+    }
+
+    setTimeout(() => cleanup(null), 250);
+  });
+}
+
+function getHeuristicLANIP() {
+  const interfaces = os.networkInterfaces();
+  const candidates = [];
+  
+  const VIRTUAL_REGEX = /(vmware|virtualbox|vbox|vethernet|hyper-v|wsl|loopback|bluetooth|teredo|tap|tun|tailscale|zerotier|npcap|pcap|vpn|mihomo|clash|sing-box)/i;
+  const VIRTUAL_MACS = ["00:05:69", "00:0c:29", "00:50:56", "08:00:27", "00:15:5d"];
+
+  for (const [name, list] of Object.entries(interfaces)) {
+    if (!list) continue;
+    const isVirtualName = VIRTUAL_REGEX.test(name);
+
+    for (const item of list) {
+      const isIPv4 = item.family === "IPv4" || item.family === 4;
+      if (!isIPv4 || item.internal) continue;
+      if (item.address.startsWith("169.254.") || item.address.startsWith("127.") || item.address.startsWith("198.18.") || item.address.startsWith("198.19.") || item.address === "0.0.0.0") continue;
+
+      const macPrefix = (item.mac || "").toLowerCase().slice(0, 8);
+      const isVirtualMac = VIRTUAL_MACS.includes(macPrefix);
+
+      let score = 0;
+      if (!isVirtualName && !isVirtualMac) score += 100;
+      if (/以太网|Ethernet|本地连接/i.test(name)) score += 60;
+      if (/WLAN|Wi-Fi|无线网络连接/i.test(name)) score += 50;
+
+      if (item.address.startsWith("192.168.")) score += 30;
+      else if (item.address.startsWith("10.")) score += 25;
+      else if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(item.address)) score += 15;
+
+      candidates.push({ ip: item.address, score });
+    }
+  }
+
+  if (candidates.length === 0) return "127.0.0.1";
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0].ip;
+}
+
+async function resolveBestLANIP() {
+  const routed = await getRoutingIP();
+  if (routed && !routed.startsWith("127.") && !routed.startsWith("169.254.") && !routed.startsWith("198.18.") && !routed.startsWith("198.19.") && routed !== "0.0.0.0") {
+    return routed;
+  }
+  return getHeuristicLANIP();
+}
+
+// ============================================================================
+// 2. 内存数据拓扑池 (用户、群组、会话缓冲、你画我猜)
+// ============================================================================
+
+const userSockets = new Map();
+const socketUser = new Map();
+const socketAdmins = new WeakSet();
+const users = new Map();
+const groups = new Map();
+const messageStore = new Map();
+const ipActiveAccounts = new Map(); // clientIP -> { userId, sockets: Set<ws> }
+
+function normalizeNameKey(rawName) {
+  return sanitizeUsername(rawName).normalize("NFKC").trim().toLowerCase();
+}
+
+function findOnlineUserByNameKey(nameKey, excludeUserId = "") {
+  if (!nameKey) return null;
+  for (const [uid, sockets] of userSockets.entries()) {
+    if (uid === excludeUserId) continue;
+    if (!sockets || sockets.size === 0) continue;
+    const profile = users.get(uid);
+    if (profile && normalizeNameKey(profile.username) === nameKey) {
+      return profile;
+    }
+  }
+  return null;
+}
+
+function pruneIpEntry(clientIP) {
+  const entry = ipActiveAccounts.get(clientIP);
+  if (!entry) return null;
+  for (const s of entry.sockets) {
+    if (!s || s.readyState !== 1) {
+      entry.sockets.delete(s);
+    }
+  }
+  if (entry.sockets.size === 0) {
+    ipActiveAccounts.delete(clientIP);
+    return null;
+  }
+  return entry;
+}
+
+function bindIpAccount(clientIP, userId, ws) {
+  let entry = ipActiveAccounts.get(clientIP);
+  if (!entry) {
+    entry = { userId, sockets: new Set() };
+    ipActiveAccounts.set(clientIP, entry);
+  }
+  entry.userId = userId;
+  entry.sockets.add(ws);
+}
+
+function releaseIpAccount(clientIP, ws) {
+  if (!clientIP) return;
+  const entry = ipActiveAccounts.get(clientIP);
+  if (!entry) return;
+  entry.sockets.delete(ws);
+  if (entry.sockets.size === 0) {
+    ipActiveAccounts.delete(clientIP);
+  }
+}
+
+function isAdminSocket(ws) {
+  return Boolean(ws && socketAdmins.has(ws));
+}
+
+function isUserAdmin(userId) {
+  const profile = users.get(String(userId));
+  if (!profile) return false;
+  if (profile.isAdmin) return true;
+  const sockets = userSockets.get(String(userId));
+  if (!sockets) return false;
+  for (const ws of sockets) {
+    if (isAdminSocket(ws)) return true;
+  }
+  return false;
+}
+
+function serializeUser(profile, overrides = {}, includeHandRaise = false) {
+  if (!profile) return null;
+  const coolingUntil = muteCoolingTimers.has(profile.userId)
+    ? Number(profile.coolingUntil || 0)
+    : 0;
+  return {
+    userId: profile.userId,
+    username: profile.username,
+    avatar: profile.avatar,
+    avatarType: profile.avatarType || "preset",
+    statusText: profile.statusText || "",
+    isAdmin: !!profile.isAdmin,
+    isMuted: mutedUsers.has(profile.userId),
+    isNameLocked: !!profile.isNameLocked,
+    coolingUntil,
+    isOnline: profile.isOnline !== false,
+    lastSeen: profile.lastSeen || Date.now(),
+    handRaise: includeHandRaise ? (profile.handRaise || null) : undefined,
+    ...overrides
+  };
+}
+
+function getOnlineUsersSnapshot(includeHandRaise = false) {
+  const onlineUsers = [];
+  for (const [uid, profile] of users.entries()) {
+    const sockets = userSockets.get(uid);
+    if (sockets && sockets.size > 0) {
+      onlineUsers.push(serializeUser(profile, { isOnline: true }, includeHandRaise));
+    }
+  }
+  return onlineUsers;
+}
+
+function getHandRaiseSnapshot() {
+  return getOnlineUsersSnapshot(true)
+    .filter((user) => user.handRaise)
+    .map((user) => ({
+      userId: user.userId,
+      username: user.username,
+      reasonCode: user.handRaise.reasonCode,
+      reasonText: user.handRaise.reasonText,
+      raisedAt: user.handRaise.raisedAt
+    }));
+}
+
+function broadcastToAdmins(wss, dataObj) {
+  if (!wss) return;
+  const payload = JSON.stringify(dataObj);
+  wss.clients.forEach((client) => {
+    if (client.readyState === 1 && isAdminSocket(client)) {
+      safeSend(client, payload);
+    }
+  });
+}
+
+function getGameShutdownSnapshot() {
+  return {
+    snake: {
+      active: !!gameGraceTimers.snake,
+      endsAt: gameShutdownEndsAt.snake || 0
+    },
+    draw: {
+      active: !!gameGraceTimers.draw,
+      endsAt: gameShutdownEndsAt.draw || 0
+    },
+    arena: {
+      active: !!gameGraceTimers.arena,
+      endsAt: gameShutdownEndsAt.arena || 0
+    },
+    fps3d: {
+      active: !!gameGraceTimers.fps3d,
+      endsAt: gameShutdownEndsAt.fps3d || 0
+    }
+  };
+}
+
+function broadcastMuteState(targetUserId, isMuted, durationSeconds = 0, reason = "manual") {
+  const targetUser = users.get(targetUserId);
+  if (!targetUser) return;
+  const coolingUntil = isMuted ? Number(targetUser.coolingUntil || 0) : 0;
+  const targetSockets = userSockets.get(targetUserId);
+  const isOnline = !!targetSockets && targetSockets.size > 0;
+  const serialized = serializeUser(targetUser, {
+    isMuted,
+    coolingUntil,
+    isOnline
+  });
+
+  safeBroadcastAll(activeWss, {
+    type: "admin_mute_update",
+    payload: {
+      targetUserId,
+      isMuted,
+      coolingUntil,
+      durationSeconds,
+      reason,
+      mutedUsers: Array.from(mutedUsers)
+    }
+  });
+
+  safeBroadcastAll(activeWss, {
+    type: "presence_change",
+    payload: {
+      userId: targetUserId,
+      isOnline,
+      user: serialized
+    }
+  });
+}
+
+function setUserMuteState(targetUserId, mute, durationSeconds = 180, reason = "manual") {
+  const targetUser = users.get(targetUserId);
+  if (!targetUser) return { ok: false, message: "未找到该同学。" };
+  if (mute && isUserAdmin(targetUserId)) {
+    return { ok: false, message: "管理员之间不能互相禁言，已触发安全熔断。" };
+  }
+
+  if (muteCoolingTimers.has(targetUserId)) {
+    clearTimeout(muteCoolingTimers.get(targetUserId));
+    muteCoolingTimers.delete(targetUserId);
+  }
+
+  if (mute) {
+    const safeDuration = Math.max(1, Math.min(1800, Number(durationSeconds) || 180));
+    const coolingUntil = Date.now() + safeDuration * 1000;
+    mutedUsers.add(targetUserId);
+    targetUser.isMuted = true;
+    targetUser.coolingUntil = coolingUntil;
+    users.set(targetUserId, targetUser);
+
+    const timer = setTimeout(() => {
+      muteCoolingTimers.delete(targetUserId);
+      mutedUsers.delete(targetUserId);
+      const latest = users.get(targetUserId);
+      if (latest) {
+        latest.isMuted = false;
+        latest.coolingUntil = 0;
+        users.set(targetUserId, latest);
+      }
+      broadcastMuteState(targetUserId, false, 0, "expired");
+    }, safeDuration * 1000);
+    muteCoolingTimers.set(targetUserId, timer);
+    return { ok: true, durationSeconds: safeDuration, coolingUntil };
+  }
+
+  mutedUsers.delete(targetUserId);
+  targetUser.isMuted = false;
+  targetUser.coolingUntil = 0;
+  users.set(targetUserId, targetUser);
+  return { ok: true, durationSeconds: 0, coolingUntil: 0 };
+}
+
+// 初始化系统预设群组：全员大厅
+groups.set("grp_lobby", {
+  groupId: "grp_lobby",
+  name: "局域网全员大厅",
+  avatar: "群",
+  creatorId: "system",
+  members: new Set(),
+  isDefault: true,
+  createdAt: Date.now()
+});
+
+groups.set("snake_lobby", {
+  groupId: "snake_lobby",
+  name: "多人贪吃蛇大作战",
+  avatar: "蛇",
+  creatorId: "system",
+  members: new Set(),
+  isDefault: true,
+  createdAt: Date.now()
+});
+
+groups.set("draw_lobby", {
+  groupId: "draw_lobby",
+  name: "你画我猜趣味画板",
+  avatar: "画",
+  creatorId: "system",
+  members: new Set(),
+  isDefault: true,
+  createdAt: Date.now()
+});
+
+groups.set("arena_lobby", {
+  groupId: "arena_lobby",
+  name: "平台枪战",
+  avatar: "战",
+  creatorId: "system",
+  members: new Set(),
+  isDefault: true,
+  createdAt: Date.now()
+});
+
+groups.set("fps3d_lobby", {
+  groupId: "fps3d_lobby",
+  name: "3D团队死斗(Dust2)",
+  avatar: "枪",
+  creatorId: "system",
+  members: new Set(),
+  isDefault: true,
+  createdAt: Date.now()
+});
+
+const fps3dEngine = createFps3dEngine({
+  safeSend: (ws, dataObj, volatile) => safeSend(ws, dataObj, volatile),
+  groups,
+  gameConfig,
+  isBufferedAmountHigh: (ws, limit) => !ws || ws.bufferedAmount > limit,
+  normalizeAddress
+});
+
+function getSessionKey(chatType, senderId, targetId) {
+  if (chatType === "direct") {
+    const sorted = [String(senderId), String(targetId)].sort();
+    return `direct:${sorted[0]}_${sorted[1]}`;
+  }
+  return `group:${targetId || "grp_lobby"}`;
+}
+
+function pushMessage(sessionKey, msg) {
+  if (!messageStore.has(sessionKey)) {
+    messageStore.set(sessionKey, []);
+  }
+  const list = messageStore.get(sessionKey);
+  list.push(msg);
+  if (list.length > 100) {
+    list.shift();
+  }
+}
+
+// ============================================================================
+// 2.1 你画我猜游戏模块 (Draw & Guess Game Engine)
+// ============================================================================
+
+const drawGames = new Map(); // roomId -> GameSession
+
+const DRAW_WORD_BANK = [
+  // 2026 年热梗：优先选择校园友好、画面具体、适合猜画的词语。
+  { word: "哭哭马", hint: "三个字 · 马年嘴角缝反的委屈毛绒顶流", category: "2026马年顶流" },
+  { word: "萝卜纸巾猫", hint: "五个字 · 在三花猫面前考萝卜和纸巾", category: "2026萌宠" },
+  { word: "我的刀盾", hint: "四个字 · “What the dog doing”的魔性空耳", category: "2026校园热梗" },
+  { word: "鸽子摇", hint: "三个字 · 跟着洗脑节拍左右摇摆的魔性舞", category: "2026魔性舞蹈" },
+  { word: "背手负鼠", hint: "四个字 · 双手背后站窗边发呆的丑萌表情包", category: "2026动物萌梗" },
+  { word: "比比拉布", hint: "四个字 · 外网搞笑发音变成的课间社交暗号", category: "2026校园热梗" },
+  { word: "刀马刀马", hint: "四个字 · 小学生课间模仿的魔性口令舞", category: "2026校园热梗" },
+
+  // 2026 年情绪治愈与真实生活热梗。
+  { word: "爱你老己", hint: "四个字 · 把“你自己”放在第一位的温柔口号", category: "2026情绪治愈" },
+  { word: "电子布洛芬", hint: "五个字 · 刷萌宠视频缓解坏心情的电子止痛药", category: "2026情绪治愈" },
+  { word: "已读乱回", hint: "四个字 · 看到消息后故意答非所问", category: "2026社交热梗" },
+  { word: "沈腾鼓掌", hint: "四个字 · 电影热梗：从从容容、游刃有余地鼓掌", category: "2026电影热梗" },
+  { word: "丝瓜汤文学", hint: "五个字 · 用一碗温柔丝瓜汤化解矛盾的话", category: "2026治愈文学" },
+  { word: "活人感", hint: "三个字 · 不装完美、真实又有温度的状态", category: "2026社交热梗" },
+  { word: "快乐平替", hint: "四个字 · 不花大钱也能获得同样的快乐", category: "2026生活热梗" },
+  { word: "空降疲惫", hint: "四个字 · 刚接到任务就突然累到没力气", category: "2026校园共鸣" },
+  { word: "我要验牌", hint: "四个字 · 先别画饼，把证据亮出来检查", category: "2026网络热梗" },
+  { word: "票根经济", hint: "四个字 · 收藏门票车票，留住旅行回忆", category: "2026生活热梗" },
+  { word: "含人量拉满", hint: "五个字 · 内容真实温暖，一看就是真人做的", category: "2026网络热梗" },
+
+  // 2026 AI 科技与反差幽默热梗。
+  { word: "养龙虾", hint: "三个字 · 让AI工具帮忙干活，自己轻松摸鱼", category: "2026科技热梗" },
+  { word: "手搓AI", hint: "三个字 · 不靠现成工具亲手做出AI效果", category: "2026科技热梗" },
+  { word: "赛博对账", hint: "四个字 · 打开账单和朋友逐笔核对花销", category: "2026科技生活" },
+  { word: "不要鸡腿", hint: "四个字 · 小妖怪认真提醒：唐僧肉不能配鸡腿", category: "2026影视热梗" },
+  { word: "我是猪脚", hint: "四个字 · 谐音“主角”，普通人也自信发光", category: "2026自信热梗" },
+  { word: "胆子真是肥嘟嘟的", hint: "八个字 · 温和吐槽别人胆子实在太大", category: "2026搞笑热梗" }
+];
+
+function getOnlineRoomUsers(roomId) {
+  const onlineList = [];
+  const group = groups.get(roomId);
+  const isLobby = !group || group.isDefault || roomId === "grp_lobby";
+
+  for (const [userId, profile] of users.entries()) {
+    const socks = userSockets.get(userId);
+    if (socks && socks.size > 0) {
+      if (isLobby || (group && group.members.has(userId))) {
+        onlineList.push({ ...profile });
+      }
+    }
+  }
+  return onlineList;
+}
+
+function broadcastDrawGameState(game) {
+  const roomUsers = getOnlineRoomUsers(game.roomId);
+
+  roomUsers.forEach((u) => {
+    const isDrawer = (u.userId === game.drawerId);
+    safeSendUser(u.userId, {
+      type: "draw_game_state",
+      payload: {
+        roomId: game.roomId,
+        status: game.status,
+        round: game.round,
+        totalRounds: game.totalRounds,
+        drawerId: game.drawerId,
+        drawerName: game.drawerName,
+        drawerAvatar: game.drawerAvatar,
+        category: game.category,
+        hint: game.hint,
+        wordLength: game.word ? game.word.length : 0,
+        secretWord: (isDrawer || game.status === "revealed" || game.status === "ended") ? game.word : null,
+        timeLeft: game.timeLeft,
+        scores: game.scores,
+        isDrawer
+      }
+    }, true);
+  });
+}
+
+function startDrawRound(game) {
+  if (game.timer) {
+    clearInterval(game.timer);
+    game.timer = null;
+  }
+  if (game.pendingNextRoundTimer) {
+    clearTimeout(game.pendingNextRoundTimer);
+    game.pendingNextRoundTimer = null;
+  }
+
+  let availableWords = DRAW_WORD_BANK.filter(w => w.word !== game.word);
+  if (availableWords.length === 0) availableWords = DRAW_WORD_BANK;
+  const picked = availableWords[Math.floor(Math.random() * availableWords.length)];
+
+  game.word = picked.word;
+  game.hint = picked.hint;
+  game.category = picked.category;
+  game.status = "drawing";
+  game.timeLeft = 60;
+  game.strokes = [];
+  game.guessedUsers = new Set();
+
+  game.timer = setInterval(() => {
+    game.timeLeft--;
+    if (game.timeLeft <= 0) {
+      clearInterval(game.timer);
+      game.timer = null;
+      revealDrawRound(game, `时间到！本轮无人猜中，正确答案是：【${game.word}】`);
+    } else {
+      safeGroupSend(game.roomId, {
+        type: "draw_game_tick",
+        payload: { roomId: game.roomId, timeLeft: game.timeLeft }
+      }, true);
+    }
+  }, 1000);
+
+  broadcastDrawGameState(game);
+
+  safeGroupSend(game.roomId, {
+    type: "system",
+    content: `你画我猜第 ${game.round}/${game.totalRounds} 轮开启！画师是【${game.drawerName}】，请在聊天框输入答案。`,
+    timestamp: Date.now()
+  });
+}
+
+function revealDrawRound(game, reasonMsg) {
+  if (game.timer) {
+    clearInterval(game.timer);
+    game.timer = null;
+  }
+  game.status = "revealed";
+  broadcastDrawGameState(game);
+
+  safeGroupSend(game.roomId, {
+    type: "system",
+    content: reasonMsg,
+    timestamp: Date.now()
+  });
+
+  if (game.pendingNextRoundTimer) {
+    clearTimeout(game.pendingNextRoundTimer);
+  }
+  game.pendingNextRoundTimer = setTimeout(() => {
+    game.pendingNextRoundTimer = null;
+    if (game.status !== "revealed") return;
+
+    if (game.round >= game.totalRounds) {
+      endDrawGame(game);
+    } else {
+      game.round++;
+      const roomUsers = getOnlineRoomUsers(game.roomId);
+      if (roomUsers.length > 0) {
+        const curIdx = roomUsers.findIndex(u => u.userId === game.drawerId);
+        const nextUser = roomUsers[(curIdx + 1) % roomUsers.length];
+        game.drawerId = nextUser.userId;
+        game.drawerName = nextUser.username;
+        game.drawerAvatar = nextUser.avatar;
+      }
+      startDrawRound(game);
+    }
+  }, 4000);
+}
+
+function endDrawGame(game) {
+  if (game.timer) {
+    clearInterval(game.timer);
+    game.timer = null;
+  }
+  if (game.pendingNextRoundTimer) {
+    clearTimeout(game.pendingNextRoundTimer);
+    game.pendingNextRoundTimer = null;
+  }
+  game.status = "ended";
+  broadcastDrawGameState(game);
+
+  let topUser = null;
+  let topScore = -1;
+  for (const [uid, scoreObj] of Object.entries(game.scores)) {
+    if (scoreObj.score > topScore) {
+      topScore = scoreObj.score;
+      topUser = scoreObj;
+    }
+  }
+
+  let trophyText = "【你画我猜】比赛结束，排行榜已锁定。";
+  if (topUser && topScore > 0) {
+    trophyText += ` 恭喜冠军小智星【${topUser.username}】以 ${topScore} 分夺得头名金牌！`;
+  } else {
+    trophyText += " 大家都积极参与，表现精彩！";
+  }
+
+  safeGroupSend(game.roomId, {
+    type: "system",
+    content: trophyText,
+    timestamp: Date.now()
+  });
+}
+
+// ============================================================================
+
+// ============================================================================
+// 2.2 现代多人贪吃蛇大作战游戏引擎 (Omnidirectional Slither Engine)
+// ============================================================================
+
+const SNAKE_ARENA_WIDTH = 1200;
+const SNAKE_ARENA_HEIGHT = 800;
+const MAX_SNAKE_FOOD_COUNT = 80;
+const SNAKE_BASE_SPEED = 3.6;
+const SNAKE_BOOST_SPEED = 27.2;
+const SNAKE_SEG_DISTANCE = 9.0;
+const SNAKE_INIT_LENGTH = 12;
+const SNAKE_BODY_RADIUS = 10;
+const SNAKE_TURN_RATE = 0.28;
+const SNAKE_GRID_COLS = 60;
+const SNAKE_GRID_ROWS = 40;
+const SNAKE_TICK_MS = Math.max(33, Math.min(100, Number(process.env.SNAKE_TICK_MS) || 50));
+
+const SNAKE_COLORS = [
+  "#10b981", "#3b82f6", "#f59e0b", "#ec4899",
+  "#8b5cf6", "#06b6d4", "#ef4444", "#eab308"
+];
+
+const snakeRooms = new Map();
+const socketSnakeRoom = new Map();
+
+function subscribeSnakeViewer(room, ws) {
+  const previousRoomId = socketSnakeRoom.get(ws);
+  if (previousRoomId && previousRoomId !== room.roomId) {
+    const previousRoom = snakeRooms.get(previousRoomId);
+    if (previousRoom) previousRoom.viewers.delete(ws);
+  }
+  room.viewers.add(ws);
+  socketSnakeRoom.set(ws, room.roomId);
+}
+
+function unsubscribeSnakeViewer(ws) {
+  const roomId = socketSnakeRoom.get(ws);
+  if (!roomId) return;
+  const room = snakeRooms.get(roomId);
+  if (room) room.viewers.delete(ws);
+  socketSnakeRoom.delete(ws);
+}
+
+function getOrCreateSnakeRoom(roomId = "grp_lobby") {
+  if (!snakeRooms.has(roomId)) {
+    const room = {
+      roomId,
+      snakes: new Map(),
+      foods: [],
+      nextFoodId: 1,
+      timer: null,
+      viewers: new Set()
+    };
+    spawnSnakeInitialFoods(room);
+    snakeRooms.set(roomId, room);
+  }
+  return snakeRooms.get(roomId);
+}
+
+function spawnSnakeFood(room, count = 1, isSpecial = false, atX = null, atY = null) {
+  for (let i = 0; i < count; i++) {
+    let fx = atX;
+    let fy = atY;
+    if (fx === null || fy === null) {
+      fx = Math.floor(Math.random() * (SNAKE_ARENA_WIDTH - 80)) + 40;
+      fy = Math.floor(Math.random() * (SNAKE_ARENA_HEIGHT - 80)) + 40;
+    } else {
+      fx = Math.max(20, Math.min(SNAKE_ARENA_WIDTH - 20, fx + (Math.random() - 0.5) * 26));
+      fy = Math.max(20, Math.min(SNAKE_ARENA_HEIGHT - 20, fy + (Math.random() - 0.5) * 26));
+    }
+    const color = isSpecial
+      ? ["#fbbf24", "#f43f5e", "#a855f7", "#06b6d4"][Math.floor(Math.random() * 4)]
+      : ["#ef4444", "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6"][Math.floor(Math.random() * 7)];
+    room.foods.push({
+      id: room.nextFoodId++,
+      x: Math.round(fx),
+      y: Math.round(fy),
+      value: isSpecial ? 2 : 1,
+      color,
+      rad: isSpecial ? 5.5 : 3.5
+    });
+  }
+}
+
+function spawnSnakeInitialFoods(room) {
+  room.foods = [];
+  spawnSnakeFood(room, MAX_SNAKE_FOOD_COUNT, false);
+}
+
+function startSnakeLoop(room) {
+  if (room.timer) return;
+  room.timer = setInterval(() => {
+    updateSnakeRoom(room);
+  }, SNAKE_TICK_MS);
+}
+
+function stopSnakeLoopIfEmpty(room) {
+  let hasAlive = false;
+  for (const s of room.snakes.values()) {
+    if (s.isAlive) {
+      hasAlive = true;
+      break;
+    }
+  }
+  if (!hasAlive && room.timer) {
+    clearInterval(room.timer);
+    room.timer = null;
+  }
+}
+
+function updateSnakeRoom(room) {
+  const aliveSnakes = Array.from(room.snakes.values()).filter(s => s.isAlive);
+  if (aliveSnakes.length === 0) {
+    stopSnakeLoopIfEmpty(room);
+    return;
+  }
+  const now = Date.now();
+
+  // 1. 全向角度平滑插值与头部速度计算
+  aliveSnakes.forEach((snake) => {
+    if (typeof snake.targetAngle === "number") {
+      let diff = snake.targetAngle - snake.angle;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+
+      if (Math.abs(diff) < SNAKE_TURN_RATE) {
+        snake.angle = snake.targetAngle;
+      } else {
+        snake.angle += Math.sign(diff) * SNAKE_TURN_RATE;
+      }
+    }
+
+    const isBoost = snake.isBoosting && snake.body.length > 6;
+    const currentSpeed = isBoost ? SNAKE_BOOST_SPEED : SNAKE_BASE_SPEED;
+
+    if (isBoost) {
+      snake.boostTicks = (snake.boostTicks || 0) + 1;
+      if (snake.boostTicks >= 16) {
+        snake.boostTicks = 0;
+        if (snake.body.length > 6) {
+          const tail = snake.body.pop();
+          snake.length = snake.body.length;
+          if (room.foods.length < MAX_SNAKE_FOOD_COUNT + 40) {
+            spawnSnakeFood(room, 1, false, tail.x, tail.y);
+          }
+        }
+      }
+    }
+
+    const head = snake.body[0];
+    snake.pendingHead = {
+      x: Math.round(head.x + Math.cos(snake.angle) * currentSpeed),
+      y: Math.round(head.y + Math.sin(snake.angle) * currentSpeed)
+    };
+  });
+
+  // 2. 快速碰撞判定 (AABB 预过滤 + 平方距离比较，零开方运算)
+  const deadThisTick = new Set();
+  const r = SNAKE_BODY_RADIUS;
+  const hitRadius = SNAKE_BODY_RADIUS * 1.55;
+  const hitRadiusSq = hitRadius * hitRadius;
+  const headHitRadius = SNAKE_BODY_RADIUS * 1.7;
+  const headHitRadiusSq = headHitRadius * headHitRadius;
+
+  // 蛇级包围盒先排除远处目标，避免多人长蛇场景重复扫描整条身体。
+  aliveSnakes.forEach((snake) => {
+    let minX = snake.pendingHead.x;
+    let maxX = snake.pendingHead.x;
+    let minY = snake.pendingHead.y;
+    let maxY = snake.pendingHead.y;
+    for (let i = 0; i < snake.body.length; i++) {
+      const seg = snake.body[i];
+      if (seg.x < minX) minX = seg.x;
+      if (seg.x > maxX) maxX = seg.x;
+      if (seg.y < minY) minY = seg.y;
+      if (seg.y > maxY) maxY = seg.y;
+    }
+    snake.collisionBounds = { minX, maxX, minY, maxY };
+  });
+
+  aliveSnakes.forEach((snake) => {
+    const head = snake.pendingHead;
+    const isInvincible = now < (snake.invincibleUntil || 0);
+
+    // A. 边界碰撞
+    if (head.x < r || head.x > SNAKE_ARENA_WIDTH - r || head.y < r || head.y > SNAKE_ARENA_HEIGHT - r) {
+      if (isInvincible) {
+        snake.pendingHead.x = Math.max(r, Math.min(SNAKE_ARENA_WIDTH - r, head.x));
+        snake.pendingHead.y = Math.max(r, Math.min(SNAKE_ARENA_HEIGHT - r, head.y));
+        if (head.x <= r || head.x >= SNAKE_ARENA_WIDTH - r) snake.angle = Math.PI - snake.angle;
+        if (head.y <= r || head.y >= SNAKE_ARENA_HEIGHT - r) snake.angle = -snake.angle;
+        snake.targetAngle = snake.angle;
+      } else {
+        deadThisTick.add(snake);
+        return;
+      }
+    }
+
+    // B. 与其他小蛇碰撞 (自身自穿透无害)
+    for (let oIdx = 0; oIdx < aliveSnakes.length; oIdx++) {
+      const other = aliveSnakes[oIdx];
+      if (other === snake) continue;
+      const otherInvincible = now < (other.invincibleUntil || 0);
+      const otherBounds = other.collisionBounds;
+      if (
+        otherBounds &&
+        (head.x < otherBounds.minX - headHitRadius ||
+          head.x > otherBounds.maxX + headHitRadius ||
+          head.y < otherBounds.minY - headHitRadius ||
+          head.y > otherBounds.maxY + headHitRadius)
+      ) {
+        continue;
+      }
+
+      // 快速判断其他蛇的躯干碰撞 (AABB 预过滤)
+      const otherBody = other.body;
+      const oLen = otherBody.length;
+      for (let i = 1; i < oLen; i++) {
+        const seg = otherBody[i];
+        const dx = head.x - seg.x;
+        if (dx > hitRadius || dx < -hitRadius) continue;
+        const dy = head.y - seg.y;
+        if (dy > hitRadius || dy < -hitRadius) continue;
+
+        if (dx * dx + dy * dy < hitRadiusSq) {
+          if (!isInvincible && !otherInvincible) {
+            deadThisTick.add(snake);
+            other.score += 50;
+            other.killCount = (other.killCount || 0) + 1;
+            return;
+          }
+        }
+      }
+
+      // 头对头碰撞
+      if (other.pendingHead) {
+        const hdx = head.x - other.pendingHead.x;
+        if (hdx > headHitRadius || hdx < -headHitRadius) continue;
+        const hdy = head.y - other.pendingHead.y;
+        if (hdy > headHitRadius || hdy < -headHitRadius) continue;
+
+        if (hdx * hdx + hdy * hdy < headHitRadiusSq) {
+          if (!isInvincible && !otherInvincible) {
+            if (snake.length <= other.length) deadThisTick.add(snake);
+            if (other.length <= snake.length) deadThisTick.add(other);
+          }
+        }
+      }
+    }
+  });
+
+  // 3. 处理阵亡蛇：转化为战利品光点
+  deadThisTick.forEach((snake) => {
+    snake.isAlive = false;
+    for (let i = 0; i < snake.body.length; i += 2) {
+      spawnSnakeFood(room, 1, true, snake.body[i].x, snake.body[i].y);
+    }
+    safeSendUser(snake.userId, {
+      type: "snake_died",
+      payload: {
+        score: snake.score,
+        length: snake.length,
+        killCount: snake.killCount || 0
+      }
+    });
+    safeGroupSend(room.roomId, {
+      type: "system",
+      content: `【${snake.username}】的小蛇不慎阵亡，最终长度 ${snake.length}，得分 ${snake.score}。`,
+      timestamp: Date.now()
+    });
+  });
+
+  // 4. 生存蛇前进与身体约束跟随 (Distance Constraint Follow)
+  const eatRadius = SNAKE_BODY_RADIUS + 7;
+  const eatRadiusSq = eatRadius * eatRadius;
+
+  aliveSnakes.forEach((snake) => {
+    if (deadThisTick.has(snake)) return;
+
+    const newHead = snake.pendingHead;
+    const oldBody = snake.body;
+    const oldLen = oldBody.length;
+    const newBody = [newHead];
+
+    for (let i = 1; i < oldLen; i++) {
+      const prev = newBody[i - 1];
+      const curr = oldBody[i];
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > SNAKE_SEG_DISTANCE) {
+        const ratio = SNAKE_SEG_DISTANCE / (dist || 1);
+        newBody.push({
+          x: Math.round(prev.x + dx * ratio),
+          y: Math.round(prev.y + dy * ratio)
+        });
+      } else {
+        newBody.push(curr);
+      }
+    }
+    snake.body = newBody;
+
+    // 5. 快速进食检测 (AABB 预过滤 + 平方距离比较)
+    const foodsToKeep = [];
+    let scoreGained = 0;
+    let foodEatenCount = 0;
+    const fLen = room.foods.length;
+
+    for (let i = 0; i < fLen; i++) {
+      const food = room.foods[i];
+      const fdx = newHead.x - food.x;
+      if (fdx > eatRadius || fdx < -eatRadius) { foodsToKeep.push(food); continue; }
+      const fdy = newHead.y - food.y;
+      if (fdy > eatRadius || fdy < -eatRadius) { foodsToKeep.push(food); continue; }
+
+      if (fdx * fdx + fdy * fdy <= eatRadiusSq) {
+        scoreGained += food.value * 10;
+        foodEatenCount += food.value;
+      } else {
+        foodsToKeep.push(food);
+      }
+    }
+
+    room.foods = foodsToKeep;
+
+    if (foodEatenCount > 0) {
+      snake.score += scoreGained;
+      const tail = snake.body[snake.body.length - 1];
+      for (let k = 0; k < foodEatenCount; k++) {
+        snake.body.push({ x: tail.x, y: tail.y });
+      }
+      snake.length = snake.body.length;
+    }
+  });
+
+  // 6. 补充环境基础食物
+  while (room.foods.length < MAX_SNAKE_FOOD_COUNT) {
+    spawnSnakeFood(room, 1, false);
+  }
+
+  // 7. 广播当前帧
+  broadcastSnakeSnapshot(room);
+}
+
+function buildSnakeSnapshot(room) {
+  const snakesData = [];
+  const leaderboard = [];
+  const now = Date.now();
+
+  for (const s of room.snakes.values()) {
+    const isInvincible = now < (s.invincibleUntil || 0);
+    const invincibleRemainingMs = isInvincible ? Math.max(0, s.invincibleUntil - now) : 0;
+
+    if (s.isAlive) {
+      snakesData.push({
+        userId: s.userId,
+        username: s.username,
+        color: s.color,
+        body: s.body,
+        score: s.score,
+        length: s.length,
+        angle: Number(s.angle.toFixed(2)),
+        isBoosting: !!s.isBoosting,
+        isInvincible,
+        invincibleRemainingMs
+      });
+    }
+    leaderboard.push({
+      userId: s.userId,
+      username: s.username,
+      score: s.score,
+      length: s.length,
+      isAlive: s.isAlive,
+      isInvincible
+    });
+  }
+
+  leaderboard.sort((a, b) => b.score - a.score);
+
+  return {
+    type: "snake_tick",
+    payload: {
+      roomId: room.roomId,
+      arenaWidth: SNAKE_ARENA_WIDTH,
+      arenaHeight: SNAKE_ARENA_HEIGHT,
+      gridCols: SNAKE_GRID_COLS,
+      gridRows: SNAKE_GRID_ROWS,
+      snakes: snakesData,
+      foods: room.foods,
+      leaderboard: leaderboard.slice(0, 8),
+      aliveCount: snakesData.length,
+      tickMs: SNAKE_TICK_MS
+    }
+  };
+}
+
+function sendSnakeSnapshot(room, ws) {
+  if (!ws) return;
+  safeSend(ws, JSON.stringify(buildSnakeSnapshot(room)), true);
+}
+
+function broadcastSnakeSnapshot(room) {
+  if (!room.viewers || room.viewers.size === 0) return;
+  const tickMsg = JSON.stringify(buildSnakeSnapshot(room));
+  room.viewers.forEach((ws) => safeSend(ws, tickMsg, true));
+}
+
+// ============================================================================
+// 2.3 平台枪战服务端权威模拟 (Arena Shooter Engine)
+// ============================================================================
+
+const ARENA_ROOM_ID = "arena_lobby";
+const ARENA_WORLD_WIDTH = 1280;
+const ARENA_WORLD_HEIGHT = 720;
+const ARENA_SIM_STEP_MS = 50;
+const ARENA_TICK_MS = ARENA_SIM_STEP_MS;
+const ARENA_ROUND_MS = Math.max(1000, Number(process.env.ARENA_ROUND_MS) || 150000);
+const ARENA_RESTART_MS = Math.max(1000, Number(process.env.ARENA_RESTART_MS) || 8000);
+const ARENA_INPUT_TTL_MS = Math.max(
+  150,
+  Math.min(2000, Number(process.env.ARENA_INPUT_TTL_MS) || 300)
+);
+const ARENA_SEAT_GRACE_MS = Math.max(
+  1000,
+  Math.min(30000, Number(process.env.ARENA_SEAT_GRACE_MS) || 7000)
+);
+const ARENA_MAX_PLAYERS = 8;
+const ARENA_MAX_VIEWERS = 16;
+const ARENA_MAX_SEATS_PER_IP = Math.max(
+  1,
+  Math.min(32, Number(process.env.ARENA_MAX_SEATS_PER_IP) || 2)
+);
+const ARENA_PLAYER_WIDTH = 26;
+const ARENA_PLAYER_HEIGHT = 42;
+const ARENA_MOVE_SPEED = 8.4;
+const ARENA_GRAVITY = 0.72;
+const ARENA_JUMP_SPEED = 17;
+const ARENA_MAX_FALL_SPEED = 16;
+const ARENA_BULLET_RADIUS = 4;
+const ARENA_SPAWN_SHIELD_MS = 1500;
+const ARENA_HIT_GUARD_MS = 100;
+const ARENA_RESPAWN_MS = 2500;
+const ARENA_KILL_TARGET = 10;
+const ARENA_MAX_TOTAL_BULLETS = 64;
+const ARENA_MAX_TOTAL_PROJECTILES = 24;
+const ARENA_MAX_EXPLOSIONS = 24;
+const ARENA_MAX_LOOT = 3;
+const ARENA_MAX_LOOT_EVENTS = 5;
+const ARENA_EXPLOSION_DURATION_MS = 320;
+const ARENA_LOOT_INITIAL_COUNT = Math.max(
+  0,
+  Math.min(
+    ARENA_MAX_LOOT,
+    Number(process.env.ARENA_LOOT_INITIAL_COUNT) || 3
+  )
+);
+const ARENA_LOOT_SPAWN_MIN_MS = Math.max(
+  250,
+  Number(process.env.ARENA_LOOT_SPAWN_MIN_MS) || 9000
+);
+const ARENA_LOOT_SPAWN_MAX_MS = Math.max(
+  ARENA_LOOT_SPAWN_MIN_MS,
+  Number(process.env.ARENA_LOOT_SPAWN_MAX_MS) || 13000
+);
+const ARENA_LOOT_LIFETIME_MS = Math.max(
+  1000,
+  Number(process.env.ARENA_LOOT_LIFETIME_MS) || 26000
+);
+const ARENA_LOOT_PICKUP_RADIUS = 34;
+const ARENA_LOOT_PICKUP_COOLDOWN_MS = Math.max(
+  0,
+  Number(process.env.ARENA_LOOT_PICKUP_COOLDOWN_MS) || 10000
+);
+const ARENA_LOOT_TYPE_BAG_SIZE = 12;
+const ARENA_WEAPON_TYPES = ["machinegun", "rocket", "bomb"];
+const ARENA_TEST_LOOT_SEQUENCE =
+  process.env.CHAT_TEST_MODE === "1"
+    ? String(process.env.ARENA_LOOT_TYPE_SEQUENCE || "")
+      .split(",")
+      .map((type) => type.trim())
+      .filter((type) => ARENA_WEAPON_TYPES.includes(type))
+    : [];
+const ARENA_WEAPON_CONFIG = Object.freeze({
+  basic: Object.freeze({
+    type: "basic",
+    label: "基础枪",
+    ammo: -1,
+    maxAmmo: -1,
+    durationMs: 0,
+    cooldownMs: 300,
+    damage: 20,
+    bulletSpeed: 28,
+    bulletLifetimeMs: 1400,
+    maxActive: 3,
+    sourceKind: "bullet",
+    color: "#fbbf24"
+  }),
+  machinegun: Object.freeze({
+    type: "machinegun",
+    label: "机枪",
+    ammo: 24,
+    maxAmmo: 24,
+    durationMs: 6000,
+    cooldownMs: 100,
+    damage: 10,
+    bulletSpeed: 34,
+    bulletLifetimeMs: 1100,
+    maxActive: 8,
+    sourceKind: "bullet",
+    color: "#67e8f9"
+  }),
+  rocket: Object.freeze({
+    type: "rocket",
+    label: "火箭炮",
+    ammo: 3,
+    maxAmmo: 3,
+    durationMs: 12000,
+    cooldownMs: 700,
+    maxActive: 3,
+    projectileSpeed: 17,
+    projectileLifetimeMs: 2600,
+    radius: 96,
+    maxDamage: 60,
+    minDamage: 18,
+    color: "#fb923c"
+  }),
+  bomb: Object.freeze({
+    type: "bomb",
+    label: "炸弹",
+    ammo: 2,
+    maxAmmo: 2,
+    durationMs: 10000,
+    cooldownMs: 900,
+    maxActive: 2,
+    grenadeSpeed: 12,
+    grenadeLift: 8,
+    gravity: 0.52,
+    bounce: 0.42,
+    fuseMs: 900,
+    radius: 112,
+    maxDamage: 72,
+    minDamage: 24,
+    color: "#f59e0b"
+  })
+});
+const ARENA_PLATFORMS = [
+  { x: 0, y: 680, w: ARENA_WORLD_WIDTH, h: 40 },
+  { x: 70, y: 570, w: 250, h: 22 },
+  { x: 390, y: 490, w: 230, h: 22 },
+  { x: 760, y: 540, w: 240, h: 22 },
+  { x: 1040, y: 450, w: 180, h: 22 },
+  { x: 250, y: 360, w: 230, h: 22 },
+  { x: 650, y: 300, w: 230, h: 22 },
+  { x: 970, y: 220, w: 180, h: 22 }
+];
+const ARENA_SPAWN_POINTS = [
+  { x: 90, y: 638 },
+  { x: 480, y: 638 },
+  { x: 1040, y: 638 },
+  { x: 110, y: 528 },
+  { x: 460, y: 448 },
+  { x: 820, y: 498 },
+  { x: 285, y: 318 },
+  { x: 1030, y: 408 }
+];
+const ARENA_LOOT_ANCHORS = [
+  { x: 210, y: 652, platformIndex: 0 },
+  { x: 480, y: 652, platformIndex: 0 },
+  { x: 1040, y: 652, platformIndex: 0 },
+  { x: 195, y: 542, platformIndex: 1 },
+  { x: 505, y: 462, platformIndex: 2 },
+  { x: 880, y: 512, platformIndex: 3 },
+  { x: 1130, y: 422, platformIndex: 4 },
+  { x: 365, y: 332, platformIndex: 5 },
+  { x: 765, y: 272, platformIndex: 6 },
+  { x: 1060, y: 192, platformIndex: 7 }
+];
+const ARENA_COLORS = [
+  "#0f766e", "#2563eb", "#c2410c", "#be185d",
+  "#7e22ce", "#0e7490", "#b91c1c", "#4d7c0f"
+];
+
+const arenaRooms = new Map();
+const socketArenaRoom = new Map();
+const socketArenaPlayer = new Map();
+
+function clampArenaNumber(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function createArenaWeaponState(type = "basic") {
+  const config = ARENA_WEAPON_CONFIG[type] || ARENA_WEAPON_CONFIG.basic;
+  return {
+    type: config.type,
+    ammo: config.ammo,
+    maxAmmo: config.maxAmmo,
+    expiresAt: 0
+  };
+}
+
+function nextArenaRandom(room) {
+  let state = room.rngState >>> 0;
+  if (state === 0) state = 0x6d2b79f5;
+  state ^= state << 13;
+  state ^= state >>> 17;
+  state ^= state << 5;
+  room.rngState = state >>> 0;
+  room.rngCursor += 1;
+  return room.rngState / 4294967296;
+}
+
+function randomArenaInt(room, min, max) {
+  const low = Math.ceil(Math.min(min, max));
+  const high = Math.floor(Math.max(min, max));
+  if (high <= low) return low;
+  return low + Math.floor(nextArenaRandom(room) * (high - low + 1));
+}
+
+function shuffleArenaValues(room, values) {
+  const output = values.slice();
+  for (let i = output.length - 1; i > 0; i--) {
+    const j = randomArenaInt(room, 0, i);
+    [output[i], output[j]] = [output[j], output[i]];
+  }
+  return output;
+}
+
+function getOrCreateArenaRoom(roomId = ARENA_ROOM_ID) {
+  if (!arenaRooms.has(roomId)) {
+    arenaRooms.set(roomId, {
+      roomId,
+      status: "waiting",
+      round: 0,
+      roundEndsAt: 0,
+      restartAt: 0,
+      players: new Map(),
+      bullets: [],
+      lootCrates: [],
+      projectiles: [],
+      explosions: [],
+      lootEvents: [],
+      nextBulletId: 1,
+      nextLootId: 1,
+      nextProjectileId: 1,
+      nextExplosionId: 1,
+      nextLootEventId: 1,
+      nextDamageEventSeq: 1,
+      nextLootAt: 0,
+      lootTypeBag: [],
+      lootTypeCursor: 0,
+      testLootSequenceCursor: 0,
+      roundSeed: 1,
+      rngState: 1,
+      rngCursor: 0,
+      simTick: 0,
+      logicalNowMs: Date.now(),
+      seq: 0,
+      simAccumulatorMs: 0,
+      lastPumpAt: 0,
+      timer: null,
+      viewers: new Set(),
+      spawnCursor: 0,
+      killFeed: [],
+      winner: null,
+      testTickDurations: []
+    });
+  }
+  return arenaRooms.get(roomId);
+}
+
+function subscribeArenaViewer(room, ws, options = {}) {
+  if (room.viewers.has(ws)) {
+    socketArenaRoom.set(ws, room.roomId);
+    return false;
+  }
+  if (room.viewers.size >= ARENA_MAX_VIEWERS) {
+    if (!options.participant) return false;
+    let spectatorToEvict = null;
+    for (const viewer of room.viewers) {
+      const binding = socketArenaPlayer.get(viewer);
+      const player = binding?.roomId === room.roomId
+        ? room.players.get(binding.userId)
+        : null;
+      if (!player || player.controllerSocket !== viewer) {
+        spectatorToEvict = viewer;
+        break;
+      }
+    }
+    if (!spectatorToEvict) return false;
+    room.viewers.delete(spectatorToEvict);
+    if (socketArenaRoom.get(spectatorToEvict) === room.roomId) {
+      socketArenaRoom.delete(spectatorToEvict);
+    }
+  }
+  const previousRoomId = socketArenaRoom.get(ws);
+  if (previousRoomId && previousRoomId !== room.roomId) {
+    const previousRoom = arenaRooms.get(previousRoomId);
+    if (previousRoom) previousRoom.viewers.delete(ws);
+  }
+  room.viewers.add(ws);
+  socketArenaRoom.set(ws, room.roomId);
+  return true;
+}
+
+function unsubscribeArenaViewer(ws) {
+  const roomId = socketArenaRoom.get(ws);
+  if (!roomId) return;
+  const room = arenaRooms.get(roomId);
+  if (room) room.viewers.delete(ws);
+  socketArenaRoom.delete(ws);
+}
+
+function chooseArenaSpawn(room, userId) {
+  const otherCenters = [];
+  room.players.forEach((player) => {
+    if (player.userId !== userId && player.alive && player.connected) {
+      otherCenters.push({
+        x: player.x + player.w / 2,
+        y: player.y + player.h / 2
+      });
+    }
+  });
+
+  let bestPoint = ARENA_SPAWN_POINTS[room.spawnCursor % ARENA_SPAWN_POINTS.length];
+  let bestDistance = -1;
+  for (let i = 0; i < ARENA_SPAWN_POINTS.length; i++) {
+    const point = ARENA_SPAWN_POINTS[(room.spawnCursor + i) % ARENA_SPAWN_POINTS.length];
+    let nearest = Infinity;
+    for (const center of otherCenters) {
+      const dx = (point.x + ARENA_PLAYER_WIDTH / 2) - center.x;
+      const dy = (point.y + ARENA_PLAYER_HEIGHT / 2) - center.y;
+      nearest = Math.min(nearest, dx * dx + dy * dy);
+    }
+    if (nearest > bestDistance) {
+      bestDistance = nearest;
+      bestPoint = point;
+    }
+  }
+  room.spawnCursor++;
+  return { x: bestPoint.x, y: bestPoint.y };
+}
+
+function createArenaPlayer(profile, index, admissionIp = "") {
+  return {
+    userId: profile.userId,
+    username: profile.username,
+    avatar: profile.avatar,
+    color: ARENA_COLORS[index % ARENA_COLORS.length],
+    x: ARENA_SPAWN_POINTS[0].x,
+    y: ARENA_SPAWN_POINTS[0].y,
+    w: ARENA_PLAYER_WIDTH,
+    h: ARENA_PLAYER_HEIGHT,
+    vx: 0,
+    vy: 0,
+    grounded: true,
+    aimX: 1,
+    aimY: 0,
+    facing: 1,
+    hp: 100,
+    score: 0,
+    deaths: 0,
+    alive: true,
+    respawnAt: 0,
+    spawnShieldUntil: 0,
+    hitGuardUntil: 0,
+    fireCooldownUntil: 0,
+    weapon: createArenaWeaponState("basic"),
+    nextLootPickupAt: 0,
+    lastJumpInput: false,
+    input: { left: false, right: false, jump: false, shoot: false },
+    inputExpiresAt: 0,
+    controlToken: crypto.randomBytes(24).toString("hex"),
+    controllerSocket: null,
+    connected: false,
+    disconnectedAt: 0,
+    seatGraceUntil: 0,
+    rejoinPenaltyUntil: 0,
+    suppressNextSpawnShield: false,
+    killTargetReachedTick: 0,
+    admissionIp
+  };
+}
+
+function spawnArenaPlayer(room, player, resetStats = false, now = room.logicalNowMs) {
+  const spawn = chooseArenaSpawn(room, player.userId);
+  player.x = spawn.x;
+  player.y = spawn.y;
+  player.vx = 0;
+  player.vy = 0;
+  player.grounded = true;
+  player.hp = 100;
+  player.alive = true;
+  player.respawnAt = 0;
+  const grantShield = resetStats || !player.suppressNextSpawnShield;
+  player.spawnShieldUntil = grantShield ? now + ARENA_SPAWN_SHIELD_MS : 0;
+  player.hitGuardUntil = 0;
+  player.fireCooldownUntil = 0;
+  player.weapon = createArenaWeaponState("basic");
+  player.nextLootPickupAt = 0;
+  player.lastJumpInput = false;
+  player.input = { left: false, right: false, jump: false, shoot: false };
+  player.inputExpiresAt = 0;
+  player.suppressNextSpawnShield = false;
+  if (resetStats) {
+    player.score = 0;
+    player.deaths = 0;
+    player.killTargetReachedTick = 0;
+  }
+}
+
+function compareArenaRank(a, b) {
+  const aUserId = String(a.userId || "");
+  const bUserId = String(b.userId || "");
+  return (
+    Number(b.score || 0) - Number(a.score || 0) ||
+    Number(a.deaths || 0) - Number(b.deaths || 0) ||
+    (aUserId < bUserId ? -1 : aUserId > bUserId ? 1 : 0)
+  );
+}
+
+function getArenaWeaponConfig(type) {
+  return ARENA_WEAPON_CONFIG[type] || ARENA_WEAPON_CONFIG.basic;
+}
+
+function ensureArenaLootTypeBag(room) {
+  if (room.lootTypeCursor < room.lootTypeBag.length) return;
+  const bag = [];
+  for (const type of ARENA_WEAPON_TYPES) {
+    for (let i = 0; i < ARENA_LOOT_TYPE_BAG_SIZE / ARENA_WEAPON_TYPES.length; i++) {
+      bag.push(type);
+    }
+  }
+  room.lootTypeBag = shuffleArenaValues(room, bag);
+  room.lootTypeCursor = 0;
+}
+
+function drawArenaLootType(room) {
+  if (ARENA_TEST_LOOT_SEQUENCE.length > 0) {
+    const type =
+      ARENA_TEST_LOOT_SEQUENCE[
+        room.testLootSequenceCursor % ARENA_TEST_LOOT_SEQUENCE.length
+      ];
+    room.testLootSequenceCursor += 1;
+    return type;
+  }
+
+  ensureArenaLootTypeBag(room);
+  const type = room.lootTypeBag[room.lootTypeCursor];
+  room.lootTypeCursor += 1;
+  return type;
+}
+
+function createArenaLootCrate(room, x, y, hiddenType = "") {
+  const type = ARENA_WEAPON_TYPES.includes(hiddenType)
+    ? hiddenType
+    : drawArenaLootType(room);
+  const crate = {
+    id: `arena_loot_${room.nextLootId++}`,
+    x: clampArenaNumber(Number(x) || 0, 18, ARENA_WORLD_WIDTH - 18),
+    y: clampArenaNumber(Number(y) || 0, 18, ARENA_WORLD_HEIGHT - 18),
+    spawnedAt: room.logicalNowMs,
+    expiresAt: room.logicalNowMs + ARENA_LOOT_LIFETIME_MS,
+    hiddenType: type
+  };
+  room.lootCrates.push(crate);
+  return crate;
+}
+
+function arenaLootAnchorDistanceSq(anchor, x, y) {
+  const dx = anchor.x - x;
+  const dy = anchor.y - y;
+  return dx * dx + dy * dy;
+}
+
+function spawnInitialArenaLoot(room) {
+  if (ARENA_LOOT_INITIAL_COUNT <= 0) return;
+  const byPlatform = new Map();
+  ARENA_LOOT_ANCHORS.forEach((anchor) => {
+    if (!byPlatform.has(anchor.platformIndex)) byPlatform.set(anchor.platformIndex, []);
+    byPlatform.get(anchor.platformIndex).push(anchor);
+  });
+  const platformKeys = shuffleArenaValues(room, Array.from(byPlatform.keys()));
+  const chosen = [];
+  for (const platformIndex of platformKeys) {
+    if (chosen.length >= ARENA_LOOT_INITIAL_COUNT) break;
+    const anchors = byPlatform.get(platformIndex) || [];
+    if (anchors.length === 0) continue;
+    chosen.push(anchors[randomArenaInt(room, 0, anchors.length - 1)]);
+  }
+  while (chosen.length < ARENA_LOOT_INITIAL_COUNT) {
+    chosen.push(ARENA_LOOT_ANCHORS[randomArenaInt(room, 0, ARENA_LOOT_ANCHORS.length - 1)]);
+  }
+  chosen.slice(0, ARENA_LOOT_INITIAL_COUNT).forEach((anchor) => {
+    createArenaLootCrate(room, anchor.x, anchor.y);
+  });
+}
+
+function scheduleNextArenaLoot(room) {
+  room.nextLootAt =
+    room.logicalNowMs +
+    randomArenaInt(room, ARENA_LOOT_SPAWN_MIN_MS, ARENA_LOOT_SPAWN_MAX_MS);
+}
+
+function chooseArenaLootAnchor(room) {
+  const anchors = shuffleArenaValues(room, ARENA_LOOT_ANCHORS);
+  const livePlayers = Array.from(room.players.values()).filter(
+    (player) => player.connected && player.alive
+  );
+  let fallback = null;
+  for (const anchor of anchors) {
+    const overlapsCrate = room.lootCrates.some(
+      (crate) => arenaLootAnchorDistanceSq(anchor, crate.x, crate.y) < 80 * 80
+    );
+    if (overlapsCrate) continue;
+    if (!fallback) fallback = anchor;
+    const nearCrate = room.lootCrates.some(
+      (crate) => arenaLootAnchorDistanceSq(anchor, crate.x, crate.y) < 90 * 90
+    );
+    const nearPlayer = livePlayers.some((player) => {
+      const x = player.x + player.w / 2;
+      const y = player.y + player.h / 2;
+      return arenaLootAnchorDistanceSq(anchor, x, y) < 80 * 80;
+    });
+    if (!nearCrate && !nearPlayer) return anchor;
+  }
+  return fallback;
+}
+
+function spawnScheduledArenaLoot(room) {
+  if (room.lootCrates.length >= ARENA_MAX_LOOT) {
+    room.nextLootAt = room.logicalNowMs + 2500;
+    return false;
+  }
+  const anchor = chooseArenaLootAnchor(room);
+  if (!anchor) {
+    room.nextLootAt = room.logicalNowMs + 2500;
+    return false;
+  }
+  createArenaLootCrate(room, anchor.x, anchor.y);
+  scheduleNextArenaLoot(room);
+  return true;
+}
+
+function spawnArenaTestLoot(room, x, y, type) {
+  if (!ARENA_WEAPON_TYPES.includes(type)) return null;
+  if (room.lootCrates.length >= ARENA_MAX_LOOT) {
+    room.lootCrates.shift();
+  }
+  return createArenaLootCrate(room, x, y, type);
+}
+
+function getArenaTestCounts(room) {
+  return {
+    loot: room.lootCrates.length,
+    lootEvents: room.lootEvents.length,
+    bullets: room.bullets.length,
+    projectiles: room.projectiles.length,
+    explosions: room.explosions.length
+  };
+}
+
+function buildArenaTestState(room) {
+  const playerIds = Array.from(room.players.keys());
+  return {
+    status: room.status,
+    round: room.round,
+    counts: getArenaTestCounts(room),
+    tickDurations: room.testTickDurations.slice(-240),
+    owners: {
+      bullets: Array.from(
+        new Set(room.bullets.map((bullet) => String(bullet.ownerId)))
+      ),
+      projectiles: Array.from(
+        new Set(room.projectiles.map((projectile) => String(projectile.ownerId)))
+      )
+    },
+    players: Array.from(room.players.values()).map((player) => ({
+      userId: player.userId,
+      alive: player.alive,
+      connected: player.connected,
+      ownedObjects: {
+        bullets: room.bullets.filter((bullet) => bullet.ownerId === player.userId)
+          .length,
+        projectiles: room.projectiles.filter(
+          (projectile) => projectile.ownerId === player.userId
+        ).length
+      },
+      weapon: {
+        type: player.weapon.type,
+        ammo: player.weapon.ammo,
+        expiresInMs:
+          player.weapon.type === "basic"
+            ? 0
+            : Math.max(0, Number(player.weapon.expiresAt || 0) - room.logicalNowMs)
+      }
+    }))
+  };
+}
+
+function fillArenaTestObjects(room) {
+  const now = room.logicalNowMs;
+  const ownerIds = Array.from(room.players.keys());
+  while (room.bullets.length < ARENA_MAX_TOTAL_BULLETS) {
+    const index = room.bullets.length;
+    room.bullets.push({
+      id: `arena_stress_bullet_${index}`,
+      ownerId: "__arena_stress__",
+      kind: "basic",
+      color: "#fbbf24",
+      damage: 0,
+      x: 4 + index * 0.1,
+      y: 4,
+      vx: 0,
+      vy: 0,
+      createdTick: room.simTick,
+      expiresAt: now + 600000
+    });
+  }
+  while (room.projectiles.length < ARENA_MAX_TOTAL_PROJECTILES) {
+    const index = room.projectiles.length;
+    room.projectiles.push({
+      id: `arena_stress_projectile_${index}`,
+      ownerId:
+        ownerIds[index % Math.max(1, ownerIds.length)] || "__arena_stress__",
+      kind: "rocket",
+      color: "#fb923c",
+      x: 8 + index * 0.1,
+      y: 8,
+      vx: 0,
+      vy: 0,
+      bounces: 0,
+      fuseAt: 0,
+      createdTick: room.simTick,
+      expiresAt: now + 600000
+    });
+  }
+  while (room.explosions.length < ARENA_MAX_EXPLOSIONS) {
+    const index = room.explosions.length;
+    room.explosions.push({
+      id: `arena_stress_explosion_${index}`,
+      ownerId: "__arena_stress__",
+      kind: index % 2 ? "rocket" : "bomb",
+      x: 120 + (index % 8) * 140,
+      y: 180 + Math.floor(index / 8) * 150,
+      radius: index % 2 ? 96 : 112,
+      createdAt: now,
+      expiresAt: now + 600000
+    });
+  }
+  while (room.lootEvents.length < ARENA_MAX_LOOT_EVENTS) {
+    const index = room.lootEvents.length;
+    room.lootEvents.push({
+      id: `arena_stress_loot_event_${index}`,
+      userId: "__arena_stress__",
+      username: "压力测试",
+      type: ARENA_WEAPON_TYPES[index % ARENA_WEAPON_TYPES.length],
+      at: Date.now(),
+      expiresAt: now + 600000
+    });
+  }
+  return getArenaTestCounts(room);
+}
+
+function clearArenaTestObjects(room) {
+  room.bullets = room.bullets.filter(
+    (bullet) => !String(bullet.id).startsWith("arena_stress_")
+  );
+  room.projectiles = room.projectiles.filter(
+    (projectile) => !String(projectile.id).startsWith("arena_stress_")
+  );
+  room.explosions = room.explosions.filter(
+    (explosion) => !String(explosion.id).startsWith("arena_stress_")
+  );
+  room.lootEvents = room.lootEvents.filter(
+    (event) => !String(event.id).startsWith("arena_stress_")
+  );
+  return getArenaTestCounts(room);
+}
+
+function setArenaTestWeapon(room, player, type, options = {}) {
+  const config = getArenaWeaponConfig(type);
+  if (!ARENA_WEAPON_TYPES.includes(config.type)) return null;
+  const ammo = Number.isFinite(Number(options.ammo))
+    ? Math.max(0, Math.min(config.maxAmmo, Number(options.ammo)))
+    : config.maxAmmo;
+  const durationMs = Number.isFinite(Number(options.durationMs))
+    ? Math.max(1, Number(options.durationMs))
+    : config.durationMs;
+  player.weapon = {
+    type: config.type,
+    ammo,
+    maxAmmo: config.maxAmmo,
+    expiresAt: room.logicalNowMs + durationMs
+  };
+  player.fireCooldownUntil = 0;
+  player.nextLootPickupAt = 0;
+  return buildArenaTestState(room);
+}
+
+function recordArenaLootEvent(room, player, type) {
+  room.lootEvents.push({
+    id: `arena_loot_event_${room.nextLootEventId++}`,
+    userId: player.userId,
+    username: player.username,
+    type,
+    at: Date.now(),
+    expiresAt: room.logicalNowMs + 5000
+  });
+  if (room.lootEvents.length > ARENA_MAX_LOOT_EVENTS) {
+    room.lootEvents.splice(0, room.lootEvents.length - ARENA_MAX_LOOT_EVENTS);
+  }
+}
+
+function applyArenaLootPickup(room, player, crate) {
+  const config = getArenaWeaponConfig(crate.hiddenType);
+  player.weapon = {
+    type: config.type,
+    ammo: config.maxAmmo,
+    maxAmmo: config.maxAmmo,
+    expiresAt: room.logicalNowMs + config.durationMs
+  };
+  player.nextLootPickupAt = room.logicalNowMs + ARENA_LOOT_PICKUP_COOLDOWN_MS;
+  recordArenaLootEvent(room, player, config.type);
+}
+
+function updateArenaLoot(room) {
+  const now = room.logicalNowMs;
+  room.lootCrates = room.lootCrates.filter((crate) => now < crate.expiresAt);
+  room.lootEvents = room.lootEvents.filter((event) => now < event.expiresAt);
+
+  if (room.nextLootAt > 0 && now >= room.nextLootAt) {
+    spawnScheduledArenaLoot(room);
+  }
+
+  if (room.lootCrates.length === 0) return;
+  const candidates = [];
+  const pickupRadiusSq = ARENA_LOOT_PICKUP_RADIUS * ARENA_LOOT_PICKUP_RADIUS;
+  for (const crate of room.lootCrates) {
+    if (crate.spawnedAt >= now) continue;
+    for (const player of room.players.values()) {
+      if (
+        !player.connected ||
+        !player.alive ||
+        now < player.nextLootPickupAt
+      ) {
+        continue;
+      }
+      const dx = player.x + player.w / 2 - crate.x;
+      const dy = player.y + player.h / 2 - crate.y;
+      const distanceSq = dx * dx + dy * dy;
+      if (distanceSq > pickupRadiusSq) continue;
+      candidates.push({
+        crateId: crate.id,
+        userId: player.userId,
+        distanceSq,
+        crate,
+        player
+      });
+    }
+  }
+
+  candidates.sort((a, b) => {
+    const idCompare =
+      a.crateId < b.crateId ? -1 : a.crateId > b.crateId ? 1 : 0;
+    const userCompare =
+      a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
+    return a.distanceSq - b.distanceSq || idCompare || userCompare;
+  });
+
+  const usedCrates = new Set();
+  const usedPlayers = new Set();
+  for (const candidate of candidates) {
+    if (usedCrates.has(candidate.crateId) || usedPlayers.has(candidate.userId)) {
+      continue;
+    }
+    const crateIndex = room.lootCrates.indexOf(candidate.crate);
+    if (crateIndex < 0) continue;
+    usedCrates.add(candidate.crateId);
+    usedPlayers.add(candidate.userId);
+    room.lootCrates.splice(crateIndex, 1);
+    applyArenaLootPickup(room, candidate.player, candidate.crate);
+  }
+}
+
+function clearArenaCombatObjects(room) {
+  room.bullets = [];
+  room.projectiles = [];
+  room.explosions = [];
+  room.lootEvents = [];
+}
+
+function clearArenaRoundObjects(room) {
+  clearArenaCombatObjects(room);
+  room.lootCrates = [];
+  room.nextLootAt = 0;
+}
+
+function startArenaRound(room) {
+  if (!room.timer) {
+    room.logicalNowMs = Math.max(room.logicalNowMs || 0, Date.now());
+  }
+  room.round += 1;
+  room.status = "running";
+  room.roundEndsAt = room.logicalNowMs + ARENA_ROUND_MS;
+  room.restartAt = 0;
+  room.winner = null;
+  room.killFeed = [];
+  clearArenaRoundObjects(room);
+  room.roundSeed =
+    Number(process.env.ARENA_SEED) ||
+    crypto.randomInt(1, 0x7fffffff);
+  room.rngState = room.roundSeed >>> 0;
+  room.rngCursor = 0;
+  room.lootTypeBag = [];
+  room.lootTypeCursor = 0;
+  room.testLootSequenceCursor = 0;
+  let index = 0;
+  room.players.forEach((player) => {
+    spawnArenaPlayer(room, player, true, room.logicalNowMs);
+    player.color = ARENA_COLORS[index % ARENA_COLORS.length];
+    index++;
+  });
+  spawnInitialArenaLoot(room);
+  scheduleNextArenaLoot(room);
+  startArenaLoop(room);
+}
+
+function endArenaRound(room, winner = null, now = room.logicalNowMs) {
+  if (room.status !== "running") return;
+  if (!winner) {
+    const ranked = Array.from(room.players.values())
+      .filter((player) => player.connected && player.score > 0)
+      .sort(compareArenaRank);
+    winner = ranked[0] || null;
+  }
+  room.status = "ended";
+  room.winner = winner ? {
+    userId: winner.userId,
+    username: winner.username,
+    score: winner.score
+  } : null;
+  room.restartAt = now + ARENA_RESTART_MS;
+  clearArenaRoundObjects(room);
+  room.players.forEach((player) => {
+    player.alive = false;
+    player.respawnAt = 0;
+    player.weapon = createArenaWeaponState("basic");
+    player.input = { left: false, right: false, jump: false, shoot: false };
+  });
+}
+
+function startArenaLoop(room) {
+  if (room.timer) return;
+  room.lastPumpAt = Date.now();
+  room.simAccumulatorMs = 0;
+  room.timer = setInterval(() => pumpArenaSimulation(room), ARENA_SIM_STEP_MS);
+}
+
+function pumpArenaSimulation(room) {
+  const wallNow = Date.now();
+  const elapsed = Math.max(0, wallNow - (room.lastPumpAt || wallNow));
+  room.lastPumpAt = wallNow;
+  room.simAccumulatorMs += elapsed;
+  let steps = Math.floor(room.simAccumulatorMs / ARENA_SIM_STEP_MS);
+  if (steps > 4) {
+    steps = 4;
+    room.simAccumulatorMs = 0;
+  } else {
+    room.simAccumulatorMs -= steps * ARENA_SIM_STEP_MS;
+  }
+  for (let i = 0; i < steps; i++) {
+    room.simTick += 1;
+    room.logicalNowMs += ARENA_SIM_STEP_MS;
+    room.seq += 1;
+    const simulationStartedAt = process.hrtime.bigint();
+    updateArenaRoom(room);
+    if (process.env.CHAT_TEST_MODE === "1") {
+      const durationMs =
+        Number(process.hrtime.bigint() - simulationStartedAt) / 1e6;
+      room.testTickDurations.push(durationMs);
+      if (room.testTickDurations.length > 400) {
+        room.testTickDurations.splice(0, room.testTickDurations.length - 400);
+      }
+    }
+    broadcastArenaSnapshot(room);
+  }
+}
+
+function stopArenaLoopIfEmpty(room) {
+  if (room.players.size === 0 && room.timer) {
+    clearInterval(room.timer);
+    room.timer = null;
+    room.status = "waiting";
+    room.roundEndsAt = 0;
+    room.restartAt = 0;
+    clearArenaRoundObjects(room);
+    room.killFeed = [];
+    room.winner = null;
+  }
+}
+
+function segmentAabbHitT(x1, y1, x2, y2, rect) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let tMin = 0;
+  let tMax = 1;
+
+  for (const axis of ["x", "y"]) {
+    const start = axis === "x" ? x1 : y1;
+    const delta = axis === "x" ? dx : dy;
+    const min = axis === "x" ? rect.x : rect.y;
+    const max = axis === "x" ? rect.x + rect.w : rect.y + rect.h;
+    if (Math.abs(delta) < 0.00001) {
+      if (start < min || start > max) return null;
+      continue;
+    }
+    let t1 = (min - start) / delta;
+    let t2 = (max - start) / delta;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  return tMin >= 0 && tMin <= 1 ? tMin : null;
+}
+
+function inflateArenaRect(rect, padding) {
+  return {
+    x: rect.x - padding,
+    y: rect.y - padding,
+    w: rect.w + padding * 2,
+    h: rect.h + padding * 2
+  };
+}
+
+function clearArenaPlayerCombatObjects(room, userId) {
+  room.bullets = room.bullets.filter((bullet) => bullet.ownerId !== userId);
+  room.projectiles = room.projectiles.filter(
+    (projectile) => projectile.ownerId !== userId
+  );
+}
+
+function expireArenaTemporaryWeapon(player, now) {
+  if (player.weapon.type === "basic") return;
+  if (player.weapon.ammo <= 0 || now >= player.weapon.expiresAt) {
+    player.weapon = createArenaWeaponState("basic");
+  }
+}
+
+function isArenaPlayerSpawnShielded(player, now) {
+  return now < Number(player.spawnShieldUntil || 0);
+}
+
+function countArenaOwnedObjects(room, ownerId, type) {
+  if (type === "bullet") {
+    return room.bullets.filter((bullet) => bullet.ownerId === ownerId).length;
+  }
+  return room.projectiles.filter(
+    (projectile) => projectile.ownerId === ownerId && projectile.kind === type
+  ).length;
+}
+
+function createArenaBullet(room, player, config, now) {
+  if (room.bullets.length >= ARENA_MAX_TOTAL_BULLETS) return false;
+  if (
+    countArenaOwnedObjects(room, player.userId, config.sourceKind) >=
+    config.maxActive
+  ) {
+    return false;
+  }
+  const centerX = player.x + player.w / 2;
+  const centerY = player.y + player.h / 2;
+  room.bullets.push({
+    id: `arena_bullet_${room.nextBulletId++}`,
+    ownerId: player.userId,
+    kind: config.type,
+    color: config.type === "basic" ? player.color : config.color,
+    damage: config.damage,
+    x: centerX + player.aimX * 22,
+    y: centerY + player.aimY * 22,
+    vx: player.aimX * config.bulletSpeed,
+    vy: player.aimY * config.bulletSpeed,
+    createdTick: room.simTick,
+    expiresAt: now + config.bulletLifetimeMs
+  });
+  return true;
+}
+
+function createArenaProjectile(room, player, config, now) {
+  if (room.projectiles.length >= ARENA_MAX_TOTAL_PROJECTILES) return false;
+  if (
+    countArenaOwnedObjects(room, player.userId, config.type) >= config.maxActive
+  ) {
+    return false;
+  }
+  const centerX = player.x + player.w / 2;
+  const centerY = player.y + player.h / 2;
+  let spawnX = centerX + player.aimX * 24;
+  let spawnY = centerY + player.aimY * 24;
+  for (const platform of ARENA_PLATFORMS) {
+    if (
+      spawnX >= platform.x &&
+      spawnX <= platform.x + platform.w &&
+      spawnY >= platform.y &&
+      spawnY <= platform.y + platform.h
+    ) {
+      spawnY = platform.y - 1;
+      break;
+    }
+  }
+  const projectile = {
+    id: `arena_projectile_${room.nextProjectileId++}`,
+    ownerId: player.userId,
+    kind: config.type,
+    color: config.color,
+    x: spawnX,
+    y: spawnY,
+    vx: 0,
+    vy: 0,
+    bounces: 0,
+    fuseAt: 0,
+    createdTick: room.simTick,
+    expiresAt: 0
+  };
+  if (config.type === "rocket") {
+    projectile.vx = player.aimX * config.projectileSpeed;
+    projectile.vy = player.aimY * config.projectileSpeed;
+    projectile.expiresAt = now + config.projectileLifetimeMs;
+  } else {
+    projectile.vx = player.aimX * config.grenadeSpeed;
+    projectile.vy = player.aimY * config.grenadeLift - config.grenadeLift;
+    projectile.fuseAt = now + config.fuseMs;
+    projectile.expiresAt = projectile.fuseAt;
+  }
+  room.projectiles.push(projectile);
+  return true;
+}
+
+function tryArenaFire(room, player, now) {
+  if (
+    !player.connected ||
+    !player.alive ||
+    !player.input.shoot ||
+    now < player.fireCooldownUntil
+  ) {
+    return false;
+  }
+  const config = getArenaWeaponConfig(player.weapon.type);
+  if (config.type !== "basic" && Number(player.weapon.ammo) <= 0) {
+    player.weapon = createArenaWeaponState("basic");
+    return false;
+  }
+  const created =
+    config.sourceKind === "bullet"
+      ? createArenaBullet(room, player, config, now)
+      : createArenaProjectile(room, player, config, now);
+  if (!created) return false;
+  if (config.type !== "basic") {
+    player.weapon.ammo = Math.max(0, Number(player.weapon.ammo) - 1);
+  }
+  player.fireCooldownUntil = now + config.cooldownMs;
+  return true;
+}
+
+function updateArenaPlayer(room, player, now) {
+  if (!player.controllerSocket) return;
+  if (!player.alive) {
+    if (
+      room.status === "running" &&
+      player.respawnAt &&
+      now >= player.respawnAt
+    ) {
+      spawnArenaPlayer(room, player, false, now);
+    }
+    return;
+  }
+
+  if (player.inputExpiresAt && Date.now() >= player.inputExpiresAt) {
+    player.input = { left: false, right: false, jump: false, shoot: false };
+    player.inputExpiresAt = 0;
+    player.lastJumpInput = false;
+  }
+
+  const move = (player.input.right ? 1 : 0) - (player.input.left ? 1 : 0);
+  player.vx = move * ARENA_MOVE_SPEED;
+  if (move !== 0) player.facing = move;
+
+  if (player.input.jump && !player.lastJumpInput && player.grounded) {
+    player.vy = -ARENA_JUMP_SPEED;
+    player.grounded = false;
+  }
+  player.lastJumpInput = !!player.input.jump;
+
+  player.x = clampArenaNumber(
+    player.x + player.vx,
+    0,
+    ARENA_WORLD_WIDTH - player.w
+  );
+  const oldBottom = player.y + player.h;
+  player.vy = Math.min(player.vy + ARENA_GRAVITY, ARENA_MAX_FALL_SPEED);
+  const nextY = player.y + player.vy;
+
+  if (player.vy >= 0) {
+    let landing = null;
+    for (const platform of ARENA_PLATFORMS) {
+      const horizontalOverlap =
+        player.x + player.w > platform.x &&
+        player.x < platform.x + platform.w;
+      if (!horizontalOverlap) continue;
+      if (oldBottom <= platform.y + 0.5 && nextY + player.h >= platform.y) {
+        if (!landing || platform.y < landing.y) landing = platform;
+      }
+    }
+    if (landing) {
+      player.y = landing.y - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    } else {
+      player.y = nextY;
+      player.grounded = false;
+    }
+  } else {
+    player.y = nextY;
+    player.grounded = false;
+  }
+
+  if (player.y < 0) {
+    player.y = 0;
+    player.vy = 0;
+  }
+}
+
+function eliminateArenaPlayer(room, victim, killer, now) {
+  if (!victim.alive) return;
+  victim.hp = 0;
+  victim.alive = false;
+  victim.deaths += 1;
+  victim.respawnAt = room.status === "running" ? now + ARENA_RESPAWN_MS : 0;
+  victim.spawnShieldUntil = 0;
+  victim.hitGuardUntil = 0;
+  victim.fireCooldownUntil = 0;
+  victim.weapon = createArenaWeaponState("basic");
+  victim.nextLootPickupAt = 0;
+  victim.input = { left: false, right: false, jump: false, shoot: false };
+  clearArenaPlayerCombatObjects(room, victim.userId);
+
+  if (
+    killer &&
+    killer !== victim &&
+    killer.connected &&
+    killer.alive !== false
+  ) {
+    killer.score += 1;
+    if (killer.score >= ARENA_KILL_TARGET) {
+      killer.killTargetReachedTick = room.simTick;
+    }
+    room.killFeed.unshift({
+      killerName: killer.username,
+      victimName: victim.username,
+      at: Date.now()
+    });
+    if (room.killFeed.length > 5) room.killFeed.length = 5;
+  }
+}
+
+function compareArenaDamageEvents(a, b) {
+  const ownerCompare =
+    a.ownerId < b.ownerId ? -1 : a.ownerId > b.ownerId ? 1 : 0;
+  const sourceCompare =
+    a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0;
+  const victimCompare =
+    a.victimId < b.victimId ? -1 : a.victimId > b.victimId ? 1 : 0;
+  return (
+    Number(a.collisionT) - Number(b.collisionT) ||
+    ownerCompare ||
+    sourceCompare ||
+    victimCompare
+  );
+}
+
+function createArenaDamageEvent(
+  ownerId,
+  sourceId,
+  victimId,
+  amount,
+  sourceKind,
+  collisionT
+) {
+  return {
+    collisionT: clampArenaNumber(Number(collisionT) || 0, 0, 1),
+    eventSeq: 0,
+    ownerId,
+    sourceId,
+    victimId,
+    amount: Math.max(0, Math.round(Number(amount) || 0)),
+    sourceKind
+  };
+}
+
+function appendArenaExplosion(room, explosion) {
+  room.explosions.push(explosion);
+  if (room.explosions.length > ARENA_MAX_EXPLOSIONS) {
+    room.explosions.splice(0, room.explosions.length - ARENA_MAX_EXPLOSIONS);
+  }
+}
+
+function createArenaExplosion(
+  room,
+  ownerId,
+  kind,
+  x,
+  y,
+  radius,
+  maxDamage,
+  minDamage,
+  sourceId,
+  collisionT,
+  damageEvents
+) {
+  const now = room.logicalNowMs;
+  const explosion = {
+    id: `arena_explosion_${room.nextExplosionId++}`,
+    ownerId,
+    kind,
+    x: clampArenaNumber(Number(x) || 0, 0, ARENA_WORLD_WIDTH),
+    y: clampArenaNumber(Number(y) || 0, 0, ARENA_WORLD_HEIGHT),
+    radius,
+    createdAt: now,
+    expiresAt: now + ARENA_EXPLOSION_DURATION_MS
+  };
+  appendArenaExplosion(room, explosion);
+
+  for (const target of room.players.values()) {
+    if (
+      !target.connected ||
+      !target.alive ||
+      target.userId === ownerId ||
+      isArenaPlayerSpawnShielded(target, now)
+    ) {
+      continue;
+    }
+    const dx = target.x + target.w / 2 - explosion.x;
+    const dy = target.y + target.h / 2 - explosion.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > radius) continue;
+    const falloff = radius > 0 ? distance / radius : 1;
+    const amount = Math.round(maxDamage - (maxDamage - minDamage) * falloff);
+    if (amount <= 0) continue;
+    damageEvents.push(
+      createArenaDamageEvent(
+        ownerId,
+        sourceId,
+        target.userId,
+        amount,
+        kind,
+        collisionT
+      )
+    );
+  }
+  return explosion;
+}
+
+function segmentArenaWorldBoundaryHitT(x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let nearest = Infinity;
+  if (dx > 0) nearest = Math.min(nearest, (ARENA_WORLD_WIDTH - x1) / dx);
+  if (dx < 0) nearest = Math.min(nearest, -x1 / dx);
+  if (dy > 0) nearest = Math.min(nearest, (ARENA_WORLD_HEIGHT - y1) / dy);
+  if (dy < 0) nearest = Math.min(nearest, -y1 / dy);
+  return nearest >= 0 && nearest <= 1 ? nearest : null;
+}
+
+function updateArenaBullets(room, now, damageEvents) {
+  if (room.status !== "running") return;
+  const remaining = [];
+
+  for (const bullet of room.bullets) {
+    if (now >= bullet.expiresAt) continue;
+    if (bullet.createdTick === room.simTick) {
+      remaining.push(bullet);
+      continue;
+    }
+    const x1 = bullet.x;
+    const y1 = bullet.y;
+    const x2 = x1 + bullet.vx;
+    const y2 = y1 + bullet.vy;
+    let nearestT = Infinity;
+    let hitType = "";
+    let hitPlayer = null;
+
+    for (const platform of ARENA_PLATFORMS) {
+      const t = segmentAabbHitT(
+        x1,
+        y1,
+        x2,
+        y2,
+        inflateArenaRect(platform, ARENA_BULLET_RADIUS)
+      );
+      if (t !== null && t < nearestT) {
+        nearestT = t;
+        hitType = "platform";
+        hitPlayer = null;
+      }
+    }
+
+    for (const player of room.players.values()) {
+      if (
+        !player.connected ||
+        !player.alive ||
+        player.userId === bullet.ownerId ||
+        isArenaPlayerSpawnShielded(player, now)
+      ) {
+        continue;
+      }
+      const t = segmentAabbHitT(
+        x1,
+        y1,
+        x2,
+        y2,
+        inflateArenaRect(player, ARENA_BULLET_RADIUS)
+      );
+      if (t !== null && t < nearestT) {
+        nearestT = t;
+        hitType = "player";
+        hitPlayer = player;
+      }
+    }
+
+    if (hitType === "player" && hitPlayer) {
+      if (now >= Number(hitPlayer.hitGuardUntil || 0)) {
+        damageEvents.push(
+          createArenaDamageEvent(
+            bullet.ownerId,
+            bullet.id,
+            hitPlayer.userId,
+            bullet.damage,
+            "bullet",
+            nearestT
+          )
+        );
+      }
+      continue;
+    }
+    if (hitType === "platform") continue;
+    if (
+      x2 < -20 ||
+      x2 > ARENA_WORLD_WIDTH + 20 ||
+      y2 < -20 ||
+      y2 > ARENA_WORLD_HEIGHT + 20
+    ) {
+      continue;
+    }
+
+    bullet.x = x2;
+    bullet.y = y2;
+    remaining.push(bullet);
+  }
+
+  room.bullets = remaining;
+}
+
+function updateArenaProjectiles(room, now, damageEvents) {
+  if (room.status !== "running") return;
+  const remaining = [];
+
+  for (const projectile of room.projectiles.slice()) {
+    const owner = room.players.get(projectile.ownerId);
+    if (!owner || !owner.connected || !owner.alive) continue;
+    const config = getArenaWeaponConfig(projectile.kind);
+    if (projectile.createdTick === room.simTick) {
+      remaining.push(projectile);
+      continue;
+    }
+
+    if (projectile.kind === "bomb") {
+      if (now >= projectile.fuseAt) {
+        createArenaExplosion(
+          room,
+          projectile.ownerId,
+          "bomb",
+          projectile.x,
+          projectile.y,
+          config.radius,
+          config.maxDamage,
+          config.minDamage,
+          projectile.id,
+          1,
+          damageEvents
+        );
+        continue;
+      }
+
+      const x1 = projectile.x;
+      const y1 = projectile.y;
+      const x2 = x1 + projectile.vx;
+      projectile.vy += config.gravity;
+      const y2 = y1 + projectile.vy;
+
+      if (
+        x2 <= 0 ||
+        x2 >= ARENA_WORLD_WIDTH ||
+        y2 <= 0 ||
+        y2 >= ARENA_WORLD_HEIGHT
+      ) {
+        createArenaExplosion(
+          room,
+          projectile.ownerId,
+          "bomb",
+          clampArenaNumber(x2, 0, ARENA_WORLD_WIDTH),
+          clampArenaNumber(y2, 0, ARENA_WORLD_HEIGHT),
+          config.radius,
+          config.maxDamage,
+          config.minDamage,
+          projectile.id,
+          1,
+          damageEvents
+        );
+        continue;
+      }
+
+      let contactPlatform = null;
+      if (projectile.vy >= 0) {
+        for (const platform of ARENA_PLATFORMS) {
+          const passesTop = y1 <= platform.y + 0.5 && y2 >= platform.y;
+          const insideX =
+            x2 >= platform.x - 3 &&
+            x2 <= platform.x + platform.w + 3;
+          if (!passesTop || !insideX) continue;
+          if (!contactPlatform || platform.y < contactPlatform.y) {
+            contactPlatform = platform;
+          }
+        }
+      }
+
+      if (contactPlatform) {
+        const contactX = clampArenaNumber(
+          x2,
+          contactPlatform.x,
+          contactPlatform.x + contactPlatform.w
+        );
+        if (projectile.bounces >= 2) {
+          createArenaExplosion(
+            room,
+            projectile.ownerId,
+            "bomb",
+            contactX,
+            contactPlatform.y,
+            config.radius,
+            config.maxDamage,
+            config.minDamage,
+            projectile.id,
+            1,
+            damageEvents
+          );
+          continue;
+        }
+        projectile.x = contactX;
+        projectile.y = contactPlatform.y;
+        projectile.vy = -Math.abs(projectile.vy) * config.bounce;
+        projectile.bounces += 1;
+      } else {
+        projectile.x = x2;
+        projectile.y = y2;
+      }
+      remaining.push(projectile);
+      continue;
+    }
+
+    if (now >= projectile.expiresAt) {
+      createArenaExplosion(
+        room,
+        projectile.ownerId,
+        "rocket",
+        projectile.x,
+        projectile.y,
+        config.radius,
+        config.maxDamage,
+        config.minDamage,
+        projectile.id,
+        1,
+        damageEvents
+      );
+      continue;
+    }
+
+    const x1 = projectile.x;
+    const y1 = projectile.y;
+    const x2 = x1 + projectile.vx;
+    const y2 = y1 + projectile.vy;
+    let nearestT = segmentArenaWorldBoundaryHitT(x1, y1, x2, y2);
+    if (nearestT === null) nearestT = Infinity;
+
+    for (const platform of ARENA_PLATFORMS) {
+      const t = segmentAabbHitT(
+        x1,
+        y1,
+        x2,
+        y2,
+        inflateArenaRect(platform, 4)
+      );
+      if (t !== null && t < nearestT) nearestT = t;
+    }
+    for (const player of room.players.values()) {
+      if (
+        !player.connected ||
+        !player.alive ||
+        player.userId === projectile.ownerId ||
+        isArenaPlayerSpawnShielded(player, now)
+      ) {
+        continue;
+      }
+      const t = segmentAabbHitT(
+        x1,
+        y1,
+        x2,
+        y2,
+        inflateArenaRect(player, 5)
+      );
+      if (t !== null && t < nearestT) nearestT = t;
+    }
+
+    if (Number.isFinite(nearestT)) {
+      const hitX = x1 + (x2 - x1) * nearestT;
+      const hitY = y1 + (y2 - y1) * nearestT;
+      createArenaExplosion(
+        room,
+        projectile.ownerId,
+        "rocket",
+        hitX,
+        hitY,
+        config.radius,
+        config.maxDamage,
+        config.minDamage,
+        projectile.id,
+        nearestT,
+        damageEvents
+      );
+      continue;
+    }
+
+    projectile.x = x2;
+    projectile.y = y2;
+    remaining.push(projectile);
+  }
+
+  room.projectiles = remaining;
+}
+
+function resolveArenaDamageEvents(room, damageEvents, now) {
+  if (damageEvents.length === 0) return null;
+  damageEvents.sort(compareArenaDamageEvents);
+  damageEvents.forEach((event) => {
+    event.eventSeq = room.nextDamageEventSeq++;
+  });
+
+  for (const event of damageEvents) {
+    const victim = room.players.get(event.victimId);
+    if (!victim || !victim.connected || !victim.alive) continue;
+    if (event.sourceKind === "bullet" && now < Number(victim.hitGuardUntil || 0)) {
+      continue;
+    }
+    victim.hp = Math.max(0, Number(victim.hp) - event.amount);
+    if (event.sourceKind === "bullet") {
+      victim.hitGuardUntil = now + ARENA_HIT_GUARD_MS;
+    }
+    if (victim.hp <= 0) {
+      eliminateArenaPlayer(
+        room,
+        victim,
+        room.players.get(event.ownerId) || null,
+        now
+      );
+    }
+  }
+
+  const targetWinner =
+    Array.from(room.players.values())
+      .filter(
+        (player) =>
+          player.connected &&
+          player.score >= ARENA_KILL_TARGET &&
+          player.killTargetReachedTick === room.simTick
+      )
+      .sort(compareArenaRank)[0] || null;
+  if (targetWinner) endArenaRound(room, targetWinner, now);
+  return targetWinner;
+}
+
+function updateArenaRoom(room) {
+  const now = room.logicalNowMs;
+  const wallNow = Date.now();
+  const expiredSeats = [];
+  room.players.forEach((player) => {
+    if (
+      !player.controllerSocket &&
+      player.seatGraceUntil &&
+      wallNow >= player.seatGraceUntil
+    ) {
+      expiredSeats.push(player.userId);
+    }
+  });
+  expiredSeats.forEach((userId) =>
+    removeArenaPlayer(room, userId, { broadcast: false })
+  );
+
+  if (room.players.size === 0) {
+    stopArenaLoopIfEmpty(room);
+    return;
+  }
+
+  if (room.status === "running") {
+    const deadlineReached = now >= room.roundEndsAt;
+    room.players.forEach((player) => {
+      if (player.alive) expireArenaTemporaryWeapon(player, now);
+      updateArenaPlayer(room, player, now);
+    });
+    updateArenaLoot(room);
+    room.players.forEach((player) => tryArenaFire(room, player, now));
+
+    const damageEvents = [];
+    updateArenaBullets(room, now, damageEvents);
+    updateArenaProjectiles(room, now, damageEvents);
+    resolveArenaDamageEvents(room, damageEvents, now);
+    room.explosions = room.explosions.filter(
+      (explosion) => now < explosion.expiresAt
+    );
+    room.killFeed = room.killFeed.filter(
+      (entry) => wallNow - Number(entry.at || 0) <= 5000
+    );
+
+    if (room.status === "running" && deadlineReached) {
+      endArenaRound(room, null, now);
+    }
+  } else if (
+    room.status === "ended" &&
+    now >= room.restartAt &&
+    gameConfig.arenaEnabled
+  ) {
+    startArenaRound(room);
+  }
+}
+
+function buildArenaSnapshot(room) {
+  const now = room.logicalNowMs;
+  const players = [];
+  const leaderboard = [];
+
+  room.players.forEach((player) => {
+    if (!player.connected) return;
+    const isInvincible =
+      player.alive && isArenaPlayerSpawnShielded(player, now);
+    const weaponConfig = getArenaWeaponConfig(player.weapon.type);
+    const data = {
+      userId: player.userId,
+      username: player.username,
+      avatar: player.avatar,
+      color: player.color,
+      x: Math.round(player.x * 10) / 10,
+      y: Math.round(player.y * 10) / 10,
+      w: player.w,
+      h: player.h,
+      aimX: Number(player.aimX.toFixed(3)),
+      aimY: Number(player.aimY.toFixed(3)),
+      facing: player.facing,
+      hp: player.hp,
+      score: player.score,
+      deaths: player.deaths,
+      alive: player.alive,
+      isInvincible,
+      respawnInMs: player.alive
+        ? 0
+        : Math.max(0, Number(player.respawnAt || 0) - now),
+      weapon: {
+        type: weaponConfig.type,
+        ammo: Number(player.weapon.ammo),
+        maxAmmo: weaponConfig.maxAmmo,
+        expiresInMs:
+          weaponConfig.type === "basic"
+            ? 0
+            : Math.max(0, Number(player.weapon.expiresAt || 0) - now)
+      }
+    };
+    players.push(data);
+    leaderboard.push({
+      userId: player.userId,
+      username: player.username,
+      color: player.color,
+      score: player.score,
+      deaths: player.deaths,
+      alive: player.alive
+    });
+  });
+
+  leaderboard.sort(compareArenaRank);
+
+  return {
+    type: "arena_tick",
+    payload: {
+      roomId: room.roomId,
+      status: room.status,
+      round: room.round,
+      seq: room.seq,
+      serverNowMs: Date.now(),
+      timeLeftMs:
+        room.status === "running"
+          ? Math.max(0, room.roundEndsAt - now)
+          : 0,
+      restartInMs:
+        room.status === "ended"
+          ? Math.max(0, room.restartAt - now)
+          : 0,
+      tickMs: ARENA_TICK_MS,
+      world: { width: ARENA_WORLD_WIDTH, height: ARENA_WORLD_HEIGHT },
+      platforms: ARENA_PLATFORMS,
+      players,
+      bullets: room.bullets.map((bullet) => ({
+        id: bullet.id,
+        ownerId: bullet.ownerId,
+        kind: bullet.kind,
+        x: Math.round(bullet.x * 10) / 10,
+        y: Math.round(bullet.y * 10) / 10
+      })),
+      loot: room.lootCrates.map((crate) => ({
+        id: crate.id,
+        x: Math.round(crate.x * 10) / 10,
+        y: Math.round(crate.y * 10) / 10,
+        expiresInMs: Math.max(0, crate.expiresAt - now)
+      })),
+      projectiles: room.projectiles.map((projectile) => ({
+        id: projectile.id,
+        ownerId: projectile.ownerId,
+        kind: projectile.kind,
+        x: Math.round(projectile.x * 10) / 10,
+        y: Math.round(projectile.y * 10) / 10,
+        vx: Math.round(projectile.vx * 100) / 100,
+        vy: Math.round(projectile.vy * 100) / 100,
+        bounces: projectile.bounces,
+        fuseInMs:
+          projectile.kind === "bomb"
+            ? Math.max(0, projectile.fuseAt - now)
+            : 0,
+        expiresInMs: Math.max(0, projectile.expiresAt - now)
+      })),
+      explosions: room.explosions.map((explosion) => ({
+        id: explosion.id,
+        ownerId: explosion.ownerId,
+        kind: explosion.kind,
+        x: Math.round(explosion.x * 10) / 10,
+        y: Math.round(explosion.y * 10) / 10,
+        radius: explosion.radius,
+        ageMs: Math.max(0, now - explosion.createdAt),
+        durationMs: Math.max(
+          1,
+          explosion.expiresAt - explosion.createdAt
+        )
+      })),
+      lootEvents: room.lootEvents.map((event) => ({
+        id: event.id,
+        userId: event.userId,
+        username: event.username,
+        type: event.type,
+        at: event.at
+      })),
+      leaderboard: leaderboard.slice(0, ARENA_MAX_PLAYERS),
+      killFeed: room.killFeed.slice(0, 5),
+      winner: room.winner
+    }
+  };
+}
+
+function flushArenaSnapshotQueue(ws) {
+  const queue = ws?.__arenaSnapshotQueue;
+  if (!queue || queue.sending || !queue.pending) return;
+  if (ws.readyState !== 1) {
+    queue.pending = null;
+    return;
+  }
+  if (ws.bufferedAmount > WS_HARD_BUFFER_LIMIT) {
+    queue.pending = null;
+    try { ws.terminate(); } catch (_) {}
+    return;
+  }
+  if (ws.bufferedAmount > WS_SOFT_BUFFER_LIMIT) {
+    if (!queue.timer) {
+      queue.timer = setTimeout(() => {
+        queue.timer = null;
+        flushArenaSnapshotQueue(ws);
+      }, ARENA_SIM_STEP_MS);
+    }
+    return;
+  }
+
+  const message = queue.pending;
+  queue.pending = null;
+  queue.sending = true;
+  try {
+    ws.send(message, (error) => {
+      queue.sending = false;
+      if (error) {
+        queue.pending = null;
+        try { ws.terminate(); } catch (_) {}
+        return;
+      }
+      flushArenaSnapshotQueue(ws);
+    });
+  } catch (_) {
+    queue.sending = false;
+    queue.pending = null;
+    try { ws.terminate(); } catch (_) {}
+  }
+}
+
+function queueArenaSnapshot(ws, message) {
+  if (!ws || ws.readyState !== 1) return;
+  if (ws.bufferedAmount > WS_HARD_BUFFER_LIMIT) {
+    try { ws.terminate(); } catch (_) {}
+    return;
+  }
+  if (!ws.__arenaSnapshotQueue) {
+    ws.__arenaSnapshotQueue = { pending: null, sending: false, timer: null };
+  }
+  ws.__arenaSnapshotQueue.pending = message;
+  flushArenaSnapshotQueue(ws);
+}
+
+function sendArenaSnapshot(room, ws) {
+  if (!ws) return;
+  queueArenaSnapshot(ws, JSON.stringify(buildArenaSnapshot(room)));
+}
+
+function broadcastArenaSnapshot(room) {
+  if (!room.viewers || room.viewers.size === 0) return;
+  const participantViewer = Array.from(room.viewers).some((ws) => {
+    const binding = socketArenaPlayer.get(ws);
+    if (!binding || binding.roomId !== room.roomId) return false;
+    const player = room.players.get(binding.userId);
+    return Boolean(player && player.controllerSocket === ws && player.connected);
+  });
+  const spectatorTick = room.simTick % 2 === 0;
+  if (!participantViewer && !spectatorTick) return;
+  const tickMsg = JSON.stringify(buildArenaSnapshot(room));
+  room.viewers.forEach((ws) => {
+    const binding = socketArenaPlayer.get(ws);
+    const isParticipant =
+      binding &&
+      binding.roomId === room.roomId &&
+      room.players.get(binding.userId)?.controllerSocket === ws;
+    if (isParticipant || spectatorTick) {
+      queueArenaSnapshot(ws, tickMsg);
+    }
+  });
+}
+
+function removeArenaPlayer(room, userId, options = {}) {
+  const player = room.players.get(userId);
+  if (!player) return;
+  if (player.controllerSocket) {
+    socketArenaPlayer.delete(player.controllerSocket);
+  }
+  player.connected = false;
+  player.controllerSocket = null;
+  player.weapon = createArenaWeaponState("basic");
+  player.nextLootPickupAt = 0;
+  room.players.delete(userId);
+  clearArenaPlayerCombatObjects(room, userId);
+  const arenaGroup = groups.get(ARENA_ROOM_ID);
+  if (arenaGroup) arenaGroup.members.delete(userId);
+  if (room.players.size === 0) {
+    stopArenaLoopIfEmpty(room);
+  } else if (room.status === "running" && room.players.size === 1) {
+    const remaining = Array.from(room.players.values())[0];
+    if (remaining.score >= ARENA_KILL_TARGET) endArenaRound(room, remaining);
+  }
+  if (options.broadcast !== false) broadcastArenaSnapshot(room);
+}
+
+function bindArenaController(ws, room, player) {
+  if (player.controllerSocket && player.controllerSocket !== ws) {
+    socketArenaPlayer.delete(player.controllerSocket);
+  }
+  player.controllerSocket = ws;
+  player.connected = true;
+  player.disconnectedAt = 0;
+  player.seatGraceUntil = 0;
+  player.input = { left: false, right: false, jump: false, shoot: false };
+  player.inputExpiresAt = 0;
+  player.lastJumpInput = false;
+  socketArenaPlayer.set(ws, { roomId: room.roomId, userId: player.userId });
+}
+
+function detachArenaController(ws, options = {}) {
+  const binding = socketArenaPlayer.get(ws);
+  if (!binding) return;
+  socketArenaPlayer.delete(ws);
+
+  const room = arenaRooms.get(binding.roomId);
+  const player = room?.players.get(binding.userId);
+  if (!room || !player || player.controllerSocket !== ws) return;
+
+  const wallNow = Date.now();
+  player.controllerSocket = null;
+  player.connected = false;
+  player.disconnectedAt = wallNow;
+  player.seatGraceUntil = wallNow + ARENA_SEAT_GRACE_MS;
+  player.input = { left: false, right: false, jump: false, shoot: false };
+  player.inputExpiresAt = 0;
+  player.lastJumpInput = false;
+  clearArenaPlayerCombatObjects(room, player.userId);
+
+  if (options.explicit) {
+    const remainingRespawnAt = player.alive ? 0 : Number(player.respawnAt || 0);
+    player.suppressNextSpawnShield = true;
+    if (room.status === "running" && player.alive) {
+      eliminateArenaPlayer(room, player, null, room.logicalNowMs);
+    }
+    player.respawnAt = 0;
+    player.rejoinPenaltyUntil = Math.max(
+      room.logicalNowMs + ARENA_RESPAWN_MS,
+      remainingRespawnAt,
+      Number(player.rejoinPenaltyUntil || 0)
+    );
+  }
+
+  broadcastArenaSnapshot(room);
+}
+
+function rejectArenaJoin(ws, message, reason) {
+  safeSend(ws, {
+    type: "arena_join_rejected",
+    payload: { reason, message }
+  });
+  safeSend(ws, {
+    type: "warning",
+    content: message,
+    timestamp: Date.now()
+  });
+}
+
+function arenaControlTokenMatches(supplied, expected) {
+  if (!supplied || !expected) return false;
+  const suppliedBuffer = Buffer.from(String(supplied), "utf8");
+  const expectedBuffer = Buffer.from(String(expected), "utf8");
+  return (
+    suppliedBuffer.length === expectedBuffer.length &&
+    crypto.timingSafeEqual(suppliedBuffer, expectedBuffer)
+  );
+}
+
+// 3. Express 静态托管 + REST API 接口层
+// ============================================================================
+
+const app = express();
+
+app.use(express.json({ limit: "2mb" }));
+app.get("/favicon.ico", (req, res) => res.status(204).end());
+app.use(express.static(PUBLIC_DIR));
+
+app.get("/api/info", async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  const reqHost = req.headers.host ? req.headers.host.split(":")[0] : "";
+  let lanIP = await resolveBestLANIP();
+  currentServerLANIP = lanIP;
+  if (reqHost && !reqHost.startsWith("127.") && reqHost !== "localhost" && !reqHost.startsWith("198.18.")) {
+    lanIP = reqHost;
+  }
+  const isHost = isHostRequest(req);
+  res.json({
+    status: "ok",
+    serverIp: lanIP,
+    port: currentPort || req.socket.localPort || 3000,
+    serverTime: Date.now(),
+    isHost,
+    adminSecret: isHost ? SERVER_ADMIN_SECRET : undefined,
+    isGlobalMuted,
+    globalMuteUndoUntil,
+    gameConfig: { ...gameConfig },
+    gameShutdowns: getGameShutdownSnapshot()
+  });
+});
+
+app.get("/api/users/online", (req, res) => {
+  const onlineList = [];
+  for (const [userId, profile] of users.entries()) {
+    const socks = userSockets.get(userId);
+    if (socks && socks.size > 0) {
+      onlineList.push({ ...profile, isOnline: true });
+    }
+  }
+  res.json({ status: "ok", users: onlineList });
+});
+
+app.get("/api/stickers", (req, res) => {
+  res.json({
+    status: "ok",
+    categories: [
+      {
+        id: "deepseek",
+        name: "DeepSeek 鲸鱼娘",
+        type: "sticker",
+        items: [
+          {
+                    "id": "ds_thumbsup",
+                    "name": "给大佬点赞",
+                    "url": "/assets/stickers/deepseek/deepseek_01_thumbsup.png"
+          },
+          {
+                    "id": "ds_thinking",
+                    "name": "深度求索中",
+                    "url": "/assets/stickers/deepseek/deepseek_02_thinking.png"
+          },
+          {
+                    "id": "ds_love",
+                    "name": "比心心",
+                    "url": "/assets/stickers/deepseek/deepseek_03_love.png"
+          },
+          {
+                    "id": "ds_crying",
+                    "name": "算力挤爆啦",
+                    "url": "/assets/stickers/deepseek/deepseek_04_crying.png"
+          },
+          {
+                    "id": "ds_cheering",
+                    "name": "冲鸭",
+                    "url": "/assets/stickers/deepseek/deepseek_05_cheering.png"
+          },
+          {
+                    "id": "ds_peeking",
+                    "name": "暗中观察",
+                    "url": "/assets/stickers/deepseek/deepseek_06_peeking.png"
+          },
+          {
+                    "id": "ds_confused",
+                    "name": "啥玩意啊",
+                    "url": "/assets/stickers/deepseek/deepseek_07_confused.png"
+          },
+          {
+                    "id": "ds_eating_melon",
+                    "name": "快乐吃瓜",
+                    "url": "/assets/stickers/deepseek/deepseek_08_eating_melon.png"
+          },
+          {
+                    "id": "ds_shocked",
+                    "name": "惊呆了",
+                    "url": "/assets/stickers/deepseek/deepseek_09_shocked.png"
+          },
+          {
+                    "id": "ds_pat",
+                    "name": "摸摸头",
+                    "url": "/assets/stickers/deepseek/deepseek_10_pat.png"
+          },
+          {
+                    "id": "ds_sleepy",
+                    "name": "算力休眠",
+                    "url": "/assets/stickers/deepseek/deepseek_11_sleepy.png"
+          },
+          {
+                    "id": "ds_cool",
+                    "name": "大佬登场",
+                    "url": "/assets/stickers/deepseek/deepseek_12_cool.png"
+          },
+          {
+                    "id": "ds_ok_salute",
+                    "name": "收到",
+                    "url": "/assets/stickers/deepseek/deepseek_13_ok_salute.png"
+          },
+          {
+                    "id": "ds_no_way",
+                    "name": "达咩",
+                    "url": "/assets/stickers/deepseek/deepseek_14_no_way.png"
+          },
+          {
+                    "id": "ds_laughing",
+                    "name": "笑不活了",
+                    "url": "/assets/stickers/deepseek/deepseek_15_laughing.png"
+          },
+          {
+                    "id": "ds_pout",
+                    "name": "生气气",
+                    "url": "/assets/stickers/deepseek/deepseek_16_pout.png"
+          },
+          {
+                    "id": "ds_six_six_six",
+                    "name": "666",
+                    "url": "/assets/stickers/deepseek/deepseek_17_six_six_six.png"
+          },
+          {
+                    "id": "ds_hungry",
+                    "name": "干饭啦",
+                    "url": "/assets/stickers/deepseek/deepseek_18_hungry.png"
+          },
+          {
+                    "id": "ds_running_late",
+                    "name": "要迟到啦",
+                    "url": "/assets/stickers/deepseek/deepseek_19_running_late.png"
+          },
+          {
+                    "id": "ds_bye",
+                    "name": "拜拜啦",
+                    "url": "/assets/stickers/deepseek/deepseek_20_bye.png"
+          },
+          {
+                    "id": "ds_facepalm",
+                    "name": "没眼看",
+                    "url": "/assets/stickers/deepseek/deepseek_21_facepalm.png"
+          },
+          {
+                    "id": "ds_shy",
+                    "name": "害羞了",
+                    "url": "/assets/stickers/deepseek/deepseek_22_shy.png"
+          },
+          {
+                    "id": "ds_coding",
+                    "name": "码住",
+                    "url": "/assets/stickers/deepseek/deepseek_23_coding.png"
+          },
+          {
+                    "id": "ds_victory",
+                    "name": "赢麻了",
+                    "url": "/assets/stickers/deepseek/deepseek_24_victory.png"
+          }
+]
+      },
+      {
+        id: "emojis",
+        name: "经典表情",
+        type: "emoji",
+        items: ["😀", "😂", "🥰", "😎", "🤔", "😳", "👍", "👏", "🎉", "🚀", "🔥", "🏆"]
+      },
+      {
+        id: "memes",
+        name: "常用贴纸",
+        type: "sticker",
+        items: [
+          { id: "stk_thumb", name: "疯狂点赞", emoji: "👍", url: "" },
+          { id: "stk_rocket", name: "火速起飞", emoji: "🚀", url: "" },
+          { id: "stk_party", name: "胜利欢呼", emoji: "🎉", url: "" },
+          { id: "stk_geek", name: "电脑学习", emoji: "💻", url: "" },
+          { id: "stk_cat", name: "喵星探头", emoji: "🐱", url: "" },
+          { id: "stk_star", name: "闪闪发光", emoji: "🌟", url: "" }
+        ]
+      }
+    ]
+  });
+});
+
+app.post("/api/upload/avatar", (req, res) => {
+  try {
+    const { data, ext = "png" } = req.body || {};
+    if (!data || typeof data !== "string") {
+      return res.status(400).json({ status: "error", message: "缺少头像图片数据" });
+    }
+    const base64Data = data.replace(/^data:image\/\w+;base64,/, "");
+    const buffer = Buffer.from(base64Data, "base64");
+    if (buffer.length > 2 * 1024 * 1024) {
+      return res.status(400).json({ status: "error", message: "头像文件不能超过 2MB" });
+    }
+    const safeExt = ["png", "jpg", "jpeg", "webp", "gif"].includes(ext.toLowerCase()) ? ext.toLowerCase() : "png";
+    const fileName = `avatar_${Date.now()}_${Math.random().toString(36).substr(2, 6)}.${safeExt}`;
+    const filePath = path.join(AVATARS_DIR, fileName);
+    fs.writeFileSync(filePath, buffer);
+    res.json({ status: "ok", url: `/uploads/avatars/${fileName}` });
+  } catch (err) {
+    res.status(500).json({ status: "error", message: "头像上传处理失败: " + err.message });
+  }
+});
+
+app.post("/api/upload/sticker", (req, res) => {
+  try {
+    const { data, ext = "png", name = "自定义表情" } = req.body || {};
+    if (!data || typeof data !== "string") {
+      return res.status(400).json({ status: "error", message: "缺少贴纸图片数据" });
+    }
+    const base64Data = data.replace(/^data:image\/\w+;base64,/, "");
+    const buffer = Buffer.from(base64Data, "base64");
+    if (buffer.length > 1024 * 1024) {
+      return res.status(400).json({ status: "error", message: "贴纸表情不能超过 1MB" });
+    }
+    const safeExt = ["png", "jpg", "jpeg", "webp", "gif"].includes(ext.toLowerCase()) ? ext.toLowerCase() : "png";
+    const fileName = `sticker_${Date.now()}_${Math.random().toString(36).substr(2, 6)}.${safeExt}`;
+    const filePath = path.join(STICKERS_DIR, fileName);
+    fs.writeFileSync(filePath, buffer);
+    res.json({ status: "ok", url: `/uploads/stickers/${fileName}`, name });
+  } catch (err) {
+    res.status(500).json({ status: "error", message: "贴纸保存处理失败: " + err.message });
+  }
+});
+
+// Automated backpressure gate for TC-ADM-12. This endpoint is never registered
+// in normal classroom launches.
+if (process.env.CHAT_TEST_MODE === "1") {
+  app.post("/api/test/broadcast", (req, res) => {
+    if (!isHostRequest(req) || !verifyAdminSecret(req.headers["x-admin-secret"])) {
+      return res.status(403).json({ status: "error", message: "test broadcast denied" });
+    }
+    const size = Math.max(1, Math.min(1024 * 1024, Number(req.body?.size) || 1024));
+    const count = Math.max(1, Math.min(8, Number(req.body?.count) || 1));
+    const data = "x".repeat(size);
+    for (let i = 0; i < count; i++) {
+      safeBroadcastAll(activeWss, {
+        type: "test_bulk",
+        payload: { sequence: i, data }
+      });
+    }
+    res.json({ status: "ok", size, count });
+  });
+}
+
+// ============================================================================
+// 4. 限流防刷与安全分发引擎
+// ============================================================================
+
+const WS_SOFT_BUFFER_LIMIT = 256 * 1024;
+const WS_HARD_BUFFER_LIMIT = 1024 * 1024;
+const CHAT_RATE_BURST = Math.max(1, Number(process.env.CHAT_RATE_BURST) || 10);
+const RATE_LIMIT_REFILL_PER_SECOND = Math.max(1, Number(process.env.CHAT_RATE_REFILL) || 5);
+const CONTROL_RATE_BURST = Math.max(CHAT_RATE_BURST, Number(process.env.CONTROL_RATE_BURST) || 60);
+const CONTROL_RATE_REFILL_PER_SECOND = Math.max(1, Number(process.env.CONTROL_RATE_REFILL) || 30);
+// Pointer-driven games emit more packets than text chat. Keep a generous
+// bucket and handle overflow silently so gameplay never produces toast spam.
+const GAME_INPUT_RATE_BURST = Math.max(CHAT_RATE_BURST, Number(process.env.GAME_INPUT_RATE_BURST) || 90);
+const GAME_INPUT_RATE_REFILL_PER_SECOND = Math.max(1, Number(process.env.GAME_INPUT_RATE_REFILL) || 60);
+const RATE_LIMIT_CHANNELS = Object.freeze({
+  chat: {
+    maxTokens: CHAT_RATE_BURST,
+    refillPerSecond: RATE_LIMIT_REFILL_PER_SECOND
+  },
+  control: {
+    maxTokens: CONTROL_RATE_BURST,
+    refillPerSecond: CONTROL_RATE_REFILL_PER_SECOND
+  },
+  game: {
+    maxTokens: GAME_INPUT_RATE_BURST,
+    refillPerSecond: GAME_INPUT_RATE_REFILL_PER_SECOND
+  }
+});
+
+class ConnectionGuard {
+  constructor() {
+    this.buckets = new WeakMap();
+  }
+
+  getState(ws, now = Date.now()) {
+    let state = this.buckets.get(ws);
+    if (!state) {
+      state = {
+        channels: Object.create(null),
+        violationWindowStart: now,
+        violationWindowCount: 0,
+        lastWarningAt: 0
+      };
+      this.buckets.set(ws, state);
+    }
+    return state;
+  }
+
+  getBucket(state, channel, now) {
+    const safeChannel = RATE_LIMIT_CHANNELS[channel] ? channel : "chat";
+    const config = RATE_LIMIT_CHANNELS[safeChannel];
+    let bucket = state.channels[safeChannel];
+    if (!bucket) {
+      bucket = {
+        tokens: config.maxTokens,
+        maxTokens: config.maxTokens,
+        refillPerSecond: config.refillPerSecond,
+        lastRefill: now
+      };
+      state.channels[safeChannel] = bucket;
+    }
+    return bucket;
+  }
+
+  consume(ws, channel = "chat") {
+    const now = Date.now();
+    const state = this.getState(ws, now);
+    const bucket = this.getBucket(state, channel, now);
+    const elapsed = Math.max(0, now - bucket.lastRefill) / 1000;
+    bucket.tokens = Math.min(bucket.maxTokens, bucket.tokens + elapsed * bucket.refillPerSecond);
+    bucket.lastRefill = now;
+
+    if (bucket.tokens >= 1) {
+      bucket.tokens -= 1;
+      return { allowed: true, shouldWarn: false, terminated: false };
+    }
+
+    return { allowed: false, ...this.penalize(ws, "rate_limited") };
+  }
+
+  penalize(ws, reason = "policy") {
+    const now = Date.now();
+    const state = this.getState(ws, now);
+    if (now - state.violationWindowStart > 1000) {
+      state.violationWindowStart = now;
+      state.violationWindowCount = 0;
+    }
+    state.violationWindowCount += 1;
+
+    if (state.violationWindowCount >= 50) {
+      try { ws.terminate(); } catch (_) {}
+      return { shouldWarn: false, terminated: true };
+    }
+
+    if (now - state.lastWarningAt >= 3000) {
+      state.lastWarningAt = now;
+      return { shouldWarn: true, terminated: false };
+    }
+    return { shouldWarn: false, terminated: false };
+  }
+}
+
+const connectionGuard = new ConnectionGuard();
+
+function safeSend(ws, dataObj, volatile = false) {
+  if (!ws || ws.readyState !== 1) return;
+  if (ws.bufferedAmount > WS_HARD_BUFFER_LIMIT) {
+    try { ws.terminate(); } catch (_) {}
+    return;
+  }
+  if (volatile && ws.bufferedAmount > WS_SOFT_BUFFER_LIMIT) return;
+  try {
+    const payload = typeof dataObj === "string" ? dataObj : JSON.stringify(dataObj);
+    ws.send(payload, (err) => {
+      if (err) {
+        try { ws.terminate(); } catch (_) {}
+      }
+    });
+  } catch (_) {}
+}
+
+function safeSendUser(userId, dataObj, volatile = false) {
+  const sockets = userSockets.get(String(userId));
+  if (!sockets) return;
+  sockets.forEach((ws) => safeSend(ws, dataObj, volatile));
+}
+
+function safeGroupSend(groupId, dataObj, volatile = false) {
+  const gId = String(groupId);
+  if (gId === "grp_lobby" || gId === "snake_lobby" || gId === "draw_lobby" || gId === "arena_lobby" || gId === "fps3d_lobby") {
+    userSockets.forEach((sockets) => {
+      sockets.forEach((ws) => safeSend(ws, dataObj, volatile));
+    });
+    return;
+  }
+  const group = groups.get(gId);
+  if (!group) return;
+
+  if (group.isDefault) {
+    userSockets.forEach((sockets) => {
+      sockets.forEach((ws) => safeSend(ws, dataObj, volatile));
+    });
+    return;
+  }
+
+  group.members.forEach((userId) => {
+    safeSendUser(userId, dataObj, volatile);
+  });
+}
+
+function safeBroadcastAll(wss, dataObj, volatile = false) {
+  try {
+    const payload = JSON.stringify(dataObj);
+    wss.clients.forEach((client) => {
+      if (client.readyState === 1) {
+        safeSend(client, payload, volatile);
+      }
+    });
+  } catch (err) {
+    console.warn("[Broadcast Warn] 广播异常已化解:", err.message);
+  }
+}
+
+function buildSnakeArchive() {
+  const leaderboard = [];
+  snakeRooms.forEach((room) => {
+    const roomBoard = Array.from(room.snakes.values())
+      .map((snake) => ({
+        roomId: room.roomId,
+        userId: snake.userId,
+        username: snake.username,
+        avatar: snake.avatar,
+        score: snake.score,
+        length: snake.length
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8);
+    leaderboard.push(...roomBoard);
+  });
+  leaderboard.sort((a, b) => b.score - a.score);
+  return {
+    game: "snake",
+    archivedAt: Date.now(),
+    leaderboard: leaderboard.slice(0, 8)
+  };
+}
+
+function buildDrawArchive() {
+  const rooms = [];
+  drawGames.forEach((game) => {
+    const topScores = Object.values(game.scores || {})
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8)
+      .map((entry) => ({ ...entry }));
+    rooms.push({
+      roomId: game.roomId,
+      round: game.round,
+      totalRounds: game.totalRounds,
+      scores: topScores
+    });
+  });
+  return {
+    game: "draw",
+    archivedAt: Date.now(),
+    rooms
+  };
+}
+
+function buildArenaArchive() {
+  const leaderboard = [];
+  arenaRooms.forEach((room) => {
+    room.players.forEach((player) => {
+      leaderboard.push({
+        roomId: room.roomId,
+        userId: player.userId,
+        username: player.username,
+        avatar: player.avatar,
+        score: player.score,
+        deaths: player.deaths
+      });
+    });
+  });
+  leaderboard.sort(compareArenaRank);
+  return {
+    game: "arena",
+    archivedAt: Date.now(),
+    round: Array.from(arenaRooms.values()).reduce((max, room) => Math.max(max, room.round), 0),
+    leaderboard: leaderboard.slice(0, ARENA_MAX_PLAYERS)
+  };
+}
+
+function finalizeSnakeShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.snake || gameConfig.snakeEnabled) return;
+  gameGraceTimers.snake = null;
+  gameShutdownEndsAt.snake = 0;
+  gameArchives.snake = buildSnakeArchive();
+
+  snakeRooms.forEach((room) => {
+    if (room.timer) {
+      clearInterval(room.timer);
+      room.timer = null;
+    }
+    room.snakes.forEach((snake) => {
+      snake.isAlive = false;
+    });
+    broadcastSnakeSnapshot(room);
+  });
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "snake",
+      phase: "locked",
+      archive: gameArchives.snake
+    }
+  });
+}
+
+function finalizeDrawShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.draw || gameConfig.drawEnabled) return;
+  gameGraceTimers.draw = null;
+  gameShutdownEndsAt.draw = 0;
+  gameArchives.draw = buildDrawArchive();
+
+  drawGames.forEach((game) => {
+    if (game.timer) {
+      clearInterval(game.timer);
+      game.timer = null;
+    }
+    if (game.pendingNextRoundTimer) {
+      clearTimeout(game.pendingNextRoundTimer);
+      game.pendingNextRoundTimer = null;
+    }
+    game.status = "ended";
+    broadcastDrawGameState(game);
+  });
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "draw",
+      phase: "locked",
+      archive: gameArchives.draw
+    }
+  });
+}
+
+function finalizeArenaShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.arena || gameConfig.arenaEnabled) return;
+  gameGraceTimers.arena = null;
+  gameShutdownEndsAt.arena = 0;
+  gameArchives.arena = buildArenaArchive();
+
+  arenaRooms.forEach((room) => {
+    if (room.timer) {
+      clearInterval(room.timer);
+      room.timer = null;
+    }
+    room.status = "waiting";
+    clearArenaRoundObjects(room);
+    room.players.clear();
+    room.killFeed = [];
+    room.winner = null;
+    room.roundEndsAt = 0;
+    room.restartAt = 0;
+    room.seq += 1;
+
+    const terminalMessage = JSON.stringify(buildArenaSnapshot(room));
+    room.viewers.forEach((ws) => {
+      safeSend(ws, terminalMessage, true);
+      if (socketArenaRoom.get(ws) === room.roomId) {
+        socketArenaRoom.delete(ws);
+      }
+    });
+    room.viewers.clear();
+  });
+  socketArenaPlayer.clear();
+  const arenaGroup = groups.get(ARENA_ROOM_ID);
+  if (arenaGroup) arenaGroup.members.clear();
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "arena",
+      phase: "locked",
+      archive: gameArchives.arena
+    }
+  });
+}
+
+function finalizeFps3dShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.fps3d || gameConfig.fps3dEnabled) return;
+  gameGraceTimers.fps3d = null;
+  gameShutdownEndsAt.fps3d = 0;
+  gameArchives.fps3d = fps3dEngine.shutdown();
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "fps3d",
+      phase: "locked",
+      archive: gameArchives.fps3d
+    }
+  });
+}
+
+function scheduleGameShutdown(wss, gameType, operatorName) {
+  const generation = ++gameShutdownGenerations[gameType];
+  if (gameGraceTimers[gameType]) {
+    clearTimeout(gameGraceTimers[gameType]);
+  }
+  const configKey = GAME_CONFIG_KEYS[gameType];
+  if (!configKey) return;
+  gameConfig[configKey] = false;
+  const endsAt = Date.now() + GAME_GRACE_MS;
+  gameShutdownEndsAt[gameType] = endsAt;
+  const seconds = Math.max(1, Math.ceil(GAME_GRACE_MS / 1000));
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_phased_shutdown",
+    payload: {
+      game: gameType,
+      phase: "countdown",
+      seconds,
+      endsAt,
+      operatorName,
+      message: `游戏挑战还剩 ${seconds} 秒，之后将保留排行榜并平稳封盘。`
+    }
+  });
+
+  gameGraceTimers[gameType] = setTimeout(() => {
+    if (gameType === "snake") {
+      finalizeSnakeShutdown(wss, generation);
+    } else if (gameType === "draw") {
+      finalizeDrawShutdown(wss, generation);
+    } else if (gameType === "fps3d") {
+      finalizeFps3dShutdown(wss, generation);
+    } else {
+      finalizeArenaShutdown(wss, generation);
+    }
+  }, GAME_GRACE_MS);
+}
+
+function resumeGame(wss, gameType, operatorName) {
+  const configKey = GAME_CONFIG_KEYS[gameType];
+  if (!configKey) return;
+  gameShutdownGenerations[gameType] += 1;
+  if (gameGraceTimers[gameType]) {
+    clearTimeout(gameGraceTimers[gameType]);
+    gameGraceTimers[gameType] = null;
+  }
+  gameShutdownEndsAt[gameType] = 0;
+  gameConfig[configKey] = true;
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: gameType,
+      phase: "resumed",
+      operatorName
+    }
+  });
+}
+
+// ============================================================================
+// 5. WebSocket 协议调度路由（支持私聊、群聊、表情、资料更新与你画我猜）
+// ============================================================================
+
+const INITIAL_PORT = Math.max(1, Number(process.env.CHAT_INITIAL_PORT) || 3000);
+const MAX_SEARCH_DEPTH = 10;
+
+function startServer(port, remainingAttempts) {
+  const server = http.createServer(app);
+
+  const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });
+  activeWss = wss;
+  wss.on("error", () => {});
+
+  wss.on("connection", (ws, req) => {
+    const rawIP = req.socket.remoteAddress || "unknown";
+    const clientIP = normalizeAddress(rawIP) || "unknown";
+    ws.arenaAdmissionIp = clientIP;
+    ws.__clientIp = clientIP;
+
+    ws.on("error", (err) => {
+      detachArenaController(ws);
+      fps3dEngine.detachController(ws);
+      releaseIpAccount(clientIP, ws);
+      console.warn(`[Client Warn] 来自 IP(${clientIP}) 的专线提示: ${err.message}`);
+    });
+
+    ws.on("message", (raw) => {
+      let msg = null;
+      let parsed = false;
+      try {
+        msg = JSON.parse(raw.toString());
+        parsed = true;
+      } catch (_) {
+        // Invalid payloads still consume the chat bucket to prevent parse-flood abuse.
+      }
+
+      const messageType = parsed && msg && typeof msg === "object" ? String(msg.type || "") : "";
+      const rateChannel =
+        (messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input")
+          ? "game"
+          : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction")
+            ? "chat"
+            : "control";
+      const gate = connectionGuard.consume(ws, rateChannel);
+      if (!gate.allowed) {
+        // Drop rapid game frames silently. User-facing throttling warnings are
+        // only useful for chat and management traffic.
+        if (rateChannel === "chat" && gate.shouldWarn && !gate.terminated) {
+          safeSend(ws, {
+            type: "warning",
+            content: "手速太快啦！请喝口水稍等片刻再试。",
+            timestamp: Date.now()
+          });
+        }
+        return;
+      }
+
+      if (!msg || typeof msg !== "object") return;
+
+      // 指令 1: auth
+      if (msg.type === "auth") {
+        if (socketUser.has(ws)) {
+          safeSend(ws, { type: "warning", content: "当前连接已经完成身份认证。" });
+          return;
+        }
+
+        const u = msg.payload?.user || msg.user || {};
+        const userId = String(u.userId || `usr_${crypto.randomBytes(6).toString("hex")}`).slice(0, 64);
+        const suppliedSecret = msg.payload?.adminSecret;
+        if (suppliedSecret && !verifyAdminSecret(suppliedSecret)) {
+          safeSend(ws, {
+            type: "warning",
+            content: "管理员凭据已失效，请刷新页面重新获取教师权限。",
+            timestamp: Date.now()
+          });
+          try { ws.close(4003, "Invalid admin secret"); } catch (_) {}
+          return;
+        }
+
+        const isAdmin = verifyAdminSecret(suppliedSecret);
+        const existingSockets = userSockets.get(userId);
+        if (!isAdmin && existingSockets) {
+          for (const existingWs of existingSockets) {
+            if (isAdminSocket(existingWs)) {
+              safeSend(ws, {
+                type: "warning",
+                content: "该教师身份正在使用中，普通学生连接已被安全隔离。",
+                timestamp: Date.now()
+              });
+              try { ws.close(4003, "Admin identity collision"); } catch (_) {}
+              return;
+            }
+          }
+        }
+
+        const existingProfile = users.get(userId);
+        const username = existingProfile?.isNameLocked
+          ? existingProfile.username
+          : sanitizeUsername(u.username || u.nickname || "匿名同学");
+
+        // 严格规则 1：同一 IP（含回环地址）同时仅允许 1 个账号在线
+        const activeIpEntry = pruneIpEntry(clientIP);
+        if (activeIpEntry && activeIpEntry.userId !== userId) {
+          const rejectMsg = "当前 IP 已登录其他账号，服务器规定一个 IP 同时仅允许一个账号。";
+          safeSend(ws, {
+            type: "auth_error",
+            payload: { code: "IP_LIMIT_REACHED", message: rejectMsg }
+          });
+          safeSend(ws, { type: "warning", content: rejectMsg, timestamp: Date.now() });
+          try { ws.close(4004, "IP account limit"); } catch (_) {}
+          return;
+        }
+
+        // 严格规则 2：不允许与当前在线用户重名，重名直接拦截
+        const nameConflict = findOnlineUserByNameKey(normalizeNameKey(username), userId);
+        if (nameConflict) {
+          const rejectMsg = `昵称「${username}」已被在线同学占用，请修改昵称后再进入。`;
+          safeSend(ws, {
+            type: "auth_error",
+            payload: {
+              code: "USERNAME_TAKEN",
+              message: rejectMsg,
+              rejectedUsername: username
+            }
+          });
+          safeSend(ws, { type: "warning", content: rejectMsg, timestamp: Date.now() });
+          try { ws.close(4006, "Username taken"); } catch (_) {}
+          return;
+        }
+
+        // 同一 IP 同一账号刷新重连时，清理旧连接保持单 IP 单活跃连接
+        if (activeIpEntry && activeIpEntry.userId === userId) {
+          for (const oldWs of Array.from(activeIpEntry.sockets)) {
+            if (oldWs !== ws) {
+              try { oldWs.close(4005, "Replaced by newer connection"); } catch (_) {}
+            }
+          }
+        }
+
+        const avatar = String(u.avatar || existingProfile?.avatar || "同").slice(0, 256) || "同";
+        const avatarType = u.avatarType === "custom" ? "custom" : "preset";
+        const statusText = sanitizeDisplayText(u.statusText || existingProfile?.statusText || "", 30);
+        const coolingUntil = muteCoolingTimers.has(userId)
+          ? Number(users.get(userId)?.coolingUntil || 0)
+          : 0;
+
+        const profile = {
+          ...(existingProfile || {}),
+          userId,
+          username,
+          avatar,
+          avatarType,
+          statusText,
+          isAdmin: !!isAdmin,
+          isMuted: mutedUsers.has(userId),
+          coolingUntil,
+          isNameLocked: !!existingProfile?.isNameLocked,
+          isOnline: true,
+          lastSeen: Date.now(),
+          handRaise: existingProfile?.handRaise || null
+        };
+
+        users.set(userId, profile);
+        socketUser.set(ws, profile);
+        bindIpAccount(clientIP, userId, ws);
+        if (isAdmin) socketAdmins.add(ws);
+
+        if (!userSockets.has(userId)) {
+          userSockets.set(userId, new Set());
+        }
+        userSockets.get(userId).add(ws);
+
+        const lobby = groups.get("grp_lobby");
+        if (lobby) lobby.members.add(userId);
+
+        const onlineUsers = getOnlineUsersSnapshot(isAdmin);
+
+        const myGroups = [];
+        for (const [gid, g] of groups.entries()) {
+          if (g.members.has(userId) || g.isDefault) {
+            myGroups.push({
+              groupId: g.groupId,
+              name: g.name,
+              avatar: g.avatar,
+              creatorId: g.creatorId,
+              memberCount: g.members.size,
+              isDefault: !!g.isDefault
+            });
+          }
+        }
+
+        safeSend(ws, {
+          type: "auth_ack",
+          payload: {
+            self: serializeUser(profile, { isAdmin }),
+            onlineUsers,
+            myGroups,
+            lobbyHistory: messageStore.get("group:grp_lobby") || [],
+            isGlobalMuted,
+            globalMuteUndoUntil,
+            gameConfig: { ...gameConfig },
+            gameShutdowns: getGameShutdownSnapshot(),
+            mutedUsers: Array.from(mutedUsers),
+            handRaises: isAdmin ? getHandRaiseSnapshot() : []
+          }
+        });
+
+        safeBroadcastAll(wss, {
+          type: "presence_change",
+          payload: {
+            userId,
+            isOnline: true,
+            user: serializeUser(profile, { isAdmin })
+          }
+        });
+        return;
+      }
+
+      if (!socketUser.has(ws)) {
+        const verdict = connectionGuard.penalize(ws, "unauthenticated");
+        if (verdict.shouldWarn && !verdict.terminated) {
+          safeSend(ws, {
+            type: "warning",
+            content: "请先完成身份认证后再发送消息。",
+            timestamp: Date.now()
+          });
+        }
+        return;
+      }
+
+      const ADMIN_COMMAND_TYPES = new Set([
+        "admin_rename_user",
+        "admin_mute_user",
+        "admin_global_mute",
+        "admin_toggle_game",
+        "admin_clear_hand_raise"
+      ]);
+      if (ADMIN_COMMAND_TYPES.has(msg.type) && !isAdminSocket(ws)) {
+        const verdict = connectionGuard.penalize(ws, "admin_denied");
+        if (verdict.shouldWarn && !verdict.terminated) {
+          safeSend(ws, {
+            type: "warning",
+            content: "提示：该操作需要管理员权限哦。",
+            timestamp: Date.now()
+          });
+        }
+        return;
+      }
+
+      // 指令 2: profile_update
+      if (msg.type === "profile_update") {
+        const current = socketUser.get(ws);
+        const p = msg.payload || {};
+        if (!current) return;
+
+        if (p.username) {
+          const requestedName = sanitizeUsername(p.username);
+          if (current.isNameLocked && !isAdminSocket(ws)) {
+            const verdict = connectionGuard.penalize(ws, "name_locked");
+            if (verdict.shouldWarn && !verdict.terminated) {
+              safeSend(ws, {
+                type: "warning",
+                content: "老师已协助完成实名核验，昵称暂时不能自行修改。",
+                timestamp: Date.now()
+              });
+            }
+            if (verdict.terminated) return;
+          } else if (findOnlineUserByNameKey(normalizeNameKey(requestedName), current.userId)) {
+            const msgText = `昵称「${requestedName}」已被其他同学使用，请更换一个昵称。`;
+            safeSend(ws, {
+              type: "profile_update_rejected",
+              payload: {
+                code: "USERNAME_TAKEN",
+                message: msgText,
+                currentUsername: current.username
+              }
+            });
+            safeSend(ws, { type: "warning", content: msgText, timestamp: Date.now() });
+            return;
+          } else {
+            current.username = requestedName;
+          }
+        }
+        if (p.avatar) current.avatar = String(p.avatar).slice(0, 256);
+        if (p.avatarType) current.avatarType = p.avatarType === "custom" ? "custom" : "preset";
+        if (p.statusText !== undefined) current.statusText = sanitizeDisplayText(p.statusText, 30);
+        current.lastSeen = Date.now();
+        users.set(current.userId, current);
+
+        safeBroadcastAll(wss, {
+          type: "presence_change",
+          payload: {
+            userId: current.userId,
+            isOnline: true,
+            user: serializeUser(current)
+          }
+        });
+        return;
+      }
+
+      // 指令 3: chat 或 send_msg (含你画我猜自动答对识别)
+      if (msg.type === "chat" || msg.type === "send_msg") {
+        const payload = msg.payload || msg;
+        const currentProfile = socketUser.get(ws) || {
+          userId: `usr_anon_${clientIP}`,
+          username: String(payload.sender?.nickname || "匿名同学").trim().slice(0, 16) || "匿名同学",
+          avatar: String(payload.sender?.avatar || "同").slice(0, 256) || "同"
+        };
+
+        const chatType = payload.chatType === "direct" ? "direct" : "group";
+        const targetId = String(payload.targetId || "grp_lobby").trim();
+        const contentType = payload.contentType === "sticker" ? "sticker" : "text";
+        const cleanContent = String(payload.content || "").trim().slice(0, 500);
+
+        if (!cleanContent) return;
+
+        // 禁言权限防御
+        if (!isAdminSocket(ws) && (isGlobalMuted || mutedUsers.has(currentProfile.userId))) {
+          const verdict = connectionGuard.penalize(ws, "muted_chat");
+          if (verdict.shouldWarn && !verdict.terminated) {
+            safeSend(ws, {
+              type: "warning",
+              content: isGlobalMuted
+                ? "当前是讲师专注时间，请抬头看大屏幕；需要帮助请点【举手求助】。"
+                : "现在是定向静思时间，请稍等片刻；需要帮助请点【举手求助】。",
+              timestamp: Date.now()
+            });
+          }
+          return;
+        }
+
+        // 🎨 你画我猜猜词拦截逻辑：
+        if (chatType === "group") {
+          const game = drawGames.get(targetId);
+          if (game && game.status === "drawing") {
+            if (currentProfile.userId !== game.drawerId && !game.guessedUsers.has(currentProfile.userId)) {
+              const guessNorm = cleanContent.trim().toLowerCase();
+              const wordNorm = String(game.word || "").trim().toLowerCase();
+
+              if (guessNorm === wordNorm) {
+                game.guessedUsers.add(currentProfile.userId);
+
+                if (!game.scores[currentProfile.userId]) {
+                  game.scores[currentProfile.userId] = { username: currentProfile.username, avatar: currentProfile.avatar, score: 0 };
+                }
+                game.scores[currentProfile.userId].score += 10;
+
+                if (!game.scores[game.drawerId]) {
+                  game.scores[game.drawerId] = { username: game.drawerName, avatar: game.drawerAvatar, score: 0 };
+                }
+                game.scores[game.drawerId].score += 5;
+
+                safeGroupSend(targetId, {
+                  type: "draw_game_correct",
+                  payload: {
+                    roomId: targetId,
+                    winnerId: currentProfile.userId,
+                    winnerName: currentProfile.username,
+                    winnerAvatar: currentProfile.avatar,
+                    word: game.word,
+                    scores: game.scores
+                  }
+                });
+
+                revealDrawRound(game, `恭喜【${currentProfile.username}】猜中答案【${game.word}】，获得 10 分。`);
+                return;
+              }
+            }
+          }
+        }
+
+        const standardizedMsg = {
+          id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+          chatType,
+          targetId,
+          contentType,
+          content: cleanContent,
+          sender: {
+            userId: currentProfile.userId,
+            username: currentProfile.username,
+            avatar: currentProfile.avatar
+          },
+          timestamp: Date.now()
+        };
+
+        const sessionKey = getSessionKey(chatType, currentProfile.userId, targetId);
+        pushMessage(sessionKey, standardizedMsg);
+
+        if (chatType === "direct") {
+          safeSendUser(targetId, { type: "new_msg", payload: { message: standardizedMsg } });
+          if (targetId !== currentProfile.userId) {
+            safeSendUser(currentProfile.userId, { type: "new_msg", payload: { message: standardizedMsg } });
+          }
+        } else {
+          safeGroupSend(targetId, { type: "new_msg", payload: { message: standardizedMsg } });
+          
+          if (targetId === "grp_lobby") {
+            wss.clients.forEach((c) => {
+              if (c.readyState === 1 && !socketUser.has(c)) {
+                safeSend(c, {
+                  type: "chat",
+                  id: standardizedMsg.id,
+                  sender: {
+                    nickname: standardizedMsg.sender.username,
+                    avatar: standardizedMsg.sender.avatar
+                  },
+                  content: standardizedMsg.content,
+                  timestamp: standardizedMsg.timestamp
+                });
+              }
+            });
+          }
+        }
+        return;
+      }
+
+      // 指令 4: group_create
+      if (msg.type === "group_create") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+
+        const p = msg.payload || {};
+        const groupName = String(p.name || "讨论组").trim().slice(0, 20) || "讨论组";
+        const newGroupId = `grp_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 4)}`;
+        const memberIds = Array.isArray(p.memberUserIds) ? p.memberUserIds : [];
+
+        const membersSet = new Set([currentProfile.userId, ...memberIds]);
+
+        const groupObj = {
+          groupId: newGroupId,
+          name: groupName,
+          avatar: "群",
+          creatorId: currentProfile.userId,
+          members: membersSet,
+          isDefault: false,
+          createdAt: Date.now()
+        };
+        groups.set(newGroupId, groupObj);
+
+        const groupSummary = {
+          groupId: groupObj.groupId,
+          name: groupObj.name,
+          avatar: groupObj.avatar,
+          creatorId: groupObj.creatorId,
+          memberCount: groupObj.members.size,
+          isDefault: false
+        };
+
+        membersSet.forEach((uid) => {
+          safeSendUser(uid, {
+            type: "group_updated",
+            payload: {
+              group: groupSummary,
+              reason: "created"
+            }
+          });
+        });
+        return;
+      }
+
+      // ======================================================================
+      // 🎨 你画我猜游戏信令分发
+      // ======================================================================
+
+      if (msg.type === "draw_game_start") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        if (!gameConfig.drawEnabled) {
+          safeSend(ws, {
+            type: "warning",
+            content: "你画我猜正在封盘或已被管理员老师关闭，请专心听讲。",
+            timestamp: Date.now()
+          });
+          return;
+        }
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+
+        let game = drawGames.get(roomId);
+        if (!game || game.status === "idle" || game.status === "ended") {
+          const roomUsers = getOnlineRoomUsers(roomId);
+          const drawer = roomUsers.find(u => u.userId === currentProfile.userId) || roomUsers[0] || currentProfile;
+
+          game = {
+            roomId,
+            status: "idle",
+            round: 1,
+            totalRounds: 5,
+            drawerId: drawer.userId,
+            drawerName: drawer.username,
+            drawerAvatar: drawer.avatar,
+            word: "",
+            hint: "",
+            category: "",
+            timeLeft: 60,
+            timer: null,
+            strokes: [],
+            scores: {},
+            guessedUsers: new Set()
+          };
+          drawGames.set(roomId, game);
+        }
+
+        startDrawRound(game);
+        return;
+      }
+
+      if (msg.type === "draw_game_stroke") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const p = msg.payload || {};
+        const roomId = String(p.roomId || "grp_lobby").trim();
+        const game = drawGames.get(roomId);
+
+        if (game && game.status === "drawing" && game.drawerId === currentProfile.userId) {
+          const stroke = p.stroke;
+          if (stroke) {
+            if (stroke.type === "clear") {
+              game.strokes = [];
+            } else {
+              game.strokes.push(stroke);
+              if (game.strokes.length > 2500) game.strokes.shift();
+            }
+
+            safeGroupSend(roomId, {
+              type: "draw_game_stroke",
+              payload: { roomId, stroke }
+            }, true);
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "draw_game_skip") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+        const game = drawGames.get(roomId);
+
+        if (game && game.status === "drawing" && game.drawerId === currentProfile.userId) {
+          revealDrawRound(game, `画师【${game.drawerName}】觉得太难了，跳过了词语【${game.word}】！`);
+        }
+        return;
+      }
+
+      if (msg.type === "draw_game_end") {
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+        const game = drawGames.get(roomId);
+        if (game && game.status !== "idle") {
+          endDrawGame(game);
+        }
+        return;
+      }
+
+      if (msg.type === "draw_game_sync") {
+        const currentProfile = socketUser.get(ws);
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+        const game = drawGames.get(roomId);
+
+        if (game && game.status !== "idle") {
+          const isDrawer = (currentProfile && currentProfile.userId === game.drawerId);
+          safeSend(ws, {
+            type: "draw_game_sync_ack",
+            payload: {
+              roomId: game.roomId,
+              status: game.status,
+              round: game.round,
+              totalRounds: game.totalRounds,
+              drawerId: game.drawerId,
+              drawerName: game.drawerName,
+              drawerAvatar: game.drawerAvatar,
+              category: game.category,
+              hint: game.hint,
+              wordLength: game.word ? game.word.length : 0,
+              secretWord: (isDrawer || game.status === "revealed" || game.status === "ended") ? game.word : null,
+              timeLeft: game.timeLeft,
+              scores: game.scores,
+              strokes: game.strokes,
+              isDrawer
+            }
+          });
+        }
+        return;
+      }
+
+
+      // ======================================================================
+      // 🐍 多人贪吃蛇大作战信令分发 (鼠标全向与冲刺协议)
+      // ======================================================================
+
+      if (msg.type === "snake_join" || msg.type === "snake_respawn") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+        const existingRoom = snakeRooms.get(roomId);
+        const isGraceRespawn = msg.type === "snake_respawn" &&
+          !!gameGraceTimers.snake &&
+          existingRoom?.snakes.has(currentProfile.userId);
+        if (!gameConfig.snakeEnabled && !isGraceRespawn) {
+          safeSend(ws, {
+            type: "warning",
+            content: "贪吃蛇正在封盘或已被管理员老师关闭，请专心听讲。",
+            timestamp: Date.now()
+          });
+          return;
+        }
+        const room = getOrCreateSnakeRoom(roomId);
+
+        const startX = Math.floor(Math.random() * (SNAKE_ARENA_WIDTH - 300)) + 150;
+        const startY = Math.floor(Math.random() * (SNAKE_ARENA_HEIGHT - 200)) + 100;
+        const startAngle = Math.random() * Math.PI * 2;
+        const color = SNAKE_COLORS[Math.floor(Math.random() * SNAKE_COLORS.length)];
+        const isRespawn = msg.type === "snake_respawn";
+        const now = Date.now();
+
+        const initialBody = [];
+        for (let i = 0; i < SNAKE_INIT_LENGTH; i++) {
+          initialBody.push({
+            x: Math.round(startX - Math.cos(startAngle) * (i * SNAKE_SEG_DISTANCE)),
+            y: Math.round(startY - Math.sin(startAngle) * (i * SNAKE_SEG_DISTANCE))
+          });
+        }
+
+        const snake = {
+          userId: currentProfile.userId,
+          username: currentProfile.username,
+          avatar: currentProfile.avatar,
+          color,
+          body: initialBody,
+          angle: startAngle,
+          targetAngle: startAngle,
+          isBoosting: false,
+          score: 0,
+          length: SNAKE_INIT_LENGTH,
+          isAlive: true,
+          killCount: 0,
+          invincibleUntil: now + 1500
+        };
+
+        room.snakes.set(currentProfile.userId, snake);
+        subscribeSnakeViewer(room, ws);
+        startSnakeLoop(room);
+
+        safeSend(ws, {
+          type: "snake_joined_ack",
+          payload: {
+            roomId,
+            mySnake: {
+              color: snake.color,
+              score: snake.score,
+              length: snake.length,
+              invincibleUntil: snake.invincibleUntil,
+              isInvincible: true,
+              angle: snake.angle
+            }
+          }
+        });
+
+        safeGroupSend(roomId, {
+          type: "system",
+          content: isRespawn
+            ? `【${currentProfile.username}】重新加入，获得 1.5 秒保护。`
+            : `【${currentProfile.username}】加入了贪吃蛇对战，获得 1.5 秒保护。`,
+          timestamp: Date.now()
+        });
+        return;
+      }
+
+      if (msg.type === "snake_input") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+        const room = snakeRooms.get(roomId);
+        if (!room) return;
+
+        const snake = room.snakes.get(currentProfile.userId);
+        if (snake && snake.isAlive) {
+          if (typeof msg.payload?.angle === "number") {
+            snake.targetAngle = msg.payload.angle;
+          } else if (msg.payload?.dir) {
+            const dirMap = {
+              up: -Math.PI / 2,
+              down: Math.PI / 2,
+              left: Math.PI,
+              right: 0
+            };
+            if (dirMap[msg.payload.dir] !== undefined) {
+              snake.targetAngle = dirMap[msg.payload.dir];
+            }
+          }
+          if (typeof msg.payload?.isBoosting === "boolean") {
+            snake.isBoosting = msg.payload.isBoosting;
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "snake_unwatch") {
+        unsubscribeSnakeViewer(ws);
+        return;
+      }
+
+      if (msg.type === "snake_leave") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+        const room = snakeRooms.get(roomId);
+        if (room && room.snakes.has(currentProfile.userId)) {
+          const snake = room.snakes.get(currentProfile.userId);
+          snake.isAlive = false;
+          stopSnakeLoopIfEmpty(room);
+        }
+        return;
+      }
+
+      if (msg.type === "snake_sync") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
+        const room = getOrCreateSnakeRoom(roomId);
+        subscribeSnakeViewer(room, ws);
+        sendSnakeSnapshot(room, ws);
+        return;
+      }
+
+      // ======================================================================
+      // 🎯 平台枪战信令分发
+      // ======================================================================
+
+      if (msg.type === "arena_test_spawn_loot") {
+        if (process.env.CHAT_TEST_MODE !== "1" || !isAdminSocket(ws)) return;
+        const roomId = String(msg.payload?.roomId || ARENA_ROOM_ID);
+        const room = arenaRooms.get(roomId);
+        const type = String(msg.payload?.type || "");
+        const x = Number(msg.payload?.x);
+        const y = Number(msg.payload?.y);
+        if (
+          !room ||
+          room.status !== "running" ||
+          !Number.isFinite(x) ||
+          !Number.isFinite(y) ||
+          !ARENA_WEAPON_TYPES.includes(type)
+        ) {
+          return;
+        }
+        const crate = spawnArenaTestLoot(room, x, y, type);
+        if (crate) {
+          safeSend(ws, {
+            type: "arena_test_spawn_loot_ack",
+            payload: { crateId: crate.id }
+          });
+        }
+        return;
+      }
+
+      if (
+        msg.type === "arena_test_fill_objects" ||
+        msg.type === "arena_test_clear_objects" ||
+        msg.type === "arena_test_get_state" ||
+        msg.type === "arena_test_set_weapon" ||
+        msg.type === "arena_test_eliminate" ||
+        msg.type === "arena_test_end_round"
+      ) {
+        if (process.env.CHAT_TEST_MODE !== "1" || !isAdminSocket(ws)) return;
+        const roomId = String(msg.payload?.roomId || ARENA_ROOM_ID);
+        const room = arenaRooms.get(roomId);
+        if (!room) return;
+        let result;
+        if (msg.type === "arena_test_fill_objects") {
+          result = fillArenaTestObjects(room);
+        } else if (msg.type === "arena_test_clear_objects") {
+          result = clearArenaTestObjects(room);
+        } else if (msg.type === "arena_test_set_weapon") {
+          const player = room.players.get(String(msg.payload?.userId || ""));
+          if (!player) return;
+          const stateSnapshot = setArenaTestWeapon(
+            room,
+            player,
+            String(msg.payload?.weaponType || ""),
+            msg.payload || {}
+          );
+          if (!stateSnapshot) return;
+          result = stateSnapshot;
+        } else if (msg.type === "arena_test_eliminate") {
+          const player = room.players.get(String(msg.payload?.userId || ""));
+          if (!player) return;
+          eliminateArenaPlayer(room, player, null, room.logicalNowMs);
+          result = buildArenaTestState(room);
+        } else if (msg.type === "arena_test_end_round") {
+          endArenaRound(room, null, room.logicalNowMs);
+          result = buildArenaTestState(room);
+        } else {
+          result = buildArenaTestState(room);
+        }
+        safeSend(ws, {
+          type: "arena_test_state_ack",
+          payload: result
+        });
+        return;
+      }
+
+      if (msg.type === "arena_join") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || ARENA_ROOM_ID);
+        if (roomId !== ARENA_ROOM_ID) {
+          safeSend(ws, { type: "warning", content: "未找到对应的平台枪战房间。" });
+          return;
+        }
+
+        const room = getOrCreateArenaRoom(roomId);
+        const suppliedControlToken = String(msg.payload?.controlToken || "").slice(0, 128);
+        let player = room.players.get(currentProfile.userId);
+        if (
+          player &&
+          !player.controllerSocket &&
+          player.seatGraceUntil &&
+          Date.now() >= player.seatGraceUntil
+        ) {
+          removeArenaPlayer(room, player.userId, { broadcast: false });
+          player = null;
+        }
+        if (player && !arenaControlTokenMatches(suppliedControlToken, player.controlToken)) {
+          rejectArenaJoin(
+            ws,
+            "该平台枪战座位已在其他标签页使用，请回到原页面继续游戏。",
+            "seat_in_use"
+          );
+          return;
+        }
+        if (!player && !gameConfig.arenaEnabled) {
+          rejectArenaJoin(
+            ws,
+            "平台枪战正在封盘或已被管理员老师关闭，请专心听讲。",
+            "game_unavailable"
+          );
+          return;
+        }
+        if (!player && room.players.size >= ARENA_MAX_PLAYERS) {
+          rejectArenaJoin(
+            ws,
+            "平台枪战已满 8 人，请稍后再加入。",
+            "room_full"
+          );
+          return;
+        }
+        const admissionIp = String(
+          ws.arenaAdmissionIp ||
+          normalizeAddress(ws._socket?.remoteAddress || "") ||
+          "unknown"
+        );
+        if (!player) {
+          const seatsFromIp = Array.from(room.players.values()).filter(
+            (entry) => entry.admissionIp === admissionIp
+          ).length;
+          if (seatsFromIp >= ARENA_MAX_SEATS_PER_IP) {
+            rejectArenaJoin(
+              ws,
+              `同一台设备最多同时占用 ${ARENA_MAX_SEATS_PER_IP} 个训练座位。`,
+              "ip_seat_limit"
+            );
+            return;
+          }
+        }
+
+        if (!player) {
+          player = createArenaPlayer(
+            currentProfile,
+            room.players.size,
+            admissionIp
+          );
+          room.players.set(player.userId, player);
+          bindArenaController(ws, room, player);
+          if (room.status === "running") {
+            spawnArenaPlayer(room, player, false);
+          } else if (room.status === "waiting") {
+            startArenaRound(room);
+          } else {
+            player.alive = false;
+            player.hp = 0;
+          }
+        } else {
+          bindArenaController(ws, room, player);
+          if (room.status === "running" && !player.alive) {
+            const nextRespawnAt = Math.max(
+              Number(player.respawnAt || 0),
+              Number(player.rejoinPenaltyUntil || 0)
+            );
+            if (nextRespawnAt > room.logicalNowMs) {
+              player.respawnAt = nextRespawnAt;
+            } else {
+              spawnArenaPlayer(room, player, false);
+            }
+          }
+          player.rejoinPenaltyUntil = 0;
+        }
+        // A player may rejoin while the room is between rounds. Always revive
+        // the loop so the pending restart cannot become a permanently frozen
+        // "ended" room.
+        if (!room.timer) {
+          startArenaLoop(room);
+        }
+
+        subscribeArenaViewer(room, ws, { participant: true });
+        const arenaGroup = groups.get(ARENA_ROOM_ID);
+        if (arenaGroup) arenaGroup.members.add(player.userId);
+        safeSend(ws, {
+          type: "arena_joined_ack",
+          payload: {
+            roomId,
+            selfUserId: player.userId,
+            controlToken: player.controlToken,
+            spawn: { x: player.x, y: player.y },
+            playerCount: room.players.size,
+            tickMs: ARENA_TICK_MS
+          }
+        });
+        sendArenaSnapshot(room, ws);
+        return;
+      }
+
+      if (msg.type === "arena_input") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || ARENA_ROOM_ID);
+        const room = arenaRooms.get(roomId);
+        const player = room?.players.get(currentProfile.userId);
+        const p = msg.payload || {};
+        if (
+          !room ||
+          !player ||
+          room.status !== "running" ||
+          !player.alive ||
+          !player.connected ||
+          player.controllerSocket !== ws ||
+          !arenaControlTokenMatches(p.controlToken, player.controlToken)
+        ) {
+          return;
+        }
+
+        player.input.left = !!p.left;
+        player.input.right = !!p.right;
+        player.input.jump = !!p.jump;
+        player.input.shoot = !!p.shoot;
+        player.inputExpiresAt = Date.now() + ARENA_INPUT_TTL_MS;
+
+        const aimX = Number(p.aimX);
+        const aimY = Number(p.aimY);
+        if (Number.isFinite(aimX) && Number.isFinite(aimY)) {
+          const magnitude = Math.hypot(aimX, aimY);
+          if (magnitude > 0.001) {
+            player.aimX = aimX / magnitude;
+            player.aimY = aimY / magnitude;
+            if (Math.abs(player.aimX) > 0.08) {
+              player.facing = Math.sign(player.aimX);
+            }
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "arena_leave") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || ARENA_ROOM_ID);
+        const room = arenaRooms.get(roomId);
+        const player = room?.players.get(currentProfile.userId);
+        if (
+          !room ||
+          !player ||
+          player.controllerSocket !== ws ||
+          !arenaControlTokenMatches(msg.payload?.controlToken, player.controlToken)
+        ) {
+          return;
+        }
+        detachArenaController(ws, { explicit: true });
+        const arenaGroup = groups.get(ARENA_ROOM_ID);
+        if (arenaGroup) arenaGroup.members.delete(currentProfile.userId);
+        return;
+      }
+
+      if (msg.type === "arena_sync") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const roomId = String(msg.payload?.roomId || ARENA_ROOM_ID);
+        if (roomId !== ARENA_ROOM_ID) return;
+        const room = getOrCreateArenaRoom(roomId);
+        const wasSubscribed = room.viewers.has(ws);
+        const subscribed = subscribeArenaViewer(room, ws);
+        if (!wasSubscribed && subscribed) sendArenaSnapshot(room, ws);
+        return;
+      }
+
+      if (msg.type === "arena_unwatch") {
+        unsubscribeArenaViewer(ws);
+        return;
+      }
+
+      if (fps3dEngine.handleMessage(ws, msg, socketUser.get(ws))) {
+        return;
+      }
+
+      // 🙋 禁言/专注状态下仍然可用的紧急求助通道
+      if (msg.type === "student_hand_raise") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+
+        const allowedReasons = new Set(["code_stuck", "task_question", "need_help", "other"]);
+        const reasonCode = allowedReasons.has(msg.payload?.reasonCode)
+          ? msg.payload.reasonCode
+          : "need_help";
+        const reasonText = sanitizeDisplayText(msg.payload?.reasonText, 120) || "需要老师协助";
+        const raisedAt = Date.now();
+
+        currentProfile.handRaise = { reasonCode, reasonText, raisedAt };
+        currentProfile.lastSeen = raisedAt;
+        users.set(currentProfile.userId, currentProfile);
+
+        safeSend(ws, {
+          type: "hand_raise_ack",
+          payload: {
+            ok: true,
+            message: "老师已收到你的举手，请稍候。",
+            handRaise: currentProfile.handRaise
+          }
+        });
+
+        broadcastToAdmins(wss, {
+          type: "admin_hand_raise_update",
+          payload: {
+            action: "raised",
+            userId: currentProfile.userId,
+            username: currentProfile.username,
+            avatar: currentProfile.avatar,
+            reasonCode,
+            reasonText,
+            raisedAt
+          }
+        });
+        return;
+      }
+
+      // 指令 5: reaction
+      if (msg.type === "reaction") {
+        const validEffects = ["confetti", "shake", "rainbow"];
+        const effect = validEffects.includes(msg.effect) ? msg.effect : null;
+        const emoji = String(msg.emoji || "🎉").slice(0, 4) || "🎉";
+        const currentProfile = socketUser.get(ws);
+        const nickname = currentProfile?.username || String(msg.sender?.nickname || "匿名同学").trim().slice(0, 16) || "匿名同学";
+
+        if (currentProfile && !isAdminSocket(ws)) {
+          if (isGlobalMuted || mutedUsers.has(currentProfile.userId)) {
+            safeSend(ws, {
+              type: "warning",
+              content: "当前发言受限，暂时无法发送特技动效。",
+              timestamp: Date.now()
+            });
+            return;
+          }
+        }
+
+        const reactionMsg = {
+          type: "reaction",
+          sender: { nickname },
+          emoji,
+          effect,
+          timestamp: Date.now()
+        };
+
+        if (msg.chatType === "direct" && msg.targetId) {
+          safeSendUser(msg.targetId, reactionMsg, true);
+          if (currentProfile) safeSendUser(currentProfile.userId, reactionMsg, true);
+        } else {
+          safeBroadcastAll(wss, reactionMsg, true);
+        }
+        return;
+      }
+
+      // 指令 6: heartbeat
+      if (msg.type === "heartbeat") {
+        safeSend(ws, { type: "heartbeat_ack", timestamp: Date.now() });
+        return;
+      }
+
+      // ======================================================================
+      // 👑 管理员特权指令集 (Admin Commands)
+      // ======================================================================
+
+      // 管理员改名他人
+      if (msg.type === "admin_rename_user") {
+        const currentProfile = socketUser.get(ws);
+        const targetUserId = String(msg.payload?.targetUserId || "").trim().slice(0, 64);
+        const newUsername = sanitizeUsername(msg.payload?.newUsername);
+        if (!targetUserId) return;
+
+        const targetUser = users.get(targetUserId);
+        if (!targetUser) {
+          safeSend(ws, { type: "warning", content: "未找到需要实名核验的同学。" });
+          return;
+        }
+        if (isUserAdmin(targetUserId)) {
+          safeSend(ws, { type: "warning", content: "管理员身份受保护，不能执行实名改名。" });
+          return;
+        }
+        if (findOnlineUserByNameKey(normalizeNameKey(newUsername), targetUserId)) {
+          safeSend(ws, {
+            type: "warning",
+            content: `昵称【${newUsername}】已被其他在线同学占用，请换一个机位名。`
+          });
+          return;
+        }
+
+        targetUser.username = newUsername;
+        targetUser.isNameLocked = true;
+        users.set(targetUserId, targetUser);
+
+        const targetSockets = userSockets.get(targetUserId);
+        if (targetSockets) {
+          targetSockets.forEach(s => socketUser.set(s, targetUser));
+        }
+
+        // Direct notification to that user
+        safeSendUser(targetUserId, {
+          type: "profile_force_update",
+          payload: {
+            username: newUsername,
+            isNameLocked: true,
+            reasonTip: `老师已协助为你切换为规范机位名【${newUsername}】，请继续完成课堂任务。`
+          }
+        });
+
+        safeBroadcastAll(wss, {
+          type: "presence_change",
+          payload: {
+            userId: targetUserId,
+            isOnline: (userSockets.get(targetUserId)?.size || 0) > 0,
+            user: serializeUser(targetUser, {
+              isOnline: (userSockets.get(targetUserId)?.size || 0) > 0
+            })
+          }
+        });
+
+        safeBroadcastAll(wss, {
+          type: "system",
+          content: `老师已协助【${newUsername}】完成实名核验，规范课堂代号。`,
+          timestamp: Date.now()
+        });
+        safeSend(ws, {
+          type: "admin_action_ack",
+          payload: {
+            action: "rename",
+            targetUserId,
+            username: newUsername,
+            message: "实名核验已完成，昵称防反弹锁已启用。"
+          }
+        });
+        return;
+      }
+
+      // 管理员清除举手求助红点
+      if (msg.type === "admin_clear_hand_raise") {
+        const targetUserId = String(msg.payload?.targetUserId || "").trim().slice(0, 64);
+        const targetUser = users.get(targetUserId);
+        if (!targetUser) return;
+        targetUser.handRaise = null;
+        users.set(targetUserId, targetUser);
+
+        safeSendUser(targetUserId, {
+          type: "hand_raise_cleared",
+          payload: { message: "老师已经看到并处理了你的求助。" }
+        });
+        broadcastToAdmins(wss, {
+          type: "admin_hand_raise_update",
+          payload: {
+            action: "cleared",
+            userId: targetUserId,
+            username: targetUser.username,
+            clearedAt: Date.now()
+          }
+        });
+        return;
+      }
+
+      // 管理员禁言单个用户
+      if (msg.type === "admin_mute_user") {
+        const targetUserId = String(msg.payload?.targetUserId || "").trim().slice(0, 64);
+        const mute = !!msg.payload?.mute;
+        if (!targetUserId) return;
+
+        const result = setUserMuteState(
+          targetUserId,
+          mute,
+          msg.payload?.durationSeconds,
+          "manual"
+        );
+        if (!result.ok) {
+          safeSend(ws, {
+            type: "warning",
+            content: result.message,
+            timestamp: Date.now()
+          });
+          return;
+        }
+
+        broadcastMuteState(targetUserId, mute, result.durationSeconds, "manual");
+        safeSend(ws, {
+          type: "admin_action_ack",
+          payload: {
+            action: "mute",
+            targetUserId,
+            isMuted: mute,
+            coolingUntil: result.coolingUntil
+          }
+        });
+        return;
+      }
+
+      // 管理员全员禁言开关
+      if (msg.type === "admin_global_mute") {
+        const currentProfile = socketUser.get(ws);
+        const desiredState = !!msg.payload?.isGlobalMuted;
+        const now = Date.now();
+        const undoRequested = !!msg.payload?.isUndo ||
+          (!desiredState && isGlobalMuted && globalMuteUndoUntil > now);
+
+        if (undoRequested && !isGlobalMuted) {
+          safeSend(ws, { type: "admin_action_ack", payload: { action: "global_mute", isUndo: true } });
+          return;
+        }
+        if (undoRequested && globalMuteUndoUntil <= now) {
+          safeSend(ws, {
+            type: "warning",
+            content: "5 秒撤销窗口已经结束，如需恢复课堂发言请再次点击专注开关。"
+          });
+          return;
+        }
+
+        if (undoRequested && isGlobalMuted) {
+          isGlobalMuted = false;
+          globalMuteUndoUntil = 0;
+          if (globalMuteUndoTimeout) {
+            clearTimeout(globalMuteUndoTimeout);
+            globalMuteUndoTimeout = null;
+          }
+          safeBroadcastAll(wss, {
+            type: "admin_global_mute_update",
+            payload: {
+              isGlobalMuted: false,
+              isUndo: true,
+              undoAvailableUntil: 0,
+              operatorName: currentProfile?.username || "教师"
+            }
+          });
+          return;
+        }
+
+        if (!desiredState) {
+          if (!isGlobalMuted) {
+            safeSend(ws, {
+              type: "admin_global_mute_update",
+              payload: {
+                isGlobalMuted: false,
+                isUndo: false,
+                undoAvailableUntil: 0,
+                operatorName: currentProfile?.username || "教师"
+              }
+            });
+            return;
+          }
+          isGlobalMuted = false;
+          globalMuteUndoUntil = 0;
+          if (globalMuteUndoTimeout) {
+            clearTimeout(globalMuteUndoTimeout);
+            globalMuteUndoTimeout = null;
+          }
+          safeBroadcastAll(wss, {
+            type: "admin_global_mute_update",
+            payload: {
+              isGlobalMuted: false,
+              isUndo: false,
+              undoAvailableUntil: 0,
+              operatorName: currentProfile?.username || "教师"
+            }
+          });
+          safeBroadcastAll(wss, {
+            type: "system",
+            content: "讲师专注时间结束，大家可以继续交流。",
+            timestamp: Date.now()
+          });
+          return;
+        }
+
+        isGlobalMuted = true;
+        globalMuteUndoUntil = now + 5000;
+        if (globalMuteUndoTimeout) clearTimeout(globalMuteUndoTimeout);
+        globalMuteUndoTimeout = setTimeout(() => {
+          globalMuteUndoUntil = 0;
+          globalMuteUndoTimeout = null;
+        }, 5000);
+
+        safeBroadcastAll(wss, {
+          type: "admin_global_mute_update",
+          payload: {
+            isGlobalMuted: true,
+            isUndo: false,
+            undoAvailableUntil: globalMuteUndoUntil,
+            operatorName: currentProfile?.username || "教师"
+          }
+        });
+
+        safeBroadcastAll(wss, {
+          type: "system",
+          content: "课堂进入【讲师专注时间】，请全体同学抬头看大屏幕。",
+          timestamp: Date.now()
+        });
+        return;
+      }
+
+      // 管理员开关小游戏服务器
+      if (msg.type === "admin_toggle_game") {
+        const currentProfile = socketUser.get(ws);
+        const gameType = String(msg.payload?.game || "");
+        const enable = !!msg.payload?.enable;
+        if (!Object.prototype.hasOwnProperty.call(GAME_CONFIG_KEYS, gameType)) {
+          safeSend(ws, { type: "warning", content: "未知的小游戏服务类型。" });
+          return;
+        }
+
+        if (enable) {
+          resumeGame(wss, gameType, currentProfile?.username || "教师");
+        } else {
+          const configKey = GAME_CONFIG_KEYS[gameType];
+          if (gameGraceTimers[gameType]) {
+            safeSend(ws, {
+              type: "admin_game_phased_shutdown",
+              payload: {
+                game: gameType,
+                phase: "countdown",
+                seconds: Math.max(1, Math.ceil((gameShutdownEndsAt[gameType] - Date.now()) / 1000)),
+                endsAt: gameShutdownEndsAt[gameType],
+                message: "该游戏已进入平稳封盘倒计时。"
+              }
+            });
+            return;
+          }
+          if (!gameConfig[configKey]) {
+            safeSend(ws, {
+              type: "admin_game_config_update",
+              payload: { gameConfig: { ...gameConfig }, game: gameType, phase: "locked" }
+            });
+            return;
+          }
+          scheduleGameShutdown(wss, gameType, currentProfile?.username || "教师");
+          const gameName = GAME_DISPLAY_NAMES[gameType];
+          safeBroadcastAll(wss, {
+            type: "system",
+            content: `【${gameName}】进入 ${Math.max(1, Math.ceil(GAME_GRACE_MS / 1000))} 秒阶段性封盘倒计时，当前挑战可以继续完成。`,
+            timestamp: Date.now()
+          });
+          return;
+        }
+
+        const gameName = GAME_DISPLAY_NAMES[gameType];
+        safeBroadcastAll(wss, {
+          type: "system",
+          content: `【${gameName}】已重新开放，大家可以继续挑战。`,
+          timestamp: Date.now()
+        });
+        return;
+      }
+    });
+
+    ws.on("close", () => {
+      if (ws.__arenaSnapshotQueue?.timer) {
+        clearTimeout(ws.__arenaSnapshotQueue.timer);
+      }
+      ws.__arenaSnapshotQueue = null;
+      detachArenaController(ws);
+      fps3dEngine.detachController(ws);
+      unsubscribeSnakeViewer(ws);
+      unsubscribeArenaViewer(ws);
+      fps3dEngine.unsubscribeViewer(ws);
+      releaseIpAccount(clientIP, ws);
+      const current = socketUser.get(ws);
+      if (current) {
+        socketUser.delete(ws);
+        const s = userSockets.get(current.userId);
+        if (s) {
+          s.delete(ws);
+          if (s.size === 0) {
+            userSockets.delete(current.userId);
+            let hasAdminSocket = false;
+            for (const remainingWs of s) {
+              if (isAdminSocket(remainingWs)) {
+                hasAdminSocket = true;
+                break;
+              }
+            }
+            current.isAdmin = hasAdminSocket;
+            current.isOnline = false;
+            current.lastSeen = Date.now();
+
+            snakeRooms.forEach((room) => {
+              if (room.snakes.has(current.userId)) {
+                const s = room.snakes.get(current.userId);
+                s.isAlive = false;
+                stopSnakeLoopIfEmpty(room);
+              }
+            });
+            drawGames.forEach((game) => {
+              if (game.status === "drawing" && game.drawerId === current.userId) {
+                revealDrawRound(game, `画师【${current.username}】断开连接，本轮提前揭晓：【${game.word}】`);
+              }
+            });
+            const arenaGroup = groups.get(ARENA_ROOM_ID);
+            if (arenaGroup) arenaGroup.members.delete(current.userId);
+            const fps3dGroup = groups.get(FPS3D_ROOM_ID);
+            if (fps3dGroup) fps3dGroup.members.delete(current.userId);
+
+            if (current.handRaise) {
+              current.handRaise = null;
+              broadcastToAdmins(wss, {
+                type: "admin_hand_raise_update",
+                payload: {
+                  action: "cleared",
+                  userId: current.userId,
+                  username: current.username,
+                  clearedAt: Date.now(),
+                  reason: "offline"
+                }
+              });
+            }
+
+            safeBroadcastAll(wss, {
+              type: "presence_change",
+              payload: {
+                userId: current.userId,
+                isOnline: false,
+                user: serializeUser(current, { isOnline: false })
+              }
+            });
+          } else {
+            let hasAdminSocket = false;
+            for (const remainingWs of s) {
+              if (isAdminSocket(remainingWs)) {
+                hasAdminSocket = true;
+                break;
+              }
+            }
+            current.isAdmin = hasAdminSocket;
+          }
+        }
+      }
+
+      safeBroadcastAll(wss, {
+        type: "system",
+        content: `一位同学断开了连接。当前在线连接: ${wss.clients.size}`,
+        onlineCount: wss.clients.size,
+        timestamp: Date.now()
+      });
+    });
+  });
+
+  server.on("error", (err) => {
+    try { wss.close(); } catch (_) {}
+    if (err.code === "EADDRINUSE") {
+      console.log(`\x1b[33m[窗口提示]\x1b[0m 邮局接待窗口 ${port} 号被占用，正在为你自动换到 ${port + 1} 号窗口...`);
+      if (remainingAttempts > 0) {
+        startServer(port + 1, remainingAttempts - 1);
+      } else {
+        console.error(`\x1b[31m[严重错误]\x1b[0m 端口 3000-3010 均被占用！请双击桌面【彻底退出聊天室.bat】后再试。`);
+      }
+    } else {
+      console.error("服务启动异常:", err);
+    }
+  });
+
+  server.listen(port, "0.0.0.0", async () => {
+    currentPort = port;
+    const activeIP = await resolveBestLANIP();
+    console.clear();
+    console.log("\x1b[32m============================================================\x1b[0m");
+    console.log("\x1b[1m\x1b[32m   🚀 局域网多媒体聊天室已升级启动！(含【你画我猜】互动小游戏) \x1b[0m");
+    console.log("\x1b[32m============================================================\x1b[0m");
+    console.log(`\n\x1b[1m【你自己在电脑上打开】：\x1b[0m`);
+    console.log(`   👉 \x1b[36mhttp://localhost:${port}\x1b[0m`);
+    console.log(`\n\x1b[1m【请同桌在旁边电脑浏览器输入这个网址进入】：\x1b[0m`);
+    console.log(`   👉 \x1b[1m\x1b[33mhttp://${activeIP}:${port}\x1b[0m`);
+    console.log(`\n\x1b[90m------------------------------------------------------------\x1b[0m`);
+    console.log(`\x1b[90m监听网卡 IP: ${activeIP} | 服务窗口(端口): ${port} | 协议: HTTP + WS v2.5\x1b[0m`);
+    console.log(`\x1b[90m支持功能: 1v1私聊 / 多房间群组 / 自定义头像资料 / 表情贴纸 / 你画我猜\x1b[0m\n`);
+  });
+}
+
+process.on("uncaughtException", (err) => console.error("[Global Safe Guard] 未捕获异常已拦截:", err));
+process.on("unhandledRejection", (reason) => console.error("[Global Safe Guard] Promise 异常已拦截:", reason));
+
+startServer(INITIAL_PORT, MAX_SEARCH_DEPTH);
