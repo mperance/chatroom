@@ -415,11 +415,159 @@
     ]
   };
 
+  const MAP_BOUNDS = { minX: -35.5, maxX: 35.5, minZ: -35.5, maxZ: 35.5 };
+  const PLAYER_RADIUS = 0.42;
+  const PLAYER_HEIGHT = 1.75;
+  const PLAYER_CROUCH_HEIGHT = 1.22;
+
+  for (const b of DUST2_BLOCKS) {
+    b.x2 = b.x + b.w;
+    b.y2 = b.y + b.h;
+    b.z2 = b.z + b.d;
+  }
+  const SOLID_BLOCKS = DUST2_BLOCKS.filter((b) => b.kind !== "ramp");
+  const RAMP_BLOCKS = DUST2_BLOCKS.filter((b) => b.kind === "ramp");
+
+  function clamp(v, min, max) {
+    return v < min ? min : (v > max ? max : v);
+  }
+
+  function getRampSurfaceY(block, x, z) {
+    let t = block.rampAxis === "x"
+      ? (x - block.x) / block.w
+      : (z - block.z) / block.d;
+    if (block.rampDir < 0) t = 1 - t;
+    return block.y + clamp(t, 0, 1) * block.h;
+  }
+
+  function getSupportingGroundY(x, footY, z, radius = PLAYER_RADIUS) {
+    let groundY = 0;
+    const r = radius * 0.72;
+    const minX = x - r;
+    const maxX = x + r;
+    const minZ = z - r;
+    const maxZ = z + r;
+
+    for (let i = 0; i < SOLID_BLOCKS.length; i++) {
+      const b = SOLID_BLOCKS[i];
+      if (maxX <= b.x || minX >= b.x2 || maxZ <= b.z || minZ >= b.z2) continue;
+      if (b.y2 <= footY + 0.48 && b.y2 > groundY) {
+        groundY = b.y2;
+      }
+    }
+    for (let i = 0; i < RAMP_BLOCKS.length; i++) {
+      const b = RAMP_BLOCKS[i];
+      if (maxX <= b.x || minX >= b.x2 || maxZ <= b.z || minZ >= b.z2) continue;
+      const sy = getRampSurfaceY(b, clamp(x, b.x, b.x2), clamp(z, b.z, b.z2));
+      if (sy <= footY + 0.56 && sy > groundY) {
+        groundY = sy;
+      }
+    }
+    return groundY;
+  }
+
+  function resolveHorizontalCollisions(x, footY, z, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT) {
+    let nx = x;
+    let nz = z;
+    const rSq = radius * radius;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < SOLID_BLOCKS.length; i++) {
+        const b = SOLID_BLOCKS[i];
+        if (footY >= b.y2 - 0.48 || footY + height <= b.y + 0.05) {
+          continue;
+        }
+        const closestX = clamp(nx, b.x, b.x2);
+        const closestZ = clamp(nz, b.z, b.z2);
+        const dx = nx - closestX;
+        const dz = nz - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq >= rSq) continue;
+
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          nx += (dx / dist) * push;
+          nz += (dz / dist) * push;
+        } else {
+          const leftPen = nx - b.x;
+          const rightPen = b.x2 - nx;
+          const frontPen = nz - b.z;
+          const backPen = b.z2 - nz;
+          const minPen = Math.min(leftPen, rightPen, frontPen, backPen);
+          if (minPen === leftPen) nx = b.x - radius;
+          else if (minPen === rightPen) nx = b.x2 + radius;
+          else if (minPen === frontPen) nz = b.z - radius;
+          else nz = b.z2 + radius;
+        }
+      }
+      nx = clamp(nx, MAP_BOUNDS.minX + radius, MAP_BOUNDS.maxX - radius);
+      nz = clamp(nz, MAP_BOUNDS.minZ + radius, MAP_BOUNDS.maxZ - radius);
+    }
+    return { x: nx, z: nz };
+  }
+
+  // Pure typed-array box geometry merger for zero-overhead static map batching (24 verts, 36 indices per box)
+  const BOX_FACES = [
+    { n: [1, 0, 0], corners: [[1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0]] },
+    { n: [-1, 0, 0], corners: [[0, 1, 0], [0, 1, 1], [0, 0, 0], [0, 0, 1]] },
+    { n: [0, 1, 0], corners: [[0, 1, 0], [1, 1, 0], [0, 1, 1], [1, 1, 1]] },
+    { n: [0, -1, 0], corners: [[0, 0, 1], [1, 0, 1], [0, 0, 0], [1, 0, 0]] },
+    { n: [0, 0, 1], corners: [[0, 1, 1], [1, 1, 1], [0, 0, 1], [1, 0, 1]] },
+    { n: [0, 0, -1], corners: [[1, 1, 0], [0, 1, 0], [1, 0, 0], [0, 0, 0]] }
+  ];
+  const FACE_UVS = [0, 1, 1, 1, 0, 0, 1, 0];
+
+  function buildMergedBoxGeometryData(boxes) {
+    const count = boxes.length;
+    const positions = new Float32Array(count * 24 * 3);
+    const normals = new Float32Array(count * 24 * 3);
+    const uvs = new Float32Array(count * 24 * 2);
+    const IndexArray = count * 24 > 65535 ? Uint32Array : Uint16Array;
+    const indices = new IndexArray(count * 36);
+
+    let vOff = 0;
+    let iOff = 0;
+    for (let bi = 0; bi < count; bi++) {
+      const b = boxes[bi];
+      const bx = b.x;
+      const by = b.y;
+      const bz = b.z;
+      const bw = b.w;
+      const bh = b.h;
+      const bd = b.d;
+      for (let fi = 0; fi < 6; fi++) {
+        const face = BOX_FACES[fi];
+        const baseVertex = vOff;
+        for (let ci = 0; ci < 4; ci++) {
+          const c = face.corners[ci];
+          const pIdx = vOff * 3;
+          positions[pIdx] = bx + c[0] * bw;
+          positions[pIdx + 1] = by + c[1] * bh;
+          positions[pIdx + 2] = bz + c[2] * bd;
+          normals[pIdx] = face.n[0];
+          normals[pIdx + 1] = face.n[1];
+          normals[pIdx + 2] = face.n[2];
+          const uIdx = vOff * 2;
+          uvs[uIdx] = FACE_UVS[ci * 2];
+          uvs[uIdx + 1] = FACE_UVS[ci * 2 + 1];
+          vOff++;
+        }
+        indices[iOff++] = baseVertex;
+        indices[iOff++] = baseVertex + 2;
+        indices[iOff++] = baseVertex + 1;
+        indices[iOff++] = baseVertex + 2;
+        indices[iOff++] = baseVertex + 3;
+        indices[iOff++] = baseVertex + 1;
+      }
+    }
+    return { positions, normals, uvs, indices };
+  }
+
   return {
-    MAP_BOUNDS: { minX: -35.5, maxX: 35.5, minZ: -35.5, maxZ: 35.5 },
-    PLAYER_RADIUS: 0.42,
-    PLAYER_HEIGHT: 1.75,
-    PLAYER_CROUCH_HEIGHT: 1.22,
+    MAP_BOUNDS,
+    PLAYER_RADIUS,
+    PLAYER_HEIGHT,
+    PLAYER_CROUCH_HEIGHT,
     EYE_HEIGHT: 1.52,
     CROUCH_EYE_HEIGHT: 1.02,
     HEAD_RADIUS: 0.21,
@@ -427,6 +575,12 @@
     SKINS: FPS3D_SKINS,
     GRENADE_ORDER,
     BLOCKS: DUST2_BLOCKS,
-    SPAWNS: DUST2_SPAWNS
+    SOLID_BLOCKS,
+    RAMP_BLOCKS,
+    SPAWNS: DUST2_SPAWNS,
+    getRampSurfaceY,
+    getSupportingGroundY,
+    resolveHorizontalCollisions,
+    buildMergedBoxGeometryData
   };
 });

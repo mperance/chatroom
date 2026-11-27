@@ -38,92 +38,30 @@ function getActiveWeapon(player) {
   return getWeaponDef(player.loadout.primary);
 }
 
-function getRampSurfaceY(block, x, z) {
-  let t = block.rampAxis === "x"
-    ? (x - block.x) / block.w
-    : (z - block.z) / block.d;
-  if (block.rampDir < 0) t = 1 - t;
-  return block.y + clamp(t, 0, 1) * block.h;
-}
-
-function getSupportingGroundY(x, footY, z, radius) {
-  let groundY = 0;
-  const r = radius * 0.72;
-  for (const b of SHARED.BLOCKS) {
-    if (x + r <= b.x || x - r >= b.x + b.w || z + r <= b.z || z - r >= b.z + b.d) {
-      continue;
-    }
-    if (b.kind === "ramp") {
-      const sy = getRampSurfaceY(b, clamp(x, b.x, b.x + b.w), clamp(z, b.z, b.z + b.d));
-      if (sy <= footY + 0.56 && sy > groundY) {
-        groundY = sy;
-      }
-    } else {
-      const top = b.y + b.h;
-      if (top <= footY + 0.48 && top > groundY) {
-        groundY = top;
-      }
-    }
-  }
-  return groundY;
-}
+const getRampSurfaceY = SHARED.getRampSurfaceY;
+const getSupportingGroundY = SHARED.getSupportingGroundY;
+const resolveHorizontalCollisions = SHARED.resolveHorizontalCollisions;
 
 function getCeilingY(x, footY, z, radius, playerHeight) {
   let ceiling = 999;
   const r = radius * 0.72;
-  for (const b of SHARED.BLOCKS) {
-    if (b.kind === "ramp") continue;
-    if (x + r <= b.x || x - r >= b.x + b.w || z + r <= b.z || z - r >= b.z + b.d) {
-      continue;
-    }
-    if (b.y >= footY + playerHeight - 0.15 && b.y < ceiling) {
+  const minX = x - r;
+  const maxX = x + r;
+  const minZ = z - r;
+  const maxZ = z + r;
+  const minY = footY + playerHeight - 0.15;
+  const solids = SHARED.SOLID_BLOCKS;
+  for (let i = 0; i < solids.length; i++) {
+    const b = solids[i];
+    if (maxX <= b.x || minX >= b.x2 || maxZ <= b.z || minZ >= b.z2) continue;
+    if (b.y >= minY && b.y < ceiling) {
       ceiling = b.y;
     }
   }
   return ceiling;
 }
 
-function resolveHorizontalCollisions(x, footY, z, radius, height) {
-  let nx = x;
-  let nz = z;
-  for (let pass = 0; pass < 2; pass++) {
-    for (const b of SHARED.BLOCKS) {
-      if (b.kind === "ramp") continue;
-      const top = b.y + b.h;
-      if (footY >= top - 0.48 || footY + height <= b.y + 0.05) {
-        continue;
-      }
-      const closestX = clamp(nx, b.x, b.x + b.w);
-      const closestZ = clamp(nz, b.z, b.z + b.d);
-      const dx = nx - closestX;
-      const dz = nz - closestZ;
-      const distSq = dx * dx + dz * dz;
-      if (distSq >= radius * radius) continue;
-
-      if (distSq > 1e-8) {
-        const dist = Math.sqrt(distSq);
-        const push = radius - dist;
-        nx += (dx / dist) * push;
-        nz += (dz / dist) * push;
-      } else {
-        const leftPen = nx - b.x;
-        const rightPen = b.x + b.w - nx;
-        const frontPen = nz - b.z;
-        const backPen = b.z + b.d - nz;
-        const minPen = Math.min(leftPen, rightPen, frontPen, backPen);
-        if (minPen === leftPen) nx = b.x - radius;
-        else if (minPen === rightPen) nx = b.x + b.w + radius;
-        else if (minPen === frontPen) nz = b.z - radius;
-        else nz = b.z + b.d + radius;
-      }
-    }
-    nx = clamp(nx, SHARED.MAP_BOUNDS.minX + radius, SHARED.MAP_BOUNDS.maxX - radius);
-    nz = clamp(nz, SHARED.MAP_BOUNDS.minZ + radius, SHARED.MAP_BOUNDS.maxZ - radius);
-  }
-  return { x: nx, z: nz };
-}
-
-function rayIntersectAABB(ox, oy, oz, dx, dy, dz, minX, minY, minZ, maxX, maxY, maxZ, maxDist) {
+function rayIntersectAABBInterval(ox, oy, oz, dx, dy, dz, minX, minY, minZ, maxX, maxY, maxZ, maxDist) {
   let tmin = 0;
   let tmax = maxDist;
 
@@ -163,7 +101,12 @@ function rayIntersectAABB(ox, oy, oz, dx, dy, dz, minX, minY, minZ, maxX, maxY, 
     if (tmin > tmax) return null;
   }
 
-  return tmin >= 0 && tmin <= maxDist ? tmin : null;
+  return tmin >= 0 && tmin <= maxDist ? { tmin, tmax } : null;
+}
+
+function rayIntersectAABB(ox, oy, oz, dx, dy, dz, minX, minY, minZ, maxX, maxY, maxZ, maxDist) {
+  const hit = rayIntersectAABBInterval(ox, oy, oz, dx, dy, dz, minX, minY, minZ, maxX, maxY, maxZ, maxDist);
+  return hit ? hit.tmin : null;
 }
 
 function rayIntersectSphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r, maxDist) {
@@ -182,35 +125,36 @@ function rayIntersectSphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r, maxDist) {
 
 function raycastMapDistance(ox, oy, oz, dx, dy, dz, maxDist) {
   let best = maxDist;
-  for (const b of SHARED.BLOCKS) {
+  const solids = SHARED.SOLID_BLOCKS;
+  for (let i = 0; i < solids.length; i++) {
+    const b = solids[i];
     const t = rayIntersectAABB(
       ox, oy, oz, dx, dy, dz,
-      b.x, b.y, b.z, b.x + b.w, b.y + b.h, b.z + b.d,
+      b.x, b.y, b.z, b.x2, b.y2, b.z2,
       best
     );
-    if (t === null || t >= best) continue;
-
-    if (b.kind !== "ramp") {
-      best = t;
-      continue;
-    }
-
-    const tExit = rayIntersectAABB(
-      ox + dx * (t + 0.001), oy + dy * (t + 0.001), oz + dz * (t + 0.001),
-      dx, dy, dz,
-      b.x, b.y, b.z, b.x + b.w, b.y + b.h, b.z + b.d,
+    if (t !== null && t < best) best = t;
+  }
+  const ramps = SHARED.RAMP_BLOCKS;
+  for (let i = 0; i < ramps.length; i++) {
+    const b = ramps[i];
+    const hit = rayIntersectAABBInterval(
+      ox, oy, oz, dx, dy, dz,
+      b.x, b.y, b.z, b.x2, b.y2, b.z2,
       best
     );
-    const span = Math.min(best - t, tExit !== null ? tExit + 0.25 : 6);
-    const steps = 10;
-    for (let i = 0; i <= steps; i++) {
-      const sampleT = t + (span * i) / steps;
+    if (!hit || hit.tmin >= best) continue;
+
+    const span = Math.min(best, hit.tmax) - hit.tmin;
+    const steps = 16;
+    for (let s = 0; s <= steps; s++) {
+      const sampleT = hit.tmin + (span * s) / steps;
       if (sampleT >= best) break;
       const sx = ox + dx * sampleT;
       const sy = oy + dy * sampleT;
       const sz = oz + dz * sampleT;
-      if (sx < b.x - 0.01 || sx > b.x + b.w + 0.01 || sz < b.z - 0.01 || sz > b.z + b.d + 0.01) continue;
-      if (sy <= getRampSurfaceY(b, clamp(sx, b.x, b.x + b.w), clamp(sz, b.z, b.z + b.d)) + 0.02) {
+      if (sx < b.x - 0.01 || sx > b.x2 + 0.01 || sz < b.z - 0.01 || sz > b.z2 + 0.01) continue;
+      if (sy <= getRampSurfaceY(b, clamp(sx, b.x, b.x2), clamp(sz, b.z, b.z2)) + 0.02) {
         best = sampleT;
         break;
       }
@@ -275,6 +219,7 @@ function createFps3dEngine(deps) {
         grenades: [],
         smokes: [],
         killFeed: [],
+        killFeedBroadcastRemaining: 0,
         poseHistory: [],
         nextTracerId: 1,
         nextGrenadeId: 1,
@@ -450,6 +395,7 @@ function createFps3dEngine(deps) {
     room.grenades = [];
     room.smokes = [];
     room.killFeed = [];
+    room.killFeedBroadcastRemaining = 2;
     room.poseHistory = [];
     room.players.forEach((player) => {
       spawnPlayer(room, player, true, room.logicalNowMs);
@@ -498,19 +444,20 @@ function createFps3dEngine(deps) {
     }
   }
 
-  function findLagCompensatedPose(room, targetUserId, targetTimeMs) {
-    if (room.poseHistory.length === 0) return null;
-    let bestFrame = room.poseHistory[room.poseHistory.length - 1];
+  function findLagCompensatedFrame(room, targetTimeMs) {
+    const hist = room.poseHistory;
+    if (hist.length === 0) return null;
+    let bestFrame = hist[hist.length - 1];
     let bestDiff = Math.abs(bestFrame.t - targetTimeMs);
-    for (let i = room.poseHistory.length - 1; i >= 0; i--) {
-      const f = room.poseHistory[i];
+    for (let i = hist.length - 2; i >= 0; i--) {
+      const f = hist[i];
       const diff = Math.abs(f.t - targetTimeMs);
       if (diff < bestDiff) {
         bestDiff = diff;
         bestFrame = f;
       }
     }
-    return bestFrame.poses.get(targetUserId) || null;
+    return bestFrame;
   }
 
   function recordKill(room, killer, victim, weaponName, weaponId, headshot, now) {
@@ -545,6 +492,7 @@ function createFps3dEngine(deps) {
     if (room.killFeed.length > FPS3D_MAX_KILL_FEED) {
       room.killFeed.length = FPS3D_MAX_KILL_FEED;
     }
+    room.killFeedBroadcastRemaining = 2;
 
     const killPacket = JSON.stringify({ type: "fps3d_kill", payload: killEvent });
     room.viewers.forEach((_, viewerWs) => {
@@ -814,18 +762,19 @@ function createFps3dEngine(deps) {
       let nz = g.z + g.vz * dtSec;
 
       const r = 0.16;
-      for (const b of SHARED.BLOCKS) {
-        if (b.kind === "ramp") continue;
+      const solids = SHARED.SOLID_BLOCKS;
+      for (let bi = 0; bi < solids.length; bi++) {
+        const b = solids[bi];
         if (
-          nx + r > b.x && nx - r < b.x + b.w &&
-          ny + r > b.y && ny - r < b.y + b.h &&
-          nz + r > b.z && nz - r < b.z + b.d
+          nx + r > b.x && nx - r < b.x2 &&
+          ny + r > b.y && ny - r < b.y2 &&
+          nz + r > b.z && nz - r < b.z2
         ) {
-          const penX = Math.min(nx + r - b.x, b.x + b.w - (nx - r));
-          const penY = Math.min(ny + r - b.y, b.y + b.h - (ny - r));
-          const penZ = Math.min(nz + r - b.z, b.z + b.d - (nz - r));
+          const penX = Math.min(nx + r - b.x, b.x2 - (nx - r));
+          const penY = Math.min(ny + r - b.y, b.y2 - (ny - r));
+          const penZ = Math.min(nz + r - b.z, b.z2 - (nz - r));
           if (penY <= penX && penY <= penZ) {
-            if (g.vy < 0) ny = b.y + b.h + r;
+            if (g.vy < 0) ny = b.y2 + r;
             else ny = b.y - r;
             g.vy = -g.vy * 0.42;
             g.vx *= 0.78;
@@ -905,6 +854,7 @@ function createFps3dEngine(deps) {
 
     const pellets = weapon.pellets || 1;
     const rewindAt = now - 80;
+    const rewindFrame = findLagCompensatedFrame(room, rewindAt);
     const hitAgg = new Map();
 
     for (let pIdx = 0; pIdx < pellets; pIdx++) {
@@ -928,7 +878,7 @@ function createFps3dEngine(deps) {
         if (!target.alive || target.team === shooter.team) continue;
         if (target.spawnShieldUntil > now) continue;
 
-        const histPose = findLagCompensatedPose(room, target.userId, rewindAt);
+        const histPose = rewindFrame ? rewindFrame.poses.get(target.userId) : null;
         const tx = histPose ? histPose.x : target.x;
         const ty = histPose ? histPose.y : target.y;
         const tz = histPose ? histPose.z : target.z;
@@ -1042,12 +992,18 @@ function createFps3dEngine(deps) {
     room.tracers = room.tracers.filter((tr) => tr.expiresAt > now);
     stepGrenades(room, dtSec, now);
 
-    const poseMap = new Map();
-    for (const p of room.players.values()) {
-      if (p.alive) poseMap.set(p.userId, { x: p.x, y: p.y, z: p.z, crouch: p.crouch });
+    let poseSlot;
+    if (room.poseHistory.length >= FPS3D_HISTORY_LEN) {
+      poseSlot = room.poseHistory.shift();
+      poseSlot.t = now;
+      poseSlot.poses.clear();
+    } else {
+      poseSlot = { t: now, poses: new Map() };
     }
-    room.poseHistory.push({ t: now, poses: poseMap });
-    if (room.poseHistory.length > FPS3D_HISTORY_LEN) room.poseHistory.shift();
+    for (const p of room.players.values()) {
+      if (p.alive) poseSlot.poses.set(p.userId, { x: p.x, y: p.y, z: p.z, crouch: p.crouch });
+    }
+    room.poseHistory.push(poseSlot);
 
     for (const p of room.players.values()) {
       if (!p.alive) {
@@ -1138,7 +1094,7 @@ function createFps3dEngine(deps) {
     }
   }
 
-  function buildSnapshot(room) {
+  function buildSnapshot(room, includeKillFeed = true) {
     const now = room.logicalNowMs;
     const players = [];
     for (const p of room.players.values()) {
@@ -1166,7 +1122,6 @@ function createFps3dEngine(deps) {
         streak: p.streak,
         weaponId: w.id,
         skinId: p.skins?.[w.id] || "default",
-        skins: p.skins,
         activeSlot: p.activeSlot,
         activeGrenade: p.activeGrenade,
         grenades: { ...p.grenades },
@@ -1182,57 +1137,63 @@ function createFps3dEngine(deps) {
       });
     }
 
+    const payload = {
+      roomId: room.roomId,
+      seq: room.seq,
+      status: room.status,
+      round: room.round,
+      serverNowMs: now,
+      roundTimeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
+      restartInMs: room.status === "ended" ? Math.max(0, room.restartAt - now) : 0,
+      killTarget: FPS3D_KILL_TARGET,
+      teamScores: { ...room.teamScores },
+      teamCounts: getTeamCounts(room),
+      winnerTeam: room.winnerTeam,
+      players,
+      tracers: room.tracers.map((tr) => ({
+        id: tr.id,
+        team: tr.team,
+        weaponId: tr.weaponId,
+        sx: Number(tr.sx.toFixed(2)),
+        sy: Number(tr.sy.toFixed(2)),
+        sz: Number(tr.sz.toFixed(2)),
+        ex: Number(tr.ex.toFixed(2)),
+        ey: Number(tr.ey.toFixed(2)),
+        ez: Number(tr.ez.toFixed(2)),
+        headshot: tr.headshot,
+        hitPlayer: tr.hitPlayer
+      })),
+      grenades: room.grenades.map((g) => ({
+        id: g.id,
+        kind: g.kind,
+        x: Number(g.x.toFixed(2)),
+        y: Number(g.y.toFixed(2)),
+        z: Number(g.z.toFixed(2))
+      })),
+      smokes: room.smokes.map((s) => ({
+        id: s.id,
+        x: s.x,
+        y: s.y,
+        z: s.z,
+        radius: s.radius,
+        remainingMs: Math.max(0, s.expiresAt - now)
+      }))
+    };
+    if (includeKillFeed) {
+      payload.killFeed = room.killFeed;
+    }
+
     return {
       type: "fps3d_tick",
-      payload: {
-        roomId: room.roomId,
-        seq: room.seq,
-        status: room.status,
-        round: room.round,
-        serverNowMs: now,
-        roundTimeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
-        restartInMs: room.status === "ended" ? Math.max(0, room.restartAt - now) : 0,
-        killTarget: FPS3D_KILL_TARGET,
-        teamScores: { ...room.teamScores },
-        teamCounts: getTeamCounts(room),
-        winnerTeam: room.winnerTeam,
-        players,
-        tracers: room.tracers.map((tr) => ({
-          id: tr.id,
-          team: tr.team,
-          weaponId: tr.weaponId,
-          sx: Number(tr.sx.toFixed(2)),
-          sy: Number(tr.sy.toFixed(2)),
-          sz: Number(tr.sz.toFixed(2)),
-          ex: Number(tr.ex.toFixed(2)),
-          ey: Number(tr.ey.toFixed(2)),
-          ez: Number(tr.ez.toFixed(2)),
-          headshot: tr.headshot,
-          hitPlayer: tr.hitPlayer
-        })),
-        grenades: room.grenades.map((g) => ({
-          id: g.id,
-          kind: g.kind,
-          x: Number(g.x.toFixed(2)),
-          y: Number(g.y.toFixed(2)),
-          z: Number(g.z.toFixed(2))
-        })),
-        smokes: room.smokes.map((s) => ({
-          id: s.id,
-          x: s.x,
-          y: s.y,
-          z: s.z,
-          radius: s.radius,
-          remainingMs: Math.max(0, s.expiresAt - now)
-        })),
-        killFeed: room.killFeed
-      }
+      payload
     };
   }
 
   function broadcastSnapshot(room) {
     if (room.viewers.size === 0) return;
-    const serialized = JSON.stringify(buildSnapshot(room));
+    const includeKillFeed = room.killFeedBroadcastRemaining > 0;
+    if (includeKillFeed) room.killFeedBroadcastRemaining -= 1;
+    const serialized = JSON.stringify(buildSnapshot(room, includeKillFeed));
     const isEvenTick = room.seq % 2 === 0;
     room.viewers.forEach((meta, ws) => {
       if (ws.readyState !== 1) return;

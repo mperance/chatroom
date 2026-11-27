@@ -1,0 +1,359 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createFps3dEngine, FPS3D_ROOM_ID } = require("../fps3d_server.js");
+
+function advanceMs(t, totalMs, stepMs = 50) {
+  for (let elapsed = 0; elapsed < totalMs; elapsed += stepMs) {
+    t.mock.timers.tick(Math.min(stepMs, totalMs - elapsed));
+  }
+}
+
+function makeHarness(overrides = {}) {
+  const sentBySocket = new Map();
+  const broadcasts = [];
+  const groups = new Map([[FPS3D_ROOM_ID, { members: new Set() }]]);
+  const gameConfig = { fps3dEnabled: true, ...overrides.gameConfig };
+
+  const engine = createFps3dEngine({
+    safeSend(ws, data, raw = false) {
+      const parsed = raw && typeof data === "string" ? JSON.parse(data) : data;
+      if (!sentBySocket.has(ws)) sentBySocket.set(ws, []);
+      sentBySocket.get(ws).push(parsed);
+      broadcasts.push({ ws, msg: parsed });
+    },
+    groups,
+    gameConfig,
+    isBufferedAmountHigh: () => false,
+    normalizeAddress: (ip) => String(ip || "").replace(/^::ffff:/, "")
+  });
+
+  function makeSocket(ip = "192.168.10.2") {
+    return { readyState: 1, __clientIp: ip, _socket: { remoteAddress: ip } };
+  }
+
+  function lastMsg(ws, type) {
+    const list = sentBySocket.get(ws) || [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (!type || list[i].type === type) return list[i];
+    }
+    return null;
+  }
+
+  function allMsgs(ws, type) {
+    return (sentBySocket.get(ws) || []).filter((m) => !type || m.type === type);
+  }
+
+  return { engine, groups, gameConfig, makeSocket, lastMsg, allMsgs, sentBySocket };
+}
+
+test("join, team balancing, controlToken seat guard, and fps3dEnabled gate", () => {
+  const h = makeHarness();
+  const ws1 = h.makeSocket("10.0.0.1");
+  const ws2 = h.makeSocket("10.0.0.2");
+
+  // Sync / unwatch works
+  assert.equal(h.engine.handleMessage(ws1, { type: "fps3d_sync", payload: {} }, { userId: "u1", username: "Alice" }), true);
+  assert.equal(h.lastMsg(ws1, "fps3d_tick").payload.status, "waiting");
+  h.engine.handleMessage(ws1, { type: "fps3d_unwatch", payload: {} }, { userId: "u1", username: "Alice" });
+
+  // Disabled gate rejects join
+  h.gameConfig.fps3dEnabled = false;
+  h.engine.handleMessage(ws1, { type: "fps3d_join", payload: { team: "red" } }, { userId: "u1", username: "Alice" });
+  assert.equal(h.lastMsg(ws1, "fps3d_join_rejected").payload.reason, "game_unavailable");
+
+  // Re-enable and join u1
+  h.gameConfig.fps3dEnabled = true;
+  h.engine.handleMessage(ws1, {
+    type: "fps3d_join",
+    payload: {
+      team: "red",
+      loadout: { primary: "m4a1", secondary: "usp", melee: "butterfly" },
+      skins: { m4a1: "asiimov", invalid_wpn: "fade" }
+    }
+  }, { userId: "u1", username: "Alice" });
+
+  const ack1 = h.lastMsg(ws1, "fps3d_joined_ack");
+  assert.equal(ack1.payload.team, "red");
+  assert.ok(ack1.payload.controlToken.length >= 16);
+
+  // Duplicate join from second tab with wrong token is rejected
+  h.engine.handleMessage(ws2, {
+    type: "fps3d_join",
+    payload: { team: "red", controlToken: "wrong-token" }
+  }, { userId: "u1", username: "Alice" });
+  assert.equal(h.lastMsg(ws2, "fps3d_join_rejected").payload.reason, "seat_in_use");
+
+  // Reconnect with valid token succeeds
+  h.engine.handleMessage(ws2, {
+    type: "fps3d_join",
+    payload: { team: "red", controlToken: ack1.payload.controlToken }
+  }, { userId: "u1", username: "Alice" });
+  assert.equal(h.lastMsg(ws2, "fps3d_joined_ack").payload.selfUserId, "u1");
+
+  // Fill remaining 11 seats (6 red max, 6 blue max) and verify 13th is rejected
+  for (let i = 2; i <= 12; i++) {
+    const wsN = h.makeSocket(`10.0.0.${i + 10}`);
+    h.engine.handleMessage(wsN, { type: "fps3d_join", payload: { team: "red" } }, { userId: `u${i}`, username: `P${i}` });
+  }
+  const snap12 = h.lastMsg(ws2, "fps3d_tick") || h.engine._getRooms().get(FPS3D_ROOM_ID);
+  assert.equal(h.engine._getRooms().get(FPS3D_ROOM_ID).players.size, 12);
+  const ws13 = h.makeSocket("10.0.0.99");
+  h.engine.handleMessage(ws13, { type: "fps3d_join", payload: { team: "blue" } }, { userId: "u13", username: "Extra" });
+  assert.equal(h.lastMsg(ws13, "fps3d_join_rejected").payload.reason, "room_full");
+
+  h.engine.shutdown();
+});
+
+test("movement, jump, crouch, and input TTL expiration with mocked timers", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const ws = h.makeSocket();
+  const profile = { userId: "u1", username: "Mover" };
+
+  h.engine.handleMessage(ws, { type: "fps3d_join", payload: { team: "red" } }, profile);
+  const token = h.lastMsg(ws, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const p = room.players.get("u1");
+
+  // Place player in open Mid lane on floor y=0
+  p.x = 0; p.y = 0; p.z = 12; p.vx = 0; p.vy = 0; p.vz = 0; p.grounded = true;
+  h.engine.handleMessage(ws, {
+    type: "fps3d_input",
+    payload: { controlToken: token, forward: true, jump: true, yaw: 0, pitch: 0 }
+  }, profile);
+
+  t.mock.timers.tick(50);
+  // yaw=0 faces -Z, so moving forward decreases z and jump gives positive y
+  assert.ok(p.z < 12, `expected p.z < 12, got ${p.z}`);
+  assert.ok(p.y > 0, `expected jump p.y > 0, got ${p.y}`);
+
+  // Crouch lowers speed once back on ground
+  p.y = 0; p.vy = 0; p.grounded = true;
+  const zBeforeCrouch = p.z;
+  h.engine.handleMessage(ws, {
+    type: "fps3d_input",
+    payload: { controlToken: token, forward: true, crouch: true, yaw: 0, pitch: 0 }
+  }, profile);
+  t.mock.timers.tick(50);
+  const crouchDelta = zBeforeCrouch - p.z;
+  assert.ok(crouchDelta > 0.14 && crouchDelta < 0.22, `unexpected crouch step ${crouchDelta}`);
+
+  // After >350ms without input packets, TTL expires and motion stops
+  advanceMs(t, 450);
+  const zFrozen = p.z;
+  advanceMs(t, 100);
+  assert.equal(p.z, zFrozen);
+
+  h.engine.shutdown();
+});
+
+test("combat hitscan, armor absorption, shotgun pellets, reload, and lag compensation", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.0.0.1");
+  const wsB = h.makeSocket("10.0.0.2");
+  const profA = { userId: "a", username: "Shooter" };
+  const profB = { userId: "b", username: "Target" };
+
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_join",
+    payload: { team: "red", loadout: { primary: "ak47", secondary: "deagle", melee: "knife" } }
+  }, profA);
+  h.engine.handleMessage(wsB, {
+    type: "fps3d_join",
+    payload: { team: "blue", loadout: { primary: "m4a1", secondary: "usp", melee: "knife" } }
+  }, profB);
+
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = room.players.get("a");
+  const pB = room.players.get("b");
+
+  // Clear spawn shields and face straight down Mid (-Z) at 4m range
+  pA.spawnShieldUntil = 0; pB.spawnShieldUntil = 0;
+  pA.x = 0; pA.y = 0; pA.z = 12; pA.yaw = 0; pA.pitch = 0;
+  pB.x = 0; pB.y = 0; pB.z = 8; pB.hp = 100; pB.armor = 50;
+
+  // Populate poseHistory at target position so rewind matches
+  t.mock.timers.tick(50);
+  pA.fireCooldownUntil = 0;
+  pA.prevShoot = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: 0.015 }
+  }, profA);
+
+  const hitEvt = h.lastMsg(wsA, "fps3d_hit");
+  assert.ok(hitEvt, "expected fps3d_hit on close-range AK shot");
+  assert.ok(pB.hp < 100, "target HP should decrease");
+  assert.ok(pB.armor < 50, "target armor should absorb partial damage");
+  assert.equal(pA.ammo[1], 24);
+
+  // Wall occlusion blocks shot through Mid Door panel (z=-13)
+  pB.x = -2; pB.y = 0; pB.z = -16; pB.hp = 100; pB.armor = 50;
+  pA.x = -2; pA.y = 0; pA.z = -10;
+  t.mock.timers.tick(100);
+  const hitsBeforeWall = h.allMsgs(wsA, "fps3d_hit").length;
+  pA.fireCooldownUntil = 0; pA.prevShoot = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: 0 }
+  }, profA);
+  assert.equal(h.allMsgs(wsA, "fps3d_hit").length, hitsBeforeWall);
+
+  // Nova shotgun fires 8 tracers & aggregates multi-pellet hits
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_select_weapon",
+    payload: { controlToken: tokA, weaponId: "nova", skinId: "fade" }
+  }, profA);
+  t.mock.timers.tick(300);
+  pA.x = 0; pA.y = 0; pA.z = 12;
+  pB.x = 0; pB.y = 0; pB.z = 9; pB.hp = 100; pB.armor = 0;
+  t.mock.timers.tick(100);
+  room.tracers = [];
+  pA.fireCooldownUntil = 0; pA.prevShoot = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: 0 }
+  }, profA);
+  assert.equal(room.tracers.length, 8);
+  assert.equal(pA.ammo[1], 5);
+
+  // Manual reload restores full magazine after reloadMs (1900ms for Nova)
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, reload: true, yaw: 0, pitch: 0 }
+  }, profA);
+  assert.ok(pA.reloadingUntil > room.logicalNowMs);
+  advanceMs(t, 2000);
+  assert.equal(pA.reloadingUntil, 0);
+  assert.equal(pA.ammo[1], 6);
+
+  h.engine.shutdown();
+});
+
+test("melee heavy/light and HE/Smoke/Flashbang grenades behave authoritatively", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.0.0.1");
+  const wsB = h.makeSocket("10.0.0.2");
+  const profA = { userId: "a", username: "Attacker" };
+  const profB = { userId: "b", username: "Victim" };
+
+  h.engine.handleMessage(wsA, { type: "fps3d_join", payload: { team: "red" } }, profA);
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { team: "blue" } }, profB);
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = room.players.get("a");
+  const pB = room.players.get("b");
+  pA.spawnShieldUntil = 0; pB.spawnShieldUntil = 0;
+
+  // Heavy melee slash in close quarters
+  pA.x = 0; pA.y = 0; pA.z = 11.5;
+  pB.x = 0; pB.y = 0; pB.z = 10; pB.hp = 100; pB.armor = 0;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, slot: 3, heavyMelee: true, yaw: 0, pitch: 0 }
+  }, profA);
+  assert.ok(pB.hp <= 15, `expected heavy knife to deal >=85 dmg, hp=${pB.hp}`);
+
+  // Flashbang detonation blinds facing player >= 2000ms
+  // Note: heavy knife at eye height hits head (165 dmg) and kills pB; revive pB explicitly for flash/HE checks
+  pB.alive = true; pB.respawnAt = 0; pB.spawnShieldUntil = 0;
+  pB.hp = 100; pB.armor = 0; pB.x = 0; pB.y = 0; pB.z = 2; pB.yaw = Math.PI; pB.pitch = 0; // looking +Z toward pA
+  pA.x = 0; pA.y = 0; pA.z = 18; pA.yaw = 0; pA.pitch = -0.25; // lands near z ~ 7..10 in front of pB
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_select_weapon",
+    payload: { controlToken: tokA, weaponId: "flashbang" }
+  }, profA);
+  advanceMs(t, 800); // wait past heavy knife cooldown (740ms)
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, heavyMelee: true, yaw: 0, pitch: -0.25 }
+  }, profA);
+  assert.equal(pA.grenades.flashbang, 0);
+  advanceMs(t, 1500); // > 1350ms fuseMs
+  const flashMsg = h.lastMsg(wsB, "fps3d_flash");
+  assert.ok(flashMsg && flashMsg.payload.durationMs >= 2000, "facing flashbang must blind >= 2000ms");
+
+  // Smoke grenade spawns smoke cloud then expires after smokeDurationMs (12000ms)
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_select_weapon",
+    payload: { controlToken: tokA, weaponId: "smokegrenade" }
+  }, profA);
+  advanceMs(t, 650);
+  pA.prevHeavyMelee = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, heavyMelee: true, yaw: 0, pitch: -0.3 }
+  }, profA);
+  advanceMs(t, 1600);
+  assert.equal(room.smokes.length, 1);
+  advanceMs(t, 12500);
+  assert.equal(room.smokes.length, 0);
+
+  // HE grenade damages enemy in radius
+  pB.alive = true; pB.respawnAt = 0; pB.spawnShieldUntil = 0;
+  pB.x = 0; pB.y = 0; pB.z = 6; pB.hp = 100; pB.armor = 0;
+  pA.x = 0; pA.y = 0; pA.z = 18; pA.yaw = 0; pA.pitch = -0.25;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_select_weapon",
+    payload: { controlToken: tokA, weaponId: "hegrenade" }
+  }, profA);
+  advanceMs(t, 650);
+  pA.prevShoot = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: -0.25 }
+  }, profA);
+  advanceMs(t, 1800);
+  assert.ok(pB.hp < 100, "HE grenade should damage enemy");
+
+  h.engine.shutdown();
+});
+
+test("snapshot optimization omits redundant skins dict and quiet-tick killFeed, and round resets cleanly", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.0.0.1");
+  const wsB = h.makeSocket("10.0.0.2");
+
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_join",
+    payload: { team: "red", loadout: { primary: "awp" }, skins: { awp: "dragon", ak47: "fade" } }
+  }, { userId: "a", username: "Sniper" });
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { team: "blue" } }, { userId: "b", username: "Dummy" });
+
+  // Initial snapshot after join contains skinId (not bulky skins dict) and killFeed
+  const initSnap = h.lastMsg(wsA, "fps3d_tick").payload;
+  assert.equal(initSnap.players[0].skinId, "dragon");
+  assert.equal("skins" in initSnap.players[0], false);
+  assert.ok(Array.isArray(initSnap.killFeed));
+
+  // Advance 3 quiet ticks so killFeedBroadcastRemaining drains and quiet ticks omit killFeed
+  h.sentBySocket.get(wsA).length = 0;
+  advanceMs(t, 150);
+  const ticks = h.allMsgs(wsA, "fps3d_tick");
+  assert.ok(ticks.length >= 3);
+  assert.equal("killFeed" in ticks[ticks.length - 1].payload, false);
+
+  // Round timeout ends round and auto-restarts after 8000ms
+  advanceMs(t, 300000);
+  const endedTick = h.lastMsg(wsA, "fps3d_tick").payload;
+  assert.equal(endedTick.status, "ended");
+  advanceMs(t, 8200);
+  const nextRoundTick = h.lastMsg(wsA, "fps3d_tick").payload;
+  assert.equal(nextRoundTick.status, "running");
+  assert.equal(nextRoundTick.round, 2);
+
+  // Explicit leave removes player immediately; shutdown cleans room
+  const tokB = h.lastMsg(wsB, "fps3d_joined_ack").payload.controlToken;
+  h.engine.handleMessage(wsB, { type: "fps3d_leave", payload: { controlToken: tokB } }, { userId: "b", username: "Dummy" });
+  assert.equal(h.engine._getRooms().get(FPS3D_ROOM_ID).players.has("b"), false);
+
+  const archive = h.engine.shutdown();
+  assert.equal(archive.players.length, 1);
+  assert.equal(h.engine._getRooms().get(FPS3D_ROOM_ID).timer, null);
+});

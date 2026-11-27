@@ -117,6 +117,27 @@
     usp: { durSec: 0.16, thumpFreq: 280, thumpEnd: 82, crackGain: 0.55, tailDecay: 28, lowpassAlpha: 0.22 }
   };
 
+  const KNOWN_EXTS = {
+    ak47: "ogg",
+    m4a1: "ogg",
+    awp: "ogg",
+    mp9: "ogg",
+    nova: "wav",
+    deagle: "ogg",
+    usp: "ogg",
+    explosion: "ogg",
+    flashbang: "ogg",
+    smoke: "ogg",
+    reload_out: "ogg",
+    reload_in: "ogg",
+    reload_rack: "wav",
+    shell_in: "wav",
+    draw: "ogg",
+    knife_slash: "ogg",
+    knife_heavy: "wav",
+    knife_flip: "ogg"
+  };
+
   class Fps3dAudioBank {
     constructor() {
       this.buffers = new Map();
@@ -151,7 +172,10 @@
     tryLoadExternal(ctx, key) {
       if (this.externalProbed.has(key) || typeof fetch !== "function") return;
       this.externalProbed.add(key);
-      const exts = ["wav", "ogg", "mp3", "flac"];
+      const preferred = KNOWN_EXTS[key];
+      const exts = preferred
+        ? [preferred]
+        : ["ogg", "wav", "mp3", "flac"];
       const probeNext = (idx) => {
         if (idx >= exts.length) return;
         fetch(`assets/audio/${key}.${exts[idx]}`)
@@ -167,6 +191,14 @@
           .catch(() => probeNext(idx + 1));
       };
       probeNext(0);
+    }
+
+    preload(ctx, keys) {
+      if (!ctx) return;
+      const list = Array.isArray(keys) && keys.length > 0 ? keys : Object.keys(KNOWN_EXTS);
+      for (let i = 0; i < list.length; i++) {
+        this.tryLoadExternal(ctx, list[i]);
+      }
     }
 
     play(ctx, key, volume = 0.42, pitchJitter = 0.04) {
