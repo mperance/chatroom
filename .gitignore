@@ -1,8 +1,9 @@
 # Dependencies
 node_modules/
 
-# Runtime user uploads (auto-created by server.js on startup)
+# Runtime user uploads & account persistence (auto-created by server.js on startup)
 public/uploads/
+data/
 
 # Environment & logs
 .env

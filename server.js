@@ -15,6 +15,20 @@ const crypto = require("crypto");
 const express = require("express");
 const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
+const {
+  createAuthStore,
+  sanitizeUsername,
+  sanitizeDisplayText,
+  normalizeNameKey,
+  TEACHER_ACCOUNT,
+  TEACHER_USER_ID
+} = require("./auth_store");
+
+const CHAT_DATA_DIR = process.env.CHAT_DATA_DIR || path.join(__dirname, "data");
+const authStore = createAuthStore({
+  dataDir: CHAT_DATA_DIR,
+  persistChatHistory: process.env.CHAT_PERSIST_HISTORY
+});
 
 let currentPort = 3000;
 
@@ -78,7 +92,6 @@ let activeWss = null;
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
-const FORBIDDEN_NAMES = new Set(["系统", "管理员", "教师机", "system", "admin", "全员广播"]);
 
 function normalizeAddress(value) {
   return String(value || "")
@@ -101,37 +114,6 @@ function getHostIpAllowlist() {
     }
   }
   return allowlist;
-}
-
-function sanitizeUsername(rawName) {
-  if (typeof rawName !== "string") return "规范学员";
-  let clean = rawName
-    .normalize("NFKC")
-    .replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
-    .replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g, "")
-    .trim();
-
-  if (!clean) clean = "规范学员";
-
-  for (const forbidden of FORBIDDEN_NAMES) {
-    const escaped = forbidden.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    clean = clean.replace(new RegExp(escaped, "gi"), "学员");
-  }
-
-  clean = clean.trim();
-  if (!clean) clean = "规范学员";
-  return Array.from(clean).slice(0, 16).join("");
-}
-
-function sanitizeDisplayText(rawText, maxCodePoints = 120) {
-  if (typeof rawText !== "string") return "";
-  return Array.from(
-    rawText
-      .normalize("NFKC")
-      .replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
-      .replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g, "")
-      .trim()
-  ).slice(0, maxCodePoints).join("");
 }
 
 function verifyAdminSecret(clientSecret) {
@@ -280,10 +262,6 @@ const groups = new Map();
 const messageStore = new Map();
 const ipActiveAccounts = new Map(); // clientIP -> { userId, sockets: Set<ws> }
 
-function normalizeNameKey(rawName) {
-  return sanitizeUsername(rawName).normalize("NFKC").trim().toLowerCase();
-}
-
 function findOnlineUserByNameKey(nameKey, excludeUserId = "") {
   if (!nameKey) return null;
   for (const [uid, sockets] of userSockets.entries()) {
@@ -337,9 +315,10 @@ function isAdminSocket(ws) {
 }
 
 function isUserAdmin(userId) {
+  const acct = authStore.getAccountByUserId(userId);
+  if (acct && acct.role === "teacher") return true;
   const profile = users.get(String(userId));
-  if (!profile) return false;
-  if (profile.isAdmin) return true;
+  if (profile?.isAdmin) return true;
   const sockets = userSockets.get(String(userId));
   if (!sockets) return false;
   for (const ws of sockets) {
@@ -348,37 +327,81 @@ function isUserAdmin(userId) {
   return false;
 }
 
-function serializeUser(profile, overrides = {}, includeHandRaise = false) {
-  if (!profile) return null;
-  const coolingUntil = muteCoolingTimers.has(profile.userId)
-    ? Number(profile.coolingUntil || 0)
+function syncUserCache(acct) {
+  if (!acct) return null;
+  const existing = users.get(acct.userId);
+  const sockets = userSockets.get(acct.userId);
+  const isOnline = !!(sockets && sockets.size > 0);
+  const coolingUntil = muteCoolingTimers.has(acct.userId)
+    ? Number(existing?.coolingUntil || 0)
     : 0;
-  return {
-    userId: profile.userId,
-    username: profile.username,
-    avatar: profile.avatar,
-    avatarType: profile.avatarType || "preset",
-    statusText: profile.statusText || "",
-    isAdmin: !!profile.isAdmin,
-    isMuted: mutedUsers.has(profile.userId),
-    isNameLocked: !!profile.isNameLocked,
+  const merged = {
+    userId: acct.userId,
+    account: acct.account,
+    role: acct.role,
+    username: acct.username,
+    note: acct.note || "",
+    avatar: acct.avatar,
+    avatarType: acct.avatarType || "preset",
+    statusText: acct.statusText || "",
+    isAdmin: acct.role === "teacher",
+    isMuted: mutedUsers.has(acct.userId),
     coolingUntil,
-    isOnline: profile.isOnline !== false,
-    lastSeen: profile.lastSeen || Date.now(),
-    handRaise: includeHandRaise ? (profile.handRaise || null) : undefined,
-    ...overrides
+    isNameLocked: !!acct.isNameLocked,
+    disabled: !!acct.disabled,
+    mustChangePassword: !!acct.mustChangePassword,
+    isOnline,
+    lastSeen: isOnline ? Date.now() : Number(existing?.lastSeen || acct.lastLoginAt || acct.updatedAt || 0),
+    handRaise: existing?.handRaise || null
   };
+  users.set(acct.userId, merged);
+  if (sockets) {
+    for (const s of sockets) {
+      socketUser.set(s, merged);
+    }
+  }
+  return merged;
+}
+
+function serializeUser(profileOrAcct, overrides = {}, includeHandRaise = false) {
+  if (!profileOrAcct) return null;
+  const acct = authStore.getAccountByUserId(profileOrAcct.userId) || profileOrAcct;
+  const runtime = users.get(acct.userId) || profileOrAcct;
+  const coolingUntil = muteCoolingTimers.has(acct.userId)
+    ? Number(runtime.coolingUntil || 0)
+    : 0;
+  const isOnline = overrides.isOnline !== undefined
+    ? overrides.isOnline
+    : ((userSockets.get(acct.userId)?.size || 0) > 0);
+  return authStore.serializeForClient(acct, {
+    isAdmin: acct.role === "teacher" || !!runtime.isAdmin,
+    isMuted: mutedUsers.has(acct.userId),
+    coolingUntil,
+    isOnline,
+    lastSeen: Number(runtime.lastSeen || acct.lastLoginAt || acct.updatedAt || Date.now()),
+    handRaise: runtime.handRaise || null,
+    ...overrides
+  }, includeHandRaise);
 }
 
 function getOnlineUsersSnapshot(includeHandRaise = false) {
   const onlineUsers = [];
-  for (const [uid, profile] of users.entries()) {
-    const sockets = userSockets.get(uid);
+  for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisabled: false })) {
+    const sockets = userSockets.get(acct.userId);
     if (sockets && sockets.size > 0) {
-      onlineUsers.push(serializeUser(profile, { isOnline: true }, includeHandRaise));
+      onlineUsers.push(serializeUser(acct, { isOnline: true }, includeHandRaise));
     }
   }
   return onlineUsers;
+}
+
+function getDirectoryUsersSnapshot(includeHandRaise = false) {
+  const directory = [];
+  for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisabled: false })) {
+    const isOnline = (userSockets.get(acct.userId)?.size || 0) > 0;
+    directory.push(serializeUser(acct, { isOnline }, includeHandRaise));
+  }
+  return directory;
 }
 
 function getHandRaiseSnapshot() {
@@ -391,6 +414,45 @@ function getHandRaiseSnapshot() {
       reasonText: user.handRaise.reasonText,
       raisedAt: user.handRaise.raisedAt
     }));
+}
+
+function getUserGroupsSummary(userId) {
+  const myGroups = [];
+  for (const g of groups.values()) {
+    if (g.members.has(userId) || g.isDefault) {
+      myGroups.push({
+        groupId: g.groupId,
+        name: g.name,
+        avatar: g.avatar,
+        creatorId: g.creatorId,
+        memberCount: g.members.size,
+        isDefault: !!g.isDefault
+      });
+    }
+  }
+  return myGroups;
+}
+
+function getDirectConversationsSummary(userId) {
+  const prefix = "direct:";
+  const results = [];
+  for (const [sKey, list] of messageStore.entries()) {
+    if (!sKey.startsWith(prefix) || !Array.isArray(list) || list.length === 0) continue;
+    const rawPair = sKey.slice(prefix.length);
+    const last = list[list.length - 1];
+    if (!last || !last.sender) continue;
+    const peerId = last.sender.userId === userId ? last.targetId : last.sender.userId;
+    if (!peerId || peerId === userId) continue;
+    if (getSessionKey("direct", userId, peerId) !== sKey && !rawPair.includes(userId)) continue;
+    if (getSessionKey("direct", userId, peerId) !== sKey) continue;
+    results.push({
+      peerId,
+      lastTimestamp: Number(last.timestamp || 0),
+      lastSenderId: last.sender.userId,
+      lastPreview: last.contentType === "sticker" ? "[贴纸表情]" : String(last.content || "").slice(0, 40)
+    });
+  }
+  return results;
 }
 
 function broadcastToAdmins(wss, dataObj) {
@@ -459,7 +521,7 @@ function broadcastMuteState(targetUserId, isMuted, durationSeconds = 0, reason =
 }
 
 function setUserMuteState(targetUserId, mute, durationSeconds = 180, reason = "manual") {
-  const targetUser = users.get(targetUserId);
+  const targetUser = users.get(targetUserId) || syncUserCache(authStore.getAccountByUserId(targetUserId));
   if (!targetUser) return { ok: false, message: "未找到该同学。" };
   if (mute && isUserAdmin(targetUserId)) {
     return { ok: false, message: "管理员之间不能互相禁言，已触发安全熔断。" };
@@ -568,14 +630,12 @@ function getSessionKey(chatType, senderId, targetId) {
 }
 
 function pushMessage(sessionKey, msg) {
-  if (!messageStore.has(sessionKey)) {
-    messageStore.set(sessionKey, []);
-  }
-  const list = messageStore.get(sessionKey);
-  list.push(msg);
-  if (list.length > 100) {
-    list.shift();
-  }
+  authStore.appendChatMessage(sessionKey, msg);
+}
+
+authStore.loadInitialState(groups, messageStore);
+for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true })) {
+  syncUserCache(acct);
 }
 
 // ============================================================================
@@ -3137,6 +3197,82 @@ app.use(express.json({ limit: "2mb" }));
 app.get("/favicon.ico", (req, res) => res.status(204).end());
 app.use(express.static(PUBLIC_DIR));
 
+function extractSessionToken(req) {
+  const authHeader = String(req.headers.authorization || "");
+  if (/^Bearer\s+/i.test(authHeader)) {
+    return authHeader.replace(/^Bearer\s+/i, "").trim();
+  }
+  return String(req.headers["x-session-token"] || "").trim();
+}
+
+function requireAuthSession(req, res) {
+  const token = extractSessionToken(req);
+  const verified = authStore.verifySessionToken(token);
+  if (!verified) {
+    res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
+    return null;
+  }
+  return verified;
+}
+
+function requireAdminSession(req, res) {
+  const token = extractSessionToken(req);
+  const verified = authStore.verifySessionToken(token);
+  if (verified && verified.session.isAdmin) {
+    return verified;
+  }
+  if (isHostRequest(req) && verifyAdminSecret(req.headers["x-admin-secret"])) {
+    const teacher = authStore.ensureTeacherAccount();
+    return {
+      session: { userId: teacher.userId, role: "teacher", isAdmin: true, token: "" },
+      account: teacher
+    };
+  }
+  res.status(403).json({ status: "error", code: "FORBIDDEN", message: "仅教师管理员可执行该操作" });
+  return null;
+}
+
+function forceDisconnectUserSockets(userId, payload, closeCode = 4008, exceptWs = null) {
+  const socks = userSockets.get(String(userId));
+  if (!socks) return;
+  for (const s of Array.from(socks)) {
+    if (exceptWs && s === exceptWs) continue;
+    s.__sessionKicked = true;
+    safeSend(s, { type: "session_kicked", payload });
+    detachArenaController(s);
+    fps3dEngine.detachController(s);
+    if (s.__clientIp) releaseIpAccount(s.__clientIp, s);
+    try { s.close(closeCode, payload?.code || "SESSION_REVOKED"); } catch (_) {}
+  }
+}
+
+function safeBroadcastAuthenticated(wss, dataObj, volatile = false) {
+  if (!wss) return;
+  try {
+    const payload = typeof dataObj === "string" ? dataObj : JSON.stringify(dataObj);
+    wss.clients.forEach((client) => {
+      if (client.readyState === 1 && socketUser.has(client)) {
+        safeSend(client, payload, volatile);
+      }
+    });
+  } catch (err) {
+    console.warn("[Broadcast Warn] 广播异常已化解:", err.message);
+  }
+}
+
+function broadcastRosterSync() {
+  if (!activeWss) return;
+  const rosterUsers = getDirectoryUsersSnapshot(false);
+  const onlineUsers = getOnlineUsersSnapshot(false);
+  safeBroadcastAuthenticated(activeWss, {
+    type: "roster_sync",
+    payload: {
+      rosterUsers,
+      onlineUsers
+    }
+  });
+}
+
 app.get("/api/info", async (req, res) => {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
   const reqHost = req.headers.host ? req.headers.host.split(":")[0] : "";
@@ -3146,12 +3282,15 @@ app.get("/api/info", async (req, res) => {
     lanIP = reqHost;
   }
   const isHost = isHostRequest(req);
+  const hostHeader = String(reqHost || "").replace(/^\[([^\]]+)\]$/, "$1").toLowerCase();
   res.json({
     status: "ok",
     serverIp: lanIP,
     port: currentPort || req.socket.localPort || 3000,
     serverTime: Date.now(),
     isHost,
+    requiresLogin: true,
+    hostAutoLoginEligible: isHost && LOOPBACK_HOSTS.has(hostHeader),
     adminSecret: isHost ? SERVER_ADMIN_SECRET : undefined,
     isGlobalMuted,
     globalMuteUndoUntil,
@@ -3160,15 +3299,324 @@ app.get("/api/info", async (req, res) => {
   });
 });
 
-app.get("/api/users/online", (req, res) => {
-  const onlineList = [];
-  for (const [userId, profile] of users.entries()) {
-    const socks = userSockets.get(userId);
-    if (socks && socks.size > 0) {
-      onlineList.push({ ...profile, isOnline: true });
+app.post("/api/auth/host-login", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  if (!isHostRequest(req)) {
+    return res.status(403).json({ status: "error", code: "HOST_ONLY", message: "仅教师主机本机可免密快速进入" });
+  }
+  const clientIP = normalizeAddress(req.socket.remoteAddress) || "127.0.0.1";
+  const teacher = authStore.ensureTeacherAccount();
+  syncUserCache(teacher);
+
+  const activeIpEntry = pruneIpEntry(clientIP);
+  if (activeIpEntry && activeIpEntry.userId !== teacher.userId) {
+    return res.status(409).json({
+      status: "error",
+      code: "IP_LIMIT_REACHED",
+      message: "本机当前已登录学生账号，请先退出当前账号后再切换回教师身份。"
+    });
+  }
+
+  authStore.revokeUserTokens(teacher.userId);
+  forceDisconnectUserSockets(teacher.userId, {
+    code: "SESSION_TAKEN_OVER",
+    message: "教师账号已在本机新标签页登录，原连接已下线。"
+  }, 4005);
+
+  const session = authStore.issueSessionToken(teacher, clientIP);
+  return res.json({
+    status: "ok",
+    sessionToken: session.token,
+    adminSecret: SERVER_ADMIN_SECRET,
+    self: serializeUser(teacher, { isAdmin: true })
+  });
+});
+
+app.post("/api/auth/login", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const clientIP = normalizeAddress(req.socket.remoteAddress) || "unknown";
+  const { account, password } = req.body || {};
+
+  const authRes = authStore.authenticateLogin(account, password, clientIP);
+  if (!authRes.ok) {
+    return res.status(authRes.status || 401).json({
+      status: "error",
+      code: authRes.code,
+      message: authRes.message
+    });
+  }
+
+  const acct = authRes.account;
+  syncUserCache(acct);
+
+  const activeIpEntry = pruneIpEntry(clientIP);
+  if (activeIpEntry && activeIpEntry.userId !== acct.userId) {
+    return res.status(409).json({
+      status: "error",
+      code: "IP_LIMIT_REACHED",
+      message: "当前电脑（同一 IP）已登录其他账号，请先退出当前账号后再登录。"
+    });
+  }
+
+  authStore.revokeUserTokens(acct.userId);
+  forceDisconnectUserSockets(acct.userId, {
+    code: "SESSION_TAKEN_OVER",
+    message: "你的账号已在其他电脑登录，当前连接已自动下线。"
+  }, 4005);
+
+  const session = authStore.issueSessionToken(acct, clientIP);
+  return res.json({
+    status: "ok",
+    sessionToken: session.token,
+    adminSecret: acct.role === "teacher" ? SERVER_ADMIN_SECRET : undefined,
+    self: serializeUser(acct, { isAdmin: acct.role === "teacher" })
+  });
+});
+
+app.post("/api/auth/logout", (req, res) => {
+  const token = extractSessionToken(req);
+  const verified = authStore.verifySessionToken(token);
+  if (verified) {
+    authStore.revokeSessionToken(token);
+    if (activeWss) {
+      for (const client of activeWss.clients) {
+        if (client.__sessionToken === token) {
+          client.__sessionKicked = true;
+          detachArenaController(client);
+          fps3dEngine.detachController(client);
+          if (client.__clientIp) releaseIpAccount(client.__clientIp, client);
+          try { client.close(4007, "LOGGED_OUT"); } catch (_) {}
+        }
+      }
     }
   }
-  res.json({ status: "ok", users: onlineList });
+  res.json({ status: "ok" });
+});
+
+app.post("/api/auth/change-password", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const { oldPassword, newPassword } = req.body || {};
+  const result = authStore.changeOwnPassword(auth.account.userId, oldPassword, newPassword);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  syncUserCache(result.account);
+  res.json({
+    status: "ok",
+    self: serializeUser(result.account, { isAdmin: result.account.role === "teacher" })
+  });
+});
+
+app.get("/api/messages/history", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const chatType = req.query.chatType === "direct" ? "direct" : "group";
+  const targetId = String(req.query.targetId || "grp_lobby").trim();
+  if (chatType === "group") {
+    const group = groups.get(targetId);
+    if (!group || (!group.isDefault && !group.members.has(auth.account.userId) && !auth.session.isAdmin)) {
+      return res.status(403).json({ status: "error", message: "你不在该小组中，无法查看历史消息" });
+    }
+  }
+  const sKey = getSessionKey(chatType, auth.account.userId, targetId);
+  const list = messageStore.get(sKey) || [];
+  res.json({ status: "ok", sessionKey: sKey, messages: list });
+});
+
+app.get("/api/admin/accounts", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const list = authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true }).map((acct) => {
+    const isOnline = (userSockets.get(acct.userId)?.size || 0) > 0;
+    return authStore.serializeForAdmin(acct, {
+      isOnline,
+      isMuted: mutedUsers.has(acct.userId)
+    });
+  });
+  res.json({
+    status: "ok",
+    accounts: list,
+    settings: authStore.getPublicAdminSettings()
+  });
+});
+
+app.post("/api/admin/accounts", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const { account, username, password, note } = req.body || {};
+  const result = authStore.createSingleAccount({ account, username, password, note });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  syncUserCache(result.account);
+  broadcastRosterSync();
+  res.json({
+    status: "ok",
+    account: authStore.serializeForAdmin(result.account)
+  });
+});
+
+app.post("/api/admin/accounts/import", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const { text = "", preview = false, conflictMode = "skip" } = req.body || {};
+  if (preview) {
+    const parsed = authStore.parseBatchAccountsInput(text);
+    return res.json({ status: "ok", preview: true, rows: parsed.rows });
+  }
+  const result = authStore.importBatchAccounts(text, {
+    conflictMode: conflictMode === "update_name" ? "update_name" : "skip"
+  });
+  for (const acct of [...result.created, ...result.updated]) {
+    syncUserCache(acct);
+  }
+  broadcastRosterSync();
+  res.json({
+    status: "ok",
+    createdCount: result.createdCount,
+    updatedCount: result.updatedCount,
+    skippedCount: result.skippedCount,
+    invalidCount: result.invalidCount,
+    skipped: result.skipped,
+    invalid: result.invalid
+  });
+});
+
+app.patch("/api/admin/accounts/:userId", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const targetUserId = String(req.params.userId || "");
+  const patch = {};
+  if (req.body?.username !== undefined) patch.username = req.body.username;
+  if (req.body?.note !== undefined) patch.note = req.body.note;
+  if (req.body?.isNameLocked !== undefined) patch.isNameLocked = req.body.isNameLocked;
+  if (req.body?.disabled !== undefined) patch.disabled = req.body.disabled;
+
+  const result = authStore.updateAccountByAdmin(targetUserId, patch);
+  if (!result.ok) {
+    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
+      status: "error",
+      code: result.code,
+      message: result.message
+    });
+  }
+  const cached = syncUserCache(result.account);
+  if (result.account.disabled) {
+    forceDisconnectUserSockets(targetUserId, {
+      code: "ACCOUNT_DISABLED",
+      message: "你的账号已被教师禁用，已下线。"
+    }, 4008);
+  } else if (patch.username !== undefined || patch.isNameLocked !== undefined) {
+    safeSendUser(targetUserId, {
+      type: "profile_force_update",
+      payload: {
+        username: cached.username,
+        isNameLocked: !!cached.isNameLocked,
+        reasonTip: cached.isNameLocked
+          ? `老师已协助完成实名核验，当前课堂代号为【${cached.username}】。`
+          : "老师已解锁你的昵称修改权限，可在个人资料中修改。"
+      }
+    });
+  }
+  broadcastRosterSync();
+  res.json({
+    status: "ok",
+    account: authStore.serializeForAdmin(result.account, {
+      isOnline: (userSockets.get(targetUserId)?.size || 0) > 0,
+      isMuted: mutedUsers.has(targetUserId)
+    })
+  });
+});
+
+app.post("/api/admin/accounts/:userId/reset-password", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const targetUserId = String(req.params.userId || "");
+  const result = authStore.resetStudentPassword(targetUserId);
+  if (!result.ok) {
+    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
+      status: "error",
+      code: result.code,
+      message: result.message
+    });
+  }
+  syncUserCache(result.account);
+  forceDisconnectUserSockets(targetUserId, {
+    code: "PASSWORD_RESET",
+    message: "教师已重置你的密码，请使用初始默认密码重新登录后修改密码。"
+  }, 4008);
+  broadcastRosterSync();
+  res.json({
+    status: "ok",
+    account: authStore.serializeForAdmin(result.account, {
+      isOnline: false,
+      isMuted: mutedUsers.has(targetUserId)
+    })
+  });
+});
+
+app.delete("/api/admin/accounts/:userId", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const targetUserId = String(req.params.userId || "");
+  forceDisconnectUserSockets(targetUserId, {
+    code: "ACCOUNT_DELETED",
+    message: "你的账号已被教师移除，无法继续使用。"
+  }, 4008);
+  const result = authStore.deleteStudentAccount(targetUserId);
+  if (!result.ok) {
+    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
+      status: "error",
+      code: result.code,
+      message: result.message
+    });
+  }
+  users.delete(targetUserId);
+  mutedUsers.delete(targetUserId);
+  if (muteCoolingTimers.has(targetUserId)) {
+    clearTimeout(muteCoolingTimers.get(targetUserId));
+    muteCoolingTimers.delete(targetUserId);
+  }
+  broadcastRosterSync();
+  res.json({ status: "ok", deletedUserId: result.deletedUserId });
+});
+
+app.post("/api/admin/settings", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const result = authStore.updateAdminSettings(req.body || {});
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", settings: result.settings });
+});
+
+app.post("/api/admin/messages/clear", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  authStore.clearAllChatMessages();
+  if (activeWss) {
+    safeBroadcastAll(activeWss, {
+      type: "history_cleared",
+      payload: {
+        operatorName: admin.account.username,
+        clearedAt: Date.now()
+      }
+    });
+    safeBroadcastAll(activeWss, {
+      type: "system",
+      content: `教师【${admin.account.username}】已清空课堂聊天记录。`,
+      timestamp: Date.now()
+    });
+  }
+  res.json({ status: "ok" });
+});
+
+app.get("/api/users/online", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  res.json({ status: "ok", users: getOnlineUsersSnapshot(false) });
 });
 
 app.get("/api/stickers", (req, res) => {
@@ -3326,6 +3774,8 @@ app.get("/api/stickers", (req, res) => {
 });
 
 app.post("/api/upload/avatar", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
   try {
     const { data, ext = "png" } = req.body || {};
     if (!data || typeof data !== "string") {
@@ -3347,6 +3797,8 @@ app.post("/api/upload/avatar", (req, res) => {
 });
 
 app.post("/api/upload/sticker", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
   try {
     const { data, ext = "png", name = "自定义表情" } = req.body || {};
     if (!data || typeof data !== "string") {
@@ -3856,51 +4308,33 @@ function startServer(port, remainingAttempts) {
 
       if (!msg || typeof msg !== "object") return;
 
-      // 指令 1: auth
+      // 指令 1: auth（强凭证验证：必须持有有效 sessionToken）
       if (msg.type === "auth") {
         if (socketUser.has(ws)) {
           safeSend(ws, { type: "warning", content: "当前连接已经完成身份认证。" });
           return;
         }
 
-        const u = msg.payload?.user || msg.user || {};
-        const userId = String(u.userId || `usr_${crypto.randomBytes(6).toString("hex")}`).slice(0, 64);
-        const suppliedSecret = msg.payload?.adminSecret;
-        if (suppliedSecret && !verifyAdminSecret(suppliedSecret)) {
+        const sessionToken = String(msg.payload?.sessionToken || "").trim();
+        const verified = authStore.verifySessionToken(sessionToken);
+        if (!verified) {
+          const rejectMsg = "登录状态已失效或未登录，请输入账号和密码登录。";
           safeSend(ws, {
-            type: "warning",
-            content: "管理员凭据已失效，请刷新页面重新获取教师权限。",
-            timestamp: Date.now()
+            type: "auth_error",
+            payload: { code: "AUTH_REQUIRED", message: rejectMsg }
           });
-          try { ws.close(4003, "Invalid admin secret"); } catch (_) {}
+          try { ws.close(4003, "Auth required"); } catch (_) {}
           return;
         }
 
-        const isAdmin = verifyAdminSecret(suppliedSecret);
-        const existingSockets = userSockets.get(userId);
-        if (!isAdmin && existingSockets) {
-          for (const existingWs of existingSockets) {
-            if (isAdminSocket(existingWs)) {
-              safeSend(ws, {
-                type: "warning",
-                content: "该教师身份正在使用中，普通学生连接已被安全隔离。",
-                timestamp: Date.now()
-              });
-              try { ws.close(4003, "Admin identity collision"); } catch (_) {}
-              return;
-            }
-          }
-        }
+        const acct = verified.account;
+        const userId = acct.userId;
+        const isAdmin = acct.role === "teacher";
 
-        const existingProfile = users.get(userId);
-        const username = existingProfile?.isNameLocked
-          ? existingProfile.username
-          : sanitizeUsername(u.username || u.nickname || "匿名同学");
-
-        // 严格规则 1：同一 IP（含回环地址）同时仅允许 1 个账号在线
+        // 严格规则：同一 IP（含回环地址）同时仅允许 1 个账号在线
         const activeIpEntry = pruneIpEntry(clientIP);
         if (activeIpEntry && activeIpEntry.userId !== userId) {
-          const rejectMsg = "当前 IP 已登录其他账号，服务器规定一个 IP 同时仅允许一个账号。";
+          const rejectMsg = "当前 IP 已登录其他账号，请先退出原账号后再登录。";
           safeSend(ws, {
             type: "auth_error",
             payload: { code: "IP_LIMIT_REACHED", message: rejectMsg }
@@ -3910,55 +4344,16 @@ function startServer(port, remainingAttempts) {
           return;
         }
 
-        // 严格规则 2：不允许与当前在线用户重名，重名直接拦截
-        const nameConflict = findOnlineUserByNameKey(normalizeNameKey(username), userId);
-        if (nameConflict) {
-          const rejectMsg = `昵称「${username}」已被在线同学占用，请修改昵称后再进入。`;
-          safeSend(ws, {
-            type: "auth_error",
-            payload: {
-              code: "USERNAME_TAKEN",
-              message: rejectMsg,
-              rejectedUsername: username
-            }
-          });
-          safeSend(ws, { type: "warning", content: rejectMsg, timestamp: Date.now() });
-          try { ws.close(4006, "Username taken"); } catch (_) {}
-          return;
-        }
+        // 同一账号在别处或旧标签页重连时，先清理旧连接再绑定新连接
+        forceDisconnectUserSockets(userId, {
+          code: "SESSION_TAKEN_OVER",
+          message: "你的账号已在其他位置登录，当前连接已自动下线。"
+        }, 4005, ws);
 
-        // 同一 IP 同一账号刷新重连时，清理旧连接保持单 IP 单活跃连接
-        if (activeIpEntry && activeIpEntry.userId === userId) {
-          for (const oldWs of Array.from(activeIpEntry.sockets)) {
-            if (oldWs !== ws) {
-              try { oldWs.close(4005, "Replaced by newer connection"); } catch (_) {}
-            }
-          }
-        }
-
-        const avatar = String(u.avatar || existingProfile?.avatar || "同").slice(0, 256) || "同";
-        const avatarType = u.avatarType === "custom" ? "custom" : "preset";
-        const statusText = sanitizeDisplayText(u.statusText || existingProfile?.statusText || "", 30);
-        const coolingUntil = muteCoolingTimers.has(userId)
-          ? Number(users.get(userId)?.coolingUntil || 0)
-          : 0;
-
-        const profile = {
-          ...(existingProfile || {}),
-          userId,
-          username,
-          avatar,
-          avatarType,
-          statusText,
-          isAdmin: !!isAdmin,
-          isMuted: mutedUsers.has(userId),
-          coolingUntil,
-          isNameLocked: !!existingProfile?.isNameLocked,
-          isOnline: true,
-          lastSeen: Date.now(),
-          handRaise: existingProfile?.handRaise || null
-        };
-
+        ws.__sessionToken = sessionToken;
+        const profile = syncUserCache(acct);
+        profile.isOnline = true;
+        profile.lastSeen = Date.now();
         users.set(userId, profile);
         socketUser.set(ws, profile);
         bindIpAccount(clientIP, userId, ws);
@@ -3973,27 +4368,18 @@ function startServer(port, remainingAttempts) {
         if (lobby) lobby.members.add(userId);
 
         const onlineUsers = getOnlineUsersSnapshot(isAdmin);
-
-        const myGroups = [];
-        for (const [gid, g] of groups.entries()) {
-          if (g.members.has(userId) || g.isDefault) {
-            myGroups.push({
-              groupId: g.groupId,
-              name: g.name,
-              avatar: g.avatar,
-              creatorId: g.creatorId,
-              memberCount: g.members.size,
-              isDefault: !!g.isDefault
-            });
-          }
-        }
+        const rosterUsers = getDirectoryUsersSnapshot(isAdmin);
+        const myGroups = getUserGroupsSummary(userId);
+        const directConversations = getDirectConversationsSummary(userId);
 
         safeSend(ws, {
           type: "auth_ack",
           payload: {
             self: serializeUser(profile, { isAdmin }),
             onlineUsers,
+            rosterUsers,
             myGroups,
+            directConversations,
             lobbyHistory: messageStore.get("group:grp_lobby") || [],
             isGlobalMuted,
             globalMuteUndoUntil,
@@ -4004,7 +4390,7 @@ function startServer(port, remainingAttempts) {
           }
         });
 
-        safeBroadcastAll(wss, {
+        safeBroadcastAuthenticated(wss, {
           type: "presence_change",
           payload: {
             userId,
@@ -4052,59 +4438,77 @@ function startServer(port, remainingAttempts) {
         const p = msg.payload || {};
         if (!current) return;
 
-        if (p.username) {
-          const requestedName = sanitizeUsername(p.username);
-          if (current.isNameLocked && !isAdminSocket(ws)) {
+        const patch = {};
+        if (p.username !== undefined) patch.username = p.username;
+        if (p.avatar !== undefined) patch.avatar = p.avatar;
+        if (p.avatarType !== undefined) patch.avatarType = p.avatarType;
+        if (p.statusText !== undefined) patch.statusText = p.statusText;
+
+        const updateRes = authStore.updateOwnProfile(current.userId, patch);
+        if (!updateRes.ok) {
+          if (updateRes.code === "NAME_LOCKED") {
             const verdict = connectionGuard.penalize(ws, "name_locked");
             if (verdict.shouldWarn && !verdict.terminated) {
-              safeSend(ws, {
-                type: "warning",
-                content: "老师已协助完成实名核验，昵称暂时不能自行修改。",
-                timestamp: Date.now()
-              });
+              safeSend(ws, { type: "warning", content: updateRes.message, timestamp: Date.now() });
             }
-            if (verdict.terminated) return;
-          } else if (findOnlineUserByNameKey(normalizeNameKey(requestedName), current.userId)) {
-            const msgText = `昵称「${requestedName}」已被其他同学使用，请更换一个昵称。`;
-            safeSend(ws, {
-              type: "profile_update_rejected",
-              payload: {
-                code: "USERNAME_TAKEN",
-                message: msgText,
-                currentUsername: current.username
-              }
-            });
-            safeSend(ws, { type: "warning", content: msgText, timestamp: Date.now() });
             return;
-          } else {
-            current.username = requestedName;
           }
+          safeSend(ws, {
+            type: "profile_update_rejected",
+            payload: {
+              code: updateRes.code,
+              message: updateRes.message,
+              currentUsername: current.username
+            }
+          });
+          safeSend(ws, { type: "warning", content: updateRes.message, timestamp: Date.now() });
+          return;
         }
-        if (p.avatar) current.avatar = String(p.avatar).slice(0, 256);
-        if (p.avatarType) current.avatarType = p.avatarType === "custom" ? "custom" : "preset";
-        if (p.statusText !== undefined) current.statusText = sanitizeDisplayText(p.statusText, 30);
-        current.lastSeen = Date.now();
-        users.set(current.userId, current);
 
-        safeBroadcastAll(wss, {
+        const updated = syncUserCache(updateRes.account);
+        safeBroadcastAuthenticated(wss, {
           type: "presence_change",
           payload: {
-            userId: current.userId,
+            userId: updated.userId,
             isOnline: true,
-            user: serializeUser(current)
+            user: serializeUser(updated)
           }
         });
         return;
       }
 
-      // 指令 3: chat 或 send_msg (含你画我猜自动答对识别)
+      // 指令 2b: history_fetch (按需拉取离线私聊/小组持久化消息历史)
+      if (msg.type === "history_fetch") {
+        const current = socketUser.get(ws);
+        if (!current) return;
+        const p = msg.payload || {};
+        const chatType = p.chatType === "direct" ? "direct" : "group";
+        const targetId = String(p.targetId || "grp_lobby").trim();
+        if (chatType === "group") {
+          const group = groups.get(targetId);
+          if (!group || (!group.isDefault && !group.members.has(current.userId) && !isAdminSocket(ws))) {
+            safeSend(ws, { type: "warning", content: "你不在该小组中，无法读取历史消息。" });
+            return;
+          }
+        }
+        const sessionKey = getSessionKey(chatType, current.userId, targetId);
+        safeSend(ws, {
+          type: "history_sync",
+          payload: {
+            chatType,
+            targetId,
+            sessionKey,
+            messages: messageStore.get(sessionKey) || []
+          }
+        });
+        return;
+      }
+
+      // 指令 3: chat 或 send_msg (含你画我猜自动答对识别 + 离线私聊支持)
       if (msg.type === "chat" || msg.type === "send_msg") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
         const payload = msg.payload || msg;
-        const currentProfile = socketUser.get(ws) || {
-          userId: `usr_anon_${clientIP}`,
-          username: String(payload.sender?.nickname || "匿名同学").trim().slice(0, 16) || "匿名同学",
-          avatar: String(payload.sender?.avatar || "同").slice(0, 256) || "同"
-        };
 
         const chatType = payload.chatType === "direct" ? "direct" : "group";
         const targetId = String(payload.targetId || "grp_lobby").trim();
@@ -4113,7 +4517,6 @@ function startServer(port, remainingAttempts) {
 
         if (!cleanContent) return;
 
-        // 禁言权限防御
         if (!isAdminSocket(ws) && (isGlobalMuted || mutedUsers.has(currentProfile.userId))) {
           const verdict = connectionGuard.penalize(ws, "muted_chat");
           if (verdict.shouldWarn && !verdict.terminated) {
@@ -4126,6 +4529,20 @@ function startServer(port, remainingAttempts) {
             });
           }
           return;
+        }
+
+        if (chatType === "direct") {
+          const targetAcct = authStore.getAccountByUserId(targetId);
+          if (!targetAcct || targetAcct.disabled) {
+            safeSend(ws, { type: "warning", content: "目标同学账号不存在或已被禁用，无法发送私聊。" });
+            return;
+          }
+        } else {
+          const group = groups.get(targetId);
+          if (!group || (!group.isDefault && !group.members.has(currentProfile.userId) && !isAdminSocket(ws))) {
+            safeSend(ws, { type: "warning", content: "你不在该群聊中，无法发送消息。" });
+            return;
+          }
         }
 
         // 🎨 你画我猜猜词拦截逻辑：
@@ -4192,36 +4609,23 @@ function startServer(port, remainingAttempts) {
           }
         } else {
           safeGroupSend(targetId, { type: "new_msg", payload: { message: standardizedMsg } });
-          
-          if (targetId === "grp_lobby") {
-            wss.clients.forEach((c) => {
-              if (c.readyState === 1 && !socketUser.has(c)) {
-                safeSend(c, {
-                  type: "chat",
-                  id: standardizedMsg.id,
-                  sender: {
-                    nickname: standardizedMsg.sender.username,
-                    avatar: standardizedMsg.sender.avatar
-                  },
-                  content: standardizedMsg.content,
-                  timestamp: standardizedMsg.timestamp
-                });
-              }
-            });
-          }
         }
         return;
       }
 
-      // 指令 4: group_create
+      // 指令 4: group_create（校验有效账号并持久化到 data/groups.json）
       if (msg.type === "group_create") {
         const currentProfile = socketUser.get(ws);
         if (!currentProfile) return;
 
         const p = msg.payload || {};
-        const groupName = String(p.name || "讨论组").trim().slice(0, 20) || "讨论组";
+        const groupName = sanitizeDisplayText(String(p.name || "讨论组"), 20) || "讨论组";
         const newGroupId = `grp_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 4)}`;
-        const memberIds = Array.isArray(p.memberUserIds) ? p.memberUserIds : [];
+        const memberIds = (Array.isArray(p.memberUserIds) ? p.memberUserIds : [])
+          .filter((uid) => {
+            const acct = authStore.getAccountByUserId(uid);
+            return acct && !acct.disabled;
+          });
 
         const membersSet = new Set([currentProfile.userId, ...memberIds]);
 
@@ -4235,6 +4639,7 @@ function startServer(port, remainingAttempts) {
           createdAt: Date.now()
         };
         groups.set(newGroupId, groupObj);
+        authStore.markGroupChanged();
 
         const groupSummary = {
           groupId: groupObj.groupId,
@@ -4884,14 +5289,13 @@ function startServer(port, remainingAttempts) {
       // 👑 管理员特权指令集 (Admin Commands)
       // ======================================================================
 
-      // 管理员改名他人
+      // 管理员改名他人（持久化到 accounts.json）
       if (msg.type === "admin_rename_user") {
-        const currentProfile = socketUser.get(ws);
         const targetUserId = String(msg.payload?.targetUserId || "").trim().slice(0, 64);
         const newUsername = sanitizeUsername(msg.payload?.newUsername);
         if (!targetUserId) return;
 
-        const targetUser = users.get(targetUserId);
+        const targetUser = users.get(targetUserId) || syncUserCache(authStore.getAccountByUserId(targetUserId));
         if (!targetUser) {
           safeSend(ws, { type: "warning", content: "未找到需要实名核验的同学。" });
           return;
@@ -4908,39 +5312,40 @@ function startServer(port, remainingAttempts) {
           return;
         }
 
-        targetUser.username = newUsername;
-        targetUser.isNameLocked = true;
-        users.set(targetUserId, targetUser);
-
-        const targetSockets = userSockets.get(targetUserId);
-        if (targetSockets) {
-          targetSockets.forEach(s => socketUser.set(s, targetUser));
+        const upd = authStore.updateAccountByAdmin(targetUserId, {
+          username: newUsername,
+          isNameLocked: true
+        });
+        if (!upd.ok) {
+          safeSend(ws, { type: "warning", content: upd.message || "修改失败" });
+          return;
         }
 
-        // Direct notification to that user
+        const updatedTarget = syncUserCache(upd.account);
+
         safeSendUser(targetUserId, {
           type: "profile_force_update",
           payload: {
-            username: newUsername,
+            username: updatedTarget.username,
             isNameLocked: true,
-            reasonTip: `老师已协助为你切换为规范机位名【${newUsername}】，请继续完成课堂任务。`
+            reasonTip: `老师已协助为你切换为规范机位名【${updatedTarget.username}】，请继续完成课堂任务。`
           }
         });
 
-        safeBroadcastAll(wss, {
+        safeBroadcastAuthenticated(wss, {
           type: "presence_change",
           payload: {
             userId: targetUserId,
             isOnline: (userSockets.get(targetUserId)?.size || 0) > 0,
-            user: serializeUser(targetUser, {
+            user: serializeUser(updatedTarget, {
               isOnline: (userSockets.get(targetUserId)?.size || 0) > 0
             })
           }
         });
 
-        safeBroadcastAll(wss, {
+        safeBroadcastAuthenticated(wss, {
           type: "system",
-          content: `老师已协助【${newUsername}】完成实名核验，规范课堂代号。`,
+          content: `老师已协助【${updatedTarget.username}】完成实名核验，规范课堂代号。`,
           timestamp: Date.now()
         });
         safeSend(ws, {
@@ -4948,7 +5353,7 @@ function startServer(port, remainingAttempts) {
           payload: {
             action: "rename",
             targetUserId,
-            username: newUsername,
+            username: updatedTarget.username,
             message: "实名核验已完成，昵称防反弹锁已启用。"
           }
         });
@@ -5229,7 +5634,7 @@ function startServer(port, remainingAttempts) {
               });
             }
 
-            safeBroadcastAll(wss, {
+            safeBroadcastAuthenticated(wss, {
               type: "presence_change",
               payload: {
                 userId: current.userId,
@@ -5250,12 +5655,14 @@ function startServer(port, remainingAttempts) {
         }
       }
 
-      safeBroadcastAll(wss, {
-        type: "system",
-        content: `一位同学断开了连接。当前在线连接: ${wss.clients.size}`,
-        onlineCount: wss.clients.size,
-        timestamp: Date.now()
-      });
+      if (!ws.__sessionKicked && current) {
+        safeBroadcastAuthenticated(wss, {
+          type: "system",
+          content: `${current.username} 已离线。`,
+          onlineCount: userSockets.size,
+          timestamp: Date.now()
+        });
+      }
     });
   });
 
@@ -5276,21 +5683,54 @@ function startServer(port, remainingAttempts) {
   server.listen(port, "0.0.0.0", async () => {
     currentPort = port;
     const activeIP = await resolveBestLANIP();
-    console.clear();
+    const adminSettings = authStore.getPublicAdminSettings();
+    if (process.stdout.isTTY && process.env.CHAT_TEST_MODE !== "1") {
+      console.clear();
+    }
     console.log("\x1b[32m============================================================\x1b[0m");
-    console.log("\x1b[1m\x1b[32m   🚀 局域网多媒体聊天室已升级启动！(含【你画我猜】互动小游戏) \x1b[0m");
+    console.log("\x1b[1m\x1b[32m   🚀 局域网多媒体聊天室已升级启动！(独立学生账号系统已启用) \x1b[0m");
     console.log("\x1b[32m============================================================\x1b[0m");
-    console.log(`\n\x1b[1m【你自己在电脑上打开】：\x1b[0m`);
+    console.log(`\n\x1b[1m【你自己在电脑上打开（本机免密直通教师控制台）】：\x1b[0m`);
     console.log(`   👉 \x1b[36mhttp://localhost:${port}\x1b[0m`);
-    console.log(`\n\x1b[1m【请同桌在旁边电脑浏览器输入这个网址进入】：\x1b[0m`);
+    console.log(`\n\x1b[1m【请学生在本班机房电脑浏览器输入这个网址进入】：\x1b[0m`);
     console.log(`   👉 \x1b[1m\x1b[33mhttp://${activeIP}:${port}\x1b[0m`);
+    if (adminSettings.hasTeacherInitialPlaintext) {
+      console.log(`\n\x1b[33m【教师远程登录账号】: teacher  |  【首次随机初始口令】: ${adminSettings.teacherInitialPlaintext}\x1b[0m`);
+      console.log(`\x1b[90m（该初始口令仅在本机教师管理后台与本日志可见，改密后自动清除）\x1b[0m`);
+    }
     console.log(`\n\x1b[90m------------------------------------------------------------\x1b[0m`);
-    console.log(`\x1b[90m监听网卡 IP: ${activeIP} | 服务窗口(端口): ${port} | 协议: HTTP + WS v2.5\x1b[0m`);
-    console.log(`\x1b[90m支持功能: 1v1私聊 / 多房间群组 / 自定义头像资料 / 表情贴纸 / 你画我猜\x1b[0m\n`);
+    console.log(`\x1b[90m监听网卡 IP: ${activeIP} | 服务窗口(端口): ${port} | 协议: HTTP + WS v2.6\x1b[0m`);
+    console.log(`\x1b[90m数据目录: ${CHAT_DATA_DIR}\x1b[0m\n`);
   });
+
+  return { server, wss };
 }
+
+function gracefulFlush() {
+  try {
+    authStore.flushSync();
+  } catch (_) {}
+}
+
+process.on("SIGINT", () => {
+  gracefulFlush();
+  process.exit(0);
+});
+process.on("SIGTERM", () => {
+  gracefulFlush();
+  process.exit(0);
+});
+process.on("exit", gracefulFlush);
 
 process.on("uncaughtException", (err) => console.error("[Global Safe Guard] 未捕获异常已拦截:", err));
 process.on("unhandledRejection", (reason) => console.error("[Global Safe Guard] Promise 异常已拦截:", reason));
 
-startServer(INITIAL_PORT, MAX_SEARCH_DEPTH);
+if (require.main === module) {
+  startServer(INITIAL_PORT, MAX_SEARCH_DEPTH);
+}
+
+module.exports = {
+  app,
+  startServer,
+  authStore
+};

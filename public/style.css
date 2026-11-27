@@ -7802,3 +7802,301 @@ html.has-game-presentation body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+/* ==========================================================================
+   独立学生账号系统、登录门禁与教师账号管理后台 (Account System v2.6)
+   ========================================================================== */
+
+.auth-gate-overlay {
+  z-index: 11000;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+#change-password-modal {
+  z-index: 12000;
+}
+
+.auth-gate-dialog {
+  max-width: 410px;
+}
+
+.auth-gate-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.auth-gate-host-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 12px;
+}
+
+.auth-account-readonly {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #f1f5f9;
+  border: 1px solid var(--v4-border);
+  font-size: 12.5px;
+  color: var(--v4-ink);
+}
+
+.auth-lock-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.profile-security-box {
+  padding-top: 12px;
+  border-top: 1px dashed var(--v4-border);
+}
+
+.profile-pw-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.offline-roster-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 10px;
+  margin-top: 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.offline-roster-toggle:hover {
+  background: rgba(15, 23, 42, 0.04);
+  color: var(--v4-ink);
+}
+
+.channel-card.is-offline {
+  opacity: 0.72;
+}
+
+.channel-card.is-offline .channel-avatar {
+  filter: grayscale(0.7);
+}
+
+.channel-status-dot.offline {
+  background: #94a3b8;
+}
+
+.channel-conv-hint {
+  font-size: 10.5px;
+  color: var(--v4-accent);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* 教师账号管理后台弹窗 */
+.admin-accounts-dialog {
+  max-width: 820px;
+  width: 94vw;
+}
+
+.admin-tabs-bar {
+  display: flex;
+  gap: 6px;
+  padding: 10px 20px 0;
+  border-bottom: 1px solid var(--v4-border);
+  background: #fafbfa;
+}
+
+.admin-tab-btn {
+  padding: 8px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #64748b;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-tab-btn.active {
+  color: var(--v4-accent);
+  border-bottom-color: var(--v4-accent);
+}
+
+.admin-acct-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-quick-create-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1.1fr 1fr 1fr auto;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--v4-border);
+}
+
+.admin-acct-table-wrap {
+  max-height: 330px;
+  overflow-y: auto;
+  border: 1px solid var(--v4-border);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.admin-acct-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12.5px;
+}
+
+.admin-acct-row:last-child {
+  border-bottom: none;
+}
+
+.admin-acct-row.is-disabled {
+  background: #fef2f2;
+}
+
+.admin-acct-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.admin-acct-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--v4-ink);
+  font-weight: 600;
+}
+
+.admin-acct-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.admin-acct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.acct-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.acct-badge-online { background: #dcfce7; color: #15803d; }
+.acct-badge-offline { background: #f1f5f9; color: #64748b; }
+.acct-badge-pending { background: #fef3c7; color: #b45309; }
+.acct-badge-disabled { background: #fee2e2; color: #b91c1c; }
+.acct-badge-locked { background: #e0e7ff; color: #3730a3; }
+
+.admin-btn-danger {
+  border: 1px solid #fecaca !important;
+  background: #fef2f2 !important;
+  color: #dc2626 !important;
+}
+
+.admin-btn-danger:hover {
+  background: #fee2e2 !important;
+}
+
+.admin-import-textarea {
+  width: 100%;
+  min-height: 130px;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--v4-border-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.admin-import-preview-box {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--v4-border);
+  border-radius: 9px;
+  font-size: 12px;
+  background: #ffffff;
+}
+
+.admin-preview-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 1fr auto;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  align-items: center;
+}
+
+.admin-teacher-secret-box {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.admin-danger-zone {
+  padding: 12px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .admin-quick-create-grid,
+  .profile-pw-row {
+    grid-template-columns: 1fr;
+  }
+  .admin-acct-row {
+    grid-template-columns: 1fr;
+  }
+}

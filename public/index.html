@@ -56,9 +56,13 @@
           <svg class="ui-icon rail-icon" id="audio-icon" aria-hidden="true"><use href="assets/icons.svg#icon-volume-2"></use></svg>
           <span class="rail-label">音效</span>
         </button>
-        <button type="button" class="rail-item" id="rename-btn" title="修改个人资料" aria-label="资料">
+        <button type="button" class="rail-item" id="rename-btn" title="修改个人资料与密码" aria-label="资料">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-user-round-pen"></use></svg>
           <span class="rail-label">资料</span>
+        </button>
+        <button type="button" class="rail-item" id="rail-logout-btn" title="退出登录 / 切换账号" aria-label="退出">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-log-out"></use></svg>
+          <span class="rail-label">退出</span>
         </button>
       </div>
     </aside>
@@ -112,6 +116,10 @@
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-arena-btn" title="点击开关平台枪战服务">
                 <svg class="ui-icon pill-icon" id="admin-arena-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
                 <span class="pill-label" id="admin-arena-text">枪战运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn" id="admin-accounts-btn" title="学生账号管理、批量导入与密码重置">
+                <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
+                <span class="pill-label">账号管理</span>
               </button>
             </div>
           </div>
@@ -225,7 +233,7 @@
 
         <!-- 在线同学 / 私聊分栏 -->
         <div class="channel-group-header">
-          <span class="channel-group-title" style="padding:0;">在线同学 / 私聊</span>
+          <span class="channel-group-title" style="padding:0;">班级成员 / 私聊</span>
           <span class="channel-tag" id="sidebar-online-count-badge">0人在线</span>
         </div>
         <div id="sidebar-direct-list" class="online-users-section">
@@ -1043,6 +1051,14 @@
       </div>
       <div class="im-modal-body">
         <div class="form-group">
+          <label class="form-label">当前账号</label>
+          <div class="auth-account-readonly">
+            <span id="profile-account-display">未登录</span>
+            <span id="profile-name-lock-badge" class="acct-badge acct-badge-locked" style="display:none;">实名已核验</span>
+          </div>
+          <div id="profile-name-lock-hint" class="auth-lock-note" style="display:none;">姓名已由老师核验锁定，如需修改请联系老师。</div>
+        </div>
+        <div class="form-group">
           <label class="form-label">头像</label>
           <div class="avatar-upload-row">
             <div class="avatar-preview-box" id="modal-avatar-preview">同</div>
@@ -1069,10 +1085,22 @@
           <label class="form-label" for="profile-status-input">状态</label>
           <input type="text" id="profile-status-input" class="form-input" maxlength="30" placeholder="在线">
         </div>
+        <div class="form-group profile-security-box">
+          <label class="form-label">修改个人登录密码</label>
+          <div class="profile-pw-row">
+            <input type="password" id="profile-old-pw" class="form-input" maxlength="64" placeholder="原密码" autocomplete="current-password">
+            <input type="password" id="profile-new-pw" class="form-input" maxlength="64" placeholder="新密码（至少4位）" autocomplete="new-password">
+            <button type="button" class="im-btn im-btn-secondary" id="profile-pw-save-btn">改密</button>
+          </div>
+          <div id="profile-pw-feedback" class="auth-lock-note" style="display:none;"></div>
+        </div>
       </div>
-      <div class="im-modal-footer">
-        <button type="button" class="im-btn im-btn-secondary" id="profile-modal-cancel">取消</button>
-        <button type="button" class="im-btn im-btn-primary" id="profile-modal-save">保存资料</button>
+      <div class="im-modal-footer" style="justify-content:space-between;">
+        <button type="button" class="im-btn admin-btn-danger" id="profile-logout-btn">退出登录</button>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="im-btn im-btn-secondary" id="profile-modal-cancel">取消</button>
+          <button type="button" class="im-btn im-btn-primary" id="profile-modal-save">保存资料</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1138,6 +1166,170 @@
         </div>
       </div>
     </div>
+
+  <!-- 6. 账号登录门禁弹窗 (Login Gate Modal) -->
+  <div id="auth-gate-modal" class="im-modal-overlay auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="im-modal-dialog auth-gate-dialog">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="auth-gate-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+          局域网课堂聊天室 · 账号登录
+        </h3>
+      </div>
+      <form id="auth-login-form">
+        <div class="im-modal-body">
+          <p class="auth-gate-subtitle">请使用老师分配的学生账号（学号）与密码登录。关闭浏览器后需重新登录，防止公用电脑串号。</p>
+          <div id="auth-host-quick-bar" class="auth-gate-host-bar" style="display:none;">
+            <span>检测到本机为教师服务端主机</span>
+            <button type="button" class="im-btn im-btn-primary" id="auth-host-quick-btn">本机教师免密进入</button>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="auth-account-input">账号 / 学号</label>
+            <input type="text" id="auth-account-input" class="form-input" maxlength="32" placeholder="例如：202501" autocomplete="username" required>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="auth-password-input">登录密码</label>
+            <input type="password" id="auth-password-input" class="form-input" maxlength="64" placeholder="初始默认密码可向老师询问" autocomplete="current-password" required>
+          </div>
+          <div id="auth-gate-error" class="profile-modal-error" style="display:none;"></div>
+        </div>
+        <div class="im-modal-footer">
+          <button type="submit" class="im-btn im-btn-primary" id="auth-login-submit" style="width:100%;">登录进入聊天室</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7. 首次登录 / 重置后改密引导弹窗 (Change Initial Password Modal) -->
+  <div id="change-password-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="change-pw-title">
+    <div class="im-modal-dialog" style="max-width:410px;">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="change-pw-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+          建议立即修改初始密码
+        </h3>
+        <button type="button" class="im-modal-close" id="change-pw-close" aria-label="稍后再说">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <form id="change-password-form">
+        <div class="im-modal-body">
+          <p class="auth-gate-subtitle">你正在使用老师设置的初始或重置密码登录。为了避免被其他同学猜中账号，请设置只有自己知道的新密码（至少 4 位）。</p>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="change-pw-old">当前密码</label>
+            <input type="password" id="change-pw-old" class="form-input" maxlength="64" required>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="change-pw-new">新密码（至少 4 位）</label>
+            <input type="password" id="change-pw-new" class="form-input" maxlength="64" required>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="change-pw-confirm">确认新密码</label>
+            <input type="password" id="change-pw-confirm" class="form-input" maxlength="64" required>
+          </div>
+          <div id="change-pw-error" class="profile-modal-error" style="display:none;"></div>
+        </div>
+        <div class="im-modal-footer">
+          <button type="button" class="im-btn im-btn-secondary" id="change-pw-skip">稍后再改</button>
+          <button type="submit" class="im-btn im-btn-primary" id="change-pw-submit">确认修改密码</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8. 教师账号管理与批量导入后台弹窗 (Teacher Account Admin Modal) -->
+  <div id="admin-accounts-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="admin-accounts-title">
+    <div class="im-modal-dialog admin-accounts-dialog">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="admin-accounts-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
+          学生账号管理与课堂安全后台
+        </h3>
+        <button type="button" class="im-modal-close" id="admin-accounts-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="admin-tabs-bar">
+        <button type="button" class="admin-tab-btn active" data-admin-tab="roster">班级名录与操作</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="import">批量导入学生</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="settings">安全与历史设置</button>
+      </div>
+      <div class="im-modal-body" style="max-height:74vh;">
+        <!-- Tab 1: 班级名录与管理 -->
+        <div id="admin-tab-roster" class="admin-tab-panel" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="admin-acct-toolbar">
+            <input type="text" id="admin-acct-search" class="form-input" style="flex:1;min-width:180px;" placeholder="搜索账号、姓名或班级备注...">
+            <span id="admin-acct-summary" style="font-size:12px;color:#64748b;">共 0 人</span>
+          </div>
+          <div class="admin-quick-create-grid">
+            <input type="text" id="admin-new-account" class="form-input" maxlength="32" placeholder="学号/账号 *">
+            <input type="text" id="admin-new-username" class="form-input" maxlength="16" placeholder="学生姓名 *">
+            <input type="text" id="admin-new-password" class="form-input" maxlength="64" placeholder="初始密码(留空用默认)">
+            <input type="text" id="admin-new-note" class="form-input" maxlength="32" placeholder="班级/备注(可选)">
+            <button type="button" class="im-btn im-btn-primary" id="admin-new-create-btn">新增学生</button>
+          </div>
+          <div id="admin-roster-feedback" class="auth-lock-note" style="display:none;"></div>
+          <div id="admin-accounts-list" class="admin-acct-table-wrap"></div>
+        </div>
+
+        <!-- Tab 2: 批量导入 -->
+        <div id="admin-tab-import" class="admin-tab-panel" style="display:none;flex-direction:column;gap:12px;">
+          <p class="auth-gate-subtitle">支持直接从 Excel 复制粘贴，或选择 `.csv` 文件。每行支持 2~4 列：<code>账号/学号  姓名  [初始密码]  [班级备注]</code>（不填密码自动使用统一默认密码）。</p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <label class="upload-btn-label" for="admin-import-file-input">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-plus"></use></svg>
+              选择 CSV/TXT 文件
+            </label>
+            <input type="file" id="admin-import-file-input" accept=".csv,.txt" style="display:none;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#475569;cursor:pointer;">
+              <input type="checkbox" id="admin-import-update-conflict">
+              已存在账号自动更新姓名与备注
+            </label>
+          </div>
+          <textarea id="admin-import-textarea" class="admin-import-textarea" placeholder="示例（可直接从 Excel 粘贴）：&#10;202501&#9;张三&#10;202502&#9;李四&#9;8888&#9;五(1)班"></textarea>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" class="im-btn im-btn-secondary" id="admin-import-preview-btn">解析预览</button>
+            <button type="button" class="im-btn im-btn-primary" id="admin-import-commit-btn">确认批量导入</button>
+          </div>
+          <div id="admin-import-feedback" class="auth-lock-note" style="display:none;"></div>
+          <div id="admin-import-preview-box" class="admin-import-preview-box" style="display:none;"></div>
+        </div>
+
+        <!-- Tab 3: 安全与记录设置 -->
+        <div id="admin-tab-settings" class="admin-tab-panel" style="display:none;flex-direction:column;gap:14px;">
+          <div id="admin-teacher-init-box" class="admin-teacher-secret-box" style="display:none;">
+            教师账号（<code>teacher</code>）首次生成的随机远程登录密码：<strong id="admin-teacher-init-plain"></strong>（改密后即从后台隐藏）
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="admin-teacher-new-pw">设置/修改教师远程登录密码（至少 6 位）</label>
+            <div style="display:flex;gap:8px;">
+              <input type="password" id="admin-teacher-new-pw" class="form-input" style="flex:1;" maxlength="64" placeholder="输入新的教师远程密码（6位以上）">
+              <button type="button" class="im-btn im-btn-primary" id="admin-save-teacher-pw-btn">保存教师密码</button>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="admin-default-pw-input">全班统一默认初始密码（用于批量导入缺省与“重置密码”，至少 4 位）</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="admin-default-pw-input" class="form-input" style="flex:1;" maxlength="64" placeholder="123456">
+              <button type="button" class="im-btn im-btn-secondary" id="admin-save-default-pw-btn">保存默认密码</button>
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--v4-ink);cursor:pointer;">
+            <input type="checkbox" id="admin-persist-history-checkbox">
+            <span>持久化保存全班聊天记录到服务端本地 JSON（每会话最多保留 300 条）</span>
+          </label>
+          <div id="admin-settings-feedback" class="auth-lock-note" style="display:none;"></div>
+          <div class="admin-danger-zone">
+            <div>
+              <strong style="font-size:13px;color:#991b1b;">清空全部聊天记录</strong>
+              <div style="font-size:11.5px;color:#b91c1c;">会清空大厅、小组和所有私聊缓存与磁盘记录，学生账号与密码不受影响。</div>
+            </div>
+            <button type="button" class="im-btn admin-btn-danger" id="admin-clear-history-btn">一键清空历史</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js"></script>

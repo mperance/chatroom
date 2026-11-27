@@ -169,47 +169,67 @@ function normalizeLegacyStatus(status) {
   return value;
 }
 
+let currentSessionToken = sessionStorage.getItem("chat_session_token") || "";
+let currentServerInfo = null;
 let myIdentity = {
-  userId: localStorage.getItem("chat_uid") || "",
-  username: localStorage.getItem("chat_nickname") || "",
-  avatar: localStorage.getItem("chat_avatar") || "",
-  avatarType: localStorage.getItem("chat_avatar_type") || "preset",
-  statusText: localStorage.getItem("chat_status_text") || "在线"
+  userId: "",
+  account: "",
+  role: "",
+  username: "未登录",
+  note: "",
+  avatar: "同",
+  avatarType: "preset",
+  statusText: "在线",
+  isAdmin: false,
+  isNameLocked: false,
+  mustChangePassword: false
 };
 
 function ensureIdentity() {
-  if (!myIdentity.userId) {
-    myIdentity.userId = `usr_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 5)}`;
-    localStorage.setItem("chat_uid", myIdentity.userId);
-  }
-
-  if (!myIdentity.avatar) {
-    myIdentity.avatar = "同";
-    myIdentity.avatarType = "preset";
-    localStorage.setItem("chat_avatar", myIdentity.avatar);
-    localStorage.setItem("chat_avatar_type", myIdentity.avatarType);
-  }
-
-  if (!myIdentity.username || !myIdentity.username.trim()) {
-    const randomSeat = String(Math.floor(Math.random() * 40 + 1)).padStart(2, "0");
-    const randomCodename = CODENAME_POOL[Math.floor(Math.random() * CODENAME_POOL.length)];
-    myIdentity.username = `${randomSeat}-${randomCodename}`;
-    localStorage.setItem("chat_nickname", myIdentity.username);
-  }
-
-  const normalizedName = normalizeLegacyAutoName(myIdentity.username);
-  if (normalizedName !== myIdentity.username) {
-    myIdentity.username = normalizedName;
-    localStorage.setItem("chat_nickname", myIdentity.username);
-  }
-
-  const normalizedStatus = normalizeLegacyStatus(myIdentity.statusText);
-  if (normalizedStatus !== myIdentity.statusText) {
-    myIdentity.statusText = normalizedStatus;
-    localStorage.setItem("chat_status_text", myIdentity.statusText);
-  }
-
   updateProfileUI();
+}
+
+function authFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (currentSessionToken && !headers.Authorization) {
+    headers.Authorization = `Bearer ${currentSessionToken}`;
+  }
+  return fetch(url, { ...options, headers });
+}
+
+function resetLocalSessionState(preserveLastAccount = true) {
+  currentSessionToken = "";
+  sessionStorage.removeItem("chat_session_token");
+  cachedAdminSecret = "";
+  sessionStorage.removeItem("chat_admin_secret");
+  myIdentity = {
+    userId: "",
+    account: "",
+    role: "",
+    username: "未登录",
+    note: "",
+    avatar: "同",
+    avatarType: "preset",
+    statusText: "在线",
+    isAdmin: false,
+    isNameLocked: false,
+    mustChangePassword: false
+  };
+  rosterUsersMap.clear();
+  onlineUsersMap.clear();
+  myGroupsMap.clear();
+  directConversationsMap.clear();
+  fetchedHistoryKeys.clear();
+  Object.keys(sessionMessages).forEach((k) => delete sessionMessages[k]);
+  sessionMessages["group:grp_lobby"] = [];
+  if (!preserveLastAccount) {
+    localStorage.removeItem("chat_last_account");
+  }
+  updateProfileUI();
+  updateAdminUI();
+  renderDirectorySidebar();
+  renderGroupsSidebar();
+  renderCurrentSessionMessages();
 }
 
 function updateProfileUI() {
@@ -228,20 +248,25 @@ function updateProfileUI() {
       }
       img.src = myIdentity.avatar;
     } else {
-      avatarEl.textContent = myIdentity.avatar;
+      avatarEl.textContent = myIdentity.avatar || "同";
     }
   }
 
   const nameEl = document.getElementById("my-name-display");
   if (nameEl) {
-    const adminPrefix = myIdentity.isAdmin ? "管理员 · " : "";
-    const lockSuffix = myIdentity.isNameLocked && !myIdentity.isAdmin ? " · 已核验" : "";
-    nameEl.textContent = `${adminPrefix}${myIdentity.username}${lockSuffix}`;
-    nameEl.title = myIdentity.isAdmin ? "教师机管理员身份" : (myIdentity.isNameLocked ? "昵称已由老师完成实名核验" : "");
+    if (!myIdentity.userId) {
+      nameEl.textContent = "未登录";
+      nameEl.title = "请先登录学生账号";
+    } else {
+      const adminPrefix = myIdentity.isAdmin ? "管理员 · " : "";
+      const lockSuffix = myIdentity.isNameLocked && !myIdentity.isAdmin ? " · 已核验" : "";
+      nameEl.textContent = `${adminPrefix}${myIdentity.username}${lockSuffix}`;
+      nameEl.title = myIdentity.isAdmin ? "教师机管理员身份" : `登录账号：${myIdentity.account || ""}`;
+    }
   }
 
   const statusEl = document.getElementById("my-status-display");
-  if (statusEl) statusEl.textContent = normalizeLegacyStatus(myIdentity.statusText) || "在线";
+  if (statusEl) statusEl.textContent = myIdentity.userId ? (normalizeLegacyStatus(myIdentity.statusText) || "在线") : "请先登录";
 }
 
 // ======================================================================
@@ -261,6 +286,8 @@ let gameShutdownTimer = null;
 let undoCountdownTimer = null;
 let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0 };
 let authBlockedReason = null;
+let explicitLogoutInProgress = false;
+let isOfflineRosterCollapsed = false;
 
 let activeSession = {
   type: "group",
@@ -275,8 +302,11 @@ const sessionMessages = {
 };
 
 const sessionUnreadCounts = {};
+const rosterUsersMap = new Map();
 const onlineUsersMap = new Map();
 const myGroupsMap = new Map();
+const directConversationsMap = new Map();
+const fetchedHistoryKeys = new Set();
 
 function getSessionKey(chatType, targetId) {
   return `${chatType}:${targetId}`;
@@ -329,6 +359,12 @@ function connect() {
     reconnectTimer = null;
   }
 
+  if (!currentSessionToken) {
+    setNetworkStatus("disconnected");
+    openAuthGate();
+    return;
+  }
+
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const wsUrl = `${protocol}//${window.location.host}`;
 
@@ -345,7 +381,7 @@ function connect() {
     setNetworkStatus("online");
     ws.send(JSON.stringify({
       type: "auth",
-      payload: { user: myIdentity, adminSecret: cachedAdminSecret }
+      payload: { sessionToken: currentSessionToken, adminSecret: cachedAdminSecret }
     }));
 
     // 若处于群聊或大厅中，主动探测当前游戏状态
@@ -371,18 +407,17 @@ function connect() {
     if (typeof window.handleFps3dDisconnect === "function") {
       window.handleFps3dDisconnect();
     }
-    if (event?.code === 4004 || event?.code === 4005 || event?.code === 4006) {
+    const code = event?.code;
+    if (code === 4003 || code === 4004 || code === 4005 || code === 4006 || code === 4007 || code === 4008) {
       setNetworkStatus("disconnected");
+      if (code === 4003 && !explicitLogoutInProgress) {
+        resetLocalSessionState();
+        openAuthGate("登录状态已失效，请重新输入账号密码登录。");
+      }
       return;
     }
     setNetworkStatus("reconnecting");
-    if (event?.code === 4003) {
-      cachedAdminSecret = "";
-      sessionStorage.removeItem("chat_admin_secret");
-      fetchServerInfo().finally(scheduleReconnect);
-    } else {
-      scheduleReconnect();
-    }
+    scheduleReconnect();
   };
 
   ws.onerror = () => {
@@ -392,7 +427,7 @@ function connect() {
 }
 
 function scheduleReconnect() {
-  if (reconnectTimer) return;
+  if (reconnectTimer || !currentSessionToken) return;
   const delay = Math.min(1000 * Math.pow(1.5, retryCount++), 5000);
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
@@ -405,17 +440,46 @@ function scheduleReconnect() {
 // ======================================================================
 const chatBox = document.getElementById("chat-messages");
 
+function syncRosterCollections(rosterList, onlineList) {
+  const source = Array.isArray(rosterList) && rosterList.length > 0 ? rosterList : (onlineList || []);
+  rosterUsersMap.clear();
+  onlineUsersMap.clear();
+  source.forEach((u) => {
+    if (!u || !u.userId || u.userId === myIdentity.userId) return;
+    rosterUsersMap.set(u.userId, u);
+    if (u.isOnline) {
+      onlineUsersMap.set(u.userId, u);
+    }
+  });
+}
+
 function handleIncomingMessage(data) {
   if (!data || typeof data !== "object") return;
 
   if (data.type === "auth_error") {
     const payload = data.payload || {};
     authBlockedReason = payload;
-    if (payload.code === "USERNAME_TAKEN") {
-      openProfileModalWithError(payload.message || "该昵称已被占用，请更换昵称后再进入。");
+    if (payload.code === "AUTH_REQUIRED") {
+      resetLocalSessionState();
+      openAuthGate(payload.message || "请先登录账号后再进入聊天室。");
     } else if (payload.code === "IP_LIMIT_REACHED") {
-      showToast(payload.message || "当前 IP 已登录其他账号，一个 IP 仅限一个账号。", "warning", 6500);
+      resetLocalSessionState();
+      openAuthGate(payload.message || "当前 IP 已登录其他账号，请先退出原账号再切换。");
+    } else {
+      openAuthGate(payload.message || "认证失败，请重新登录。");
     }
+    return;
+  }
+
+  if (data.type === "session_kicked") {
+    const payload = data.payload || {};
+    authBlockedReason = payload;
+    if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+    if (typeof window.closeArenaStage === "function") window.closeArenaStage();
+    if (typeof closeSnakeStage === "function") closeSnakeStage();
+    if (typeof closeGameStage === "function") closeGameStage();
+    resetLocalSessionState();
+    openAuthGate(payload.message || "你的账号已下线，请重新登录。");
     return;
   }
 
@@ -423,19 +487,22 @@ function handleIncomingMessage(data) {
     const payload = data.payload || {};
     if (payload.currentUsername) {
       myIdentity.username = payload.currentUsername;
-      localStorage.setItem("chat_nickname", myIdentity.username);
       updateProfileUI();
     }
-    openProfileModalWithError(payload.message || "昵称已被占用，请换一个昵称。");
+    openProfileModalWithError(payload.message || "昵称更新被拒绝。");
     return;
   }
 
   if (data.type === "auth_ack") {
     const payload = data.payload || {};
+    closeAuthGate();
     if (payload.self) {
       myIdentity = { ...myIdentity, ...payload.self };
       myIdentity.handRaise = payload.self.handRaise || null;
       myMuteUntil = Number(payload.self.coolingUntil || 0);
+      if (myIdentity.account) {
+        localStorage.setItem("chat_last_account", myIdentity.account);
+      }
       updateProfileUI();
     }
     if (payload.gameConfig) {
@@ -459,15 +526,15 @@ function handleIncomingMessage(data) {
       globalMuteUndoUntil = payload.globalMuteUndoUntil;
     }
 
-    if (Array.isArray(payload.onlineUsers)) {
-      onlineUsersMap.clear();
-      payload.onlineUsers.forEach((u) => {
-        if (u.userId !== myIdentity.userId) {
-          onlineUsersMap.set(u.userId, u);
-        }
+    syncRosterCollections(payload.rosterUsers, payload.onlineUsers);
+
+    directConversationsMap.clear();
+    if (Array.isArray(payload.directConversations)) {
+      payload.directConversations.forEach((conv) => {
+        if (conv && conv.peerId) directConversationsMap.set(conv.peerId, conv);
       });
-      renderOnlineUsersSidebar();
     }
+    renderDirectorySidebar();
 
     if (Array.isArray(payload.myGroups)) {
       myGroupsMap.clear();
@@ -488,8 +555,10 @@ function handleIncomingMessage(data) {
     updateGameControlsUI();
     syncGlobalMuteUndoUI();
 
+    fetchedHistoryKeys.clear();
     if (Array.isArray(payload.lobbyHistory)) {
       sessionMessages["group:grp_lobby"] = payload.lobbyHistory;
+      fetchedHistoryKeys.add("group:grp_lobby");
       if (activeSession.targetId === "grp_lobby") {
         renderCurrentSessionMessages();
       }
@@ -499,6 +568,10 @@ function handleIncomingMessage(data) {
     }
     if (typeof window.handleFps3dAuthAck === "function") {
       window.handleFps3dAuthAck();
+    }
+    if (myIdentity.mustChangePassword && !sessionStorage.getItem(`chat_pw_prompted_${myIdentity.userId}`)) {
+      sessionStorage.setItem(`chat_pw_prompted_${myIdentity.userId}`, "1");
+      openChangePasswordModal();
     }
     return;
   }
@@ -571,7 +644,6 @@ function handleIncomingMessage(data) {
     if (data.payload?.username) {
       myIdentity.username = data.payload.username;
       myIdentity.isNameLocked = data.payload.isNameLocked !== false;
-      localStorage.setItem("chat_nickname", myIdentity.username);
       updateProfileUI();
       showToast(
         data.payload.reasonTip || `老师已协助完成实名核验，当前课堂代号为【${myIdentity.username}】。`,
@@ -579,6 +651,10 @@ function handleIncomingMessage(data) {
         4800
       );
       sound.playChime();
+    } else if (typeof data.payload?.isNameLocked === "boolean") {
+      myIdentity.isNameLocked = data.payload.isNameLocked;
+      updateProfileUI();
+      if (data.payload.reasonTip) showToast(data.payload.reasonTip, "teacher", 4200);
     }
     return;
   }
@@ -627,6 +703,10 @@ function handleIncomingMessage(data) {
   if (data.type === "presence_change") {
     const { userId, isOnline, user } = data.payload || {};
     if (userId && userId !== myIdentity.userId) {
+      const existing = rosterUsersMap.get(userId) || {};
+      if (user) {
+        rosterUsersMap.set(userId, { ...existing, ...user, isOnline: !!isOnline });
+      }
       if (isOnline && user) {
         if (typeof user.isMuted === "boolean") {
           if (user.isMuted) mutedUsersSet.add(userId);
@@ -636,8 +716,41 @@ function handleIncomingMessage(data) {
       } else {
         onlineUsersMap.delete(userId);
       }
-      renderOnlineUsersSidebar();
+      renderDirectorySidebar();
     }
+    return;
+  }
+
+  if (data.type === "roster_sync") {
+    const payload = data.payload || {};
+    syncRosterCollections(payload.rosterUsers, payload.onlineUsers);
+    renderDirectorySidebar();
+    if (createGroupModal && createGroupModal.classList.contains("active")) {
+      renderGroupMemberChecklist();
+    }
+    return;
+  }
+
+  if (data.type === "history_sync") {
+    const { sessionKey, messages } = data.payload || {};
+    if (sessionKey && Array.isArray(messages)) {
+      sessionMessages[sessionKey] = messages;
+      fetchedHistoryKeys.add(sessionKey);
+      const activeKey = getSessionKey(activeSession.type, activeSession.targetId);
+      if (activeKey === sessionKey) {
+        renderCurrentSessionMessages();
+      }
+    }
+    return;
+  }
+
+  if (data.type === "history_cleared") {
+    Object.keys(sessionMessages).forEach((k) => delete sessionMessages[k]);
+    sessionMessages["group:grp_lobby"] = [];
+    directConversationsMap.clear();
+    fetchedHistoryKeys.clear();
+    renderCurrentSessionMessages();
+    renderDirectorySidebar();
     return;
   }
 
@@ -649,6 +762,12 @@ function handleIncomingMessage(data) {
     if (msg.chatType === "direct") {
       const peerId = msg.sender.userId === myIdentity.userId ? msg.targetId : msg.sender.userId;
       sKey = `direct:${peerId}`;
+      directConversationsMap.set(peerId, {
+        peerId,
+        lastTimestamp: Number(msg.timestamp || Date.now()),
+        lastSenderId: msg.sender.userId,
+        lastPreview: msg.contentType === "sticker" ? "[贴纸表情]" : String(msg.content || "").slice(0, 40)
+      });
     } else {
       sKey = `group:${msg.targetId}`;
     }
@@ -981,6 +1100,20 @@ function switchSession(type, targetId, name, avatar, desc) {
 
   renderCurrentSessionMessages();
 
+  // 按需拉取服务端持久化的私聊或自定义小组历史消息
+  const sKeyForFetch = getSessionKey(type, targetId);
+  if (
+    ws && ws.readyState === WebSocket.OPEN &&
+    !fetchedHistoryKeys.has(sKeyForFetch) &&
+    (type === "direct" || (type === "group" && targetId !== "grp_lobby"))
+  ) {
+    fetchedHistoryKeys.add(sKeyForFetch);
+    ws.send(JSON.stringify({
+      type: "history_fetch",
+      payload: { chatType: type, targetId }
+    }));
+  }
+
   // 若切换到支持游戏的房间，同步该房间的画板状态
   if (type === "group" && ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({
@@ -993,145 +1126,132 @@ function switchSession(type, targetId, name, avatar, desc) {
   closeSidebar();
 }
 
-function renderOnlineUsersSidebar() {
-  const container = document.getElementById("sidebar-direct-list");
-  const countBadge = document.getElementById("sidebar-online-count-badge");
-  if (!container) return;
+function buildDirectoryUserCard(u) {
+  const card = document.createElement("div");
+  card.className = `channel-card${u.isOnline ? "" : " is-offline"}`;
+  card.dataset.sessionType = "direct";
+  card.dataset.targetId = u.userId;
 
-  container.textContent = "";
-  const list = Array.from(onlineUsersMap.values());
-
-  if (countBadge) {
-    countBadge.textContent = `${list.length} 人在线`;
+  if (activeSession.type === "direct" && activeSession.targetId === u.userId) {
+    card.classList.add("active");
   }
 
-  if (list.length === 0) {
-    const tip = document.createElement("div");
-    tip.style.padding = "8px 12px";
-    tip.style.fontSize = "12px";
-    tip.style.color = "#64748b";
-    tip.textContent = "0 人";
-    container.appendChild(tip);
-    return;
+  const av = document.createElement("div");
+  av.className = "channel-avatar";
+  if (typeof u.avatar === "string" && u.avatar.startsWith("/")) {
+    const img = document.createElement("img");
+    img.src = u.avatar;
+    img.style.width = "100%";
+    img.style.height = "100%";
+    img.style.borderRadius = "50%";
+    img.style.objectFit = "cover";
+    av.appendChild(img);
+  } else {
+    av.textContent = u.avatar || "同";
   }
 
-  list.forEach((u) => {
-    const card = document.createElement("div");
-    card.className = "channel-card";
-    card.dataset.sessionType = "direct";
-    card.dataset.targetId = u.userId;
+  const meta = document.createElement("div");
+  meta.className = "channel-meta";
 
-    if (activeSession.type === "direct" && activeSession.targetId === u.userId) {
-      card.classList.add("active");
-    }
+  const titleRow = document.createElement("div");
+  titleRow.className = "channel-meta-top";
 
-    const av = document.createElement("div");
-    av.className = "channel-avatar";
-    if (typeof u.avatar === "string" && u.avatar.startsWith("/")) {
-      const img = document.createElement("img");
-      img.src = u.avatar;
-      img.style.width = "100%";
-      img.style.height = "100%";
-      img.style.borderRadius = "50%";
-      img.style.objectFit = "cover";
-      av.appendChild(img);
-    } else {
-      av.textContent = u.avatar || "同";
-    }
+  const nameSpan = document.createElement("span");
+  nameSpan.className = "channel-name";
+  nameSpan.textContent = u.username || "神秘同学";
 
-    const meta = document.createElement("div");
-    meta.className = "channel-meta";
+  const nameWrap = document.createElement("div");
+  nameWrap.className = "channel-name-wrap";
+  nameWrap.appendChild(nameSpan);
 
-    const titleRow = document.createElement("div");
-    titleRow.className = "channel-meta-top";
+  if (u.isAdmin || u.role === "teacher") {
+    const roleBadge = document.createElement("span");
+    roleBadge.className = "user-role-badge admin-badge";
+    roleBadge.textContent = "教师";
+    nameWrap.appendChild(roleBadge);
+  }
+  if (u.isMuted) {
+    const muteBadge = document.createElement("span");
+    muteBadge.className = "user-role-badge mute-badge";
+    muteBadge.textContent = "静音";
+    muteBadge.title = "定向静思中";
+    nameWrap.appendChild(muteBadge);
+  }
+  if (u.isNameLocked && u.role !== "teacher") {
+    const lockBadge = document.createElement("span");
+    lockBadge.className = "user-role-badge lock-badge";
+    lockBadge.textContent = "已核验";
+    lockBadge.title = "已完成实名核验";
+    nameWrap.appendChild(lockBadge);
+  }
+  if (u.handRaise && myIdentity.isAdmin && u.isOnline) {
+    const handBtn = document.createElement("button");
+    handBtn.type = "button";
+    handBtn.className = "hand-raise-indicator";
+    handBtn.textContent = "需协助";
+    handBtn.title = `举手求助：${u.handRaise.reasonText || "需要老师协助"}（点击标记已处理）`;
+    handBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: "admin_clear_hand_raise",
+          payload: { targetUserId: u.userId }
+        }));
+      }
+    });
+    nameWrap.appendChild(handBtn);
+  }
 
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "channel-name";
-    nameSpan.textContent = u.username || "神秘同学";
+  const badge = document.createElement("span");
+  badge.className = "channel-unread-badge";
+  badge.id = `unread-badge-direct-${u.userId}`;
+  const unread = sessionUnreadCounts[`direct:${u.userId}`] || 0;
+  badge.textContent = String(unread);
+  badge.style.display = unread > 0 ? "inline-flex" : "none";
 
-    const nameWrap = document.createElement("div");
-    nameWrap.className = "channel-name-wrap";
-    nameWrap.appendChild(nameSpan);
+  titleRow.appendChild(nameWrap);
+  titleRow.appendChild(badge);
 
-    if (u.isAdmin) {
-      const roleBadge = document.createElement("span");
-      roleBadge.className = "user-role-badge admin-badge";
-      roleBadge.textContent = "教师";
-      nameWrap.appendChild(roleBadge);
-    }
-    if (u.isMuted) {
-      const muteBadge = document.createElement("span");
-      muteBadge.className = "user-role-badge mute-badge";
-      muteBadge.textContent = "静音";
-      muteBadge.title = "定向静思中";
-      nameWrap.appendChild(muteBadge);
-    }
-    if (u.isNameLocked) {
-      const lockBadge = document.createElement("span");
-      lockBadge.className = "user-role-badge lock-badge";
-      lockBadge.textContent = "已核验";
-      lockBadge.title = "已完成实名核验";
-      nameWrap.appendChild(lockBadge);
-    }
-    if (u.handRaise && myIdentity.isAdmin) {
-      const handBtn = document.createElement("button");
-      handBtn.type = "button";
-      handBtn.className = "hand-raise-indicator";
-      handBtn.textContent = "需协助";
-      handBtn.title = `举手求助：${u.handRaise.reasonText || "需要老师协助"}（点击标记已处理）`;
-      handBtn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({
-            type: "admin_clear_hand_raise",
-            payload: { targetUserId: u.userId }
-          }));
-        }
-      });
-      nameWrap.appendChild(handBtn);
-    }
+  const statusRow = document.createElement("div");
+  statusRow.className = "channel-preview channel-user-status";
+  const dot = document.createElement("span");
+  dot.className = `channel-status-dot ${u.isOnline ? "online" : "offline"}`;
+  statusRow.appendChild(dot);
+  const conv = directConversationsMap.get(u.userId);
+  let statusText = u.isOnline ? (normalizeLegacyStatus(u.statusText) || "在线") : "离线";
+  if (u.handRaise && myIdentity.isAdmin && u.isOnline) {
+    statusText = `需协助：${u.handRaise.reasonText || "举手"}`;
+  } else if (u.isMuted) {
+    statusText = "静思";
+  } else if (!u.isOnline && conv && conv.lastPreview) {
+    statusText = `离线 · ${conv.lastPreview}`;
+  } else if (!u.isOnline && u.note) {
+    statusText = `离线 · ${u.note}`;
+  }
+  statusRow.appendChild(document.createTextNode(statusText));
 
-    const badge = document.createElement("span");
-    badge.className = "channel-unread-badge";
-    badge.id = `unread-badge-direct-${u.userId}`;
-    const unread = sessionUnreadCounts[`direct:${u.userId}`] || 0;
-    badge.textContent = String(unread);
-    badge.style.display = unread > 0 ? "inline-flex" : "none";
+  meta.appendChild(titleRow);
+  meta.appendChild(statusRow);
 
-    titleRow.appendChild(nameWrap);
-    titleRow.appendChild(badge);
+  card.appendChild(av);
+  card.appendChild(meta);
 
-    const statusRow = document.createElement("div");
-    statusRow.className = "channel-preview channel-user-status";
-    const dot = document.createElement("span");
-    dot.className = "channel-status-dot online";
-    statusRow.appendChild(dot);
-    const statusText = u.handRaise && myIdentity.isAdmin
-      ? `需协助：${u.handRaise.reasonText || "举手"}`
-      : (u.isMuted ? "静思" : (normalizeLegacyStatus(u.statusText) || "在线"));
-    statusRow.appendChild(document.createTextNode(statusText));
+  if (myIdentity.isAdmin && !u.isAdmin && u.role !== "teacher") {
+    const actions = document.createElement("div");
+    actions.className = "admin-user-actions";
 
-    meta.appendChild(titleRow);
-    meta.appendChild(statusRow);
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "admin-user-action-btn";
+    renameBtn.textContent = "改名";
+    renameBtn.title = "实名核验并锁定昵称";
+    renameBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openAdminRenameModal(u.userId, u.username);
+    });
+    actions.appendChild(renameBtn);
 
-    card.appendChild(av);
-    card.appendChild(meta);
-
-    if (myIdentity.isAdmin && !u.isAdmin) {
-      const actions = document.createElement("div");
-      actions.className = "admin-user-actions";
-
-      const renameBtn = document.createElement("button");
-      renameBtn.type = "button";
-      renameBtn.className = "admin-user-action-btn";
-      renameBtn.textContent = "改名";
-      renameBtn.title = "实名核验并锁定昵称";
-      renameBtn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        openAdminRenameModal(u.userId, u.username);
-      });
-      actions.appendChild(renameBtn);
-
+    if (u.isOnline) {
       const muteBtn = document.createElement("button");
       muteBtn.type = "button";
       muteBtn.className = `admin-user-action-btn${u.isMuted ? " btn-unmute" : ""}`;
@@ -1150,16 +1270,75 @@ function renderOnlineUsersSidebar() {
         }));
       });
       actions.appendChild(muteBtn);
-      card.appendChild(actions);
     }
+    card.appendChild(actions);
+  }
 
-    card.addEventListener("click", () => {
-      switchSession("direct", u.userId, u.username, u.avatar, u.statusText);
-    });
-
-    container.appendChild(card);
+  card.addEventListener("click", () => {
+    const desc = u.isOnline ? u.statusText : "同学当前离线 · 发送的私聊消息将在对方登录后看到";
+    switchSession("direct", u.userId, u.username, u.avatar, desc);
   });
+
+  return card;
 }
+
+function renderDirectorySidebar() {
+  const container = document.getElementById("sidebar-direct-list");
+  const countBadge = document.getElementById("sidebar-online-count-badge");
+  if (!container) return;
+
+  container.textContent = "";
+  const allPeers = Array.from(rosterUsersMap.values());
+  const onlineList = allPeers
+    .filter((u) => u.isOnline)
+    .sort((a, b) => (a.isAdmin === b.isAdmin ? (a.username || "").localeCompare(b.username || "", "zh-CN") : (a.isAdmin ? -1 : 1)));
+  const offlineList = allPeers
+    .filter((u) => !u.isOnline)
+    .sort((a, b) => (a.username || "").localeCompare(b.username || "", "zh-CN"));
+
+  if (countBadge) {
+    countBadge.textContent = `${onlineList.length} 人在线`;
+  }
+
+  if (onlineList.length === 0 && offlineList.length === 0) {
+    const tip = document.createElement("div");
+    tip.style.padding = "8px 12px";
+    tip.style.fontSize = "12px";
+    tip.style.color = "#64748b";
+    tip.textContent = "暂无其他班级成员";
+    container.appendChild(tip);
+    return;
+  }
+
+  if (onlineList.length === 0) {
+    const tip = document.createElement("div");
+    tip.style.padding = "6px 12px";
+    tip.style.fontSize = "12px";
+    tip.style.color = "#64748b";
+    tip.textContent = "当前无其他在线成员";
+    container.appendChild(tip);
+  } else {
+    onlineList.forEach((u) => container.appendChild(buildDirectoryUserCard(u)));
+  }
+
+  if (offlineList.length > 0) {
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "offline-roster-toggle";
+    toggleBtn.textContent = `${isOfflineRosterCollapsed ? "▸" : "▾"} 离线同学 (${offlineList.length})`;
+    toggleBtn.addEventListener("click", () => {
+      isOfflineRosterCollapsed = !isOfflineRosterCollapsed;
+      renderDirectorySidebar();
+    });
+    container.appendChild(toggleBtn);
+
+    if (!isOfflineRosterCollapsed) {
+      offlineList.forEach((u) => container.appendChild(buildDirectoryUserCard(u)));
+    }
+  }
+}
+
+const renderOnlineUsersSidebar = renderDirectorySidebar;
 
 function renderGroupsSidebar() {
   const container = document.getElementById("sidebar-groups-list");
@@ -1398,12 +1577,46 @@ function setProfileModalError(msgText) {
   }
 }
 
+const profileAccountDisplay = document.getElementById("profile-account-display");
+const profileNameLockBadge = document.getElementById("profile-name-lock-badge");
+const profileNameLockHint = document.getElementById("profile-name-lock-hint");
+const profileOldPwInput = document.getElementById("profile-old-pw");
+const profileNewPwInput = document.getElementById("profile-new-pw");
+const profilePwSaveBtn = document.getElementById("profile-pw-save-btn");
+const profilePwFeedback = document.getElementById("profile-pw-feedback");
+const profileLogoutBtn = document.getElementById("profile-logout-btn");
+const railLogoutBtn = document.getElementById("rail-logout-btn");
+
+function setProfilePwFeedback(msgText, isError = false) {
+  if (!profilePwFeedback) return;
+  if (!msgText) {
+    profilePwFeedback.textContent = "";
+    profilePwFeedback.style.display = "none";
+    return;
+  }
+  profilePwFeedback.textContent = msgText;
+  profilePwFeedback.style.color = isError ? "#dc2626" : "#15803d";
+  profilePwFeedback.style.display = "block";
+}
+
 function openProfileModal() {
+  if (!myIdentity.userId) {
+    openAuthGate();
+    return;
+  }
   tempProfile = { ...myIdentity };
   setProfileModalError("");
+  setProfilePwFeedback("");
+  if (profileOldPwInput) profileOldPwInput.value = "";
+  if (profileNewPwInput) profileNewPwInput.value = "";
+  if (profileAccountDisplay) {
+    profileAccountDisplay.textContent = `${myIdentity.account || myIdentity.userId}${myIdentity.note ? ` · ${myIdentity.note}` : ""}`;
+  }
+  const nameLocked = !!myIdentity.isNameLocked && !myIdentity.isAdmin;
+  if (profileNameLockBadge) profileNameLockBadge.style.display = nameLocked ? "inline-flex" : "none";
+  if (profileNameLockHint) profileNameLockHint.style.display = nameLocked ? "block" : "none";
   if (profileNickInput) {
     profileNickInput.value = tempProfile.username;
-    const nameLocked = !!myIdentity.isNameLocked && !myIdentity.isAdmin;
     profileNickInput.disabled = nameLocked;
     profileNickInput.placeholder = nameLocked
       ? "昵称已由老师完成实名核验"
@@ -1479,7 +1692,7 @@ if (avatarFileInput) {
     reader.onload = async () => {
       try {
         const base64Data = reader.result;
-        const res = await fetch("/api/upload/avatar", {
+        const res = await authFetch("/api/upload/avatar", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1507,7 +1720,8 @@ if (avatarFileInput) {
 
 if (profileModalSave) {
   profileModalSave.addEventListener("click", () => {
-    const newName = profileNickInput.value.trim().slice(0, 16);
+    const canEditName = !myIdentity.isNameLocked || myIdentity.isAdmin;
+    const newName = canEditName ? profileNickInput.value.trim().slice(0, 16) : myIdentity.username;
     if (!newName) {
       alert("昵称不能为空哦！");
       return;
@@ -1519,32 +1733,65 @@ if (profileModalSave) {
     myIdentity.avatarType = tempProfile.avatarType;
     myIdentity.statusText = newStatus;
 
-    localStorage.setItem("chat_nickname", myIdentity.username);
-    localStorage.setItem("chat_avatar", myIdentity.avatar);
-    localStorage.setItem("chat_avatar_type", myIdentity.avatarType);
-    localStorage.setItem("chat_status_text", myIdentity.statusText);
-
     updateProfileUI();
 
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: "profile_update",
-        payload: {
-          userId: myIdentity.userId,
-          username: myIdentity.username,
-          avatar: myIdentity.avatar,
-          avatarType: myIdentity.avatarType,
-          statusText: myIdentity.statusText
-        }
-      }));
-    } else if (authBlockedReason?.code === "USERNAME_TAKEN" || !ws || ws.readyState === WebSocket.CLOSED) {
-      authBlockedReason = null;
-      connect();
+      const payload = {
+        avatar: myIdentity.avatar,
+        avatarType: myIdentity.avatarType,
+        statusText: myIdentity.statusText
+      };
+      if (canEditName) payload.username = myIdentity.username;
+      ws.send(JSON.stringify({ type: "profile_update", payload }));
     }
 
     setProfileModalError("");
     closeProfileModal();
     sound.playPop();
+  });
+}
+
+if (profilePwSaveBtn) {
+  profilePwSaveBtn.addEventListener("click", async () => {
+    const oldPassword = profileOldPwInput?.value || "";
+    const newPassword = profileNewPwInput?.value || "";
+    if (!oldPassword || !newPassword) {
+      setProfilePwFeedback("请填写原密码与新密码", true);
+      return;
+    }
+    try {
+      const res = await authFetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oldPassword, newPassword })
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== "ok") {
+        setProfilePwFeedback(data.message || "修改失败", true);
+        return;
+      }
+      if (data.self) {
+        myIdentity = { ...myIdentity, ...data.self };
+      }
+      if (profileOldPwInput) profileOldPwInput.value = "";
+      if (profileNewPwInput) profileNewPwInput.value = "";
+      setProfilePwFeedback("密码已成功修改！");
+      sound.playChime();
+    } catch (err) {
+      setProfilePwFeedback(`请求失败: ${err.message}`, true);
+    }
+  });
+}
+
+if (profileLogoutBtn) {
+  profileLogoutBtn.addEventListener("click", () => {
+    closeProfileModal();
+    performLogout();
+  });
+}
+if (railLogoutBtn) {
+  railLogoutBtn.addEventListener("click", () => {
+    performLogout();
   });
 }
 
@@ -1586,12 +1833,13 @@ function renderGroupMemberChecklist() {
   if (!groupMemberChecklist) return;
   groupMemberChecklist.textContent = "";
 
-  const list = Array.from(onlineUsersMap.values());
+  const list = Array.from(rosterUsersMap.values())
+    .sort((a, b) => (a.isOnline === b.isOnline ? (a.username || "").localeCompare(b.username || "", "zh-CN") : (a.isOnline ? -1 : 1)));
   if (list.length === 0) {
     const tip = document.createElement("div");
     tip.style.fontSize = "12px";
     tip.style.color = "#94a3b8";
-    tip.textContent = "无在线成员";
+    tip.textContent = "暂无可选班级成员";
     groupMemberChecklist.appendChild(tip);
     return;
   }
@@ -1605,7 +1853,7 @@ function renderGroupMemberChecklist() {
     chk.value = u.userId;
 
     const span = document.createElement("span");
-    span.textContent = `${u.avatar || "同"} ${u.username}`;
+    span.textContent = `${u.avatar || "同"} ${u.username}${u.isOnline ? "" : " (离线)"}`;
 
     label.appendChild(chk);
     label.appendChild(span);
@@ -2503,16 +2751,11 @@ async function fetchServerInfo() {
     if (!res.ok) return null;
     const data = await res.json();
     if (data.status === "ok" && data.serverIp && data.port) {
+      currentServerInfo = data;
       renderServerRoomBadge(data.serverIp, data.port);
       if (data.isHost && data.adminSecret) {
         cachedAdminSecret = data.adminSecret;
         sessionStorage.setItem("chat_admin_secret", cachedAdminSecret);
-        myIdentity.isAdmin = true;
-        updateProfileUI();
-      } else {
-        cachedAdminSecret = "";
-        sessionStorage.removeItem("chat_admin_secret");
-        myIdentity.isAdmin = false;
       }
       if (data.gameConfig) gameConfig = { ...gameConfig, ...data.gameConfig };
       if (typeof data.isGlobalMuted === "boolean") isGlobalMuted = data.isGlobalMuted;
@@ -2524,6 +2767,10 @@ async function fetchServerInfo() {
       }
       if (typeof data.globalMuteUndoUntil === "number") {
         globalMuteUndoUntil = data.globalMuteUndoUntil;
+      }
+      const hostQuickBar = document.getElementById("auth-host-quick-bar");
+      if (hostQuickBar) {
+        hostQuickBar.style.display = data.isHost ? "flex" : "none";
       }
       updateAdminUI();
       updateGlobalMuteUI();
@@ -2663,14 +2910,86 @@ if (msgInput) {
   });
 }
 
+async function performHostAutoLogin() {
+  try {
+    const res = await fetch("/api/auth/host-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    });
+    const data = await res.json();
+    if (res.ok && data.status === "ok" && data.sessionToken) {
+      sessionStorage.removeItem("chat_host_logged_out");
+      currentSessionToken = data.sessionToken;
+      sessionStorage.setItem("chat_session_token", currentSessionToken);
+      if (data.adminSecret) {
+        cachedAdminSecret = data.adminSecret;
+        sessionStorage.setItem("chat_admin_secret", cachedAdminSecret);
+      }
+      if (data.self) {
+        myIdentity = { ...myIdentity, ...data.self };
+        updateProfileUI();
+      }
+      closeAuthGate();
+      connect();
+      return true;
+    }
+    if (data.message) {
+      openAuthGate(data.message);
+      return false;
+    }
+  } catch (_) {}
+  openAuthGate();
+  return false;
+}
+
+async function performLogout() {
+  explicitLogoutInProgress = true;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+  if (typeof window.closeArenaStage === "function") window.closeArenaStage();
+  if (typeof closeSnakeStage === "function") closeSnakeStage();
+  if (typeof closeGameStage === "function") closeGameStage();
+
+  const wasHost = !!(currentServerInfo && currentServerInfo.isHost);
+  try {
+    if (currentSessionToken) {
+      await authFetch("/api/auth/logout", { method: "POST" });
+    }
+  } catch (_) {}
+
+  if (wasHost) {
+    sessionStorage.setItem("chat_host_logged_out", "1");
+  }
+  if (ws) {
+    try { ws.close(4007, "LOGGED_OUT"); } catch (_) {}
+    ws = null;
+  }
+  resetLocalSessionState(true);
+  setNetworkStatus("disconnected");
+  explicitLogoutInProgress = false;
+  openAuthGate("已退出登录，可重新输入账号或让下一位同学登录。");
+}
+
 async function initClientApp() {
   ensureIdentity();
   initPopover();
-  await fetchServerInfo();
-  connect();
+  const info = await fetchServerInfo();
+  if (currentSessionToken) {
+    connect();
+    return;
+  }
+  if (info && info.hostAutoLoginEligible && sessionStorage.getItem("chat_host_logged_out") !== "1") {
+    await performHostAutoLogin();
+    return;
+  }
+  openAuthGate();
 }
 
-initClientApp().catch(() => connect());
+initClientApp().catch(() => openAuthGate());
 
 
 // ======================================================================
@@ -3899,5 +4218,595 @@ if (adminRenameSubmit) {
       sound.playPop();
     }
     closeAdminRenameModal();
+  });
+}
+
+// ======================================================================
+// 19. 登录门禁、改密引导与教师账号管理后台 (Account & Admin Console UI)
+// ======================================================================
+const authGateModal = document.getElementById("auth-gate-modal");
+const authLoginForm = document.getElementById("auth-login-form");
+const authAccountInput = document.getElementById("auth-account-input");
+const authPasswordInput = document.getElementById("auth-password-input");
+const authGateError = document.getElementById("auth-gate-error");
+const authLoginSubmit = document.getElementById("auth-login-submit");
+const authHostQuickBar = document.getElementById("auth-host-quick-bar");
+const authHostQuickBtn = document.getElementById("auth-host-quick-btn");
+
+function setAuthGateError(msgText) {
+  if (!authGateError) return;
+  if (!msgText) {
+    authGateError.textContent = "";
+    authGateError.style.display = "none";
+  } else {
+    authGateError.textContent = msgText;
+    authGateError.style.display = "block";
+  }
+}
+
+function openAuthGate(errorMsg = "") {
+  setAuthGateError(errorMsg);
+  if (authHostQuickBar) {
+    authHostQuickBar.style.display = currentServerInfo?.isHost ? "flex" : "none";
+  }
+  if (authAccountInput && !authAccountInput.value) {
+    authAccountInput.value = localStorage.getItem("chat_last_account") || "";
+  }
+  if (authPasswordInput) authPasswordInput.value = "";
+  if (authGateModal) authGateModal.classList.add("active");
+  setTimeout(() => {
+    if (authAccountInput && !authAccountInput.value) authAccountInput.focus();
+    else if (authPasswordInput) authPasswordInput.focus();
+  }, 60);
+}
+
+function closeAuthGate() {
+  setAuthGateError("");
+  if (authGateModal) authGateModal.classList.remove("active");
+}
+
+if (authHostQuickBtn) {
+  authHostQuickBtn.addEventListener("click", async () => {
+    sessionStorage.removeItem("chat_host_logged_out");
+    await performHostAutoLogin();
+  });
+}
+
+if (authLoginForm) {
+  authLoginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const account = (authAccountInput?.value || "").trim();
+    const password = authPasswordInput?.value || "";
+    if (!account || !password) {
+      setAuthGateError("请输入账号和密码");
+      return;
+    }
+    if (authLoginSubmit) authLoginSubmit.disabled = true;
+    setAuthGateError("");
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account, password })
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== "ok") {
+        setAuthGateError(data.message || "账号或密码错误");
+        return;
+      }
+      sessionStorage.removeItem("chat_host_logged_out");
+      currentSessionToken = data.sessionToken;
+      sessionStorage.setItem("chat_session_token", currentSessionToken);
+      if (data.adminSecret) {
+        cachedAdminSecret = data.adminSecret;
+        sessionStorage.setItem("chat_admin_secret", cachedAdminSecret);
+      } else {
+        cachedAdminSecret = "";
+        sessionStorage.removeItem("chat_admin_secret");
+      }
+      if (data.self) {
+        myIdentity = { ...myIdentity, ...data.self };
+        if (myIdentity.account) localStorage.setItem("chat_last_account", myIdentity.account);
+        updateProfileUI();
+      }
+      closeAuthGate();
+      connect();
+      sound.playPop();
+    } catch (err) {
+      setAuthGateError(`登录失败：${err.message}`);
+    } finally {
+      if (authLoginSubmit) authLoginSubmit.disabled = false;
+    }
+  });
+}
+
+// 首次登录 / 重置后改密引导弹窗
+const changePasswordModal = document.getElementById("change-password-modal");
+const changePasswordForm = document.getElementById("change-password-form");
+const changePwOldInput = document.getElementById("change-pw-old");
+const changePwNewInput = document.getElementById("change-pw-new");
+const changePwConfirmInput = document.getElementById("change-pw-confirm");
+const changePwError = document.getElementById("change-pw-error");
+const changePwClose = document.getElementById("change-pw-close");
+const changePwSkip = document.getElementById("change-pw-skip");
+
+function openChangePasswordModal() {
+  if (changePwOldInput) changePwOldInput.value = "";
+  if (changePwNewInput) changePwNewInput.value = "";
+  if (changePwConfirmInput) changePwConfirmInput.value = "";
+  if (changePwError) {
+    changePwError.textContent = "";
+    changePwError.style.display = "none";
+  }
+  if (changePasswordModal) changePasswordModal.classList.add("active");
+  setTimeout(() => { if (changePwOldInput) changePwOldInput.focus(); }, 60);
+}
+
+function closeChangePasswordModal() {
+  if (changePasswordModal) changePasswordModal.classList.remove("active");
+}
+
+if (changePwClose) changePwClose.addEventListener("click", closeChangePasswordModal);
+if (changePwSkip) changePwSkip.addEventListener("click", closeChangePasswordModal);
+
+if (changePasswordForm) {
+  changePasswordForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const oldPassword = changePwOldInput?.value || "";
+    const newPassword = changePwNewInput?.value || "";
+    const confirmPassword = changePwConfirmInput?.value || "";
+    if (newPassword !== confirmPassword) {
+      if (changePwError) {
+        changePwError.textContent = "两次输入的新密码不一致";
+        changePwError.style.display = "block";
+      }
+      return;
+    }
+    try {
+      const res = await authFetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oldPassword, newPassword })
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== "ok") {
+        if (changePwError) {
+          changePwError.textContent = data.message || "修改密码失败";
+          changePwError.style.display = "block";
+        }
+        return;
+      }
+      if (data.self) myIdentity = { ...myIdentity, ...data.self };
+      closeChangePasswordModal();
+      showToast("个人密码已修改成功，请妥善记住新密码！", "success", 3600);
+      sound.playChime();
+    } catch (err) {
+      if (changePwError) {
+        changePwError.textContent = `修改失败：${err.message}`;
+        changePwError.style.display = "block";
+      }
+    }
+  });
+}
+
+// 教师端账号管理后台
+const adminAccountsBtn = document.getElementById("admin-accounts-btn");
+const adminAccountsModal = document.getElementById("admin-accounts-modal");
+const adminAccountsClose = document.getElementById("admin-accounts-close");
+const adminAcctSearch = document.getElementById("admin-acct-search");
+const adminAcctSummary = document.getElementById("admin-acct-summary");
+const adminAccountsList = document.getElementById("admin-accounts-list");
+const adminRosterFeedback = document.getElementById("admin-roster-feedback");
+const adminNewAccountInput = document.getElementById("admin-new-account");
+const adminNewUsernameInput = document.getElementById("admin-new-username");
+const adminNewPasswordInput = document.getElementById("admin-new-password");
+const adminNewNoteInput = document.getElementById("admin-new-note");
+const adminNewCreateBtn = document.getElementById("admin-new-create-btn");
+const adminImportFileInput = document.getElementById("admin-import-file-input");
+const adminImportTextarea = document.getElementById("admin-import-textarea");
+const adminImportUpdateConflict = document.getElementById("admin-import-update-conflict");
+const adminImportPreviewBtn = document.getElementById("admin-import-preview-btn");
+const adminImportCommitBtn = document.getElementById("admin-import-commit-btn");
+const adminImportFeedback = document.getElementById("admin-import-feedback");
+const adminImportPreviewBox = document.getElementById("admin-import-preview-box");
+const adminTeacherInitBox = document.getElementById("admin-teacher-init-box");
+const adminTeacherInitPlain = document.getElementById("admin-teacher-init-plain");
+const adminTeacherNewPw = document.getElementById("admin-teacher-new-pw");
+const adminSaveTeacherPwBtn = document.getElementById("admin-save-teacher-pw-btn");
+const adminDefaultPwInput = document.getElementById("admin-default-pw-input");
+const adminSaveDefaultPwBtn = document.getElementById("admin-save-default-pw-btn");
+const adminPersistHistoryCheckbox = document.getElementById("admin-persist-history-checkbox");
+const adminSettingsFeedback = document.getElementById("admin-settings-feedback");
+const adminClearHistoryBtn = document.getElementById("admin-clear-history-btn");
+
+let adminAccountsCache = [];
+
+function showAdminFeedback(el, msgText, isError = false) {
+  if (!el) return;
+  if (!msgText) {
+    el.textContent = "";
+    el.style.display = "none";
+    return;
+  }
+  el.textContent = msgText;
+  el.style.color = isError ? "#dc2626" : "#15803d";
+  el.style.display = "block";
+}
+
+function switchAdminAccountTab(tabName) {
+  document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.adminTab === tabName);
+  });
+  ["roster", "import", "settings"].forEach((name) => {
+    const panel = document.getElementById(`admin-tab-${name}`);
+    if (panel) panel.style.display = name === tabName ? "flex" : "none";
+  });
+}
+
+document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    switchAdminAccountTab(btn.dataset.adminTab);
+  });
+});
+
+function createAdminActionButton(label, className, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `im-btn ${className}`;
+  btn.style.minHeight = "28px";
+  btn.style.padding = "2px 9px";
+  btn.textContent = label;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function renderAdminAccountsTable() {
+  if (!adminAccountsList) return;
+  const keyword = (adminAcctSearch?.value || "").trim().toLowerCase();
+  const filtered = adminAccountsCache.filter((acct) => {
+    if (!keyword) return true;
+    return (
+      acct.account.toLowerCase().includes(keyword) ||
+      (acct.username || "").toLowerCase().includes(keyword) ||
+      (acct.note || "").toLowerCase().includes(keyword)
+    );
+  });
+
+  const onlineTotal = adminAccountsCache.filter((a) => a.isOnline).length;
+  const studentTotal = adminAccountsCache.filter((a) => a.role !== "teacher").length;
+  if (adminAcctSummary) {
+    adminAcctSummary.textContent = `学生 ${studentTotal} 人 · 当前在线 ${onlineTotal} 人`;
+  }
+
+  adminAccountsList.textContent = "";
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.style.padding = "18px";
+    empty.style.textAlign = "center";
+    empty.style.color = "#64748b";
+    empty.style.fontSize = "12.5px";
+    empty.textContent = keyword ? "没有匹配的账号记录" : "暂无学生账号，请点击上方新增或使用「批量导入学生」";
+    adminAccountsList.appendChild(empty);
+    return;
+  }
+
+  filtered.forEach((acct) => {
+    const row = document.createElement("div");
+    row.className = `admin-acct-row${acct.disabled ? " is-disabled" : ""}`;
+
+    const main = document.createElement("div");
+    main.className = "admin-acct-main";
+
+    const title = document.createElement("div");
+    title.className = "admin-acct-title";
+    const nameTxt = document.createElement("span");
+    nameTxt.textContent = `${acct.username}（${acct.account}）`;
+    title.appendChild(nameTxt);
+
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `acct-badge ${acct.isOnline ? "acct-badge-online" : "acct-badge-offline"}`;
+    statusBadge.textContent = acct.isOnline ? "在线" : "离线";
+    title.appendChild(statusBadge);
+
+    if (acct.role === "teacher") {
+      const roleBadge = document.createElement("span");
+      roleBadge.className = "acct-badge acct-badge-locked";
+      roleBadge.textContent = "教师主账号";
+      title.appendChild(roleBadge);
+    } else {
+      if (acct.isNameLocked) {
+        const lockBadge = document.createElement("span");
+        lockBadge.className = "acct-badge acct-badge-locked";
+        lockBadge.textContent = "实名锁定";
+        title.appendChild(lockBadge);
+      }
+      if (acct.mustChangePassword) {
+        const pendingBadge = document.createElement("span");
+        pendingBadge.className = "acct-badge acct-badge-pending";
+        pendingBadge.textContent = "待改初始密";
+        title.appendChild(pendingBadge);
+      }
+      if (acct.disabled) {
+        const disBadge = document.createElement("span");
+        disBadge.className = "acct-badge acct-badge-disabled";
+        disBadge.textContent = "已禁用";
+        title.appendChild(disBadge);
+      }
+    }
+
+    const sub = document.createElement("div");
+    sub.className = "admin-acct-sub";
+    sub.textContent = acct.note ? `备注/班级：${acct.note}` : (acct.role === "teacher" ? "本机免密直通 · 远程凭强密码登录" : "未填写班级/备注");
+
+    main.appendChild(title);
+    main.appendChild(sub);
+    row.appendChild(main);
+
+    const actions = document.createElement("div");
+    actions.className = "admin-acct-actions";
+    if (acct.role !== "teacher") {
+      actions.appendChild(createAdminActionButton("改名", "im-btn-secondary", async () => {
+        const nextName = prompt(`修改账号「${acct.account}」的显示姓名：`, acct.username);
+        if (nextName === null || !nextName.trim()) return;
+        const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: nextName.trim() })
+        });
+        const data = await res.json();
+        showAdminFeedback(adminRosterFeedback, res.ok ? `已更新 ${acct.account} 姓名为【${data.account.username}】` : (data.message || "改名失败"), !res.ok);
+        if (res.ok) await refreshAdminAccountsData();
+      }));
+
+      actions.appendChild(createAdminActionButton(acct.isNameLocked ? "解锁改名" : "锁实名", "im-btn-secondary", async () => {
+        const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isNameLocked: !acct.isNameLocked })
+        });
+        const data = await res.json();
+        showAdminFeedback(adminRosterFeedback, res.ok ? `${acct.username} 已${data.account.isNameLocked ? "锁定实名" : "允许自改昵称"}` : (data.message || "操作失败"), !res.ok);
+        if (res.ok) await refreshAdminAccountsData();
+      }));
+
+      actions.appendChild(createAdminActionButton("重置密码", "im-btn-secondary", async () => {
+        if (!confirm(`确定将「${acct.username} (${acct.account})」的密码重置为全班默认密码吗？若其当前在线将被立即下线。`)) return;
+        const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}/reset-password`, {
+          method: "POST"
+        });
+        const data = await res.json();
+        showAdminFeedback(adminRosterFeedback, res.ok ? `已重置「${acct.username}」密码为默认密码` : (data.message || "重置失败"), !res.ok);
+        if (res.ok) await refreshAdminAccountsData();
+      }));
+
+      actions.appendChild(createAdminActionButton(acct.disabled ? "启用" : "禁用", "im-btn-secondary", async () => {
+        const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ disabled: !acct.disabled })
+        });
+        const data = await res.json();
+        showAdminFeedback(adminRosterFeedback, res.ok ? `已${data.account.disabled ? "禁用" : "启用"}「${acct.username}」` : (data.message || "操作失败"), !res.ok);
+        if (res.ok) await refreshAdminAccountsData();
+      }));
+
+      actions.appendChild(createAdminActionButton("删号", "admin-btn-danger", async () => {
+        if (!confirm(`确定永久删除学生账号「${acct.username} (${acct.account})」吗？（历史聊天记录中的姓名快照会保留）`)) return;
+        const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
+          method: "DELETE"
+        });
+        const data = await res.json();
+        showAdminFeedback(adminRosterFeedback, res.ok ? `已删除账号 ${acct.account}` : (data.message || "删除失败"), !res.ok);
+        if (res.ok) await refreshAdminAccountsData();
+      }));
+    }
+    row.appendChild(actions);
+    adminAccountsList.appendChild(row);
+  });
+}
+
+async function refreshAdminAccountsData() {
+  try {
+    const res = await authFetch("/api/admin/accounts");
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(adminRosterFeedback, data.message || "读取账号名录失败", true);
+      return;
+    }
+    adminAccountsCache = data.accounts || [];
+    renderAdminAccountsTable();
+    const s = data.settings || {};
+    if (adminTeacherInitBox && adminTeacherInitPlain) {
+      if (s.hasTeacherInitialPlaintext && s.teacherInitialPlaintext) {
+        adminTeacherInitPlain.textContent = s.teacherInitialPlaintext;
+        adminTeacherInitBox.style.display = "block";
+      } else {
+        adminTeacherInitBox.style.display = "none";
+      }
+    }
+    if (adminDefaultPwInput && s.defaultStudentPasswordLabel) {
+      adminDefaultPwInput.value = s.defaultStudentPasswordLabel;
+    }
+    if (adminPersistHistoryCheckbox) {
+      adminPersistHistoryCheckbox.checked = !!s.persistChatHistory;
+      adminPersistHistoryCheckbox.disabled = !!s.persistForcedOffByEnv;
+    }
+  } catch (err) {
+    showAdminFeedback(adminRosterFeedback, `加载失败：${err.message}`, true);
+  }
+}
+
+async function openAdminAccountsModal() {
+  if (!myIdentity.isAdmin) return;
+  showAdminFeedback(adminRosterFeedback, "");
+  showAdminFeedback(adminImportFeedback, "");
+  showAdminFeedback(adminSettingsFeedback, "");
+  if (adminImportPreviewBox) {
+    adminImportPreviewBox.textContent = "";
+    adminImportPreviewBox.style.display = "none";
+  }
+  if (adminAccountsModal) adminAccountsModal.classList.add("active");
+  await refreshAdminAccountsData();
+  sound.playPop();
+}
+
+function closeAdminAccountsModal() {
+  if (adminAccountsModal) adminAccountsModal.classList.remove("active");
+}
+
+if (adminAccountsBtn) adminAccountsBtn.addEventListener("click", openAdminAccountsModal);
+if (adminAccountsClose) adminAccountsClose.addEventListener("click", closeAdminAccountsModal);
+if (adminAcctSearch) adminAcctSearch.addEventListener("input", renderAdminAccountsTable);
+
+if (adminNewCreateBtn) {
+  adminNewCreateBtn.addEventListener("click", async () => {
+    const account = (adminNewAccountInput?.value || "").trim();
+    const username = (adminNewUsernameInput?.value || "").trim();
+    const password = adminNewPasswordInput?.value || "";
+    const note = (adminNewNoteInput?.value || "").trim();
+    const res = await authFetch("/api/admin/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account, username, password, note })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(adminRosterFeedback, data.message || "新增失败", true);
+      return;
+    }
+    if (adminNewAccountInput) adminNewAccountInput.value = "";
+    if (adminNewUsernameInput) adminNewUsernameInput.value = "";
+    if (adminNewPasswordInput) adminNewPasswordInput.value = "";
+    if (adminNewNoteInput) adminNewNoteInput.value = "";
+    showAdminFeedback(adminRosterFeedback, `已新增学生「${data.account.username} (${data.account.account})」`);
+    await refreshAdminAccountsData();
+    sound.playPop();
+  });
+}
+
+if (adminImportFileInput) {
+  adminImportFileInput.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (adminImportTextarea) adminImportTextarea.value = String(reader.result || "");
+    };
+    reader.readAsText(file, "utf8");
+  });
+}
+
+if (adminImportPreviewBtn) {
+  adminImportPreviewBtn.addEventListener("click", async () => {
+    const text = adminImportTextarea?.value || "";
+    const res = await authFetch("/api/admin/accounts/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, preview: true })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(adminImportFeedback, data.message || "解析失败", true);
+      return;
+    }
+    const rows = data.rows || [];
+    if (adminImportPreviewBox) {
+      adminImportPreviewBox.textContent = "";
+      rows.forEach((r) => {
+        const line = document.createElement("div");
+        line.className = "admin-preview-row";
+        const c1 = document.createElement("span");
+        c1.textContent = `#${r.lineNo}`;
+        const c2 = document.createElement("span");
+        c2.textContent = r.account || "-";
+        const c3 = document.createElement("span");
+        c3.textContent = `${r.username || "-"}${r.note ? ` (${r.note})` : ""}`;
+        const c4 = document.createElement("span");
+        c4.textContent = r.reason || r.status;
+        c4.style.color = r.status === "ready" ? "#15803d" : (r.status === "conflict_existing" ? "#b45309" : "#dc2626");
+        line.append(c1, c2, c3, c4);
+        adminImportPreviewBox.appendChild(line);
+      });
+      adminImportPreviewBox.style.display = rows.length > 0 ? "block" : "none";
+    }
+    const readyCount = rows.filter((r) => r.status === "ready").length;
+    showAdminFeedback(adminImportFeedback, `共解析 ${rows.length} 行，可新建 ${readyCount} 个学生账号`, rows.length === 0);
+  });
+}
+
+if (adminImportCommitBtn) {
+  adminImportCommitBtn.addEventListener("click", async () => {
+    const text = adminImportTextarea?.value || "";
+    const conflictMode = adminImportUpdateConflict?.checked ? "update_name" : "skip";
+    const res = await authFetch("/api/admin/accounts/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, preview: false, conflictMode })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(adminImportFeedback, data.message || "导入失败", true);
+      return;
+    }
+    showAdminFeedback(
+      adminImportFeedback,
+      `导入完成：新建 ${data.createdCount} 人，更新 ${data.updatedCount} 人，跳过冲突 ${data.skippedCount} 人，无效 ${data.invalidCount} 行`
+    );
+    await refreshAdminAccountsData();
+    sound.playChime();
+  });
+}
+
+if (adminSaveTeacherPwBtn) {
+  adminSaveTeacherPwBtn.addEventListener("click", async () => {
+    const teacherPassword = adminTeacherNewPw?.value || "";
+    const res = await authFetch("/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ teacherPassword })
+    });
+    const data = await res.json();
+    showAdminFeedback(adminSettingsFeedback, res.ok ? "教师远程登录密码已更新！" : (data.message || "保存失败"), !res.ok);
+    if (res.ok) {
+      if (adminTeacherNewPw) adminTeacherNewPw.value = "";
+      await refreshAdminAccountsData();
+      sound.playChime();
+    }
+  });
+}
+
+if (adminSaveDefaultPwBtn) {
+  adminSaveDefaultPwBtn.addEventListener("click", async () => {
+    const defaultStudentPassword = adminDefaultPwInput?.value || "";
+    const res = await authFetch("/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ defaultStudentPassword })
+    });
+    const data = await res.json();
+    showAdminFeedback(adminSettingsFeedback, res.ok ? `全班默认初始密码已更新为：${data.settings.defaultStudentPasswordLabel}` : (data.message || "保存失败"), !res.ok);
+    if (res.ok) sound.playPop();
+  });
+}
+
+if (adminPersistHistoryCheckbox) {
+  adminPersistHistoryCheckbox.addEventListener("change", async () => {
+    const res = await authFetch("/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ persistChatHistory: adminPersistHistoryCheckbox.checked })
+    });
+    const data = await res.json();
+    showAdminFeedback(adminSettingsFeedback, res.ok ? `聊天记录持久化已${adminPersistHistoryCheckbox.checked ? "开启" : "关闭"}` : (data.message || "设置失败"), !res.ok);
+  });
+}
+
+if (adminClearHistoryBtn) {
+  adminClearHistoryBtn.addEventListener("click", async () => {
+    if (!confirm("确定清空大厅、小组和所有私聊的历史消息吗？此操作不可撤销！")) return;
+    const res = await authFetch("/api/admin/messages/clear", { method: "POST" });
+    const data = await res.json();
+    showAdminFeedback(adminSettingsFeedback, res.ok ? "已清空全班历史聊天记录" : (data.message || "清空失败"), !res.ok);
+    if (res.ok) sound.playChime();
   });
 }
