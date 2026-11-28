@@ -181,6 +181,7 @@ let myIdentity = {
   avatarType: "preset",
   statusText: "在线",
   isAdmin: false,
+  isSuperAdmin: false,
   isNameLocked: false,
   mustChangePassword: false
 };
@@ -212,6 +213,7 @@ function resetLocalSessionState(preserveLastAccount = true) {
     avatarType: "preset",
     statusText: "在线",
     isAdmin: false,
+    isSuperAdmin: false,
     isNameLocked: false,
     mustChangePassword: false
   };
@@ -220,6 +222,7 @@ function resetLocalSessionState(preserveLastAccount = true) {
   myGroupsMap.clear();
   directConversationsMap.clear();
   fetchedHistoryKeys.clear();
+  seenMessageIds.clear();
   Object.keys(sessionMessages).forEach((k) => delete sessionMessages[k]);
   sessionMessages["group:grp_lobby"] = [];
   if (!preserveLastAccount) {
@@ -258,10 +261,14 @@ function updateProfileUI() {
       nameEl.textContent = "未登录";
       nameEl.title = "请先登录学生账号";
     } else {
-      const adminPrefix = myIdentity.isAdmin ? "管理员 · " : "";
+      const adminPrefix = myIdentity.isSuperAdmin
+        ? "超管 · "
+        : (myIdentity.isAdmin ? "管理员 · " : "");
       const lockSuffix = myIdentity.isNameLocked && !myIdentity.isAdmin ? " · 已核验" : "";
       nameEl.textContent = `${adminPrefix}${myIdentity.username}${lockSuffix}`;
-      nameEl.title = myIdentity.isAdmin ? "教师机管理员身份" : `登录账号：${myIdentity.account || ""}`;
+      nameEl.title = myIdentity.isSuperAdmin
+        ? "本机超级管理员身份"
+        : (myIdentity.isAdmin ? "教师管理员身份" : `登录账号：${myIdentity.account || ""}`);
     }
   }
 
@@ -307,9 +314,41 @@ const onlineUsersMap = new Map();
 const myGroupsMap = new Map();
 const directConversationsMap = new Map();
 const fetchedHistoryKeys = new Set();
+const seenMessageIds = new Set();
+const MAX_CLIENT_SESSION_MESSAGES = 300;
 
 function getSessionKey(chatType, targetId) {
   return `${chatType}:${targetId}`;
+}
+
+function appendMessageToCache(sessionKey, msg) {
+  if (!sessionKey || !msg) return false;
+  if (!sessionMessages[sessionKey]) sessionMessages[sessionKey] = [];
+  const list = sessionMessages[sessionKey];
+  if (msg.id && list.some((m) => m.id === msg.id)) return false;
+  list.push(msg);
+  if (list.length > MAX_CLIENT_SESSION_MESSAGES) {
+    list.splice(0, list.length - MAX_CLIENT_SESSION_MESSAGES);
+  }
+  return true;
+}
+
+function mergeSessionMessages(existingList, incomingList) {
+  const byKey = new Map();
+  const addItem = (item) => {
+    if (!item) return;
+    const key = item.id || `${item.timestamp || 0}_${item.sender?.userId || ""}_${item.content || ""}`;
+    if (!byKey.has(key)) byKey.set(key, item);
+  };
+  (Array.isArray(incomingList) ? incomingList : []).forEach(addItem);
+  (Array.isArray(existingList) ? existingList : []).forEach(addItem);
+  const merged = Array.from(byKey.values()).sort(
+    (a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0)
+  );
+  if (merged.length > MAX_CLIENT_SESSION_MESSAGES) {
+    return merged.slice(merged.length - MAX_CLIENT_SESSION_MESSAGES);
+  }
+  return merged;
 }
 
 // 🎨 你画我猜游戏客户端状态
@@ -557,9 +596,12 @@ function handleIncomingMessage(data) {
 
     fetchedHistoryKeys.clear();
     if (Array.isArray(payload.lobbyHistory)) {
-      sessionMessages["group:grp_lobby"] = payload.lobbyHistory;
+      sessionMessages["group:grp_lobby"] = mergeSessionMessages(
+        sessionMessages["group:grp_lobby"],
+        payload.lobbyHistory
+      );
       fetchedHistoryKeys.add("group:grp_lobby");
-      if (activeSession.targetId === "grp_lobby") {
+      if (activeSession.type === "group" && activeSession.targetId === "grp_lobby") {
         renderCurrentSessionMessages();
       }
     }
@@ -610,15 +652,30 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_config_update") {
     if (data.payload?.gameConfig) {
+      const wasFps3dOpen = Boolean(window.__fps3dDebug?.isOpen);
       gameConfig = { ...gameConfig, ...data.payload.gameConfig };
       const game = data.payload.game;
+      const archive = data.payload.archive;
       if (game) pendingGameShutdowns[game] = 0;
+      const showFps3dArchive =
+        game === "fps3d" &&
+        data.payload?.phase !== "resumed" &&
+        archive &&
+        Array.isArray(archive.players) &&
+        archive.players.length > 0 &&
+        (wasFps3dOpen || archive.players.some((p) => p.userId === myIdentity.userId));
       if (data.payload?.phase === "resumed") {
         if (gameShutdownTimer) {
           clearInterval(gameShutdownTimer);
           gameShutdownTimer = null;
         }
         document.getElementById("game-shutdown-overlay")?.classList.remove("show");
+        if (typeof window.closeFps3dArchiveModal === "function") {
+          window.closeFps3dArchiveModal();
+        }
+      } else if (showFps3dArchive && typeof window.showFps3dArchiveModal === "function") {
+        document.getElementById("game-shutdown-overlay")?.classList.remove("show");
+        window.showFps3dArchiveModal(archive);
       } else if (game && gameConfig[`${game}Enabled`] === false) {
         showGameShutdownOverlay(game, "locked");
       }
@@ -732,12 +789,13 @@ function handleIncomingMessage(data) {
   }
 
   if (data.type === "history_sync") {
-    const { sessionKey, messages } = data.payload || {};
-    if (sessionKey && Array.isArray(messages)) {
-      sessionMessages[sessionKey] = messages;
-      fetchedHistoryKeys.add(sessionKey);
+    const { chatType, targetId, sessionKey, messages } = data.payload || {};
+    const clientKey = chatType && targetId ? getSessionKey(chatType, targetId) : sessionKey;
+    if (clientKey && Array.isArray(messages)) {
+      sessionMessages[clientKey] = mergeSessionMessages(sessionMessages[clientKey], messages);
+      fetchedHistoryKeys.add(clientKey);
       const activeKey = getSessionKey(activeSession.type, activeSession.targetId);
-      if (activeKey === sessionKey) {
+      if (activeKey === clientKey) {
         renderCurrentSessionMessages();
       }
     }
@@ -749,6 +807,7 @@ function handleIncomingMessage(data) {
     sessionMessages["group:grp_lobby"] = [];
     directConversationsMap.clear();
     fetchedHistoryKeys.clear();
+    seenMessageIds.clear();
     renderCurrentSessionMessages();
     renderDirectorySidebar();
     return;
@@ -772,11 +831,7 @@ function handleIncomingMessage(data) {
       sKey = `group:${msg.targetId}`;
     }
 
-    if (!sessionMessages[sKey]) sessionMessages[sKey] = [];
-    if (!sessionMessages[sKey].some(m => m.id === msg.id)) {
-      sessionMessages[sKey].push(msg);
-      if (sessionMessages[sKey].length > 100) sessionMessages[sKey].shift();
-    }
+    appendMessageToCache(sKey, msg);
 
     updateSessionLastMessage(sKey, msg);
 
@@ -822,13 +877,7 @@ function handleIncomingMessage(data) {
       timestamp: data.timestamp || Date.now()
     };
 
-    if (msg.id && seenMessageIds.has(msg.id)) return;
-
-    if (!sessionMessages[sKey]) sessionMessages[sKey] = [];
-    if (!sessionMessages[sKey].some(m => m.id === msg.id)) {
-      sessionMessages[sKey].push(msg);
-      if (sessionMessages[sKey].length > 100) sessionMessages[sKey].shift();
-    }
+    if (!appendMessageToCache(sKey, msg)) return;
 
     const currentActiveKey = getSessionKey(activeSession.type, activeSession.targetId);
     if (currentActiveKey === sKey) {
@@ -945,16 +994,10 @@ function handleIncomingMessage(data) {
 // ======================================================================
 // 6. DOM 安全渲染与消息去重上屏 (Strict textContent / Safe Image)
 // ======================================================================
-const seenMessageIds = new Set();
-
 function appendMessageToDOM(msg) {
   if (msg && msg.id) {
     if (seenMessageIds.has(msg.id)) return;
     seenMessageIds.add(msg.id);
-    if (seenMessageIds.size > 500) {
-      const firstKey = seenMessageIds.values().next().value;
-      seenMessageIds.delete(firstKey);
-    }
   }
 
   const emptyState = document.getElementById("empty-state");
@@ -1010,17 +1053,25 @@ function appendMessageToDOM(msg) {
     body.appendChild(content);
   }
 
+  if (msg && msg.id) {
+    row.dataset.msgId = msg.id;
+  }
   row.appendChild(avatar);
   row.appendChild(body);
   chatBox.appendChild(row);
 
   while (chatBox.children.length > 100) {
-    chatBox.removeChild(chatBox.firstChild);
+    const oldest = chatBox.firstChild;
+    if (oldest?.dataset?.msgId) {
+      seenMessageIds.delete(oldest.dataset.msgId);
+    }
+    chatBox.removeChild(oldest);
   }
 }
 
 function renderCurrentSessionMessages() {
   chatBox.textContent = "";
+  seenMessageIds.clear();
 
   const sKey = getSessionKey(activeSession.type, activeSession.targetId);
   const list = sessionMessages[sKey] || [];
@@ -1055,7 +1106,7 @@ function renderCurrentSessionMessages() {
     return;
   }
 
-  list.forEach((msg) => appendMessageToDOM(msg));
+  list.slice(-100).forEach((msg) => appendMessageToDOM(msg));
   chatBox.scrollTop = chatBox.scrollHeight;
 }
 
@@ -1164,7 +1215,12 @@ function buildDirectoryUserCard(u) {
   nameWrap.className = "channel-name-wrap";
   nameWrap.appendChild(nameSpan);
 
-  if (u.isAdmin || u.role === "teacher") {
+  if (u.role === "super_admin" || u.isSuperAdmin) {
+    const roleBadge = document.createElement("span");
+    roleBadge.className = "user-role-badge super-badge";
+    roleBadge.textContent = "超管";
+    nameWrap.appendChild(roleBadge);
+  } else if (u.isAdmin || u.role === "teacher") {
     const roleBadge = document.createElement("span");
     roleBadge.className = "user-role-badge admin-badge";
     roleBadge.textContent = "教师";
@@ -1177,7 +1233,7 @@ function buildDirectoryUserCard(u) {
     muteBadge.title = "定向静思中";
     nameWrap.appendChild(muteBadge);
   }
-  if (u.isNameLocked && u.role !== "teacher") {
+  if (u.isNameLocked && !u.isAdmin && u.role !== "teacher" && u.role !== "super_admin") {
     const lockBadge = document.createElement("span");
     lockBadge.className = "user-role-badge lock-badge";
     lockBadge.textContent = "已核验";
@@ -1236,7 +1292,7 @@ function buildDirectoryUserCard(u) {
   card.appendChild(av);
   card.appendChild(meta);
 
-  if (myIdentity.isAdmin && !u.isAdmin && u.role !== "teacher") {
+  if (myIdentity.isAdmin && !u.isAdmin && u.role !== "teacher" && u.role !== "super_admin") {
     const actions = document.createElement("div");
     actions.className = "admin-user-actions";
 
@@ -3854,6 +3910,10 @@ function updateAdminUI() {
   }
   panel.style.display = "block";
   panel.classList.toggle("collapsed", adminPanelCollapsed);
+  const titleText = document.getElementById("admin-panel-title-text");
+  if (titleText) {
+    titleText.textContent = myIdentity.isSuperAdmin ? "课堂管控台 · 本机超管" : "课堂管控台 · 教师";
+  }
   const toggle = document.getElementById("admin-panel-toggle");
   if (toggle) toggle.setAttribute("aria-expanded", String(!adminPanelCollapsed));
 
@@ -4401,6 +4461,9 @@ const adminNewAccountInput = document.getElementById("admin-new-account");
 const adminNewUsernameInput = document.getElementById("admin-new-username");
 const adminNewPasswordInput = document.getElementById("admin-new-password");
 const adminNewNoteInput = document.getElementById("admin-new-note");
+const adminNewRoleSelect = document.getElementById("admin-new-role");
+const adminQuickCreateGrid = document.getElementById("admin-quick-create-grid");
+const adminSettingsTabBtn = document.getElementById("admin-settings-tab-btn");
 const adminNewCreateBtn = document.getElementById("admin-new-create-btn");
 const adminImportFileInput = document.getElementById("admin-import-file-input");
 const adminImportTextarea = document.getElementById("admin-import-textarea");
@@ -4420,6 +4483,41 @@ const adminSettingsFeedback = document.getElementById("admin-settings-feedback")
 const adminClearHistoryBtn = document.getElementById("admin-clear-history-btn");
 
 let adminAccountsCache = [];
+let viewerIsSuperAdminCache = false;
+
+function canViewerManageTeachers() {
+  return Boolean(viewerIsSuperAdminCache || myIdentity.isSuperAdmin);
+}
+
+function syncCreateFormByRole() {
+  const isSuper = canViewerManageTeachers();
+  if (adminQuickCreateGrid) {
+    adminQuickCreateGrid.classList.toggle("with-role", isSuper);
+  }
+  if (adminNewRoleSelect) {
+    adminNewRoleSelect.style.display = isSuper ? "" : "none";
+    if (!isSuper) adminNewRoleSelect.value = "student";
+  }
+  if (adminSettingsTabBtn) {
+    adminSettingsTabBtn.style.display = isSuper ? "" : "none";
+  }
+  const targetRole = isSuper && adminNewRoleSelect?.value === "teacher" ? "teacher" : "student";
+  if (adminNewAccountInput) {
+    adminNewAccountInput.placeholder = targetRole === "teacher" ? "教师账号（如 t_zhang）" : "账号/学号（如 202501）";
+  }
+  if (adminNewUsernameInput) {
+    adminNewUsernameInput.placeholder = targetRole === "teacher" ? "教师姓名（如 张老师）" : "显示姓名（如 张三）";
+  }
+  if (adminNewPasswordInput) {
+    adminNewPasswordInput.placeholder = targetRole === "teacher" ? "密码≥6位(留空自动)" : "初始密码(留空用默认)";
+  }
+  if (adminNewNoteInput) {
+    adminNewNoteInput.placeholder = targetRole === "teacher" ? "学科/教研组(可选)" : "班级/备注(可选)";
+  }
+  if (adminNewCreateBtn) {
+    adminNewCreateBtn.textContent = targetRole === "teacher" ? "+ 添加教师" : "+ 新增账号";
+  }
+}
 
 function showAdminFeedback(el, msgText, isError = false) {
   if (!el) return;
@@ -4434,12 +4532,13 @@ function showAdminFeedback(el, msgText, isError = false) {
 }
 
 function switchAdminAccountTab(tabName) {
+  const safeTab = tabName === "settings" && !canViewerManageTeachers() ? "roster" : tabName;
   document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.adminTab === tabName);
+    btn.classList.toggle("active", btn.dataset.adminTab === safeTab);
   });
   ["roster", "import", "settings"].forEach((name) => {
     const panel = document.getElementById(`admin-tab-${name}`);
-    if (panel) panel.style.display = name === tabName ? "flex" : "none";
+    if (panel) panel.style.display = name === safeTab ? "flex" : "none";
   });
 }
 
@@ -4472,10 +4571,12 @@ function renderAdminAccountsTable() {
     );
   });
 
+  const isSuperViewer = canViewerManageTeachers();
   const onlineTotal = adminAccountsCache.filter((a) => a.isOnline).length;
-  const studentTotal = adminAccountsCache.filter((a) => a.role !== "teacher").length;
+  const teacherTotal = adminAccountsCache.filter((a) => a.role === "teacher").length;
+  const studentTotal = adminAccountsCache.filter((a) => a.role !== "super_admin" && a.role !== "teacher").length;
   if (adminAcctSummary) {
-    adminAcctSummary.textContent = `学生 ${studentTotal} 人 · 当前在线 ${onlineTotal} 人`;
+    adminAcctSummary.textContent = `教师 ${teacherTotal} 人 · 学生 ${studentTotal} 人 · 当前在线 ${onlineTotal} 人`;
   }
 
   adminAccountsList.textContent = "";
@@ -4485,7 +4586,7 @@ function renderAdminAccountsTable() {
     empty.style.textAlign = "center";
     empty.style.color = "#64748b";
     empty.style.fontSize = "12.5px";
-    empty.textContent = keyword ? "没有匹配的账号记录" : "暂无学生账号，请点击上方新增或使用「批量导入学生」";
+    empty.textContent = keyword ? "没有匹配的账号记录" : "暂无账号，请点击上方新增或使用「批量导入学生」";
     adminAccountsList.appendChild(empty);
     return;
   }
@@ -4508,13 +4609,18 @@ function renderAdminAccountsTable() {
     statusBadge.textContent = acct.isOnline ? "在线" : "离线";
     title.appendChild(statusBadge);
 
-    if (acct.role === "teacher") {
+    if (acct.role === "super_admin") {
       const roleBadge = document.createElement("span");
-      roleBadge.className = "acct-badge acct-badge-locked";
-      roleBadge.textContent = "教师主账号";
+      roleBadge.className = "acct-badge acct-badge-super";
+      roleBadge.textContent = "超级管理员（本机）";
       title.appendChild(roleBadge);
     } else {
-      if (acct.isNameLocked) {
+      if (acct.role === "teacher") {
+        const roleBadge = document.createElement("span");
+        roleBadge.className = "acct-badge acct-badge-locked";
+        roleBadge.textContent = "教师管理员";
+        title.appendChild(roleBadge);
+      } else if (acct.isNameLocked) {
         const lockBadge = document.createElement("span");
         lockBadge.className = "acct-badge acct-badge-locked";
         lockBadge.textContent = "实名锁定";
@@ -4536,7 +4642,13 @@ function renderAdminAccountsTable() {
 
     const sub = document.createElement("div");
     sub.className = "admin-acct-sub";
-    sub.textContent = acct.note ? `备注/班级：${acct.note}` : (acct.role === "teacher" ? "本机免密直通 · 远程凭强密码登录" : "未填写班级/备注");
+    sub.textContent = acct.note
+      ? `备注/班级：${acct.note}`
+      : acct.role === "super_admin"
+        ? "本机免密直通 · 远程凭强密码登录"
+        : acct.role === "teacher"
+          ? "普通管理员 · 可管理学生与课堂秩序"
+          : "未填写班级/备注";
 
     main.appendChild(title);
     main.appendChild(sub);
@@ -4544,9 +4656,11 @@ function renderAdminAccountsTable() {
 
     const actions = document.createElement("div");
     actions.className = "admin-acct-actions";
-    if (acct.role !== "teacher") {
+    const canManageRow = acct.role !== "super_admin" && (acct.role !== "teacher" || isSuperViewer);
+    if (canManageRow) {
+      const targetLabel = acct.role === "teacher" ? "教师管理员" : "学生";
       actions.appendChild(createAdminActionButton("改名", "im-btn-secondary", async () => {
-        const nextName = prompt(`修改账号「${acct.account}」的显示姓名：`, acct.username);
+        const nextName = prompt(`修改${targetLabel}「${acct.account}」的显示姓名：`, acct.username);
         if (nextName === null || !nextName.trim()) return;
         const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
           method: "PATCH",
@@ -4558,24 +4672,32 @@ function renderAdminAccountsTable() {
         if (res.ok) await refreshAdminAccountsData();
       }));
 
-      actions.appendChild(createAdminActionButton(acct.isNameLocked ? "解锁改名" : "锁实名", "im-btn-secondary", async () => {
-        const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ isNameLocked: !acct.isNameLocked })
-        });
-        const data = await res.json();
-        showAdminFeedback(adminRosterFeedback, res.ok ? `${acct.username} 已${data.account.isNameLocked ? "锁定实名" : "允许自改昵称"}` : (data.message || "操作失败"), !res.ok);
-        if (res.ok) await refreshAdminAccountsData();
-      }));
+      if (acct.role !== "teacher") {
+        actions.appendChild(createAdminActionButton(acct.isNameLocked ? "解锁改名" : "锁实名", "im-btn-secondary", async () => {
+          const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ isNameLocked: !acct.isNameLocked })
+          });
+          const data = await res.json();
+          showAdminFeedback(adminRosterFeedback, res.ok ? `${acct.username} 已${data.account.isNameLocked ? "锁定实名" : "允许自改昵称"}` : (data.message || "操作失败"), !res.ok);
+          if (res.ok) await refreshAdminAccountsData();
+        }));
+      }
 
       actions.appendChild(createAdminActionButton("重置密码", "im-btn-secondary", async () => {
-        if (!confirm(`确定将「${acct.username} (${acct.account})」的密码重置为全班默认密码吗？若其当前在线将被立即下线。`)) return;
+        const tip = acct.role === "teacher"
+          ? `确定重置教师管理员「${acct.username} (${acct.account})」的密码吗？系统将生成随机临时密码并立即使其下线。`
+          : `确定将「${acct.username} (${acct.account})」的密码重置为全班默认密码吗？若其当前在线将被立即下线。`;
+        if (!confirm(tip)) return;
         const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}/reset-password`, {
           method: "POST"
         });
         const data = await res.json();
-        showAdminFeedback(adminRosterFeedback, res.ok ? `已重置「${acct.username}」密码为默认密码` : (data.message || "重置失败"), !res.ok);
+        const okMsg = data.temporaryPassword
+          ? `已重置教师「${acct.username}」密码，新临时密码：【${data.temporaryPassword}】（请复制给该老师）`
+          : `已重置「${acct.username}」密码为默认密码`;
+        showAdminFeedback(adminRosterFeedback, res.ok ? okMsg : (data.message || "重置失败"), !res.ok);
         if (res.ok) await refreshAdminAccountsData();
       }));
 
@@ -4591,7 +4713,7 @@ function renderAdminAccountsTable() {
       }));
 
       actions.appendChild(createAdminActionButton("删号", "admin-btn-danger", async () => {
-        if (!confirm(`确定永久删除学生账号「${acct.username} (${acct.account})」吗？（历史聊天记录中的姓名快照会保留）`)) return;
+        if (!confirm(`确定永久删除${targetLabel}账号「${acct.username} (${acct.account})」吗？（历史聊天记录中的姓名快照会保留）`)) return;
         const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
           method: "DELETE"
         });
@@ -4613,11 +4735,13 @@ async function refreshAdminAccountsData() {
       showAdminFeedback(adminRosterFeedback, data.message || "读取账号名录失败", true);
       return;
     }
+    viewerIsSuperAdminCache = Boolean(data.viewerIsSuperAdmin ?? myIdentity.isSuperAdmin);
+    syncCreateFormByRole();
     adminAccountsCache = data.accounts || [];
     renderAdminAccountsTable();
     const s = data.settings || {};
     if (adminTeacherInitBox && adminTeacherInitPlain) {
-      if (s.hasTeacherInitialPlaintext && s.teacherInitialPlaintext) {
+      if (viewerIsSuperAdminCache && s.hasTeacherInitialPlaintext && s.teacherInitialPlaintext) {
         adminTeacherInitPlain.textContent = s.teacherInitialPlaintext;
         adminTeacherInitBox.style.display = "block";
       } else {
@@ -4638,6 +4762,12 @@ async function refreshAdminAccountsData() {
 
 async function openAdminAccountsModal() {
   if (!myIdentity.isAdmin) return;
+  viewerIsSuperAdminCache = Boolean(myIdentity.isSuperAdmin);
+  syncCreateFormByRole();
+  const activeSettingsTab = document.querySelector('.admin-tab-btn[data-admin-tab="settings"]')?.classList.contains("active");
+  if (!canViewerManageTeachers() && activeSettingsTab) {
+    switchAdminAccountTab("roster");
+  }
   showAdminFeedback(adminRosterFeedback, "");
   showAdminFeedback(adminImportFeedback, "");
   showAdminFeedback(adminSettingsFeedback, "");
@@ -4657,6 +4787,7 @@ function closeAdminAccountsModal() {
 if (adminAccountsBtn) adminAccountsBtn.addEventListener("click", openAdminAccountsModal);
 if (adminAccountsClose) adminAccountsClose.addEventListener("click", closeAdminAccountsModal);
 if (adminAcctSearch) adminAcctSearch.addEventListener("input", renderAdminAccountsTable);
+if (adminNewRoleSelect) adminNewRoleSelect.addEventListener("change", syncCreateFormByRole);
 
 if (adminNewCreateBtn) {
   adminNewCreateBtn.addEventListener("click", async () => {
@@ -4664,10 +4795,11 @@ if (adminNewCreateBtn) {
     const username = (adminNewUsernameInput?.value || "").trim();
     const password = adminNewPasswordInput?.value || "";
     const note = (adminNewNoteInput?.value || "").trim();
+    const role = canViewerManageTeachers() && adminNewRoleSelect?.value === "teacher" ? "teacher" : "student";
     const res = await authFetch("/api/admin/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ account, username, password, note })
+      body: JSON.stringify({ account, username, password, note, role })
     });
     const data = await res.json();
     if (!res.ok || data.status !== "ok") {
@@ -4678,7 +4810,14 @@ if (adminNewCreateBtn) {
     if (adminNewUsernameInput) adminNewUsernameInput.value = "";
     if (adminNewPasswordInput) adminNewPasswordInput.value = "";
     if (adminNewNoteInput) adminNewNoteInput.value = "";
-    showAdminFeedback(adminRosterFeedback, `已新增学生「${data.account.username} (${data.account.account})」`);
+    if (role === "teacher") {
+      const pwTip = data.temporaryPassword
+        ? `，临时密码：【${data.temporaryPassword}】（请发给该老师，首次登录须修改）`
+        : "（已使用指定密码）";
+      showAdminFeedback(adminRosterFeedback, `已新增教师管理员「${data.account.username} (${data.account.account})」${pwTip}`);
+    } else {
+      showAdminFeedback(adminRosterFeedback, `已新增学生「${data.account.username} (${data.account.account})」`);
+    }
     await refreshAdminAccountsData();
     sound.playPop();
   });

@@ -20,6 +20,11 @@ const {
   sanitizeUsername,
   sanitizeDisplayText,
   normalizeNameKey,
+  isAdminRole,
+  isSuperAdminRole,
+  ROLE_SUPER_ADMIN,
+  ROLE_TEACHER,
+  ROLE_STUDENT,
   TEACHER_ACCOUNT,
   TEACHER_USER_ID
 } = require("./auth_store");
@@ -50,7 +55,9 @@ const gameConfig = {
   arenaEnabled: true,
   fps3dEnabled: true
 };
-const GAME_GRACE_MS = Math.max(100, Number(process.env.CHAT_GAME_GRACE_MS) || 15000);
+const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
+  ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
+  : 0;
 const gameGraceTimers = {
   snake: null,
   draw: null,
@@ -316,7 +323,7 @@ function isAdminSocket(ws) {
 
 function isUserAdmin(userId) {
   const acct = authStore.getAccountByUserId(userId);
-  if (acct && acct.role === "teacher") return true;
+  if (acct && isAdminRole(acct.role)) return true;
   const profile = users.get(String(userId));
   if (profile?.isAdmin) return true;
   const sockets = userSockets.get(String(userId));
@@ -344,7 +351,8 @@ function syncUserCache(acct) {
     avatar: acct.avatar,
     avatarType: acct.avatarType || "preset",
     statusText: acct.statusText || "",
-    isAdmin: acct.role === "teacher",
+    isAdmin: isAdminRole(acct.role),
+    isSuperAdmin: !!existing?.isSuperAdmin,
     isMuted: mutedUsers.has(acct.userId),
     coolingUntil,
     isNameLocked: !!acct.isNameLocked,
@@ -374,7 +382,10 @@ function serializeUser(profileOrAcct, overrides = {}, includeHandRaise = false) 
     ? overrides.isOnline
     : ((userSockets.get(acct.userId)?.size || 0) > 0);
   return authStore.serializeForClient(acct, {
-    isAdmin: acct.role === "teacher" || !!runtime.isAdmin,
+    isAdmin: isAdminRole(acct.role) || !!runtime.isAdmin,
+    isSuperAdmin: overrides.isSuperAdmin !== undefined
+      ? !!overrides.isSuperAdmin
+      : (isSuperAdminRole(acct.role) && !!runtime.isSuperAdmin),
     isMuted: mutedUsers.has(acct.userId),
     coolingUntil,
     isOnline,
@@ -3219,17 +3230,41 @@ function requireAdminSession(req, res) {
   const token = extractSessionToken(req);
   const verified = authStore.verifySessionToken(token);
   if (verified && verified.session.isAdmin) {
-    return verified;
+    return {
+      ...verified,
+      isSuperAdmin: !!verified.session.isSuperAdmin
+    };
   }
   if (isHostRequest(req) && verifyAdminSecret(req.headers["x-admin-secret"])) {
     const teacher = authStore.ensureTeacherAccount();
     return {
-      session: { userId: teacher.userId, role: "teacher", isAdmin: true, token: "" },
-      account: teacher
+      session: {
+        userId: teacher.userId,
+        role: ROLE_SUPER_ADMIN,
+        isAdmin: true,
+        isSuperAdmin: true,
+        token: ""
+      },
+      account: teacher,
+      isSuperAdmin: true
     };
   }
   res.status(403).json({ status: "error", code: "FORBIDDEN", message: "仅教师管理员可执行该操作" });
   return null;
+}
+
+function requireSuperAdminSession(req, res) {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return null;
+  if (!admin.isSuperAdmin) {
+    res.status(403).json({
+      status: "error",
+      code: "SUPER_ADMIN_ONLY",
+      message: "仅本机超级管理员可执行该操作"
+    });
+    return null;
+  }
+  return admin;
 }
 
 function forceDisconnectUserSockets(userId, payload, closeCode = 4008, exceptWs = null) {
@@ -3323,18 +3358,19 @@ app.post("/api/auth/host-login", (req, res) => {
     message: "教师账号已在本机新标签页登录，原连接已下线。"
   }, 4005);
 
-  const session = authStore.issueSessionToken(teacher, clientIP);
+  const session = authStore.issueSessionToken(teacher, clientIP, { isHostOrigin: true });
   return res.json({
     status: "ok",
     sessionToken: session.token,
     adminSecret: SERVER_ADMIN_SECRET,
-    self: serializeUser(teacher, { isAdmin: true })
+    self: serializeUser(teacher, { isAdmin: true, isSuperAdmin: true })
   });
 });
 
 app.post("/api/auth/login", (req, res) => {
   res.set("Cache-Control", "no-store, private");
   const clientIP = normalizeAddress(req.socket.remoteAddress) || "unknown";
+  const isHostOrigin = isHostRequest(req);
   const { account, password } = req.body || {};
 
   const authRes = authStore.authenticateLogin(account, password, clientIP);
@@ -3364,12 +3400,15 @@ app.post("/api/auth/login", (req, res) => {
     message: "你的账号已在其他电脑登录，当前连接已自动下线。"
   }, 4005);
 
-  const session = authStore.issueSessionToken(acct, clientIP);
+  const session = authStore.issueSessionToken(acct, clientIP, { isHostOrigin });
   return res.json({
     status: "ok",
     sessionToken: session.token,
-    adminSecret: acct.role === "teacher" ? SERVER_ADMIN_SECRET : undefined,
-    self: serializeUser(acct, { isAdmin: acct.role === "teacher" })
+    adminSecret: session.isSuperAdmin ? SERVER_ADMIN_SECRET : undefined,
+    self: serializeUser(acct, {
+      isAdmin: session.isAdmin,
+      isSuperAdmin: session.isSuperAdmin
+    })
   });
 });
 
@@ -3404,7 +3443,10 @@ app.post("/api/auth/change-password", (req, res) => {
   syncUserCache(result.account);
   res.json({
     status: "ok",
-    self: serializeUser(result.account, { isAdmin: result.account.role === "teacher" })
+    self: serializeUser(result.account, {
+      isAdmin: isAdminRole(result.account.role),
+      isSuperAdmin: !!auth.session.isSuperAdmin
+    })
   });
 });
 
@@ -3434,26 +3476,43 @@ app.get("/api/admin/accounts", (req, res) => {
       isMuted: mutedUsers.has(acct.userId)
     });
   });
+  const rawSettings = authStore.getPublicAdminSettings();
+  const safeSettings = admin.isSuperAdmin
+    ? rawSettings
+    : {
+        defaultStudentPasswordLabel: rawSettings.defaultStudentPasswordLabel,
+        hasTeacherInitialPlaintext: false,
+        teacherInitialPlaintext: "",
+        persistChatHistory: rawSettings.persistChatHistory,
+        persistForcedOffByEnv: rawSettings.persistForcedOffByEnv,
+        maxMessagesPerSession: rawSettings.maxMessagesPerSession
+      };
   res.json({
     status: "ok",
+    viewerIsSuperAdmin: !!admin.isSuperAdmin,
     accounts: list,
-    settings: authStore.getPublicAdminSettings()
+    settings: safeSettings
   });
 });
 
 app.post("/api/admin/accounts", (req, res) => {
   const admin = requireAdminSession(req, res);
   if (!admin) return;
-  const { account, username, password, note } = req.body || {};
-  const result = authStore.createSingleAccount({ account, username, password, note });
+  const { account, username, password, note, role = ROLE_STUDENT } = req.body || {};
+  const result = authStore.createSingleAccount(
+    { account, username, password, note, role },
+    { isSuperAdmin: !!admin.isSuperAdmin }
+  );
   if (!result.ok) {
-    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+    const status = result.code === "SUPER_ADMIN_ONLY" ? 403 : 400;
+    return res.status(status).json({ status: "error", code: result.code, message: result.message });
   }
   syncUserCache(result.account);
   broadcastRosterSync();
   res.json({
     status: "ok",
-    account: authStore.serializeForAdmin(result.account)
+    account: authStore.serializeForAdmin(result.account),
+    temporaryPassword: result.temporaryPassword || undefined
   });
 });
 
@@ -3493,9 +3552,12 @@ app.patch("/api/admin/accounts/:userId", (req, res) => {
   if (req.body?.isNameLocked !== undefined) patch.isNameLocked = req.body.isNameLocked;
   if (req.body?.disabled !== undefined) patch.disabled = req.body.disabled;
 
-  const result = authStore.updateAccountByAdmin(targetUserId, patch);
+  const result = authStore.updateAccountByAdmin(targetUserId, patch, { isSuperAdmin: !!admin.isSuperAdmin });
   if (!result.ok) {
-    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
+    const status = result.code === "NOT_FOUND"
+      ? 404
+      : ((result.code === "SUPER_ADMIN_ONLY" || result.code === "FORBIDDEN") ? 403 : 400);
+    return res.status(status).json({
       status: "error",
       code: result.code,
       message: result.message
@@ -3505,7 +3567,9 @@ app.patch("/api/admin/accounts/:userId", (req, res) => {
   if (result.account.disabled) {
     forceDisconnectUserSockets(targetUserId, {
       code: "ACCOUNT_DISABLED",
-      message: "你的账号已被教师禁用，已下线。"
+      message: isAdminRole(result.account.role)
+        ? "你的教师管理员账号已被本机超级管理员禁用，已下线。"
+        : "你的账号已被教师禁用，已下线。"
     }, 4008);
   } else if (patch.username !== undefined || patch.isNameLocked !== undefined) {
     safeSendUser(targetUserId, {
@@ -3513,9 +3577,11 @@ app.patch("/api/admin/accounts/:userId", (req, res) => {
       payload: {
         username: cached.username,
         isNameLocked: !!cached.isNameLocked,
-        reasonTip: cached.isNameLocked
-          ? `老师已协助完成实名核验，当前课堂代号为【${cached.username}】。`
-          : "老师已解锁你的昵称修改权限，可在个人资料中修改。"
+        reasonTip: isAdminRole(result.account.role)
+          ? `本机超级管理员已将你的显示姓名更新为【${cached.username}】。`
+          : (cached.isNameLocked
+              ? `老师已协助完成实名核验，当前课堂代号为【${cached.username}】。`
+              : "老师已解锁你的昵称修改权限，可在个人资料中修改。")
       }
     });
   }
@@ -3533,9 +3599,12 @@ app.post("/api/admin/accounts/:userId/reset-password", (req, res) => {
   const admin = requireAdminSession(req, res);
   if (!admin) return;
   const targetUserId = String(req.params.userId || "");
-  const result = authStore.resetStudentPassword(targetUserId);
+  const result = authStore.resetAccountPassword(targetUserId, { isSuperAdmin: !!admin.isSuperAdmin });
   if (!result.ok) {
-    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
+    const status = result.code === "NOT_FOUND"
+      ? 404
+      : ((result.code === "SUPER_ADMIN_ONLY" || result.code === "FORBIDDEN") ? 403 : 400);
+    return res.status(status).json({
       status: "error",
       code: result.code,
       message: result.message
@@ -3544,11 +3613,14 @@ app.post("/api/admin/accounts/:userId/reset-password", (req, res) => {
   syncUserCache(result.account);
   forceDisconnectUserSockets(targetUserId, {
     code: "PASSWORD_RESET",
-    message: "教师已重置你的密码，请使用初始默认密码重新登录后修改密码。"
+    message: isAdminRole(result.account.role)
+      ? "本机超级管理员已重置你的教师密码，请使用新的临时密码重新登录并改密。"
+      : "教师已重置你的密码，请使用初始默认密码重新登录后修改密码。"
   }, 4008);
   broadcastRosterSync();
   res.json({
     status: "ok",
+    temporaryPassword: result.temporaryPassword || undefined,
     account: authStore.serializeForAdmin(result.account, {
       isOnline: false,
       isMuted: mutedUsers.has(targetUserId)
@@ -3560,11 +3632,23 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
   const admin = requireAdminSession(req, res);
   if (!admin) return;
   const targetUserId = String(req.params.userId || "");
+  const preCheck = authStore.getAccountByUserId(targetUserId);
+  if (!preCheck) {
+    return res.status(404).json({ status: "error", code: "NOT_FOUND", message: "未找到对应账号" });
+  }
+  if (preCheck.role === ROLE_SUPER_ADMIN) {
+    return res.status(403).json({ status: "error", code: "FORBIDDEN", message: "本机超级管理员主账号不可删除" });
+  }
+  if (preCheck.role === ROLE_TEACHER && !admin.isSuperAdmin) {
+    return res.status(403).json({ status: "error", code: "SUPER_ADMIN_ONLY", message: "仅本机超级管理员可删除教师管理员账号" });
+  }
   forceDisconnectUserSockets(targetUserId, {
     code: "ACCOUNT_DELETED",
-    message: "你的账号已被教师移除，无法继续使用。"
+    message: preCheck.role === ROLE_TEACHER
+      ? "你的教师管理员账号已被本机超级管理员移除。"
+      : "你的账号已被教师移除，无法继续使用。"
   }, 4008);
-  const result = authStore.deleteStudentAccount(targetUserId);
+  const result = authStore.deleteAccountByAdmin(targetUserId, { isSuperAdmin: !!admin.isSuperAdmin });
   if (!result.ok) {
     return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
       status: "error",
@@ -3583,7 +3667,7 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
 });
 
 app.post("/api/admin/settings", (req, res) => {
-  const admin = requireAdminSession(req, res);
+  const admin = requireSuperAdminSession(req, res);
   if (!admin) return;
   const result = authStore.updateAdminSettings(req.body || {});
   if (!result.ok) {
@@ -3593,20 +3677,20 @@ app.post("/api/admin/settings", (req, res) => {
 });
 
 app.post("/api/admin/messages/clear", (req, res) => {
-  const admin = requireAdminSession(req, res);
+  const admin = requireSuperAdminSession(req, res);
   if (!admin) return;
   authStore.clearAllChatMessages();
   if (activeWss) {
-    safeBroadcastAll(activeWss, {
+    safeBroadcastAuthenticated(activeWss, {
       type: "history_cleared",
       payload: {
         operatorName: admin.account.username,
         clearedAt: Date.now()
       }
     });
-    safeBroadcastAll(activeWss, {
+    safeBroadcastAuthenticated(activeWss, {
       type: "system",
-      content: `教师【${admin.account.username}】已清空课堂聊天记录。`,
+      content: `超级管理员【${admin.account.username}】已清空课堂聊天记录。`,
       timestamp: Date.now()
     });
   }
@@ -4189,14 +4273,33 @@ function finalizeFps3dShutdown(wss, generation) {
   });
 }
 
+function finalizeGameShutdownByType(wss, gameType, generation) {
+  const finalizers = {
+    snake: finalizeSnakeShutdown,
+    draw: finalizeDrawShutdown,
+    fps3d: finalizeFps3dShutdown,
+    arena: finalizeArenaShutdown
+  };
+  const handler = finalizers[gameType];
+  if (handler) handler(wss, generation);
+}
+
 function scheduleGameShutdown(wss, gameType, operatorName) {
   const generation = ++gameShutdownGenerations[gameType];
   if (gameGraceTimers[gameType]) {
     clearTimeout(gameGraceTimers[gameType]);
+    gameGraceTimers[gameType] = null;
   }
   const configKey = GAME_CONFIG_KEYS[gameType];
   if (!configKey) return;
   gameConfig[configKey] = false;
+
+  if (GAME_GRACE_MS <= 0) {
+    gameShutdownEndsAt[gameType] = 0;
+    finalizeGameShutdownByType(wss, gameType, generation);
+    return;
+  }
+
   const endsAt = Date.now() + GAME_GRACE_MS;
   gameShutdownEndsAt[gameType] = endsAt;
   const seconds = Math.max(1, Math.ceil(GAME_GRACE_MS / 1000));
@@ -4214,15 +4317,7 @@ function scheduleGameShutdown(wss, gameType, operatorName) {
   });
 
   gameGraceTimers[gameType] = setTimeout(() => {
-    if (gameType === "snake") {
-      finalizeSnakeShutdown(wss, generation);
-    } else if (gameType === "draw") {
-      finalizeDrawShutdown(wss, generation);
-    } else if (gameType === "fps3d") {
-      finalizeFps3dShutdown(wss, generation);
-    } else {
-      finalizeArenaShutdown(wss, generation);
-    }
+    finalizeGameShutdownByType(wss, gameType, generation);
   }, GAME_GRACE_MS);
 }
 
@@ -4329,7 +4424,8 @@ function startServer(port, remainingAttempts) {
 
         const acct = verified.account;
         const userId = acct.userId;
-        const isAdmin = acct.role === "teacher";
+        const isAdmin = !!verified.session.isAdmin;
+        const isSuperAdmin = !!verified.session.isSuperAdmin;
 
         // 严格规则：同一 IP（含回环地址）同时仅允许 1 个账号在线
         const activeIpEntry = pruneIpEntry(clientIP);
@@ -4352,6 +4448,8 @@ function startServer(port, remainingAttempts) {
 
         ws.__sessionToken = sessionToken;
         const profile = syncUserCache(acct);
+        profile.isAdmin = isAdmin;
+        profile.isSuperAdmin = isSuperAdmin;
         profile.isOnline = true;
         profile.lastSeen = Date.now();
         users.set(userId, profile);
@@ -4375,7 +4473,7 @@ function startServer(port, remainingAttempts) {
         safeSend(ws, {
           type: "auth_ack",
           payload: {
-            self: serializeUser(profile, { isAdmin }),
+            self: serializeUser(profile, { isAdmin, isSuperAdmin }),
             onlineUsers,
             rosterUsers,
             myGroups,
@@ -4395,7 +4493,7 @@ function startServer(port, remainingAttempts) {
           payload: {
             userId,
             isOnline: true,
-            user: serializeUser(profile, { isAdmin })
+            user: serializeUser(profile, { isAdmin, isSuperAdmin })
           }
         });
         return;
@@ -5555,9 +5653,12 @@ function startServer(port, remainingAttempts) {
           }
           scheduleGameShutdown(wss, gameType, currentProfile?.username || "教师");
           const gameName = GAME_DISPLAY_NAMES[gameType];
+          const shutdownMsg = GAME_GRACE_MS > 0
+            ? `【${gameName}】进入 ${Math.max(1, Math.ceil(GAME_GRACE_MS / 1000))} 秒阶段性封盘倒计时，当前挑战可以继续完成。`
+            : `【${gameName}】已被管理员立即关闭并完成结算。`;
           safeBroadcastAll(wss, {
             type: "system",
-            content: `【${gameName}】进入 ${Math.max(1, Math.ceil(GAME_GRACE_MS / 1000))} 秒阶段性封盘倒计时，当前挑战可以继续完成。`,
+            content: shutdownMsg,
             timestamp: Date.now()
           });
           return;
@@ -5732,5 +5833,6 @@ if (require.main === module) {
 module.exports = {
   app,
   startServer,
-  authStore
+  authStore,
+  fps3dEngine
 };

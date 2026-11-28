@@ -6,11 +6,22 @@ const path = require("path");
 
 const TEACHER_USER_ID = "usr_teacher_admin";
 const TEACHER_ACCOUNT = "teacher";
+const ROLE_SUPER_ADMIN = "super_admin";
+const ROLE_TEACHER = "teacher";
+const ROLE_STUDENT = "student";
 const FORBIDDEN_NAMES = new Set(["系统", "管理员", "教师机", "system", "admin", "全员广播"]);
-const RESERVED_STUDENT_ACCOUNTS = new Set(["teacher", "admin", "system", "root", "sysadmin"]);
+const RESERVED_ACCOUNTS = new Set(["teacher", "admin", "system", "root", "sysadmin"]);
 const GAME_TEMP_GROUP_IDS = new Set(["snake_lobby", "draw_lobby", "arena_lobby", "fps3d_lobby"]);
 const DEFAULT_INITIAL_STUDENT_PASSWORD = "123456";
 const MAX_CHAT_SESSIONS_DEFAULT = 300;
+
+function isAdminRole(role) {
+  return role === ROLE_SUPER_ADMIN || role === ROLE_TEACHER;
+}
+
+function isSuperAdminRole(role) {
+  return role === ROLE_SUPER_ADMIN;
+}
 
 /** Remove invisible control characters and clamp code points safely. */
 function sanitizeDisplayText(rawText, maxCodePoints = 120) {
@@ -103,10 +114,10 @@ function verifyPasswordHash(plainPassword, storedHash) {
   }
 }
 
-/** Generate an unambiguous 10-char initial remote password for the teacher account. */
-function generateTeacherRemotePassword() {
+/** Generate an unambiguous initial or temporary random password of configurable length. */
+function generateRandomPassword(length = 10) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  const bytes = crypto.randomBytes(10);
+  const bytes = crypto.randomBytes(length);
   let out = "";
   for (let i = 0; i < bytes.length; i++) {
     out += alphabet[bytes[i] % alphabet.length];
@@ -276,20 +287,24 @@ function createAuthStore(options = {}) {
   function ensureTeacherAccount() {
     const existing = accountsByKey.get(TEACHER_ACCOUNT) || accountsByUserId.get(TEACHER_USER_ID);
     if (existing) {
+      if (existing.role !== ROLE_SUPER_ADMIN) {
+        existing.role = ROLE_SUPER_ADMIN;
+        dirtyFlags.accounts = true;
+      }
       accountsByKey.set(existing.accountKey, existing);
       accountsByUserId.set(existing.userId, existing);
       return existing;
     }
-    const initPlain = generateTeacherRemotePassword();
+    const initPlain = generateRandomPassword(10);
     const now = Date.now();
     const teacher = {
       userId: TEACHER_USER_ID,
       account: TEACHER_ACCOUNT,
       accountKey: TEACHER_ACCOUNT,
-      role: "teacher",
-      username: "教师",
-      note: "主讲教师",
-      avatar: "师",
+      role: ROLE_SUPER_ADMIN,
+      username: "教师(超管)",
+      note: "本机超级管理员",
+      avatar: "管",
       avatarType: "preset",
       statusText: "在线",
       passwordHash: hashPassword(initPlain),
@@ -327,22 +342,26 @@ function createAuthStore(options = {}) {
         for (const rawAcct of Object.values(savedAccounts.accounts)) {
           if (!rawAcct || !rawAcct.userId || !rawAcct.account) continue;
           const { account, accountKey } = normalizeAccountInput(rawAcct.account);
+          const isMaster = rawAcct.userId === TEACHER_USER_ID || accountKey === TEACHER_ACCOUNT;
+          const resolvedRole = isMaster
+            ? ROLE_SUPER_ADMIN
+            : (rawAcct.role === ROLE_TEACHER ? ROLE_TEACHER : ROLE_STUDENT);
           const acct = {
             userId: String(rawAcct.userId),
             account,
             accountKey,
-            role: rawAcct.role === "teacher" ? "teacher" : "student",
-            username: rawAcct.role === "teacher"
+            role: resolvedRole,
+            username: isAdminRole(resolvedRole)
               ? (sanitizeDisplayText(rawAcct.username, 16) || "教师")
               : sanitizeUsername(rawAcct.username || account),
             note: sanitizeDisplayText(rawAcct.note || "", 32),
-            avatar: String(rawAcct.avatar || (rawAcct.role === "teacher" ? "师" : "同")).slice(0, 256) || "同",
+            avatar: String(rawAcct.avatar || (isAdminRole(resolvedRole) ? "师" : "同")).slice(0, 256) || "同",
             avatarType: rawAcct.avatarType === "custom" ? "custom" : "preset",
             statusText: sanitizeDisplayText(rawAcct.statusText || "在线", 30) || "在线",
             passwordHash: String(rawAcct.passwordHash || ""),
             mustChangePassword: !!rawAcct.mustChangePassword,
-            isNameLocked: rawAcct.isNameLocked !== false,
-            disabled: !!rawAcct.disabled,
+            isNameLocked: resolvedRole === ROLE_STUDENT ? rawAcct.isNameLocked !== false : false,
+            disabled: isMaster ? false : !!rawAcct.disabled,
             createdAt: Number(rawAcct.createdAt || Date.now()),
             updatedAt: Number(rawAcct.updatedAt || Date.now()),
             lastLoginAt: Number(rawAcct.lastLoginAt || 0)
@@ -402,13 +421,16 @@ function createAuthStore(options = {}) {
 
   function listAllAccounts({ includeTeacher = true, includeDisabled = true } = {}) {
     const result = [];
+    const roleRank = { [ROLE_SUPER_ADMIN]: 0, [ROLE_TEACHER]: 1, [ROLE_STUDENT]: 2 };
     for (const acct of accountsByKey.values()) {
-      if (!includeTeacher && acct.role === "teacher") continue;
+      if (!includeTeacher && isAdminRole(acct.role)) continue;
       if (!includeDisabled && acct.disabled) continue;
       result.push(acct);
     }
     result.sort((a, b) => {
-      if (a.role !== b.role) return a.role === "teacher" ? -1 : 1;
+      const ra = roleRank[a.role] ?? 2;
+      const rb = roleRank[b.role] ?? 2;
+      if (ra !== rb) return ra - rb;
       return a.account.localeCompare(b.account, "zh-CN", { numeric: true });
     });
     return result;
@@ -423,11 +445,12 @@ function createAuthStore(options = {}) {
     return false;
   }
 
-  function createUniqueStudentUserId(accountKey) {
+  function createUniqueUserId(accountKey, role = ROLE_STUDENT) {
+    const prefix = role === ROLE_TEACHER ? "tch" : "stu";
     const asciiOnly = /^[a-z0-9_-]+$/.test(accountKey);
     const base = asciiOnly
-      ? `stu_${accountKey.slice(0, 24)}`
-      : `stu_${crypto.createHash("sha1").update(accountKey).digest("hex").slice(0, 10)}`;
+      ? `${prefix}_${accountKey.slice(0, 24)}`
+      : `${prefix}_${crypto.createHash("sha1").update(accountKey).digest("hex").slice(0, 10)}`;
     if (!accountsByUserId.has(base)) return base;
     return `${base}_${crypto.randomBytes(4).toString("hex")}`;
   }
@@ -461,7 +484,7 @@ function createAuthStore(options = {}) {
       const rawNote = cols[3] || "";
       const lineNo = i + 1;
 
-      if (!isValidAccountFormat(account) || RESERVED_STUDENT_ACCOUNTS.has(accountKey)) {
+      if (!isValidAccountFormat(account) || RESERVED_ACCOUNTS.has(accountKey)) {
         rows.push({
           lineNo,
           account,
@@ -469,7 +492,7 @@ function createAuthStore(options = {}) {
           hasCustomPassword: false,
           note: rawNote,
           status: "invalid",
-          reason: RESERVED_STUDENT_ACCOUNTS.has(accountKey) ? "系统保留账号名不可用于学生" : "账号需为 2~32 位且不含空格或特殊符号"
+          reason: RESERVED_ACCOUNTS.has(accountKey) ? "系统保留账号名不可用于学生" : "账号需为 2~32 位且不含空格或特殊符号"
         });
         continue;
       }
@@ -540,14 +563,25 @@ function createAuthStore(options = {}) {
     };
   }
 
-  function createSingleAccount({ account: rawAccount, username: rawName, password: rawPass, note: rawNote = "" }) {
+  function createSingleAccount(
+    { account: rawAccount, username: rawName, password: rawPass, note: rawNote = "", role: rawRole = ROLE_STUDENT },
+    actor = { isSuperAdmin: true }
+  ) {
+    const role = rawRole === ROLE_TEACHER ? ROLE_TEACHER : ROLE_STUDENT;
+    if (rawRole !== undefined && rawRole !== ROLE_STUDENT && rawRole !== ROLE_TEACHER) {
+      return { ok: false, code: "INVALID_ROLE", message: "不支持的账号角色类型" };
+    }
+    if (role === ROLE_TEACHER && !actor?.isSuperAdmin) {
+      return { ok: false, code: "SUPER_ADMIN_ONLY", message: "仅本机超级管理员可创建普通管理员教师账号" };
+    }
+
     const { account, accountKey } = normalizeAccountInput(rawAccount);
-    if (!isValidAccountFormat(account) || RESERVED_STUDENT_ACCOUNTS.has(accountKey)) {
+    if (!isValidAccountFormat(account) || RESERVED_ACCOUNTS.has(accountKey)) {
       return {
         ok: false,
         code: "INVALID_ACCOUNT",
-        message: RESERVED_STUDENT_ACCOUNTS.has(accountKey)
-          ? "该账号为系统保留名，请更换其他学号/账号"
+        message: RESERVED_ACCOUNTS.has(accountKey)
+          ? "该账号为系统保留名，请更换其他账号"
           : "账号需为 2~32 位字符且不能包含空格或斜杠"
       };
     }
@@ -556,29 +590,51 @@ function createAuthStore(options = {}) {
     }
     const cleanName = sanitizeDisplayText(rawName, 16);
     if (!cleanName) {
-      return { ok: false, code: "INVALID_USERNAME", message: "学生姓名不能为空" };
+      return {
+        ok: false,
+        code: "INVALID_USERNAME",
+        message: role === ROLE_TEACHER ? "教师显示名不能为空" : "学生姓名不能为空"
+      };
     }
-    if (rawPass) {
+
+    let generatedPassword = "";
+    let passwordHash = settings.defaultStudentPasswordHash;
+    if (role === ROLE_TEACHER) {
+      if (rawPass) {
+        const pwCheck = validatePassword(rawPass, 6);
+        if (!pwCheck.ok) {
+          return { ok: false, code: "INVALID_PASSWORD", message: `教师密码要求：${pwCheck.message}` };
+        }
+        passwordHash = hashPassword(pwCheck.value);
+      } else {
+        generatedPassword = generateRandomPassword(8);
+        passwordHash = hashPassword(generatedPassword);
+      }
+    } else if (rawPass) {
       const pwCheck = validatePassword(rawPass, 4);
       if (!pwCheck.ok) {
         return { ok: false, code: "INVALID_PASSWORD", message: pwCheck.message };
       }
+      passwordHash = hashPassword(pwCheck.value);
     }
 
     const now = Date.now();
+    const displayName = role === ROLE_TEACHER
+      ? cleanName
+      : sanitizeUsername(cleanName, account);
     const record = {
-      userId: createUniqueStudentUserId(accountKey),
+      userId: createUniqueUserId(accountKey, role),
       account,
       accountKey,
-      role: "student",
-      username: sanitizeUsername(cleanName, account),
+      role,
+      username: displayName,
       note: sanitizeDisplayText(rawNote, 32),
-      avatar: Array.from(sanitizeUsername(cleanName, account))[0] || "同",
+      avatar: Array.from(displayName)[0] || (role === ROLE_TEACHER ? "师" : "同"),
       avatarType: "preset",
       statusText: "在线",
-      passwordHash: rawPass ? hashPassword(rawPass) : settings.defaultStudentPasswordHash,
+      passwordHash,
       mustChangePassword: true,
-      isNameLocked: true,
+      isNameLocked: role === ROLE_STUDENT,
       disabled: false,
       createdAt: now,
       updatedAt: now,
@@ -588,7 +644,11 @@ function createAuthStore(options = {}) {
     accountsByKey.set(record.accountKey, record);
     accountsByUserId.set(record.userId, record);
     scheduleFlush("accounts");
-    return { ok: true, account: record };
+    return {
+      ok: true,
+      account: record,
+      temporaryPassword: generatedPassword || undefined
+    };
   }
 
   function importBatchAccounts(rawText, { conflictMode = "skip" } = {}) {
@@ -605,7 +665,7 @@ function createAuthStore(options = {}) {
       }
       if (row.status === "conflict_existing") {
         const existing = accountsByKey.get(row.accountKey);
-        if (conflictMode === "update_name" && existing && existing.role !== "teacher") {
+        if (conflictMode === "update_name" && existing && existing.role === ROLE_STUDENT) {
           existing.username = row.username;
           if (row.note) existing.note = row.note;
           if (row.password) {
@@ -624,7 +684,8 @@ function createAuthStore(options = {}) {
         account: row.account,
         username: row.username,
         password: row.password,
-        note: row.note
+        note: row.note,
+        role: ROLE_STUDENT
       });
       if (res.ok) {
         created.push(res.account);
@@ -650,16 +711,23 @@ function createAuthStore(options = {}) {
     };
   }
 
-  function updateAccountByAdmin(userId, patch = {}) {
+  function updateAccountByAdmin(userId, patch = {}, actor = { isSuperAdmin: true }) {
     const acct = accountsByUserId.get(String(userId || ""));
     if (!acct) {
       return { ok: false, code: "NOT_FOUND", message: "未找到对应账号" };
     }
+    if (acct.role === ROLE_SUPER_ADMIN && !actor?.isSuperAdmin) {
+      return { ok: false, code: "SUPER_ADMIN_ONLY", message: "普通管理员无权修改超级管理员账号" };
+    }
+    if (acct.role === ROLE_TEACHER && !actor?.isSuperAdmin) {
+      return { ok: false, code: "SUPER_ADMIN_ONLY", message: "仅本机超级管理员可管理教师管理员账号" };
+    }
+
     if (patch.username !== undefined) {
-      const requested = acct.role === "teacher"
+      const requested = isAdminRole(acct.role)
         ? (sanitizeDisplayText(patch.username, 16) || "教师")
         : sanitizeUsername(patch.username, acct.username);
-      if (acct.role !== "teacher" && isNameUsedByAnotherAccount(normalizeNameKey(requested), acct.userId)) {
+      if (acct.role === ROLE_STUDENT && isNameUsedByAnotherAccount(normalizeNameKey(requested), acct.userId)) {
         return { ok: false, code: "USERNAME_TAKEN", message: `姓名「${requested}」已被其他同学使用` };
       }
       acct.username = requested;
@@ -667,13 +735,13 @@ function createAuthStore(options = {}) {
     if (patch.note !== undefined) {
       acct.note = sanitizeDisplayText(patch.note, 32);
     }
-    if (patch.isNameLocked !== undefined && acct.role !== "teacher") {
+    if (patch.isNameLocked !== undefined && acct.role === ROLE_STUDENT) {
       acct.isNameLocked = !!patch.isNameLocked;
     }
     let revokedTokens = [];
     if (patch.disabled !== undefined) {
-      if (acct.role === "teacher") {
-        return { ok: false, code: "FORBIDDEN", message: "教师主账号不可禁用" };
+      if (acct.role === ROLE_SUPER_ADMIN) {
+        return { ok: false, code: "FORBIDDEN", message: "本机超级管理员主账号不可禁用" };
       }
       acct.disabled = !!patch.disabled;
       if (acct.disabled) {
@@ -685,11 +753,23 @@ function createAuthStore(options = {}) {
     return { ok: true, account: acct, revokedTokens };
   }
 
-  function resetStudentPassword(userId) {
+  function resetAccountPassword(userId, actor = { isSuperAdmin: true }) {
     const acct = accountsByUserId.get(String(userId || ""));
     if (!acct) return { ok: false, code: "NOT_FOUND", message: "未找到对应账号" };
-    if (acct.role === "teacher") {
-      return { ok: false, code: "FORBIDDEN", message: "教师账号请从安全设置中修改密码" };
+    if (acct.role === ROLE_SUPER_ADMIN) {
+      return { ok: false, code: "FORBIDDEN", message: "超级管理员密码请从安全设置中修改" };
+    }
+    if (acct.role === ROLE_TEACHER) {
+      if (!actor?.isSuperAdmin) {
+        return { ok: false, code: "SUPER_ADMIN_ONLY", message: "仅本机超级管理员可重置教师管理员密码" };
+      }
+      const tempPass = generateRandomPassword(8);
+      acct.passwordHash = hashPassword(tempPass);
+      acct.mustChangePassword = true;
+      acct.updatedAt = Date.now();
+      const revokedTokens = revokeUserTokens(acct.userId);
+      scheduleFlush("accounts");
+      return { ok: true, account: acct, revokedTokens, temporaryPassword: tempPass };
     }
     acct.passwordHash = settings.defaultStudentPasswordHash;
     acct.mustChangePassword = true;
@@ -699,11 +779,14 @@ function createAuthStore(options = {}) {
     return { ok: true, account: acct, revokedTokens };
   }
 
-  function deleteStudentAccount(userId) {
+  function deleteAccountByAdmin(userId, actor = { isSuperAdmin: true }) {
     const acct = accountsByUserId.get(String(userId || ""));
     if (!acct) return { ok: false, code: "NOT_FOUND", message: "未找到对应账号" };
-    if (acct.role === "teacher") {
-      return { ok: false, code: "FORBIDDEN", message: "教师主账号不可删除" };
+    if (acct.role === ROLE_SUPER_ADMIN) {
+      return { ok: false, code: "FORBIDDEN", message: "本机超级管理员主账号不可删除" };
+    }
+    if (acct.role === ROLE_TEACHER && !actor?.isSuperAdmin) {
+      return { ok: false, code: "SUPER_ADMIN_ONLY", message: "仅本机超级管理员可删除教师管理员账号" };
     }
     const revokedTokens = revokeUserTokens(acct.userId);
     accountsByKey.delete(acct.accountKey);
@@ -718,7 +801,7 @@ function createAuthStore(options = {}) {
       if (groupsChanged) scheduleFlush("groups");
     }
     scheduleFlush("accounts");
-    return { ok: true, deletedUserId: acct.userId, account: acct.account, revokedTokens };
+    return { ok: true, deletedUserId: acct.userId, account: acct.account, role: acct.role, revokedTokens };
   }
 
   function updateAdminSettings(patch = {}) {
@@ -784,15 +867,18 @@ function createAuthStore(options = {}) {
     failTracker.set(key, entry);
   }
 
-  function issueSessionToken(accountRecord, clientIP = "") {
+  function issueSessionToken(accountRecord, clientIP = "", options = {}) {
     const token = crypto.randomBytes(32).toString("hex");
     const now = Date.now();
+    const isAdmin = isAdminRole(accountRecord.role);
+    const isSuperAdmin = isSuperAdminRole(accountRecord.role) && !!options.isHostOrigin;
     const session = {
       token,
       userId: accountRecord.userId,
       account: accountRecord.account,
       role: accountRecord.role,
-      isAdmin: accountRecord.role === "teacher",
+      isAdmin,
+      isSuperAdmin,
       clientIP,
       createdAt: now,
       expiresAt: now + tokenTtlMs
@@ -876,7 +962,7 @@ function createAuthStore(options = {}) {
     if (!verifyPasswordHash(String(oldPassword || ""), acct.passwordHash)) {
       return { ok: false, code: "WRONG_PASSWORD", message: "原密码输入不正确" };
     }
-    const minLen = acct.role === "teacher" ? 6 : 4;
+    const minLen = isAdminRole(acct.role) ? 6 : 4;
     const check = validatePassword(newPassword, minLen);
     if (!check.ok) {
       return { ok: false, code: "INVALID_PASSWORD", message: check.message };
@@ -884,7 +970,7 @@ function createAuthStore(options = {}) {
     acct.passwordHash = hashPassword(check.value);
     acct.mustChangePassword = false;
     acct.updatedAt = Date.now();
-    if (acct.role === "teacher") {
+    if (acct.role === ROLE_SUPER_ADMIN) {
       settings.teacherInitialPlaintext = "";
     }
     scheduleFlush("accounts");
@@ -896,17 +982,17 @@ function createAuthStore(options = {}) {
     if (!acct) return { ok: false, code: "NOT_FOUND", message: "账号不存在" };
 
     if (patch.username !== undefined) {
-      if (acct.isNameLocked && acct.role !== "teacher") {
+      if (acct.isNameLocked && acct.role === ROLE_STUDENT) {
         return {
           ok: false,
           code: "NAME_LOCKED",
           message: "老师已协助完成实名核验，昵称暂时不能自行修改。"
         };
       }
-      const requested = acct.role === "teacher"
+      const requested = isAdminRole(acct.role)
         ? (sanitizeDisplayText(patch.username, 16) || "教师")
         : sanitizeUsername(patch.username, acct.username);
-      if (acct.role !== "teacher" && isNameUsedByAnotherAccount(normalizeNameKey(requested), acct.userId)) {
+      if (acct.role === ROLE_STUDENT && isNameUsedByAnotherAccount(normalizeNameKey(requested), acct.userId)) {
         return {
           ok: false,
           code: "USERNAME_TAKEN",
@@ -966,6 +1052,8 @@ function createAuthStore(options = {}) {
 
   function serializeForClient(acct, overrides = {}, includeHandRaise = false) {
     if (!acct) return null;
+    const isAdmin = isAdminRole(acct.role);
+    const isSuperAdmin = isSuperAdminRole(acct.role);
     return {
       userId: acct.userId,
       account: acct.account,
@@ -975,7 +1063,8 @@ function createAuthStore(options = {}) {
       avatar: acct.avatar,
       avatarType: acct.avatarType || "preset",
       statusText: acct.statusText || "",
-      isAdmin: acct.role === "teacher",
+      isAdmin,
+      isSuperAdmin,
       isMuted: !!overrides.isMuted,
       isNameLocked: !!acct.isNameLocked,
       disabled: !!acct.disabled,
@@ -994,6 +1083,8 @@ function createAuthStore(options = {}) {
       userId: acct.userId,
       account: acct.account,
       role: acct.role,
+      isAdmin: isAdminRole(acct.role),
+      isSuperAdmin: isSuperAdminRole(acct.role),
       username: acct.username,
       note: acct.note || "",
       avatar: acct.avatar,
@@ -1013,6 +1104,11 @@ function createAuthStore(options = {}) {
   return {
     TEACHER_USER_ID,
     TEACHER_ACCOUNT,
+    ROLE_SUPER_ADMIN,
+    ROLE_TEACHER,
+    ROLE_STUDENT,
+    isAdminRole,
+    isSuperAdminRole,
     loadInitialState,
     flushSync,
     ensureTeacherAccount,
@@ -1023,8 +1119,10 @@ function createAuthStore(options = {}) {
     createSingleAccount,
     importBatchAccounts,
     updateAccountByAdmin,
-    resetStudentPassword,
-    deleteStudentAccount,
+    resetAccountPassword,
+    resetStudentPassword: (userId, actor) => resetAccountPassword(userId, actor),
+    deleteAccountByAdmin,
+    deleteStudentAccount: (userId, actor) => deleteAccountByAdmin(userId, actor),
     updateAdminSettings,
     getPublicAdminSettings,
     issueSessionToken,
@@ -1045,6 +1143,11 @@ function createAuthStore(options = {}) {
 module.exports = {
   TEACHER_USER_ID,
   TEACHER_ACCOUNT,
+  ROLE_SUPER_ADMIN,
+  ROLE_TEACHER,
+  ROLE_STUDENT,
+  isAdminRole,
+  isSuperAdminRole,
   GAME_TEMP_GROUP_IDS,
   DEFAULT_INITIAL_STUDENT_PASSWORD,
   sanitizeDisplayText,

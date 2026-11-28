@@ -209,6 +209,8 @@ function createFps3dEngine(deps) {
         roomId,
         status: "waiting",
         round: 0,
+        roundStartedAt: 0,
+        endedDurationMs: 0,
         roundEndsAt: 0,
         restartAt: 0,
         teamScores: { red: 0, blue: 0 },
@@ -316,6 +318,7 @@ function createFps3dEngine(deps) {
       player.deaths = 0;
       player.headshots = 0;
       player.damageDealt = 0;
+      player.bestStreak = 0;
     }
   }
 
@@ -360,6 +363,7 @@ function createFps3dEngine(deps) {
       recoilHeat: 0,
       adsLevel: 0,
       streak: 0,
+      bestStreak: 0,
       kills: 0,
       deaths: 0,
       headshots: 0,
@@ -387,6 +391,8 @@ function createFps3dEngine(deps) {
     }
     room.round += 1;
     room.status = "running";
+    room.roundStartedAt = room.logicalNowMs;
+    room.endedDurationMs = 0;
     room.roundEndsAt = room.logicalNowMs + FPS3D_ROUND_MS;
     room.restartAt = 0;
     room.teamScores = { red: 0, blue: 0 };
@@ -412,6 +418,7 @@ function createFps3dEngine(deps) {
     }
     room.status = "ended";
     room.winnerTeam = winnerTeam;
+    room.endedDurationMs = room.roundStartedAt > 0 ? Math.max(0, now - room.roundStartedAt) : 0;
     room.restartAt = now + FPS3D_RESTART_MS;
     room.tracers = [];
     room.grenades = [];
@@ -470,6 +477,9 @@ function createFps3dEngine(deps) {
     if (killer && killer.userId !== victim.userId) {
       killer.kills += 1;
       killer.streak += 1;
+      if (killer.streak > (killer.bestStreak || 0)) {
+        killer.bestStreak = killer.streak;
+      }
       if (headshot) killer.headshots += 1;
       room.teamScores[killer.team] += 1;
     }
@@ -1119,7 +1129,9 @@ function createFps3dEngine(deps) {
         kills: p.kills,
         deaths: p.deaths,
         headshots: p.headshots,
+        damage: Math.round(p.damageDealt || 0),
         streak: p.streak,
+        bestStreak: p.bestStreak || 0,
         weaponId: w.id,
         skinId: p.skins?.[w.id] || "default",
         activeSlot: p.activeSlot,
@@ -1144,6 +1156,7 @@ function createFps3dEngine(deps) {
       round: room.round,
       serverNowMs: now,
       roundTimeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
+      roundDurationMs: room.status === "ended" ? (room.endedDurationMs || 0) : 0,
       restartInMs: room.status === "ended" ? Math.max(0, room.restartAt - now) : 0,
       killTarget: FPS3D_KILL_TARGET,
       teamScores: { ...room.teamScores },
@@ -1544,19 +1557,37 @@ function createFps3dEngine(deps) {
 
   function buildArchive() {
     const room = rooms.get(FPS3D_ROOM_ID);
-    if (!room) return { teamScores: { red: 0, blue: 0 }, players: [] };
+    if (!room) {
+      return { round: 0, winnerTeam: "draw", roundDurationMs: 0, teamScores: { red: 0, blue: 0 }, mvpUserId: "", players: [] };
+    }
+    const winnerTeam = room.winnerTeam || (
+      room.teamScores.red > room.teamScores.blue
+        ? "red"
+        : (room.teamScores.blue > room.teamScores.red ? "blue" : "draw")
+    );
+    const roundDurationMs = room.status === "ended"
+      ? (room.endedDurationMs || 0)
+      : (room.roundStartedAt > 0 ? Math.max(0, room.logicalNowMs - room.roundStartedAt) : 0);
+    const players = Array.from(room.players.values())
+      .map((p) => ({
+        userId: p.userId,
+        username: p.username,
+        team: p.team,
+        kills: p.kills || 0,
+        deaths: p.deaths || 0,
+        headshots: p.headshots || 0,
+        damage: Math.round(p.damageDealt || 0),
+        bestStreak: p.bestStreak || 0
+      }))
+      .sort((a, b) => b.kills - a.kills || b.damage - a.damage || a.deaths - b.deaths);
+    const topPlayer = players[0];
     return {
+      round: room.round || 0,
+      winnerTeam,
+      roundDurationMs,
       teamScores: { ...room.teamScores },
-      players: Array.from(room.players.values())
-        .map((p) => ({
-          userId: p.userId,
-          username: p.username,
-          team: p.team,
-          kills: p.kills,
-          deaths: p.deaths,
-          headshots: p.headshots
-        }))
-        .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
+      mvpUserId: topPlayer && (topPlayer.kills > 0 || topPlayer.damage > 0) ? topPlayer.userId : "",
+      players
     };
   }
 

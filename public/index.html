@@ -88,7 +88,7 @@
           <div class="admin-panel-header" id="admin-panel-toggle" role="button" tabindex="0" aria-expanded="true" title="点击折叠/展开课堂管控台">
             <div class="admin-header-left">
               <svg class="ui-icon admin-crown-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
-              <span class="admin-panel-title">课堂管控台</span>
+              <span class="admin-panel-title" id="admin-panel-title-text">课堂管控台</span>
               <span class="admin-indicator-dot active" title="运行中"></span>
             </div>
             <button type="button" class="admin-collapse-btn" id="admin-collapse-arrow" aria-label="折叠课堂管控台">
@@ -806,11 +806,28 @@
           </div>
 
           <!-- 回合结算遮罩 -->
-          <div class="arena-status-overlay" id="fps3d-round-overlay" style="display:none;">
-            <div class="arena-status-card">
-              <strong id="fps3d-round-title">红队胜</strong>
-              <div class="arena-round-scoreboard" id="fps3d-round-scoreboard"></div>
-              <span class="arena-restart-tip" id="fps3d-restart-tip">8s</span>
+          <div class="arena-status-overlay fps3d-round-overlay" id="fps3d-round-overlay" style="display:none;">
+            <div class="arena-status-card fps3d-round-card">
+              <div class="fps3d-round-head">
+                <div class="fps3d-round-title-wrap">
+                  <div class="fps3d-round-kicker" id="fps3d-round-kicker">ROUND 01 · 对局结算</div>
+                  <strong class="fps3d-round-title" id="fps3d-round-title">红队获胜！</strong>
+                </div>
+                <div class="fps3d-round-scorebox">
+                  <span class="fps3d-score-chip red" id="fps3d-round-red-score">红队 0</span>
+                  <span class="fps3d-score-sep">:</span>
+                  <span class="fps3d-score-chip blue" id="fps3d-round-blue-score">0 蓝队</span>
+                  <span class="fps3d-round-duration" id="fps3d-round-duration">00:00</span>
+                </div>
+              </div>
+              <div class="fps3d-round-highlights" id="fps3d-round-highlights"></div>
+              <div class="fps3d-round-scoreboard" id="fps3d-round-scoreboard"></div>
+              <div class="fps3d-round-footer">
+                <span class="arena-restart-tip" id="fps3d-restart-tip">8 秒后自动开始下一局</span>
+                <div class="fps3d-round-actions">
+                  <button type="button" class="fps3d-round-btn" id="fps3d-round-leave-btn">收起并返回聊天</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1018,6 +1035,32 @@
       </div>
     </main>
   </div>
+
+    <!-- 🏆 3D 枪战管理员封盘战报弹窗 -->
+    <div id="fps3d-archive-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="fps3d-archive-title">
+      <div class="arena-status-card fps3d-round-card fps3d-archive-card">
+        <div class="fps3d-round-head">
+          <div class="fps3d-round-title-wrap">
+            <div class="fps3d-round-kicker" id="fps3d-archive-kicker">Dust2 · 管理员结算封盘</div>
+            <strong class="fps3d-round-title" id="fps3d-archive-title">对局战报结算</strong>
+          </div>
+          <div class="fps3d-round-scorebox">
+            <span class="fps3d-score-chip red" id="fps3d-archive-red-score">红队 0</span>
+            <span class="fps3d-score-sep">:</span>
+            <span class="fps3d-score-chip blue" id="fps3d-archive-blue-score">0 蓝队</span>
+            <span class="fps3d-round-duration" id="fps3d-archive-duration">00:00</span>
+          </div>
+        </div>
+        <div class="fps3d-round-highlights" id="fps3d-archive-highlights"></div>
+        <div class="fps3d-round-scoreboard" id="fps3d-archive-scoreboard"></div>
+        <div class="fps3d-round-footer">
+          <span class="arena-restart-tip" id="fps3d-archive-tip">本局已由老师关闭并完成数据结算</span>
+          <div class="fps3d-round-actions">
+            <button type="button" class="fps3d-round-btn" id="fps3d-archive-close-btn">关闭战报</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- 🏁 游戏阶段性封盘提示 -->
     <div id="game-shutdown-overlay" class="game-shutdown-overlay" role="status" aria-live="polite">
@@ -1252,16 +1295,20 @@
       <div class="admin-tabs-bar">
         <button type="button" class="admin-tab-btn active" data-admin-tab="roster">班级名录与操作</button>
         <button type="button" class="admin-tab-btn" data-admin-tab="import">批量导入学生</button>
-        <button type="button" class="admin-tab-btn" data-admin-tab="settings">安全与历史设置</button>
+        <button type="button" class="admin-tab-btn" id="admin-settings-tab-btn" data-admin-tab="settings">安全与历史设置</button>
       </div>
       <div class="im-modal-body" style="max-height:74vh;">
         <!-- Tab 1: 班级名录与管理 -->
         <div id="admin-tab-roster" class="admin-tab-panel" style="display:flex;flex-direction:column;gap:12px;">
           <div class="admin-acct-toolbar">
-            <input type="text" id="admin-acct-search" class="form-input" style="flex:1;min-width:180px;" placeholder="搜索账号、姓名或班级备注...">
+            <input type="text" id="admin-acct-search" class="form-input" style="flex:1;min-width:180px;" placeholder="搜索账号、姓名或班级/学科备注...">
             <span id="admin-acct-summary" style="font-size:12px;color:#64748b;">共 0 人</span>
           </div>
-          <div class="admin-quick-create-grid">
+          <div id="admin-quick-create-grid" class="admin-quick-create-grid">
+            <select id="admin-new-role" class="form-input" style="display:none;" aria-label="账号类型">
+              <option value="student">学生账号</option>
+              <option value="teacher">教师管理员</option>
+            </select>
             <input type="text" id="admin-new-account" class="form-input" maxlength="32" placeholder="学号/账号 *">
             <input type="text" id="admin-new-username" class="form-input" maxlength="16" placeholder="学生姓名 *">
             <input type="text" id="admin-new-password" class="form-input" maxlength="64" placeholder="初始密码(留空用默认)">

@@ -339,21 +339,50 @@ test("snapshot optimization omits redundant skins dict and quiet-tick killFeed, 
   assert.ok(ticks.length >= 3);
   assert.equal("killFeed" in ticks[ticks.length - 1].payload, false);
 
-  // Round timeout ends round and auto-restarts after 8000ms
+  // Round timeout ends round cleanly with stats, duration, and auto-restarts after 8000ms
+  const roomRef = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = roomRef.players.get("a");
+  const pB = roomRef.players.get("b");
+  pA.kills = 4;
+  pA.headshots = 2;
+  pA.damageDealt = 468.4;
+  pA.bestStreak = 3;
+  roomRef.teamScores.red = 4;
+  pB.deaths = 4;
+
   advanceMs(t, 300000);
   const endedTick = h.lastMsg(wsA, "fps3d_tick").payload;
   assert.equal(endedTick.status, "ended");
+  assert.equal(endedTick.winnerTeam, "red");
+  assert.ok(endedTick.roundDurationMs >= 300000);
+  const endedA = endedTick.players.find((p) => p.userId === "a");
+  assert.equal(endedA.damage, 468);
+  assert.equal(endedA.bestStreak, 3);
+  assert.equal(endedA.headshots, 2);
+
   advanceMs(t, 8200);
   const nextRoundTick = h.lastMsg(wsA, "fps3d_tick").payload;
   assert.equal(nextRoundTick.status, "running");
   assert.equal(nextRoundTick.round, 2);
+  const resetA = nextRoundTick.players.find((p) => p.userId === "a");
+  assert.equal(resetA.damage, 0);
+  assert.equal(resetA.bestStreak, 0);
 
-  // Explicit leave removes player immediately; shutdown cleans room
+  // Explicit leave removes player immediately; shutdown builds rich archive & cleans room
   const tokB = h.lastMsg(wsB, "fps3d_joined_ack").payload.controlToken;
   h.engine.handleMessage(wsB, { type: "fps3d_leave", payload: { controlToken: tokB } }, { userId: "b", username: "Dummy" });
-  assert.equal(h.engine._getRooms().get(FPS3D_ROOM_ID).players.has("b"), false);
+  assert.equal(roomRef.players.has("b"), false);
 
+  const pA2 = roomRef.players.get("a");
+  pA2.kills = 2;
+  pA2.damageDealt = 215;
+  pA2.bestStreak = 2;
+  roomRef.teamScores.red = 2;
   const archive = h.engine.shutdown();
   assert.equal(archive.players.length, 1);
-  assert.equal(h.engine._getRooms().get(FPS3D_ROOM_ID).timer, null);
+  assert.equal(archive.winnerTeam, "red");
+  assert.equal(archive.mvpUserId, "a");
+  assert.equal(archive.players[0].damage, 215);
+  assert.equal(archive.players[0].bestStreak, 2);
+  assert.equal(roomRef.timer, null);
 });

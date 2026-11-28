@@ -88,9 +88,24 @@
     respawnKiller: document.getElementById("fps3d-respawn-killer"),
     respawnCountdown: document.getElementById("fps3d-respawn-countdown"),
     roundOverlay: document.getElementById("fps3d-round-overlay"),
+    roundKicker: document.getElementById("fps3d-round-kicker"),
     roundTitle: document.getElementById("fps3d-round-title"),
+    roundRedScore: document.getElementById("fps3d-round-red-score"),
+    roundBlueScore: document.getElementById("fps3d-round-blue-score"),
+    roundDuration: document.getElementById("fps3d-round-duration"),
+    roundHighlights: document.getElementById("fps3d-round-highlights"),
     roundScoreboard: document.getElementById("fps3d-round-scoreboard"),
-    restartTip: document.getElementById("fps3d-restart-tip")
+    roundLeaveBtn: document.getElementById("fps3d-round-leave-btn"),
+    restartTip: document.getElementById("fps3d-restart-tip"),
+    archiveModal: document.getElementById("fps3d-archive-modal"),
+    archiveKicker: document.getElementById("fps3d-archive-kicker"),
+    archiveTitle: document.getElementById("fps3d-archive-title"),
+    archiveRedScore: document.getElementById("fps3d-archive-red-score"),
+    archiveBlueScore: document.getElementById("fps3d-archive-blue-score"),
+    archiveDuration: document.getElementById("fps3d-archive-duration"),
+    archiveHighlights: document.getElementById("fps3d-archive-highlights"),
+    archiveScoreboard: document.getElementById("fps3d-archive-scoreboard"),
+    archiveCloseBtn: document.getElementById("fps3d-archive-close-btn")
   };
 
   const state = {
@@ -162,6 +177,7 @@
     bannerTimer: null,
     hitmarkerTimer: null,
     lastKillFeedSig: "",
+    lastRoundEnded: false,
     input: {
       forward: false,
       back: false,
@@ -628,8 +644,8 @@
     deagle: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
     usp: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
     knife: { pos: [0.16, -0.095, -0.30], rot: [0.44, 0.50, 1.32] },
-    butterfly: { pos: [0.17, -0.135, -0.31], rot: [0.06, -0.32, 0.22] },
-    m9: { pos: [0.18, -0.145, -0.31], rot: [0.08, -0.34, 0.16] },
+    butterfly: { pos: [0.16, -0.112, -0.305], rot: [0.02, 0.58, 0.62] },
+    m9: { pos: [0.168, -0.108, -0.315], rot: [0.06, 0.54, 0.52] },
     hegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     smokegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     flashbang: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] }
@@ -655,8 +671,8 @@
     deagle: { right: [0, 0.016, 0.025], rightRotX: -0.22, left: [-0.022, -0.022, 0.032], leftPose: "cup", magGrip: [0, -0.03, 0.025], rackGrip: [0, 0.115, -0.04] },
     usp: { right: [0, 0.016, 0.025], rightRotX: -0.22, left: [-0.022, -0.022, 0.032], leftPose: "cup", magGrip: [0, -0.03, 0.025], rackGrip: [0, 0.11, -0.04] },
     knife: { right: [-0.012, -0.008, 0.044], rightRotX: 0.0, rightShoulder: [0.27, -0.205, 0.22], rightPole: [0.55, -0.55, 0.10], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
-    butterfly: { right: [0, 0.002, 0.064], rightRotX: -0.06, left: [-0.45, -0.20, 0.06], leftPose: "ready" },
-    m9: { right: [0, 0.002, 0.048], rightRotX: 0.04, left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    butterfly: { right: [-0.008, -0.006, 0.012], rightRotX: -0.10, rightRotZ: 0.24, rightShoulder: [0.27, -0.215, 0.21], rightPole: [0.56, -0.56, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    m9: { right: [-0.008, -0.005, 0.010], rightRotX: -0.12, rightRotZ: 0.22, rightShoulder: [0.275, -0.22, 0.22], rightPole: [0.57, -0.57, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     hegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
     smokegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
     flashbang: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" }
@@ -1460,50 +1476,61 @@
       muzzlePos = [0, 0.1, -0.40];
       ejectPos = [0.022, 0.112, -0.03];
     } else if (id === "butterfly") {
-      // CS Balisong: Safe handleA, bladePivot + tang block, and bite handleB pinned coaxially at tang pivots!
+      // CS Balisong angled in Saber Grip (+0.80 pitch, -0.24 slight side tilt so dual handles & broad blade side face camera cleanly)
+      const baliPoseGroup = new THREE.Group();
+      baliPoseGroup.rotation.set(0.80, 0, -0.24);
+      root.add(baliPoseGroup);
+
       handleA = new THREE.Group();
-      handleA.position.set(0, 0.011, -0.002);
-      addBox(handleA, 0.017, 0.006, 0.150, 0, 0.007, 0.068, mattePolymer, 0, 0, 0, "primary");
-      addBox(handleA, 0.017, 0.006, 0.150, 0, -0.007, 0.068, mattePolymer, 0, 0, 0, "primary");
-      for (let i = 0; i < 4; i++) addBox(handleA, 0.019, 0.018, 0.013, 0, 0, 0.000 + i * 0.042, steelMat, 0, 0, 0, "accent");
-      root.add(handleA);
+      handleA.position.set(0, 0.010, -0.002);
+      addBox(handleA, 0.016, 0.0055, 0.112, 0, 0.007, 0.048, mattePolymer, 0, 0, 0, "primary");
+      addBox(handleA, 0.016, 0.0055, 0.112, 0, -0.007, 0.048, mattePolymer, 0, 0, 0, "primary");
+      for (let i = 0; i < 4; i++) addBox(handleA, 0.018, 0.017, 0.011, 0, 0, 0.002 + i * 0.030, steelMat, 0, 0, 0, "accent");
+      baliPoseGroup.add(handleA);
 
       bladePivot = new THREE.Group();
-      bladePivot.position.set(0, 0.011, -0.002);
-      // Steel Tang Base enclosing both handleA pivot (0,0,0) and handleB pivot (0,-0.020,0.002) into the blade
-      addBox(bladePivot, 0.011, 0.032, 0.034, 0, -0.008, -0.004, steelMat, 0, 0, 0, "accent");
-      addBox(bladePivot, 0.008, 0.022, 0.125, 0, 0, -0.072, chromeMat, 0, 0, 0, "blade");
-      addBox(bladePivot, 0.007, 0.017, 0.042, 0, 0, -0.148, chromeMat, 0, 0, 0, "blade");
-      addBox(bladePivot, 0.006, 0.011, 0.028, 0, -0.002, -0.175, chromeMat, 0, 0, 0, "blade");
-      addBox(bladePivot, 0.005, 0.006, 0.155, 0, -0.012, -0.088, glowCyan, 0, 0, 0, "edge");
+      bladePivot.position.set(0, 0.010, -0.002);
+      // Tang Block enclosing both handleA pivot (0,0,0) and handleB pivot (0,-0.019,0.002)
+      addBox(bladePivot, 0.011, 0.030, 0.032, 0, -0.008, -0.004, steelMat, 0, 0, 0, "accent");
+      // Curved / Spear Balisong Blade (spine on +Y, sharp edge on -Y pointing forward-left)
+      addBox(bladePivot, 0.008, 0.025, 0.130, 0, 0.001, -0.075, chromeMat, 0, 0, 0, "blade");
+      addBox(bladePivot, 0.007, 0.019, 0.044, 0, 0.002, -0.152, chromeMat, 0, 0, 0, "blade");
+      addBox(bladePivot, 0.006, 0.012, 0.028, 0, 0.000, -0.180, chromeMat, 0, 0, 0, "blade");
+      addBox(bladePivot, 0.010, 0.007, 0.112, 0, 0.004, -0.082, gunMetal);
+      addBox(bladePivot, 0.005, 0.006, 0.160, 0, -0.013, -0.092, glowCyan, 0, 0, 0, "edge");
 
       handleB = new THREE.Group();
-      handleB.position.set(0, -0.020, 0.002);
-      addBox(handleB, 0.017, 0.006, 0.148, 0, 0.007, 0.068, gunMetal, 0, 0, 0, "secondary");
-      addBox(handleB, 0.017, 0.006, 0.148, 0, -0.007, 0.068, gunMetal, 0, 0, 0, "secondary");
-      for (let i = 0; i < 3; i++) addBox(handleB, 0.019, 0.016, 0.013, 0, 0, 0.000 + i * 0.044, steelMat, 0, 0, 0, "accent");
-      addBox(handleB, 0.020, 0.015, 0.022, 0, -0.006, 0.142, steelMat, 0, 0, 0, "accent");
+      handleB.position.set(0, -0.019, 0.002);
+      addBox(handleB, 0.016, 0.0055, 0.110, 0, 0.007, 0.048, gunMetal, 0, 0, 0, "secondary");
+      addBox(handleB, 0.016, 0.0055, 0.110, 0, -0.007, 0.048, gunMetal, 0, 0, 0, "secondary");
+      for (let i = 0; i < 3; i++) addBox(handleB, 0.018, 0.015, 0.011, 0, 0, 0.002 + i * 0.032, steelMat, 0, 0, 0, "accent");
+      addBox(handleB, 0.019, 0.014, 0.018, 0, -0.005, 0.106, steelMat, 0, 0, 0, "accent");
       bladePivot.add(handleB);
-      root.add(bladePivot);
-      muzzlePos = [0, 0, -0.22];
+      baliPoseGroup.add(bladePivot);
+      muzzlePos = [0, 0.14, -0.16];
     } else if (id === "m9") {
-      // Voxel M9 Bayonet (Ribbed Grip + Crossguard Ring + Stepped Bowie/Sawback Blade)
+      // CS M9 Bayonet in upright Saber Grip (+0.86 pitch, -0.14 slight side cant so wide blade & sawback are clearly angled in 3/4 view)
+      const m9GripGroup = new THREE.Group();
+      m9GripGroup.rotation.set(0.86, 0, -0.14);
+      root.add(m9GripGroup);
+
       for (let i = 0; i < 5; i++) {
-        addBox(root, i % 2 ? 0.028 : 0.034, i % 2 ? 0.028 : 0.034, 0.026, 0, 0, -0.005 + i * 0.026, i % 2 ? gunMetal : oliveMat, 0, 0, 0, "secondary");
+        addBox(m9GripGroup, i % 2 ? 0.026 : 0.032, i % 2 ? 0.026 : 0.032, 0.022, 0, 0, -0.004 + i * 0.021, i % 2 ? gunMetal : oliveMat, 0, 0, 0, "secondary");
       }
-      addBox(root, 0.026, 0.056, 0.016, 0, 0.008, -0.024, steelMat, 0, 0, 0, "accent");
-      // Square Bayonet Ring seated cleanly into crossguard
-      addBox(root, 0.018, 0.006, 0.024, 0, 0.048, -0.024, steelMat);
-      addBox(root, 0.018, 0.024, 0.006, 0, 0.038, -0.034, steelMat);
-      addBox(root, 0.018, 0.024, 0.006, 0, 0.038, -0.014, steelMat);
-      // Stepped Clip-Point Blade + Fuller + 8 Spine Saw Teeth seated into blade spine
-      addBox(root, 0.008, 0.042, 0.19, 0, 0.004, -0.125, chromeMat, 0, 0, 0, "blade");
-      addBox(root, 0.007, 0.028, 0.05, 0, -0.002, -0.235, chromeMat, 0, 0, 0, "blade");
-      addBox(root, 0.006, 0.016, 0.035, 0, -0.008, -0.270, chromeMat, 0, 0, 0, "blade");
-      addBox(root, 0.011, 0.010, 0.15, 0, 0.008, -0.125, gunMetal);
-      for (let i = 0; i < 8; i++) addBox(root, 0.007, 0.012, 0.011, 0, 0.027, -0.050 - i * 0.021, steelMat, 0, 0, 0, "accent");
-      addBox(root, 0.005, 0.007, 0.25, 0, -0.019, -0.155, glowCyan, 0, 0, 0, "edge");
-      muzzlePos = [0, 0, -0.28];
+      addBox(m9GripGroup, 0.034, 0.034, 0.012, 0, 0, 0.094, steelMat, 0, 0, 0, "accent"); // Pommel cap
+      addBox(m9GripGroup, 0.026, 0.056, 0.016, 0, 0.008, -0.022, steelMat, 0, 0, 0, "accent");
+      // Square Bayonet Ring seated cleanly into upper crossguard
+      addBox(m9GripGroup, 0.018, 0.006, 0.024, 0, 0.048, -0.022, steelMat);
+      addBox(m9GripGroup, 0.018, 0.024, 0.006, 0, 0.038, -0.032, steelMat);
+      addBox(m9GripGroup, 0.018, 0.024, 0.006, 0, 0.038, -0.012, steelMat);
+      // Stepped Clip-Point Blade + Fuller + 8 Spine Saw Teeth on upper spine, sharp edge on lower front
+      addBox(m9GripGroup, 0.008, 0.042, 0.19, 0, 0.004, -0.123, chromeMat, 0, 0, 0, "blade");
+      addBox(m9GripGroup, 0.007, 0.028, 0.05, 0, -0.002, -0.233, chromeMat, 0, 0, 0, "blade");
+      addBox(m9GripGroup, 0.006, 0.016, 0.035, 0, -0.008, -0.268, chromeMat, 0, 0, 0, "blade");
+      addBox(m9GripGroup, 0.011, 0.010, 0.15, 0, 0.008, -0.123, gunMetal);
+      for (let i = 0; i < 8; i++) addBox(m9GripGroup, 0.007, 0.012, 0.011, 0, 0.027, -0.048 - i * 0.021, steelMat, 0, 0, 0, "accent");
+      addBox(m9GripGroup, 0.005, 0.007, 0.25, 0, -0.019, -0.153, glowCyan, 0, 0, 0, "edge");
+      muzzlePos = [0, 0.19, -0.20];
     } else if (id === "knife") {
       // CS Reverse-Grip Karambit: Blade/Handle pitched forward-down (-0.88) around index ring while keeping wrist dead straight!
       spinPivot = new THREE.Group();
@@ -2455,7 +2482,7 @@
 
     if (rightHand && leftHand && leftSupportGroup) {
       rightHand.position.set(anchorCfg.right[0], anchorCfg.right[1], anchorCfg.right[2]);
-      rightHand.rotation.set(anchorCfg.rightRotX || 0, 0, 0);
+      rightHand.rotation.set(anchorCfg.rightRotX || 0, anchorCfg.rightRotY || 0, anchorCfg.rightRotZ || 0);
       const showLeft = !isMelee && !(isGrenade && state.inspectActive);
       leftHand.visible = showLeft;
       leftHand.position.set(anchorCfg.left[0], anchorCfg.left[1], anchorCfg.left[2]);
@@ -2512,12 +2539,12 @@
         px += eq * 0.06;
         rx += Math.sin(d * Math.PI) * 0.14;
       } else if (wDef?.id === "m9") {
-        // CS M9 Bayonet Draw: bold outward sweep arcing cleanly across right-center screen into saber grip
-        px += eq * 0.065;
-        py -= Math.sin(d * Math.PI) * 0.03;
-        ry -= eq * 0.78;
-        rz -= eq * 0.68;
-        rx -= eq * 0.35;
+        // CS M9 Bayonet Draw: sweep up from lower-right with bold wrist twist into upright saber ready pose
+        px += eq * 0.06;
+        py -= Math.sin(d * Math.PI) * 0.04;
+        ry -= eq * 0.92;
+        rz -= eq * 0.56;
+        rx -= eq * 0.42;
       } else if (wDef?.type === "pistol") {
         rx -= eq * 0.65;
         rz += eq * 0.28;
@@ -2705,18 +2732,38 @@
           py -= swing * 0.08;
           rx += swing * 0.82;
         } else if (state.meleeSwingHeavy) {
-          px -= swing * 0.2;
-          py += Math.sin(t * Math.PI * 2) * 0.05;
-          pz -= swing * 0.22;
-          rx -= swing * 1.1;
-          ry += swing * 0.65;
-          rz += swing * 0.75;
+          if (wDef?.id === "m9" || wDef?.id === "butterfly") {
+            // CS Saber-Grip Right-Click Heavy Thrust / Stab
+            px -= swing * 0.16;
+            py -= swing * 0.03;
+            pz -= swing * 0.24;
+            rx -= swing * 0.72;
+            ry += swing * 0.24;
+            rz += swing * 0.28;
+          } else {
+            px -= swing * 0.2;
+            py += Math.sin(t * Math.PI * 2) * 0.05;
+            pz -= swing * 0.22;
+            rx -= swing * 1.1;
+            ry += swing * 0.65;
+            rz += swing * 0.75;
+          }
         } else {
-          px -= swing * 0.25;
-          pz -= swing * 0.16;
-          rx -= swing * 0.42;
-          ry += swing * 1.18;
-          rz += swing * 0.9;
+          if (wDef?.id === "m9" || wDef?.id === "butterfly") {
+            // CS Saber-Grip Left-Click Fast Diagonal Slash
+            px -= swing * 0.22;
+            py -= swing * 0.05;
+            pz -= swing * 0.15;
+            rx -= swing * 0.46;
+            ry += swing * 0.72;
+            rz += swing * 0.58;
+          } else {
+            px -= swing * 0.25;
+            pz -= swing * 0.16;
+            rx -= swing * 0.42;
+            ry += swing * 1.18;
+            rz += swing * 0.9;
+          }
         }
       } else {
         state.meleeSwingAt = 0;
@@ -2748,28 +2795,29 @@
             rig.spinPivot.rotation.x = -Math.PI * 4 - ret * Math.PI * 2;
           }
         } else if (wDef?.id === "butterfly" && rig.bladePivot) {
-          // CS Balisong Inspect: hand holds safe handleA steady while blade + bite handleB fan/twirl around handleA's tang pin!
+          // CS Balisong Inspect: pinwheel fan around Z/forward axis + handleB flare so blade always stays forward in clear view!
           const lift = smoothStep(Math.sin(it * Math.PI));
-          px -= lift * 0.10;
-          py += lift * 0.06;
-          inspectGroup.rotation.set(-0.08 * lift, 0.46 * lift, -0.22 * lift);
-          if (it < 0.36) {
-            const p1 = smoothStep(it / 0.36);
-            rig.bladePivot.rotation.x = p1 * Math.PI * 1.12;
-            rig.bladePivot.rotation.z = p1 * 0.40;
-            if (rig.handleB) rig.handleB.rotation.x = -Math.sin(p1 * Math.PI * 0.85) * Math.PI * 1.05;
-          } else if (it < 0.76) {
-            const mid = (it - 0.36) / 0.40;
-            rig.bladePivot.rotation.x = Math.PI * 1.12 + mid * Math.PI * 1.88;
-            rig.bladePivot.rotation.z = 0.40 * Math.cos(mid * Math.PI * 2);
-            if (rig.handleB) rig.handleB.rotation.x = -Math.PI * 0.88 * Math.cos(mid * Math.PI);
+          px -= lift * 0.085;
+          py += lift * 0.03;
+          inspectGroup.rotation.set(-0.04 * lift, 0.12 * lift, 0.12 * lift);
+          if (it < 0.28) {
+            const p1 = smoothStep(it / 0.28);
+            rig.bladePivot.rotation.set(0.32 * p1, 0.22 * p1, p1 * 0.65);
+            if (rig.handleB) rig.handleB.rotation.x = p1 * 1.35;
+          } else if (it < 0.78) {
+            const mid = (it - 0.28) / 0.50;
+            rig.bladePivot.rotation.set(
+              0.32 + Math.sin(mid * Math.PI * 2) * 0.16,
+              0.22 * Math.cos(mid * Math.PI),
+              0.65 + mid * (Math.PI * 4 - 0.65)
+            );
+            if (rig.handleB) rig.handleB.rotation.x = 1.35 + Math.sin(mid * Math.PI * 2) * 0.45;
             if (state.inspectFlipStage < 1) { state.inspectFlipStage = 1; fpsAudio.playKnifeFlip(false); }
           } else {
-            const ret = smoothStep((it - 0.76) / 0.24);
-            rig.bladePivot.rotation.x = Math.PI * 3.0 + ret * Math.PI * 1.0;
-            rig.bladePivot.rotation.z = 0.40 * (1 - ret);
-            if (rig.handleB) rig.handleB.rotation.x = Math.PI * 0.88 * (1 - ret);
-            rx += Math.sin(ret * Math.PI) * 0.06;
+            const ret = smoothStep((it - 0.78) / 0.22);
+            rig.bladePivot.rotation.set(0.32 * (1 - ret), -0.22 * (1 - ret), Math.PI * 4);
+            if (rig.handleB) rig.handleB.rotation.x = 1.35 * (1 - ret);
+            rx += Math.sin(ret * Math.PI) * 0.05;
             if (state.inspectFlipStage < 2) { state.inspectFlipStage = 2; fpsAudio.playKnifeFlip(true); }
           }
         } else if (wDef?.id === "m9") {
@@ -3407,16 +3455,43 @@
       const ended = snap.status === "ended";
       setDisplayCached(ui.roundOverlay, "roundDisplay", ended ? "flex" : "none");
       if (ended) {
-        setTextCached(
-          ui.roundTitle,
-          "roundTitle",
-          snap.winnerTeam === "red" ? "红队获胜！" : (snap.winnerTeam === "blue" ? "蓝队获胜！" : "平局！")
-        );
+        if (!state.lastRoundEnded) {
+          state.lastRoundEnded = true;
+          if (document.pointerLockElement === canvas && document.exitPointerLock) {
+            try { document.exitPointerLock(); } catch (_) {}
+          }
+          if (state.buyOpen) closeBuyOverlay();
+        }
+        const redScore = snap.teamScores?.red || 0;
+        const blueScore = snap.teamScores?.blue || 0;
+        const roundPlayers = Array.isArray(snap.players) ? snap.players : [];
+        let roundSig = `${snap.round || 0}:${snap.winnerTeam || ""}:${redScore}:${blueScore}:${snap.roundDurationMs || 0}:${getActiveSelfUserId()}|`;
+        for (let i = 0; i < roundPlayers.length; i++) {
+          const p = roundPlayers[i];
+          roundSig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0}:${p.bestStreak || 0};`;
+        }
+        if (hudCache.roundSig !== roundSig) {
+          hudCache.roundSig = roundSig;
+          renderSettlementPanel(snap, {
+            kicker: ui.roundKicker,
+            title: ui.roundTitle,
+            redScore: ui.roundRedScore,
+            blueScore: ui.roundBlueScore,
+            duration: ui.roundDuration,
+            highlights: ui.roundHighlights,
+            scoreboard: ui.roundScoreboard
+          }, {
+            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 对局战报`
+          });
+        }
         setTextCached(
           ui.restartTip,
           "restartTip",
           `${Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000))} 秒后自动开始下一局`
         );
+      } else {
+        state.lastRoundEnded = false;
+        hudCache.roundSig = "";
       }
     }
 
@@ -3461,6 +3536,233 @@
     });
   }
 
+  function getActiveSelfUserId() {
+    return state.selfUserId || (typeof myIdentity !== "undefined" ? myIdentity?.userId : "") || "";
+  }
+
+  function calcPlayerMetrics(p) {
+    const kills = Number(p?.kills || 0);
+    const deaths = Number(p?.deaths || 0);
+    const headshots = Number(p?.headshots || 0);
+    const damage = Math.round(Number(p?.damage || 0));
+    const bestStreak = Number(p?.bestStreak || p?.streak || 0);
+    const kdVal = deaths > 0 ? kills / deaths : kills;
+    const hsRate = kills > 0 ? Math.round((headshots / kills) * 100) : 0;
+    return {
+      kills,
+      deaths,
+      headshots,
+      damage,
+      bestStreak,
+      kdStr: kdVal.toFixed(2),
+      hsRateStr: `${hsRate}%`
+    };
+  }
+
+  function buildSettlementTeamBlock(teamKey, titleText, teamPlayers, teamScore, mvpUserId, selfId) {
+    const block = document.createElement("div");
+    block.className = "fps3d-settle-team-block";
+
+    const head = document.createElement("div");
+    head.className = `fps3d-settle-team-head ${teamKey}`;
+    const leftTitle = document.createElement("span");
+    leftTitle.textContent = `${titleText} (${teamPlayers.length} 人)`;
+    const rightScore = document.createElement("span");
+    rightScore.textContent = `总击杀 ${teamScore}`;
+    head.append(leftTitle, rightScore);
+    block.appendChild(head);
+
+    const headerRow = document.createElement("div");
+    headerRow.className = "fps3d-settle-grid-row is-head";
+    ["玩家", "杀 / 死", "K/D", "爆头", "伤害", "连杀"].forEach((col, idx) => {
+      const span = document.createElement("span");
+      if (idx > 0) span.className = "fps3d-settle-num";
+      span.textContent = col;
+      headerRow.appendChild(span);
+    });
+    block.appendChild(headerRow);
+
+    teamPlayers.forEach((p) => {
+      const m = calcPlayerMetrics(p);
+      const row = document.createElement("div");
+      const isSelf = !!selfId && p.userId === selfId;
+      row.className = `fps3d-settle-grid-row${isSelf ? " is-self" : ""}`;
+
+      const nameCell = document.createElement("div");
+      nameCell.className = "fps3d-settle-player";
+      const nm = document.createElement("span");
+      nm.textContent = p.username || "玩家";
+      nameCell.appendChild(nm);
+
+      if (mvpUserId && p.userId === mvpUserId) {
+        const mvpTag = document.createElement("span");
+        mvpTag.className = "fps3d-tag-mini mvp";
+        mvpTag.textContent = "MVP";
+        nameCell.appendChild(mvpTag);
+      }
+      if (isSelf) {
+        const meTag = document.createElement("span");
+        meTag.className = "fps3d-tag-mini me";
+        meTag.textContent = "我";
+        nameCell.appendChild(meTag);
+      }
+
+      const kdCell = document.createElement("span");
+      kdCell.className = "fps3d-settle-num";
+      kdCell.textContent = `${m.kills} / ${m.deaths}`;
+
+      const ratioCell = document.createElement("span");
+      ratioCell.className = "fps3d-settle-num";
+      ratioCell.textContent = m.kdStr;
+
+      const hsCell = document.createElement("span");
+      hsCell.className = "fps3d-settle-num";
+      hsCell.textContent = `${m.headshots} (${m.hsRateStr})`;
+
+      const dmgCell = document.createElement("span");
+      dmgCell.className = "fps3d-settle-num";
+      dmgCell.textContent = String(m.damage);
+
+      const streakCell = document.createElement("span");
+      streakCell.className = "fps3d-settle-num";
+      streakCell.textContent = String(m.bestStreak);
+
+      row.append(nameCell, kdCell, ratioCell, hsCell, dmgCell, streakCell);
+      block.appendChild(row);
+    });
+
+    return block;
+  }
+
+  function makeHighlightCard(labelText, mainText, subText, isMvp = false) {
+    const box = document.createElement("div");
+    box.className = `fps3d-hl-box${isMvp ? " is-mvp" : ""}`;
+    const lb = document.createElement("div");
+    lb.className = "fps3d-hl-label";
+    lb.textContent = labelText;
+    const mn = document.createElement("div");
+    mn.className = "fps3d-hl-main";
+    mn.textContent = mainText;
+    const sb = document.createElement("div");
+    sb.className = "fps3d-hl-sub";
+    sb.textContent = subText;
+    box.append(lb, mn, sb);
+    return box;
+  }
+
+  function renderSettlementPanel(data, targetEls, opts = {}) {
+    if (!data || !targetEls) return;
+    const redScore = Number(data.teamScores?.red || 0);
+    const blueScore = Number(data.teamScores?.blue || 0);
+    const winnerTeam = data.winnerTeam || (redScore > blueScore ? "red" : (blueScore > redScore ? "blue" : "draw"));
+    const titleText = winnerTeam === "red"
+      ? "红队 T 获胜！"
+      : (winnerTeam === "blue" ? "蓝队 CT 获胜！" : "势均力敌 · 平局");
+    const titleClass = winnerTeam === "red" ? "win-red" : (winnerTeam === "blue" ? "win-blue" : "win-draw");
+
+    if (targetEls.kicker) {
+      targetEls.kicker.textContent = opts.kickerPrefix || `Dust2 · 第 ${Math.max(1, Number(data.round || 1))} 局结束`;
+    }
+    if (targetEls.title) {
+      targetEls.title.textContent = titleText;
+      targetEls.title.className = `fps3d-round-title ${titleClass}`;
+    }
+    if (targetEls.redScore) targetEls.redScore.textContent = `红队 ${redScore}`;
+    if (targetEls.blueScore) targetEls.blueScore.textContent = `${blueScore} 蓝队`;
+    if (targetEls.duration) {
+      targetEls.duration.textContent = `耗时 ${formatTime(data.roundDurationMs || 0)}`;
+    }
+
+    const sortedPlayers = (Array.isArray(data.players) ? data.players : [])
+      .slice()
+      .sort((a, b) => (b.kills || 0) - (a.kills || 0) || (b.damage || 0) - (a.damage || 0) || (a.deaths || 0) - (b.deaths || 0));
+    const topPlayer = sortedPlayers[0];
+    const mvpUserId = data.mvpUserId || (topPlayer && ((topPlayer.kills || 0) > 0 || (topPlayer.damage || 0) > 0) ? topPlayer.userId : "");
+    const mvpPlayer = mvpUserId ? sortedPlayers.find((p) => p.userId === mvpUserId) || topPlayer : null;
+    const selfId = getActiveSelfUserId();
+    const selfPlayer = selfId ? sortedPlayers.find((p) => p.userId === selfId) : null;
+
+    if (targetEls.highlights) {
+      targetEls.highlights.textContent = "";
+      if (mvpPlayer) {
+        const mm = calcPlayerMetrics(mvpPlayer);
+        const mvpTeamLabel = mvpPlayer.team === "red" ? "红队" : "蓝队";
+        targetEls.highlights.appendChild(makeHighlightCard(
+          "全场 MVP",
+          `${mvpPlayer.username} · ${mvpTeamLabel}`,
+          `${mm.kills} 杀 / ${mm.deaths} 死 · 爆头 ${mm.headshots} (${mm.hsRateStr}) · 伤害 ${mm.damage} · 最高连杀 ${mm.bestStreak}`,
+          true
+        ));
+      } else {
+        targetEls.highlights.appendChild(makeHighlightCard("全场 MVP", "暂无有效击杀", "等待下局交锋开启", true));
+      }
+
+      if (selfPlayer) {
+        const sm = calcPlayerMetrics(selfPlayer);
+        targetEls.highlights.appendChild(makeHighlightCard(
+          "我的本局战绩",
+          `${sm.kills} 击杀 / ${sm.deaths} 死亡 (K/D ${sm.kdStr})`,
+          `爆头 ${sm.headshots} (${sm.hsRateStr}) · 伤害 ${sm.damage} · 最高连杀 ${sm.bestStreak}`,
+          false
+        ));
+      } else {
+        const dmgLeader = sortedPlayers.slice().sort((a, b) => (b.damage || 0) - (a.damage || 0))[0];
+        const totalKills = redScore + blueScore;
+        targetEls.highlights.appendChild(makeHighlightCard(
+          "本局数据概览",
+          `参战 ${sortedPlayers.length} 人 · 总淘汰 ${totalKills} 次`,
+          dmgLeader && (dmgLeader.damage || 0) > 0
+            ? `最高输出：${dmgLeader.username} (${Math.round(dmgLeader.damage || 0)} 伤害)`
+            : "当前席位为观战视角",
+          false
+        ));
+      }
+    }
+
+    if (targetEls.scoreboard) {
+      targetEls.scoreboard.textContent = "";
+      const redPlayers = sortedPlayers.filter((p) => p.team === "red");
+      const bluePlayers = sortedPlayers.filter((p) => p.team === "blue");
+      if (redPlayers.length === 0 && bluePlayers.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "arena-scoreboard-empty";
+        empty.textContent = "本局暂无参战玩家数据";
+        targetEls.scoreboard.appendChild(empty);
+      } else {
+        if (redPlayers.length > 0) {
+          targetEls.scoreboard.appendChild(
+            buildSettlementTeamBlock("red", "红队 T 阵营", redPlayers, redScore, mvpUserId, selfId)
+          );
+        }
+        if (bluePlayers.length > 0) {
+          targetEls.scoreboard.appendChild(
+            buildSettlementTeamBlock("blue", "蓝队 CT 阵营", bluePlayers, blueScore, mvpUserId, selfId)
+          );
+        }
+      }
+    }
+  }
+
+  function showFps3dArchiveModal(archive) {
+    if (!ui.archiveModal || !archive) return;
+    renderSettlementPanel(archive, {
+      kicker: ui.archiveKicker,
+      title: ui.archiveTitle,
+      redScore: ui.archiveRedScore,
+      blueScore: ui.archiveBlueScore,
+      duration: ui.archiveDuration,
+      highlights: ui.archiveHighlights,
+      scoreboard: ui.archiveScoreboard
+    }, {
+      kickerPrefix: `Dust2 · 第 ${Math.max(1, Number(archive.round || 1))} 局管理员封盘战报`
+    });
+    ui.archiveModal.classList.add("active");
+  }
+
+  function closeFps3dArchiveModal() {
+    if (ui.archiveModal) ui.archiveModal.classList.remove("active");
+  }
+
   function renderScoreboard(snap, force = false) {
     if (!ui.sbRedList || !ui.sbBlueList) return;
     const sbVisible = ui.sbOverlay && ui.sbOverlay.style.display !== "none";
@@ -3468,11 +3770,12 @@
 
     const redScore = snap.teamScores?.red || 0;
     const blueScore = snap.teamScores?.blue || 0;
-    const players = (snap.players || []).slice().sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-    let sig = `${redScore}:${blueScore}|${state.selfUserId}|`;
+    const players = (snap.players || []).slice().sort((a, b) => (b.kills || 0) - (a.kills || 0) || (b.damage || 0) - (a.damage || 0) || (a.deaths || 0) - (b.deaths || 0));
+    const selfId = getActiveSelfUserId();
+    let sig = `${redScore}:${blueScore}|${selfId}|`;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      sig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots};`;
+      sig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0};`;
     }
     if (!force && hudCache.sbSig === sig) return;
     hudCache.sbSig = sig;
@@ -3484,11 +3787,11 @@
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
       const row = document.createElement("div");
-      row.className = `fps3d-sb-row${p.userId === state.selfUserId ? " is-self" : ""}`;
+      row.className = `fps3d-sb-row${p.userId === selfId ? " is-self" : ""}`;
       const nm = document.createElement("span");
       nm.textContent = p.username;
       const kd = document.createElement("span");
-      kd.textContent = `${p.kills} / ${p.deaths} (爆${p.headshots})`;
+      kd.textContent = `${p.kills}/${p.deaths} · 爆${p.headshots} · ${Math.round(p.damage || 0)}伤`;
       row.append(nm, kd);
       (p.team === "red" ? ui.sbRedList : ui.sbBlueList).appendChild(row);
     }
@@ -3736,9 +4039,12 @@
     state.joining = false;
     state.buyOpen = false;
     state.adsLevel = 0;
+    state.lastRoundEnded = false;
+    hudCache.roundSig = "";
     cancelInspect();
     if (ui.buyOverlay) ui.buyOverlay.style.display = "none";
     if (ui.sbOverlay) ui.sbOverlay.style.display = "none";
+    if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
     resetInputs();
 
     if (state.renderFrameId !== null) {
@@ -3792,6 +4098,13 @@
   if (ui.headerBtn) ui.headerBtn.addEventListener("click", toggleFps3dStage);
   if (ui.toolbarBtn) ui.toolbarBtn.addEventListener("click", toggleFps3dStage);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeFps3dStage);
+  if (ui.roundLeaveBtn) ui.roundLeaveBtn.addEventListener("click", closeFps3dStage);
+  if (ui.archiveCloseBtn) ui.archiveCloseBtn.addEventListener("click", closeFps3dArchiveModal);
+  if (ui.archiveModal) {
+    ui.archiveModal.addEventListener("click", (e) => {
+      if (e.target === ui.archiveModal) closeFps3dArchiveModal();
+    });
+  }
   if (ui.joinBtn) ui.joinBtn.addEventListener("click", handleJoinButtonClick);
   if (ui.weaponBtn) {
     ui.weaponBtn.addEventListener("click", () => {
@@ -4139,6 +4452,8 @@
 
   window.openFps3dStage = openFps3dStage;
   window.closeFps3dStage = closeFps3dStage;
+  window.showFps3dArchiveModal = showFps3dArchiveModal;
+  window.closeFps3dArchiveModal = closeFps3dArchiveModal;
   window.handleFps3dMessage = handleFps3dMessage;
   window.handleFps3dAuthAck = handleFps3dAuthAck;
   window.handleFps3dDisconnect = handleFps3dDisconnect;

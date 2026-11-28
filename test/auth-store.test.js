@@ -10,7 +10,10 @@ const {
   hashPassword,
   verifyPasswordHash,
   TEACHER_ACCOUNT,
-  TEACHER_USER_ID
+  TEACHER_USER_ID,
+  ROLE_SUPER_ADMIN,
+  ROLE_TEACHER,
+  ROLE_STUDENT
 } = require("../auth_store.js");
 
 function makeTempDir() {
@@ -38,7 +41,7 @@ test("teacher bootstrap creates random remote password, persists across restart,
   const teacher = storeA.getAccountByLogin(TEACHER_ACCOUNT);
   assert.ok(teacher);
   assert.equal(teacher.userId, TEACHER_USER_ID);
-  assert.equal(teacher.role, "teacher");
+  assert.equal(teacher.role, ROLE_SUPER_ADMIN);
 
   const initPlain = storeA.getPublicAdminSettings().teacherInitialPlaintext;
   assert.ok(initPlain.length >= 8);
@@ -211,4 +214,99 @@ test("group & chat history persist with 300-message cap and reload cleanly acros
   const store3 = createAuthStore({ dataDir: dir, writeDebounceMs: 0 });
   store3.loadInitialState(new Map(), msgs3);
   assert.equal(msgs3.get("group:grp_lobby"), undefined);
+});
+
+test("super admin manages regular teacher admins while regular teachers only manage students", (t) => {
+  const dir = makeTempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const store = createAuthStore({ dataDir: dir, writeDebounceMs: 0 });
+  store.loadInitialState(new Map(), new Map());
+
+  const master = store.getAccountByUserId(TEACHER_USER_ID);
+  const hostSession = store.issueSessionToken(master, "127.0.0.1", { isHostOrigin: true });
+  const remoteMasterSession = store.issueSessionToken(master, "192.168.10.2", { isHostOrigin: false });
+  assert.equal(store.verifySessionToken(hostSession.token).session.isSuperAdmin, true);
+  assert.equal(store.verifySessionToken(remoteMasterSession.token).session.isSuperAdmin, false);
+
+  // Regular teacher admin cannot create another teacher admin
+  const deniedCreate = store.createSingleAccount(
+    { account: "t_denied", username: "越权老师", role: ROLE_TEACHER },
+    { isSuperAdmin: false }
+  );
+  assert.equal(deniedCreate.ok, false);
+  assert.equal(deniedCreate.code, "SUPER_ADMIN_ONLY");
+
+  // Teacher account password must be >= 6 chars when explicitly provided
+  const weakPw = store.createSingleAccount(
+    { account: "t_weak", username: "弱密老师", password: "123", role: ROLE_TEACHER },
+    { isSuperAdmin: true }
+  );
+  assert.equal(weakPw.ok, false);
+
+  // Super admin creates regular teacher with blank password -> random >= 8 char temp password
+  const createdTeacher = store.createSingleAccount(
+    { account: "t_zhang", username: "张老师", note: "数学组", role: ROLE_TEACHER },
+    { isSuperAdmin: true }
+  );
+  assert.equal(createdTeacher.ok, true);
+  assert.equal(createdTeacher.account.role, ROLE_TEACHER);
+  assert.equal(createdTeacher.account.mustChangePassword, true);
+  assert.ok(createdTeacher.temporaryPassword && createdTeacher.temporaryPassword.length >= 8);
+  assert.notEqual(createdTeacher.temporaryPassword, "123456");
+
+  // Teacher logs in and changes password (>= 6 chars)
+  const loginTeacher = store.authenticateLogin("t_zhang", createdTeacher.temporaryPassword, "192.168.10.8");
+  assert.equal(loginTeacher.ok, true);
+  const teacherSession = store.issueSessionToken(loginTeacher.account, "192.168.10.8", { isHostOrigin: false });
+  assert.equal(teacherSession.isSuperAdmin, false);
+  assert.equal(store.changeOwnPassword(createdTeacher.account.userId, createdTeacher.temporaryPassword, "12345").ok, false);
+  assert.equal(store.changeOwnPassword(createdTeacher.account.userId, createdTeacher.temporaryPassword, "zhang666").ok, true);
+
+  // Regular teacher CAN create/manage student accounts
+  const createdStudent = store.createSingleAccount(
+    { account: "202601", username: "周同学", role: ROLE_STUDENT },
+    { isSuperAdmin: false }
+  );
+  assert.equal(createdStudent.ok, true);
+  assert.equal(createdStudent.account.role, ROLE_STUDENT);
+
+  // Regular teacher CANNOT mutate/reset/delete super_admin or another teacher
+  const createdTeacher2 = store.createSingleAccount(
+    { account: "t_li", username: "李老师", password: "liPass99", role: ROLE_TEACHER },
+    { isSuperAdmin: true }
+  );
+  assert.equal(createdTeacher2.ok, true);
+  assert.equal(
+    store.updateAccountByAdmin(createdTeacher2.account.userId, { disabled: true }, { isSuperAdmin: false }).code,
+    "SUPER_ADMIN_ONLY"
+  );
+  assert.equal(
+    store.resetAccountPassword(createdTeacher2.account.userId, { isSuperAdmin: false }).code,
+    "SUPER_ADMIN_ONLY"
+  );
+  assert.equal(
+    store.deleteAccountByAdmin(createdTeacher2.account.userId, { isSuperAdmin: false }).code,
+    "SUPER_ADMIN_ONLY"
+  );
+  assert.equal(
+    store.updateAccountByAdmin(TEACHER_USER_ID, { disabled: true }, { isSuperAdmin: false }).ok,
+    false
+  );
+
+  // Super admin resets regular teacher password -> new random temp password + session revoked
+  const resetTeacher = store.resetAccountPassword(
+    createdTeacher.account.userId,
+    { isSuperAdmin: true }
+  );
+  assert.equal(resetTeacher.ok, true);
+  assert.ok(resetTeacher.temporaryPassword && resetTeacher.temporaryPassword.length >= 8);
+  assert.equal(resetTeacher.revokedTokens.length, 1);
+  assert.equal(store.verifySessionToken(teacherSession.token), null);
+
+  // Super admin disables and deletes regular teacher
+  assert.equal(store.updateAccountByAdmin(createdTeacher.account.userId, { disabled: true }, { isSuperAdmin: true }).ok, true);
+  assert.equal(store.authenticateLogin("t_zhang", resetTeacher.temporaryPassword, "192.168.10.8").code, "ACCOUNT_DISABLED");
+  assert.equal(store.deleteAccountByAdmin(createdTeacher.account.userId, { isSuperAdmin: true }).ok, true);
+  assert.equal(store.getAccountByUserId(createdTeacher.account.userId), null);
 });

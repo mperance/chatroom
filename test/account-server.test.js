@@ -107,15 +107,18 @@ test("account system enforces HTTP/WS auth, single-IP switch, offline DM history
   assert.equal(badWs.authError?.code, "AUTH_REQUIRED");
   try { badWs.ws.close(); } catch (_) {}
 
-  // 2. Host teacher login + batch import 2 students
+  // 2. Host super admin login + batch import 2 students
   const hostLogin = await requestJson(baseUrl, "POST", "/api/auth/host-login", {});
   assert.equal(hostLogin.status, 200);
-  assert.equal(hostLogin.data.self.role, "teacher");
+  assert.equal(hostLogin.data.self.role, "super_admin");
+  assert.equal(hostLogin.data.self.isSuperAdmin, true);
   const teacherHeaders = { Authorization: `Bearer ${hostLogin.data.sessionToken}` };
 
   const adminAcctList = await requestJson(baseUrl, "GET", "/api/admin/accounts", null, teacherHeaders);
   assert.equal(adminAcctList.status, 200);
+  assert.equal(adminAcctList.data.viewerIsSuperAdmin, true);
   assert.ok(adminAcctList.data.settings.hasTeacherInitialPlaintext);
+  const masterInitialPw = adminAcctList.data.settings.teacherInitialPlaintext;
 
   const preview = await requestJson(baseUrl, "POST", "/api/admin/accounts/import", {
     preview: true,
@@ -201,6 +204,13 @@ test("account system enforces HTTP/WS auth, single-IP switch, offline DM history
   assert.equal(histRes.status, 200);
   assert.equal(histRes.data.messages.some((m) => m.content === "记得交作业"), true);
 
+  // WS history_fetch returns chatType + targetId so client can resolve direct:<targetId> reliably
+  connB.ws.send(JSON.stringify({ type: "history_fetch", payload: { chatType: "direct", targetId: uidA } }));
+  const syncDM = await waitForMsg(connB.messages, (m) => m.type === "history_sync" && m.payload?.targetId === uidA);
+  assert.equal(syncDM.payload.chatType, "direct");
+  assert.equal(syncDM.payload.targetId, uidA);
+  assert.equal(syncDM.payload.messages.some((m) => m.content === "记得交作业"), true);
+
   // Admin resets Student B password -> Student B is kicked immediately & old token rejected
   const resetB = await requestJson(
     baseUrl,
@@ -225,4 +235,184 @@ test("account system enforces HTTP/WS auth, single-IP switch, offline DM history
 
   try { connA2.ws.close(); } catch (_) {}
   try { connB.ws.close(); } catch (_) {}
+  await new Promise((r) => setTimeout(r, 40));
+
+  // 5. Super admin creates regular teacher admin -> teacher logs in remotely, manages students, blocked from super-admin actions
+  const createTeacher1 = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+    account: "t_wang",
+    username: "王老师",
+    note: "数学教研组",
+    role: "teacher"
+  }, teacherHeaders);
+  assert.equal(createTeacher1.status, 200);
+  assert.equal(createTeacher1.data.account.role, "teacher");
+  assert.ok(createTeacher1.data.temporaryPassword && createTeacher1.data.temporaryPassword.length >= 8);
+  const teacherWangId = createTeacher1.data.account.userId;
+
+  const createTeacher2 = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+    account: "t_zhao",
+    username: "赵老师",
+    password: "zhaoPass88",
+    role: "teacher"
+  }, teacherHeaders);
+  assert.equal(createTeacher2.status, 200);
+  const teacherZhaoId = createTeacher2.data.account.userId;
+
+  const remoteProxyHeaders = { "x-forwarded-for": "192.168.10.55" };
+  const wangLogin = await requestJson(
+    baseUrl,
+    "POST",
+    "/api/auth/login",
+    { account: "t_wang", password: createTeacher1.data.temporaryPassword },
+    remoteProxyHeaders
+  );
+  assert.equal(wangLogin.status, 200);
+  assert.equal(wangLogin.data.self.role, "teacher");
+  assert.equal(wangLogin.data.self.isAdmin, true);
+  assert.equal(wangLogin.data.self.isSuperAdmin, false);
+  assert.equal(wangLogin.data.self.mustChangePassword, true);
+
+  const wangHeaders = { Authorization: `Bearer ${wangLogin.data.sessionToken}`, ...remoteProxyHeaders };
+  const wangChPw = await requestJson(
+    baseUrl,
+    "POST",
+    "/api/auth/change-password",
+    { oldPassword: createTeacher1.data.temporaryPassword, newPassword: "wangPass99" },
+    wangHeaders
+  );
+  assert.equal(wangChPw.status, 200);
+  assert.equal(wangChPw.data.self.mustChangePassword, false);
+
+  const connWang = await connectWsAndAuth(wsUrl, wangLogin.data.sessionToken);
+  assert.equal(connWang.authAck.self.role, "teacher");
+  assert.equal(connWang.authAck.self.isAdmin, true);
+  assert.equal(connWang.authAck.self.isSuperAdmin, false);
+
+  // Regular teacher can inspect directory without seeing super-admin plaintext & can manage student accounts
+  const wangList = await requestJson(baseUrl, "GET", "/api/admin/accounts", null, wangHeaders);
+  assert.equal(wangList.status, 200);
+  assert.equal(wangList.data.viewerIsSuperAdmin, false);
+  assert.ok(!wangList.data.settings.teacherInitialPlaintext);
+
+  const wangCreateStu = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+    account: "202503",
+    username: "孙七",
+    role: "student"
+  }, wangHeaders);
+  assert.equal(wangCreateStu.status, 200);
+  const stuSunId = wangCreateStu.data.account.userId;
+
+  const wangRenameStu = await requestJson(
+    baseUrl,
+    "PATCH",
+    `/api/admin/accounts/${encodeURIComponent(stuSunId)}`,
+    { username: "孙七七" },
+    wangHeaders
+  );
+  assert.equal(wangRenameStu.status, 200);
+
+  // Regular teacher is blocked from teacher-admin creation/mutation, super-admin settings, and clearing chat history
+  const wangCreateTeacherDenied = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+    account: "t_hack",
+    username: "越权",
+    role: "teacher"
+  }, wangHeaders);
+  assert.equal(wangCreateTeacherDenied.status, 403);
+  assert.equal(wangCreateTeacherDenied.data.code, "SUPER_ADMIN_ONLY");
+
+  const wangDisableZhaoDenied = await requestJson(
+    baseUrl,
+    "PATCH",
+    `/api/admin/accounts/${encodeURIComponent(teacherZhaoId)}`,
+    { disabled: true },
+    wangHeaders
+  );
+  assert.equal(wangDisableZhaoDenied.status, 403);
+
+  const wangSettingsDenied = await requestJson(
+    baseUrl,
+    "POST",
+    "/api/admin/settings",
+    { defaultStudentPassword: "999999" },
+    wangHeaders
+  );
+  assert.equal(wangSettingsDenied.status, 403);
+
+  const wangClearDenied = await requestJson(baseUrl, "POST", "/api/admin/messages/clear", {}, wangHeaders);
+  assert.equal(wangClearDenied.status, 403);
+
+  // Super admin resets Wang teacher password -> Wang's WS kicked immediately & token invalidated
+  const superResetWang = await requestJson(
+    baseUrl,
+    "POST",
+    `/api/admin/accounts/${encodeURIComponent(teacherWangId)}/reset-password`,
+    {},
+    teacherHeaders
+  );
+  assert.equal(superResetWang.status, 200);
+  assert.ok(superResetWang.data.temporaryPassword && superResetWang.data.temporaryPassword.length >= 8);
+  const wangResetKick = await waitForMsg(connWang.messages, (m) => m.type === "session_kicked");
+  assert.equal(wangResetKick.payload.code, "PASSWORD_RESET");
+
+  const wangAfterKick = await requestJson(baseUrl, "GET", "/api/users/online", null, wangHeaders);
+  assert.equal(wangAfterKick.status, 401);
+  const wangAdminAfterKick = await requestJson(baseUrl, "GET", "/api/admin/accounts", null, wangHeaders);
+  assert.equal(wangAdminAfterKick.status, 403);
+
+  // Super admin deletes regular teacher account BEFORE remote master takeover revokes host session
+  const superDeleteWang = await requestJson(
+    baseUrl,
+    "DELETE",
+    `/api/admin/accounts/${encodeURIComponent(teacherWangId)}`,
+    null,
+    teacherHeaders
+  );
+  assert.equal(superDeleteWang.status, 200);
+
+  // Remote login with master account does NOT grant host-only super admin
+  const remoteMasterLogin = await requestJson(
+    baseUrl,
+    "POST",
+    "/api/auth/login",
+    { account: "teacher", password: masterInitialPw },
+    remoteProxyHeaders
+  );
+  assert.equal(remoteMasterLogin.status, 200);
+  assert.equal(remoteMasterLogin.data.self.isAdmin, true);
+  assert.equal(remoteMasterLogin.data.self.isSuperAdmin, false);
+
+  const remoteMasterHeaders = { Authorization: `Bearer ${remoteMasterLogin.data.sessionToken}`, ...remoteProxyHeaders };
+  const remoteMasterDeleteZhao = await requestJson(
+    baseUrl,
+    "DELETE",
+    `/api/admin/accounts/${encodeURIComponent(teacherZhaoId)}`,
+    null,
+    remoteMasterHeaders
+  );
+  assert.equal(remoteMasterDeleteZhao.status, 403);
+  assert.equal(remoteMasterDeleteZhao.data.code, "SUPER_ADMIN_ONLY");
+
+  // Disabling a game server locks and settles immediately without 15s grace countdown
+  const connMaster = await connectWsAndAuth(wsUrl, remoteMasterLogin.data.sessionToken);
+  connMaster.ws.send(JSON.stringify({ type: "admin_toggle_game", payload: { game: "fps3d", enable: false } }));
+  const lockedMsg = await waitForMsg(
+    connMaster.messages,
+    (m) => m.type === "admin_game_config_update" && m.payload?.game === "fps3d" && m.payload?.phase === "locked",
+    800
+  );
+  assert.equal(lockedMsg.payload.gameConfig.fps3dEnabled, false);
+  assert.equal(
+    connMaster.messages.some((m) => m.type === "admin_game_phased_shutdown"),
+    false
+  );
+  connMaster.ws.send(JSON.stringify({ type: "admin_toggle_game", payload: { game: "fps3d", enable: true } }));
+  const resumedMsg = await waitForMsg(
+    connMaster.messages,
+    (m) => m.type === "admin_game_config_update" && m.payload?.game === "fps3d" && m.payload?.phase === "resumed",
+    800
+  );
+  assert.equal(resumedMsg.payload.gameConfig.fps3dEnabled, true);
+
+  try { connMaster.ws.close(); } catch (_) {}
+  try { connWang.ws.close(); } catch (_) {}
 });
