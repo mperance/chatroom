@@ -1097,7 +1097,8 @@ function createAuthStore(options = {}) {
       updatedAt: acct.updatedAt,
       lastLoginAt: acct.lastLoginAt,
       isOnline: !!runtime.isOnline,
-      isMuted: !!runtime.isMuted
+      isMuted: !!runtime.isMuted,
+      economy: runtime.economy || undefined
     };
   }
 

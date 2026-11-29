@@ -41,6 +41,11 @@
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
           <span class="rail-label">3D枪战</span>
         </button>
+        <button type="button" class="rail-item rail-cases-item" id="rail-cases-btn" title="CS 武器库与 1:1 开箱中心" aria-label="武器库">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+          <span class="rail-label">武器库</span>
+          <span class="rail-badge-dot" id="rail-cases-badge" style="display:none;">0</span>
+        </button>
         <button type="button" class="rail-item" onclick="sendReaction('🫨', 'shake')" title="全班震屏提醒" aria-label="震屏">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-bell-ring"></use></svg>
           <span class="rail-label">震屏</span>
@@ -286,6 +291,7 @@
             <div class="chat-title-row">
               <h1 class="chat-title" id="chat-header-title"># 局域网全员大厅</h1>
               <span class="chat-pill" id="chat-session-pill">全员在线</span>
+              <button type="button" class="header-duel-btn" id="btn-invite-fps3d-duel" style="display:none;" title="在私聊中发起 Dust2 1v1 单挑决斗">⚔️ 发起1v1单挑</button>
               <span id="online-count" class="online-pill">1 人在线</span>
             </div>
             <div class="chat-topic" style="display:none;">
@@ -547,9 +553,9 @@
       <section id="fps3d-game-stage" class="fps3d-game-stage" style="display:none;" aria-label="3D 团队死斗 Dust2">
         <div class="game-stage-header fps3d-stage-header">
           <div class="game-info-left">
-            <span class="game-badge-round">
+            <span class="game-badge-round" id="fps3d-mode-badge">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
-              Dust2
+              Dust2 死斗
             </span>
             <span class="game-badge-timer" id="fps3d-time-pill">05:00</span>
             <span class="game-category-tag fps3d-score-pill" id="fps3d-score-pill">红 0 : 0 蓝</span>
@@ -563,6 +569,12 @@
           </div>
 
           <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary" id="fps3d-back-dm-btn" style="display:none;" title="退出 1v1 决斗并返回常规 Dust2 团队死斗">
+              返回死斗
+            </button>
+            <button type="button" class="game-btn game-btn-secondary" id="fps3d-settings-btn" title="灵敏度与键位设置">
+              设置
+            </button>
             <button type="button" class="game-btn game-btn-secondary" id="fps3d-weapon-btn" title="配装 (B)">
               配装 (B)
             </button>
@@ -596,6 +608,11 @@
 
           <!-- 闪光弹致盲全屏白屏遮罩 -->
           <div id="fps3d-flash-overlay" class="fps3d-flash-overlay" style="opacity:0;" aria-hidden="true"></div>
+
+          <!-- 受击红屏暗角与方向指示、浮动掉血数字 -->
+          <div id="fps3d-hurt-vignette" class="fps3d-hurt-vignette" style="opacity:0;" aria-hidden="true"></div>
+          <div id="fps3d-damage-indicators" class="fps3d-damage-indicators" aria-hidden="true"></div>
+          <div id="fps3d-damage-floats" class="fps3d-damage-floats" aria-hidden="true"></div>
 
           <!-- 动态准星与命中 Hitmarker -->
           <div id="fps3d-crosshair" class="fps3d-crosshair" aria-hidden="true">
@@ -633,9 +650,12 @@
 
           <!-- 左下角血量与护甲 -->
           <div class="fps3d-vitals-hud" id="fps3d-vitals-hud">
-            <div class="fps3d-vital-item">
+            <div class="fps3d-vital-item fps3d-vital-hp">
               <span class="vital-label">HP</span>
-              <strong id="fps3d-hp-val">100</strong>
+              <div class="fps3d-hp-row">
+                <strong id="fps3d-hp-val">100</strong>
+                <span class="fps3d-hp-delta" id="fps3d-hp-delta" aria-hidden="true"></span>
+              </div>
             </div>
             <div class="fps3d-vital-item">
               <span class="vital-label">AP</span>
@@ -780,6 +800,43 @@
             </div>
           </div>
 
+          <!-- 灵敏度与键位设置面板 -->
+          <div class="fps3d-buy-overlay fps3d-settings-overlay" id="fps3d-settings-overlay" style="display:none;">
+            <div class="fps3d-buy-card fps3d-settings-card" role="dialog" aria-modal="true" aria-label="Dust2 灵敏度与键位设置">
+              <div class="fps3d-buy-head">
+                <strong>Dust2 · 灵敏度与键位设置</strong>
+                <button type="button" class="im-modal-close" id="fps3d-settings-close" aria-label="关闭设置">×</button>
+              </div>
+
+              <div class="fps3d-settings-section">
+                <div class="fps3d-settings-section-title">鼠标灵敏度</div>
+                <label class="fps3d-slider-row" for="fps3d-sens-range">
+                  <span class="fps3d-slider-label">基础视角灵敏度</span>
+                  <input type="range" id="fps3d-sens-range" min="0.2" max="3.0" step="0.05" value="1.0" />
+                  <strong class="fps3d-slider-val" id="fps3d-sens-val">1.00x</strong>
+                </label>
+                <label class="fps3d-slider-row" for="fps3d-ads-sens-range">
+                  <span class="fps3d-slider-label">开镜灵敏度倍率</span>
+                  <input type="range" id="fps3d-ads-sens-range" min="0.2" max="1.5" step="0.05" value="0.65" />
+                  <strong class="fps3d-slider-val" id="fps3d-ads-sens-val">0.65x</strong>
+                </label>
+              </div>
+
+              <div class="fps3d-settings-section">
+                <div class="fps3d-settings-head-row">
+                  <span class="fps3d-settings-section-title">自定义键位</span>
+                  <span class="fps3d-settings-tip" id="fps3d-keybind-tip">点击右侧按键框后按下新键（按 ESC 取消）</span>
+                </div>
+                <div class="fps3d-keybinds-grid" id="fps3d-keybinds-grid"></div>
+              </div>
+
+              <div class="fps3d-settings-footer">
+                <button type="button" class="game-btn game-btn-secondary" id="fps3d-settings-reset-btn">恢复默认</button>
+                <button type="button" class="game-btn game-btn-action" id="fps3d-settings-done-btn">保存并关闭</button>
+              </div>
+            </div>
+          </div>
+
           <!-- Tab 实时战绩榜 -->
           <div class="fps3d-scoreboard-overlay" id="fps3d-scoreboard-overlay" style="display:none;">
             <div class="fps3d-scoreboard-card">
@@ -833,7 +890,7 @@
         </div>
 
         <div class="arena-controls-bar fps3d-controls-bar">
-          <div class="arena-control-hint">
+          <div class="arena-control-hint" id="fps3d-controls-hint">
             <span><kbd>WASD</kbd></span>
             <span><kbd>Space</kbd> <kbd>Shift</kbd></span>
             <span><kbd>LMB</kbd>/<kbd>J</kbd></span>
@@ -979,6 +1036,10 @@
             </button>
             <button type="button" class="toolbar-btn" id="btn-toggle-fps3d" title="展开/收起 3D 团队死斗 (Dust2)">
               <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg><span class="btn-label">3D枪战</span>
+            </button>
+            <button type="button" class="toolbar-btn toolbar-cases-btn" id="btn-open-cases" title="打开 CS 武器库与开箱中心">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg><span class="btn-label">武器库</span>
+              <span class="toolbar-cases-badge" id="toolbar-cases-badge" style="display:none;">0</span>
             </button>
             <button type="button" class="toolbar-btn" id="btn-toggle-game" title="展开/收起你画我猜画板">
               <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg><span class="btn-label">你画我猜</span>
@@ -1300,9 +1361,18 @@
       <div class="im-modal-body" style="max-height:74vh;">
         <!-- Tab 1: 班级名录与管理 -->
         <div id="admin-tab-roster" class="admin-tab-panel" style="display:flex;flex-direction:column;gap:12px;">
-          <div class="admin-acct-toolbar">
+          <div class="admin-acct-toolbar" style="flex-wrap:wrap;gap:8px;">
             <input type="text" id="admin-acct-search" class="form-input" style="flex:1;min-width:180px;" placeholder="搜索账号、姓名或班级/学科备注...">
             <span id="admin-acct-summary" style="font-size:12px;color:#64748b;">共 0 人</span>
+          </div>
+          <div class="admin-drops-bar">
+            <label class="admin-select-all-label">
+              <input type="checkbox" id="admin-select-all-students">
+              <span>全选当前学生</span>
+            </label>
+            <input type="text" id="admin-drop-reason-input" class="form-input" style="flex:1;min-width:150px;" maxlength="48" placeholder="完课奖励说明（默认：课堂完课奖励）">
+            <button type="button" class="im-btn im-btn-primary" id="admin-grant-drop-selected-btn">给选中发积分</button>
+            <button type="button" class="im-btn admin-btn-gold" id="admin-grant-drop-all-btn">🎓 全班下课发积分</button>
           </div>
           <div id="admin-quick-create-grid" class="admin-quick-create-grid">
             <select id="admin-new-role" class="form-input" style="display:none;" aria-label="账号类型">
@@ -1365,6 +1435,19 @@
             <input type="checkbox" id="admin-persist-history-checkbox">
             <span>持久化保存全班聊天记录到服务端本地 JSON（每会话最多保留 300 条）</span>
           </label>
+          <div class="form-group" style="margin-bottom:0;border-top:1px solid #e2e8f0;padding-top:12px;">
+            <label class="form-label" for="admin-drop-rate-select">CS 开箱爆率模式</label>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <select id="admin-drop-rate-select" class="form-input" style="flex:1;min-width:220px;">
+                <option value="classroom">课堂爽快版（蓝55% / 紫26% / 粉12% / 红5% / 金2%，25箱小保底）</option>
+                <option value="official">CS 官方原版（蓝79.92% / 紫15.98% / 粉3.2% / 红0.64% / 金0.26%）</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#334155;cursor:pointer;">
+                <input type="checkbox" id="admin-broadcast-rare-checkbox" checked>
+                <span>出红/出金自动全员大厅播报</span>
+              </label>
+            </div>
+          </div>
           <div id="admin-settings-feedback" class="auth-lock-note" style="display:none;"></div>
           <div class="admin-danger-zone">
             <div>
@@ -1384,6 +1467,229 @@
   <script src="game-fullscreen.js"></script>
   <script src="app.js"></script>
   <script src="arena.js"></script>
+  <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
+  <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
+    <div class="im-modal-card cases-center-card">
+      <div class="im-modal-header cases-center-header">
+        <div class="cases-header-left">
+          <h3 class="im-modal-title" id="cases-center-title">CS 武器库 &amp; 开箱中心</h3>
+          <div class="cases-balance-pills">
+            <span class="cases-bal-pill is-points">积分 <strong id="cases-header-points">0</strong></span>
+            <span class="cases-bal-pill is-keys">钥匙 <strong id="cases-header-keys">0</strong></span>
+            <span class="cases-bal-pill is-cases">箱子 <strong id="cases-header-cases">0</strong></span>
+          </div>
+        </div>
+        <button type="button" class="im-modal-close" id="cases-center-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+
+      <div class="cases-tabs-bar">
+        <button type="button" class="cases-tab-btn active" data-cases-tab="cases">开启武器箱</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="inventory">我的仓库</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="fusion">皮肤融合</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="shop">积分商店</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="drops">
+          课后积分
+          <span class="cases-tab-badge" id="cases-drops-tab-badge" style="display:none;">0</span>
+        </button>
+      </div>
+
+      <div id="cases-center-feedback" class="cases-feedback-bar" style="display:none;"></div>
+
+      <div class="cases-modal-body">
+        <div id="cases-panel-cases" class="cases-tab-panel" style="display:flex;">
+          <div class="cases-teacher-bar" id="cases-teacher-bar" style="display:none;">
+            <div class="cases-teacher-head">
+              <strong>👑 教师特权</strong>
+              <span>积分无限 · 可直接修改自己的武器箱库存数量</span>
+            </div>
+            <div class="cases-teacher-inputs" id="cases-teacher-inputs"></div>
+          </div>
+
+          <div class="cases-selector-strip" id="cases-selector-strip"></div>
+
+          <div class="cases-stage-shell cases-3d-stage-shell" id="cases-3d-stage-shell">
+            <div class="cases-3d-viewport">
+              <canvas id="cases-3d-stage-canvas" width="760" height="320"></canvas>
+              <div class="cases-3d-hud-top">
+                <div class="cases-box-title-row">
+                  <strong id="cases-active-title">Dust2 经典武器箱</strong>
+                  <span class="cases-owned-chip" id="cases-active-owned">持有 0 个</span>
+                </div>
+                <span class="cases-3d-orbit-tip">拖拽旋转预览 3D 体素箱体</span>
+              </div>
+              <div class="cases-3d-hud-bottom" id="cases-idle-stage">
+                <div class="cases-3d-meta-col">
+                  <p id="cases-active-sub" class="cases-box-sub"></p>
+                  <div id="cases-pity-tip" class="cases-pity-tip"></div>
+                </div>
+                <div class="cases-open-controls">
+                  <label class="cases-autobuy-label">
+                    <input type="checkbox" id="cases-autobuy-checkbox" checked>
+                    <span>无钥匙时自动花费 100 积分买钥匙并开启</span>
+                  </label>
+                  <button type="button" class="cases-unlock-btn" id="cases-open-btn">开启武器箱</button>
+                </div>
+              </div>
+
+              <div class="cases-roulette-stage cases-roulette-overlay" id="cases-roulette-stage" style="display:none;">
+                <div class="cases-reel-viewport">
+                  <div class="cases-reel-track" id="cases-reel-track"></div>
+                  <div class="cases-reel-marker" aria-hidden="true"></div>
+                  <div class="cases-reel-vignette" aria-hidden="true"></div>
+                </div>
+                <div class="cases-rolling-tip">武器箱已开启 · 正在抽取战利品...</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="cases-contents-head">箱内可开出物品（★ 罕见金可解锁专属刀具与涂装）</div>
+          <div class="cases-contents-grid" id="cases-contents-grid"></div>
+        </div>
+
+        <div id="cases-panel-inventory" class="cases-tab-panel" style="display:none;">
+          <div class="cases-inv-toolbar">
+            <select id="cases-inv-rarity-filter" class="cases-select">
+              <option value="all">全部品质</option>
+              <option value="exceedingly_rare">★ 罕见金</option>
+              <option value="covert">隐秘红</option>
+              <option value="classified">保密粉</option>
+              <option value="restricted">受限紫</option>
+              <option value="milspec">军规蓝</option>
+            </select>
+            <select id="cases-inv-type-filter" class="cases-select">
+              <option value="all">全部武器</option>
+              <option value="knife">近战刀具</option>
+              <option value="rifle">步枪 / 狙击枪</option>
+              <option value="pistol">手枪</option>
+              <option value="smg">冲锋枪 / 霰弹枪</option>
+            </select>
+            <label class="cases-st-filter-label">
+              <input type="checkbox" id="cases-inv-st-filter">
+              <span>仅看 StatTrak™</span>
+            </label>
+            <button type="button" class="cases-recycle-batch-btn" id="cases-recycle-selected-btn" disabled>批量回收选中皮肤</button>
+          </div>
+          <div class="cases-inventory-grid" id="cases-inventory-grid"></div>
+        </div>
+
+        <div id="cases-panel-fusion" class="cases-tab-panel" style="display:none;">
+          <div class="cases-fusion-banner">
+            <div>
+              <strong>⚗️ 皮肤 5 合 1 融合系统</strong>
+              <p>选择 <b>5 件相同品质的非刀具皮肤</b> 融合成高一品质皮肤（军规→受限→保密→隐秘）。隐秘级与刀皮无法参与合成，<b>刀皮无法由合成得到</b>。</p>
+            </div>
+            <select id="cases-fusion-tier-filter" class="cases-select">
+              <option value="all">全部可合成品质</option>
+              <option value="milspec">军规级 → 受限</option>
+              <option value="restricted">受限 → 保密</option>
+              <option value="classified">保密 → 隐秘</option>
+            </select>
+          </div>
+          <div class="cases-fusion-contract">
+            <div class="cases-fusion-slots" id="cases-fusion-slots"></div>
+            <div class="cases-fusion-summary">
+              <div id="cases-fusion-preview" class="cases-fusion-preview">请从下方选择 5 件同品质非刀皮肤</div>
+              <div class="cases-fusion-btns">
+                <button type="button" class="im-btn im-btn-secondary" id="cases-fusion-clear-btn" disabled>清空已选</button>
+                <button type="button" class="cases-unlock-btn" id="cases-fusion-submit-btn" disabled>执行 5合1 融合</button>
+              </div>
+            </div>
+          </div>
+          <div class="cases-inventory-grid" id="cases-fusion-grid"></div>
+        </div>
+
+        <div id="cases-panel-shop" class="cases-tab-panel" style="display:none;">
+          <div class="cases-shop-card">
+            <div class="cases-shop-key-icon">🔑</div>
+            <div class="cases-shop-info">
+              <strong>课堂通用武器箱钥匙</strong>
+              <p>可用于开启仓库内任意主题武器箱（Dust2 经典武器箱 / 沙城传奇珍藏箱）。</p>
+              <div class="cases-shop-price-row">
+                <span>单价：<strong id="cases-shop-key-price">100 积分 / 把</strong></span>
+                <span>当前可用：<strong id="cases-shop-points-avail">0 积分</strong></span>
+              </div>
+            </div>
+            <div class="cases-shop-actions">
+              <button type="button" class="cases-buy-btn" data-buy-key-qty="1">购买 ×1</button>
+              <button type="button" class="cases-buy-btn" data-buy-key-qty="3">购买 ×3</button>
+              <button type="button" class="cases-buy-btn" data-buy-key-qty="5">购买 ×5</button>
+            </div>
+          </div>
+          <div class="cases-contents-head" style="margin-top:4px;">武器箱商店（使用积分购买武器箱，可前往“开启武器箱”打开）</div>
+          <div class="cases-shop-cases-grid" id="cases-shop-cases-grid"></div>
+        </div>
+
+        <div id="cases-panel-drops" class="cases-tab-panel" style="display:none;">
+          <div class="cases-drops-toolbar">
+            <span>老师每标记你上完一节课，即可在此领取「课后积分奖励」（不掉落武器箱，积分可在积分商店购买钥匙和箱子）。</span>
+            <button type="button" class="cases-claim-all-btn" id="cases-claim-all-btn">一键全部领取</button>
+          </div>
+          <div class="cases-drops-list" id="cases-drops-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🔍 CS 3D 检视与开箱出货弹窗 -->
+  <div id="cases-inspect-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="inspect-item-title">
+    <div class="im-modal-card cases-inspect-card" id="cases-inspect-card">
+      <div class="cases-inspect-header">
+        <div>
+          <div class="cases-inspect-kicker" id="inspect-rarity-kicker">隐秘</div>
+          <h3 class="cases-inspect-title" id="inspect-item-title">AK-47 | 表面淬火</h3>
+        </div>
+        <div class="cases-inspect-badges">
+          <span class="cases-st-pill is-large" id="inspect-stattrak-badge" style="display:none;">StatTrak™ 已记录击杀：0</span>
+          <button type="button" class="im-modal-close" id="inspect-modal-x" aria-label="关闭">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+          </button>
+        </div>
+      </div>
+      <div class="cases-inspect-viewport">
+        <canvas id="cases-inspect-canvas" width="560" height="290"></canvas>
+        <div class="cases-inspect-hint">拖拽 360° 旋转检视 · 滚轮缩放</div>
+      </div>
+      <div class="cases-float-panel">
+        <div class="cases-wear-label" id="inspect-wear-label">崭新出厂 (FN) · Float: 0.032145678</div>
+        <div class="cases-float-bar">
+          <span class="float-seg fn"></span>
+          <span class="float-seg mw"></span>
+          <span class="float-seg ft"></span>
+          <span class="float-seg ww"></span>
+          <span class="float-seg bs"></span>
+          <i class="cases-float-marker" id="inspect-float-marker" style="left:3%;"></i>
+        </div>
+      </div>
+      <div class="cases-inspect-actions">
+        <button type="button" class="cases-unlock-btn" id="inspect-equip-btn">立即装备到 Dust2</button>
+        <button type="button" class="cases-buy-btn" id="inspect-share-btn">分享到聊天室</button>
+        <button type="button" class="cases-recycle-btn" id="inspect-recycle-btn">回收换积分</button>
+        <button type="button" class="im-btn im-btn-secondary" id="inspect-close-btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🏆 同学武器库展柜弹窗 -->
+  <div id="cases-showcase-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="showcase-modal-title">
+    <div class="im-modal-card cases-showcase-card">
+      <div class="im-modal-header">
+        <div>
+          <h3 class="im-modal-title" id="showcase-modal-title">同学武器库展柜</h3>
+          <div id="showcase-modal-sub" style="font-size:12px;color:#64748b;margin-top:2px;"></div>
+        </div>
+        <button type="button" class="im-modal-close" id="showcase-modal-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body" style="max-height:70vh;">
+        <div class="cases-inventory-grid" id="showcase-items-grid"></div>
+      </div>
+    </div>
+  </div>
+
   <script src="fps3d.js"></script>
+  <script src="cases.js"></script>
 </body>
 </html>

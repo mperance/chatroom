@@ -15,6 +15,8 @@ const crypto = require("crypto");
 const express = require("express");
 const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
+const { createEconomyStore } = require("./economy_store");
+const FPS3D_SHARED = require("./public/fps3d-map");
 const {
   createAuthStore,
   sanitizeUsername,
@@ -33,6 +35,10 @@ const CHAT_DATA_DIR = process.env.CHAT_DATA_DIR || path.join(__dirname, "data");
 const authStore = createAuthStore({
   dataDir: CHAT_DATA_DIR,
   persistChatHistory: process.env.CHAT_PERSIST_HISTORY
+});
+const economyStore = createEconomyStore({
+  dataDir: CHAT_DATA_DIR,
+  isUnlimitedUser: (userId) => isAdminRole(authStore.getAccountByUserId(userId)?.role)
 });
 
 let currentPort = 3000;
@@ -629,8 +635,48 @@ const fps3dEngine = createFps3dEngine({
   groups,
   gameConfig,
   isBufferedAmountHigh: (ws, limit) => !ws || ws.bufferedAmount > limit,
-  normalizeAddress
+  normalizeAddress,
+  resolveAuthorizedLoadout: (userId, rawLoadout, rawSkins) =>
+    economyStore.resolveAuthorizedLoadout(userId, rawLoadout, rawSkins),
+  onWeaponKill: (killerUserId, itemId) => {
+    const updated = economyStore.incrementStatTrak(killerUserId, itemId);
+    if (updated) {
+      safeSendUser(killerUserId, {
+        type: "economy_stattrak_tick",
+        payload: updated
+      });
+    }
+  }
 });
+
+const duelInvites = new Map(); // inviteId -> duel invite state
+const DUEL_INVITE_TTL_MS = 5 * 60 * 1000;
+
+function serializeDuelInvite(invite) {
+  return {
+    inviteId: invite.inviteId,
+    roomId: invite.roomId,
+    mapId: invite.mapId,
+    mode: invite.mode,
+    fromUserId: invite.fromUserId,
+    fromUsername: invite.fromUsername,
+    toUserId: invite.toUserId,
+    toUsername: invite.toUsername,
+    status: invite.status,
+    createdAt: invite.createdAt,
+    expiresAt: invite.expiresAt
+  };
+}
+
+function updateAndBroadcastDuelInvite(invite, nextStatus) {
+  invite.status = nextStatus;
+  if (invite.messageRef && invite.messageRef.duelInvite) {
+    invite.messageRef.duelInvite.status = nextStatus;
+  }
+  const snap = serializeDuelInvite(invite);
+  safeSendUser(invite.fromUserId, { type: "fps3d_duel_invite_update", payload: { invite: snap } });
+  safeSendUser(invite.toUserId, { type: "fps3d_duel_invite_update", payload: { invite: snap } });
+}
 
 function getSessionKey(chatType, senderId, targetId) {
   if (chatType === "direct") {
@@ -645,6 +691,7 @@ function pushMessage(sessionKey, msg) {
 }
 
 authStore.loadInitialState(groups, messageStore);
+economyStore.loadInitialState();
 for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true })) {
   syncUserCache(acct);
 }
@@ -900,6 +947,9 @@ function getOrCreateSnakeRoom(roomId = "grp_lobby") {
       snakes: new Map(),
       foods: [],
       nextFoodId: 1,
+      foodsDirty: true,
+      foodsVersion: 1,
+      tickSeq: 0,
       timer: null,
       viewers: new Set()
     };
@@ -931,6 +981,10 @@ function spawnSnakeFood(room, count = 1, isSpecial = false, atX = null, atY = nu
       color,
       rad: isSpecial ? 5.5 : 3.5
     });
+  }
+  if (count > 0) {
+    room.foodsDirty = true;
+    room.foodsVersion = (room.foodsVersion || 0) + 1;
   }
 }
 
@@ -1176,6 +1230,8 @@ function updateSnakeRoom(room) {
     room.foods = foodsToKeep;
 
     if (foodEatenCount > 0) {
+      room.foodsDirty = true;
+      room.foodsVersion = (room.foodsVersion || 0) + 1;
       snake.score += scoreGained;
       const tail = snake.body[snake.body.length - 1];
       for (let k = 0; k < foodEatenCount; k++) {
@@ -1191,13 +1247,15 @@ function updateSnakeRoom(room) {
   }
 
   // 7. 广播当前帧
+  room.tickSeq = (room.tickSeq || 0) + 1;
   broadcastSnakeSnapshot(room);
 }
 
-function buildSnakeSnapshot(room) {
+function buildSnakeSnapshot(room, options = {}) {
   const snakesData = [];
   const leaderboard = [];
   const now = Date.now();
+  const includeFoods = options.includeFoods !== false;
 
   for (const s of room.snakes.values()) {
     const isInvincible = now < (s.invincibleUntil || 0);
@@ -1211,7 +1269,7 @@ function buildSnakeSnapshot(room) {
         body: s.body,
         score: s.score,
         length: s.length,
-        angle: Number(s.angle.toFixed(2)),
+        angle: Math.round(s.angle * 100) / 100,
         isBoosting: !!s.isBoosting,
         isInvincible,
         invincibleRemainingMs
@@ -1229,31 +1287,38 @@ function buildSnakeSnapshot(room) {
 
   leaderboard.sort((a, b) => b.score - a.score);
 
+  const payload = {
+    roomId: room.roomId,
+    arenaWidth: SNAKE_ARENA_WIDTH,
+    arenaHeight: SNAKE_ARENA_HEIGHT,
+    gridCols: SNAKE_GRID_COLS,
+    gridRows: SNAKE_GRID_ROWS,
+    foodsVersion: room.foodsVersion || 1,
+    snakes: snakesData,
+    leaderboard: leaderboard.slice(0, 8),
+    aliveCount: snakesData.length,
+    tickMs: SNAKE_TICK_MS
+  };
+  if (includeFoods) {
+    payload.foods = room.foods;
+  }
+
   return {
     type: "snake_tick",
-    payload: {
-      roomId: room.roomId,
-      arenaWidth: SNAKE_ARENA_WIDTH,
-      arenaHeight: SNAKE_ARENA_HEIGHT,
-      gridCols: SNAKE_GRID_COLS,
-      gridRows: SNAKE_GRID_ROWS,
-      snakes: snakesData,
-      foods: room.foods,
-      leaderboard: leaderboard.slice(0, 8),
-      aliveCount: snakesData.length,
-      tickMs: SNAKE_TICK_MS
-    }
+    payload
   };
 }
 
 function sendSnakeSnapshot(room, ws) {
   if (!ws) return;
-  safeSend(ws, JSON.stringify(buildSnakeSnapshot(room)), true);
+  safeSend(ws, JSON.stringify(buildSnakeSnapshot(room, { includeFoods: true })), true);
 }
 
 function broadcastSnakeSnapshot(room) {
   if (!room.viewers || room.viewers.size === 0) return;
-  const tickMsg = JSON.stringify(buildSnakeSnapshot(room));
+  const includeFoods = Boolean(room.foodsDirty) || (room.tickSeq % 20 === 0);
+  if (includeFoods) room.foodsDirty = false;
+  const tickMsg = JSON.stringify(buildSnakeSnapshot(room, { includeFoods }));
   room.viewers.forEach((ws) => safeSend(ws, tickMsg, true));
 }
 
@@ -2893,10 +2958,11 @@ function updateArenaRoom(room) {
   }
 }
 
-function buildArenaSnapshot(room) {
+function buildArenaSnapshot(room, options = {}) {
   const now = room.logicalNowMs;
   const players = [];
   const leaderboard = [];
+  const includePlatforms = options.includePlatforms !== false;
 
   room.players.forEach((player) => {
     if (!player.connected) return;
@@ -2964,7 +3030,7 @@ function buildArenaSnapshot(room) {
           : 0,
       tickMs: ARENA_TICK_MS,
       world: { width: ARENA_WORLD_WIDTH, height: ARENA_WORLD_HEIGHT },
-      platforms: ARENA_PLATFORMS,
+      ...(includePlatforms ? { platforms: ARENA_PLATFORMS } : {}),
       players,
       bullets: room.bullets.map((bullet) => ({
         id: bullet.id,
@@ -3078,7 +3144,7 @@ function queueArenaSnapshot(ws, message) {
 
 function sendArenaSnapshot(room, ws) {
   if (!ws) return;
-  queueArenaSnapshot(ws, JSON.stringify(buildArenaSnapshot(room)));
+  queueArenaSnapshot(ws, JSON.stringify(buildArenaSnapshot(room, { includePlatforms: true })));
 }
 
 function broadcastArenaSnapshot(room) {
@@ -3091,7 +3157,8 @@ function broadcastArenaSnapshot(room) {
   });
   const spectatorTick = room.simTick % 2 === 0;
   if (!participantViewer && !spectatorTick) return;
-  const tickMsg = JSON.stringify(buildArenaSnapshot(room));
+  const includePlatforms = room.simTick <= 2 || room.simTick % 40 === 1;
+  const tickMsg = JSON.stringify(buildArenaSnapshot(room, { includePlatforms }));
   room.viewers.forEach((ws) => {
     const binding = socketArenaPlayer.get(ws);
     const isParticipant =
@@ -3469,23 +3536,28 @@ app.get("/api/messages/history", (req, res) => {
 app.get("/api/admin/accounts", (req, res) => {
   const admin = requireAdminSession(req, res);
   if (!admin) return;
-  const list = authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true }).map((acct) => {
+  const allAccounts = authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true });
+  const economySummaries = economyStore.getAdminSummaries(allAccounts.map((a) => a.userId));
+  const list = allAccounts.map((acct) => {
     const isOnline = (userSockets.get(acct.userId)?.size || 0) > 0;
     return authStore.serializeForAdmin(acct, {
       isOnline,
-      isMuted: mutedUsers.has(acct.userId)
+      isMuted: mutedUsers.has(acct.userId),
+      economy: economySummaries[acct.userId] || { points: 0, keys: 0, totalCases: 0, pendingDropsCount: 0, inventoryCount: 0 }
     });
   });
   const rawSettings = authStore.getPublicAdminSettings();
+  const ecoConfig = economyStore.getConfig();
   const safeSettings = admin.isSuperAdmin
-    ? rawSettings
+    ? { ...rawSettings, ...ecoConfig }
     : {
         defaultStudentPasswordLabel: rawSettings.defaultStudentPasswordLabel,
         hasTeacherInitialPlaintext: false,
         teacherInitialPlaintext: "",
         persistChatHistory: rawSettings.persistChatHistory,
         persistForcedOffByEnv: rawSettings.persistForcedOffByEnv,
-        maxMessagesPerSession: rawSettings.maxMessagesPerSession
+        maxMessagesPerSession: rawSettings.maxMessagesPerSession,
+        ...ecoConfig
       };
   res.json({
     status: "ok",
@@ -3657,6 +3729,7 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
     });
   }
   users.delete(targetUserId);
+  economyStore.deleteUserEconomy(targetUserId);
   mutedUsers.delete(targetUserId);
   if (muteCoolingTimers.has(targetUserId)) {
     clearTimeout(muteCoolingTimers.get(targetUserId));
@@ -3669,11 +3742,297 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
 app.post("/api/admin/settings", (req, res) => {
   const admin = requireSuperAdminSession(req, res);
   if (!admin) return;
-  const result = authStore.updateAdminSettings(req.body || {});
+  const body = req.body || {};
+  const result = authStore.updateAdminSettings(body);
   if (!result.ok) {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
-  res.json({ status: "ok", settings: result.settings });
+  const ecoConfig = economyStore.updateConfig({
+    dropRateMode: body.dropRateMode,
+    broadcastRareDrops: body.broadcastRareDrops,
+    keyPricePoints: body.keyPricePoints
+  });
+  res.json({ status: "ok", settings: { ...result.settings, ...ecoConfig } });
+});
+
+app.post("/api/admin/drops/grant", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const mode = req.body?.mode === "selected" ? "selected" : "all";
+  const reason = sanitizeDisplayText(String(req.body?.reason || "课堂完课奖励"), 48) || "课堂完课奖励";
+  const allAccounts = authStore.listAllAccounts({ includeTeacher: false, includeDisabled: false });
+
+  let targetIds = [];
+  if (mode === "all") {
+    targetIds = allAccounts.map((a) => a.userId);
+  } else {
+    const requested = Array.isArray(req.body?.userIds) ? req.body.userIds.map((x) => String(x || "")) : [];
+    const validMap = new Map(allAccounts.map((a) => [a.userId, a]));
+    // Allow teacher/super_admin self-testing if explicitly targeted by super_admin
+    for (const uid of requested) {
+      if (validMap.has(uid)) {
+        targetIds.push(uid);
+      } else if (admin.isSuperAdmin) {
+        const acct = authStore.getAccountByUserId(uid);
+        if (acct && !acct.disabled) targetIds.push(uid);
+      }
+    }
+    targetIds = Array.from(new Set(targetIds));
+  }
+
+  if (targetIds.length === 0) {
+    return res.status(400).json({ status: "error", code: "NO_TARGETS", message: "未找到可发放课后掉落的有效学生账号" });
+  }
+
+  const grantRes = economyStore.grantClassDrop(targetIds, {
+    reason,
+    grantedBy: admin.account.username
+  });
+
+  for (const [uid, drop] of Object.entries(grantRes.dropsByUserId)) {
+    const snap = economyStore.getUserSnapshot(uid);
+    safeSendUser(uid, {
+      type: "economy_drop_available",
+      payload: {
+        drop,
+        pendingCount: snap?.pendingDrops?.length || 1,
+        snapshot: snap
+      }
+    });
+  }
+
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "system",
+      content: `老师【${admin.account.username}】已标记课堂完课，为 ${grantRes.grantedCount} 位同学发放了「${reason}」课后积分奖励！打开左侧「武器库」即可领取。`,
+      timestamp: Date.now()
+    });
+  }
+
+  res.json({
+    status: "ok",
+    grantedCount: grantRes.grantedCount,
+    targetIds: Object.keys(grantRes.dropsByUserId)
+  });
+});
+
+app.post("/api/admin/points/adjust", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const targetUserId = String(req.body?.userId || "").trim();
+  const targetAcct = authStore.getAccountByUserId(targetUserId);
+  if (!targetAcct) {
+    return res.status(404).json({ status: "error", code: "NOT_FOUND", message: "未找到目标账号" });
+  }
+  if (isAdminRole(targetAcct.role) && !admin.isSuperAdmin) {
+    return res.status(403).json({ status: "error", code: "SUPER_ADMIN_ONLY", message: "普通管理员无权调整管理员账号积分" });
+  }
+  const result = economyStore.adjustPoints(targetUserId, req.body?.delta);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  safeSendUser(targetUserId, {
+    type: "economy_sync",
+    payload: {
+      snapshot: result.snapshot,
+      notice: result.appliedDelta >= 0
+        ? `老师【${admin.account.username}】奖励了你 ${result.appliedDelta} 积分！`
+        : `老师【${admin.account.username}】调整了你的积分（${result.appliedDelta}）。`
+    }
+  });
+  res.json({
+    status: "ok",
+    userId: targetUserId,
+    points: result.points,
+    appliedDelta: result.appliedDelta
+  });
+});
+
+app.get("/api/economy/me", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const snapshot = economyStore.getUserSnapshot(auth.account.userId);
+  res.json({ status: "ok", snapshot });
+});
+
+app.post("/api/economy/drops/claim", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const dropId = req.body?.dropId ? String(req.body.dropId) : "";
+  const result = economyStore.claimDrops(auth.account.userId, dropId);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/shop/buy-key", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const quantity = req.body?.quantity ?? 1;
+  const result = economyStore.buyKeys(auth.account.userId, quantity);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/shop/buy-case", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const caseId = String(req.body?.caseId || "");
+  const quantity = req.body?.quantity ?? 1;
+  const result = economyStore.buyCases(auth.account.userId, caseId, quantity);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/teacher/cases", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  let patch = {};
+  if (req.body?.cases && typeof req.body.cases === "object") {
+    patch = req.body.cases;
+  } else if (req.body?.caseId !== undefined) {
+    patch[String(req.body.caseId)] = req.body.count;
+  }
+  const result = economyStore.setCaseCounts(admin.account.userId, patch);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/cases/open", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const caseId = String(req.body?.caseId || "");
+  const autoBuyKey = !!req.body?.autoBuyKey;
+  const result = economyStore.openCase(auth.account.userId, caseId, { autoBuyKey });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+
+  const ecoCfg = economyStore.getConfig();
+  const won = result.wonItem;
+  if (ecoCfg.broadcastRareDrops && (won.rarity === "covert" || won.rarity === "exceedingly_rare")) {
+    const senderSnap = {
+      userId: auth.account.userId,
+      username: auth.account.username,
+      avatar: auth.account.avatar
+    };
+    const delayMs = process.env.CHAT_TEST_MODE === "1" ? 50 : 5700;
+    const t = setTimeout(() => {
+      const msg = {
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        chatType: "group",
+        targetId: "grp_lobby",
+        contentType: "skin_showcase",
+        content: `开箱出货：${FPS3D_SHARED.WEAPONS[won.weaponId]?.shortName || won.weaponId} | ${FPS3D_SHARED.SKINS[won.skinId]?.name || won.skinId}`,
+        skinCard: {
+          ...won,
+          isRareBroadcast: true,
+          caseName: FPS3D_SHARED.CASES[caseId]?.name || caseId
+        },
+        sender: senderSnap,
+        timestamp: Date.now()
+      };
+      pushMessage("group:grp_lobby", msg);
+      if (activeWss) {
+        safeGroupSend("grp_lobby", { type: "new_msg", payload: { message: msg } });
+      }
+    }, delayMs);
+    if (typeof t.unref === "function") t.unref();
+  }
+
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/inventory/equip", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const result = economyStore.equipItem(auth.account.userId, {
+    itemId: req.body?.itemId ?? null,
+    weaponId: req.body?.weaponId || ""
+  });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/inventory/recycle", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const itemIds = Array.isArray(req.body?.itemIds)
+    ? req.body.itemIds
+    : (req.body?.itemId ? [req.body.itemId] : []);
+  const result = economyStore.recycleItems(auth.account.userId, itemIds);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/inventory/fuse", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const itemIds = Array.isArray(req.body?.itemIds) ? req.body.itemIds : [];
+  const result = economyStore.fuseSkins(auth.account.userId, itemIds);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  const ecoCfg = economyStore.getConfig();
+  const won = result.resultItem;
+  if (ecoCfg.broadcastRareDrops && won && won.rarity === "covert") {
+    const msg = {
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      chatType: "group",
+      targetId: "grp_lobby",
+      contentType: "skin_showcase",
+      content: `皮肤融合出货：${FPS3D_SHARED.WEAPONS[won.weaponId]?.shortName || won.weaponId} | ${FPS3D_SHARED.SKINS[won.skinId]?.name || won.skinId}`,
+      skinCard: {
+        ...won,
+        isRareBroadcast: true,
+        caseName: "5合1 皮肤融合"
+      },
+      sender: {
+        userId: auth.account.userId,
+        username: auth.account.username,
+        avatar: auth.account.avatar
+      },
+      timestamp: Date.now()
+    };
+    pushMessage("group:grp_lobby", msg);
+    if (activeWss) {
+      safeGroupSend("grp_lobby", { type: "new_msg", payload: { message: msg } });
+    }
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.get("/api/economy/showcase/:userId", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const targetUserId = String(req.params.userId || "").trim();
+  const targetAcct = authStore.getAccountByUserId(targetUserId);
+  if (!targetAcct || targetAcct.disabled) {
+    return res.status(404).json({ status: "error", code: "NOT_FOUND", message: "未找到该同学档案" });
+  }
+  const showcase = economyStore.getShowcase(targetUserId);
+  res.json({
+    status: "ok",
+    user: {
+      userId: targetAcct.userId,
+      username: targetAcct.username,
+      avatar: targetAcct.avatar,
+      avatarType: targetAcct.avatarType || "preset",
+      note: targetAcct.note || ""
+    },
+    showcase
+  });
 });
 
 app.post("/api/admin/messages/clear", (req, res) => {
@@ -3935,8 +4294,8 @@ const CONTROL_RATE_BURST = Math.max(CHAT_RATE_BURST, Number(process.env.CONTROL_
 const CONTROL_RATE_REFILL_PER_SECOND = Math.max(1, Number(process.env.CONTROL_RATE_REFILL) || 30);
 // Pointer-driven games emit more packets than text chat. Keep a generous
 // bucket and handle overflow silently so gameplay never produces toast spam.
-const GAME_INPUT_RATE_BURST = Math.max(CHAT_RATE_BURST, Number(process.env.GAME_INPUT_RATE_BURST) || 90);
-const GAME_INPUT_RATE_REFILL_PER_SECOND = Math.max(1, Number(process.env.GAME_INPUT_RATE_REFILL) || 60);
+const GAME_INPUT_RATE_BURST = Math.max(CHAT_RATE_BURST, Number(process.env.GAME_INPUT_RATE_BURST) || 120);
+const GAME_INPUT_RATE_REFILL_PER_SECOND = Math.max(1, Number(process.env.GAME_INPUT_RATE_REFILL) || 80);
 const RATE_LIMIT_CHANNELS = Object.freeze({
   chat: {
     maxTokens: CHAT_RATE_BURST,
@@ -4036,11 +4395,15 @@ function safeSend(ws, dataObj, volatile = false) {
   if (volatile && ws.bufferedAmount > WS_SOFT_BUFFER_LIMIT) return;
   try {
     const payload = typeof dataObj === "string" ? dataObj : JSON.stringify(dataObj);
-    ws.send(payload, (err) => {
-      if (err) {
-        try { ws.terminate(); } catch (_) {}
-      }
-    });
+    if (volatile) {
+      ws.send(payload);
+    } else {
+      ws.send(payload, (err) => {
+        if (err) {
+          try { ws.terminate(); } catch (_) {}
+        }
+      });
+    }
   } catch (_) {}
 }
 
@@ -4358,6 +4721,9 @@ function startServer(port, remainingAttempts) {
   wss.on("error", () => {});
 
   wss.on("connection", (ws, req) => {
+    if (req.socket && typeof req.socket.setNoDelay === "function") {
+      try { req.socket.setNoDelay(true); } catch (_) {}
+    }
     const rawIP = req.socket.remoteAddress || "unknown";
     const clientIP = normalizeAddress(rawIP) || "unknown";
     ws.arenaAdmissionIp = clientIP;
@@ -4484,7 +4850,8 @@ function startServer(port, remainingAttempts) {
             gameConfig: { ...gameConfig },
             gameShutdowns: getGameShutdownSnapshot(),
             mutedUsers: Array.from(mutedUsers),
-            handRaises: isAdmin ? getHandRaiseSnapshot() : []
+            handRaises: isAdmin ? getHandRaiseSnapshot() : [],
+            economy: economyStore.getUserSnapshot(userId)
           }
         });
 
@@ -4941,6 +5308,7 @@ function startServer(port, remainingAttempts) {
         room.snakes.set(currentProfile.userId, snake);
         subscribeSnakeViewer(room, ws);
         startSnakeLoop(room);
+        sendSnakeSnapshot(room, ws);
 
         safeSend(ws, {
           type: "snake_joined_ack",
@@ -5297,7 +5665,195 @@ function startServer(port, remainingAttempts) {
         return;
       }
 
+      if (msg.type === "fps3d_duel_invite") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const targetUserId = String(msg.payload?.targetUserId || "").trim();
+        if (!targetUserId || targetUserId === currentProfile.userId) {
+          safeSend(ws, { type: "warning", content: "不能向自己发起 1v1 单挑邀请。" });
+          return;
+        }
+        const targetAcct = authStore.getAccountByUserId(targetUserId);
+        if (!targetAcct || targetAcct.disabled) {
+          safeSend(ws, { type: "warning", content: "目标玩家不存在或已被禁用。" });
+          return;
+        }
+        if (!gameConfig.fps3dEnabled) {
+          safeSend(ws, { type: "warning", content: "3D 枪战已被老师关闭或正在封盘，暂不可发起 1v1 单挑。" });
+          return;
+        }
+        const targetSockets = userSockets.get(targetUserId);
+        const targetOnline = Boolean(targetSockets && targetSockets.size > 0);
+        if (!targetOnline) {
+          safeSend(ws, { type: "warning", content: `「${targetAcct.username}」当前不在线，无法发起实时 1v1 单挑。` });
+          return;
+        }
+
+        // Cancel any previous pending invite between the same challenger & opponent
+        for (const oldInv of duelInvites.values()) {
+          if (
+            oldInv.status === "pending" &&
+            oldInv.fromUserId === currentProfile.userId &&
+            oldInv.toUserId === targetUserId
+          ) {
+            updateAndBroadcastDuelInvite(oldInv, "cancelled");
+          }
+        }
+
+        const now = Date.now();
+        const inviteId = `duel_${crypto.randomBytes(6).toString("hex")}`;
+        const roomId = `fps3d_${inviteId}`;
+        const invite = {
+          inviteId,
+          roomId,
+          mapId: "duel",
+          mode: "duel",
+          fromUserId: currentProfile.userId,
+          fromUsername: currentProfile.username,
+          toUserId: targetAcct.userId,
+          toUsername: targetAcct.username,
+          status: "pending",
+          createdAt: now,
+          expiresAt: now + DUEL_INVITE_TTL_MS,
+          messageRef: null
+        };
+
+        const standardizedMsg = {
+          id: `msg_${now}_${Math.random().toString(36).slice(2, 8)}`,
+          chatType: "direct",
+          targetId: targetAcct.userId,
+          contentType: "fps3d_duel_invite",
+          content: `发起 Dust2 1v1 单挑决斗邀请：${currentProfile.username} VS ${targetAcct.username}`,
+          duelInvite: serializeDuelInvite(invite),
+          sender: {
+            userId: currentProfile.userId,
+            username: currentProfile.username,
+            avatar: currentProfile.avatar
+          },
+          timestamp: now
+        };
+        invite.messageRef = standardizedMsg;
+        duelInvites.set(inviteId, invite);
+
+        const sessionKey = getSessionKey("direct", currentProfile.userId, targetAcct.userId);
+        pushMessage(sessionKey, standardizedMsg);
+        safeSendUser(targetAcct.userId, { type: "new_msg", payload: { message: standardizedMsg } });
+        safeSendUser(currentProfile.userId, { type: "new_msg", payload: { message: standardizedMsg } });
+        return;
+      }
+
+      if (msg.type === "fps3d_duel_respond") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const inviteId = String(msg.payload?.inviteId || "").trim();
+        const accept = !!msg.payload?.accept;
+        const invite = duelInvites.get(inviteId);
+        if (!invite || invite.toUserId !== currentProfile.userId) {
+          safeSend(ws, { type: "warning", content: "未找到有效的 1v1 单挑邀请。" });
+          return;
+        }
+        if (invite.status !== "pending") {
+          safeSend(ws, { type: "warning", content: "该 1v1 单挑邀请已被处理或已失效。" });
+          return;
+        }
+        if (Date.now() > invite.expiresAt) {
+          updateAndBroadcastDuelInvite(invite, "cancelled");
+          safeSend(ws, { type: "warning", content: "该 1v1 单挑邀请已超时失效。" });
+          return;
+        }
+        if (!accept) {
+          updateAndBroadcastDuelInvite(invite, "declined");
+          safeSendUser(invite.fromUserId, {
+            type: "warning",
+            content: `${invite.toUsername} 婉拒了你的 Dust2 1v1 单挑邀请。`
+          });
+          return;
+        }
+        if (!gameConfig.fps3dEnabled) {
+          safeSend(ws, { type: "warning", content: "3D 枪战已被老师关闭或正在封盘，无法开启决斗。" });
+          return;
+        }
+
+        fps3dEngine.createDuelRoom({
+          roomId: invite.roomId,
+          challenger: { userId: invite.fromUserId, username: invite.fromUsername },
+          opponent: { userId: invite.toUserId, username: invite.toUsername },
+          inviteId: invite.inviteId
+        });
+        updateAndBroadcastDuelInvite(invite, "accepted");
+
+        const startPayload = {
+          invite: serializeDuelInvite(invite),
+          roomId: invite.roomId,
+          mapId: "duel",
+          mode: "duel"
+        };
+        safeSendUser(invite.fromUserId, { type: "fps3d_duel_started", payload: startPayload });
+        safeSendUser(invite.toUserId, { type: "fps3d_duel_started", payload: startPayload });
+        return;
+      }
+
+      if (msg.type === "fps3d_duel_cancel") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const inviteId = String(msg.payload?.inviteId || "").trim();
+        const invite = duelInvites.get(inviteId);
+        if (!invite || invite.fromUserId !== currentProfile.userId || invite.status !== "pending") {
+          return;
+        }
+        updateAndBroadcastDuelInvite(invite, "cancelled");
+        return;
+      }
+
       if (fps3dEngine.handleMessage(ws, msg, socketUser.get(ws))) {
+        return;
+      }
+
+      if (msg.type === "chat_share_skin") {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        const itemId = String(msg.payload?.itemId || "").trim();
+        const item = economyStore.getItemById(currentProfile.userId, itemId);
+        if (!item) {
+          safeSend(ws, { type: "warning", content: "未找到你要展示的皮肤物品。" });
+          return;
+        }
+        const chatType = msg.payload?.chatType === "direct" ? "direct" : "group";
+        const targetId = String(msg.payload?.targetId || "grp_lobby").trim();
+        if (chatType === "group") {
+          const group = groups.get(targetId);
+          if (!group || (!group.isDefault && !group.members.has(currentProfile.userId))) {
+            safeSend(ws, { type: "warning", content: "你不在该群组中，无法分享展示。" });
+            return;
+          }
+        }
+        const standardizedMsg = {
+          id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          chatType,
+          targetId,
+          contentType: "skin_showcase",
+          content: `分享武器皮肤：${FPS3D_SHARED.WEAPONS[item.weaponId]?.shortName || item.weaponId} | ${FPS3D_SHARED.SKINS[item.skinId]?.name || item.skinId}`,
+          skinCard: {
+            ...item,
+            isRareBroadcast: false
+          },
+          sender: {
+            userId: currentProfile.userId,
+            username: currentProfile.username,
+            avatar: currentProfile.avatar
+          },
+          timestamp: Date.now()
+        };
+        const sessionKey = getSessionKey(chatType, currentProfile.userId, targetId);
+        pushMessage(sessionKey, standardizedMsg);
+        if (chatType === "direct") {
+          safeSendUser(targetId, { type: "new_msg", payload: { message: standardizedMsg } });
+          if (targetId !== currentProfile.userId) {
+            safeSendUser(currentProfile.userId, { type: "new_msg", payload: { message: standardizedMsg } });
+          }
+        } else {
+          safeGroupSend(targetId, { type: "new_msg", payload: { message: standardizedMsg } });
+        }
         return;
       }
 
@@ -5810,6 +6366,7 @@ function startServer(port, remainingAttempts) {
 function gracefulFlush() {
   try {
     authStore.flushSync();
+    economyStore.flushSync();
   } catch (_) {}
 }
 
@@ -5834,5 +6391,6 @@ module.exports = {
   app,
   startServer,
   authStore,
+  economyStore,
   fps3dEngine
 };

@@ -116,3 +116,33 @@ test("buildMergedBoxGeometryData produces exact vertex/normal/UV buffers and Uin
   const big = SHARED.buildMergedBoxGeometryData(many);
   assert.ok(big.indices instanceof Uint32Array);
 });
+
+test("1v1 duel map is one-quarter the area of Dust2 with valid geometry and clear spawns", () => {
+  const dustArea = (SHARED.MAP_BOUNDS.maxX - SHARED.MAP_BOUNDS.minX) * (SHARED.MAP_BOUNDS.maxZ - SHARED.MAP_BOUNDS.minZ);
+  const duelArea = (SHARED.DUEL_MAP_BOUNDS.maxX - SHARED.DUEL_MAP_BOUNDS.minX) * (SHARED.DUEL_MAP_BOUNDS.maxZ - SHARED.DUEL_MAP_BOUNDS.minZ);
+  assert.ok(Math.abs(duelArea / dustArea - 0.25) < 1e-6);
+
+  assert.ok(SHARED.DUEL_BLOCKS.length >= 10);
+  for (const b of SHARED.DUEL_BLOCKS) {
+    assert.ok(b.w > 0 && b.h > 0 && b.d > 0);
+    assert.equal(b.x2, b.x + b.w);
+    assert.equal(b.y2, b.y + b.h);
+    assert.equal(b.z2, b.z + b.d);
+  }
+
+  for (const team of ["red", "blue"]) {
+    const spawns = SHARED.DUEL_SPAWNS[team];
+    assert.ok(Array.isArray(spawns) && spawns.length >= 3);
+    for (const sp of spawns) {
+      assert.ok(sp.x > SHARED.DUEL_MAP_BOUNDS.minX + SHARED.PLAYER_RADIUS);
+      assert.ok(sp.x < SHARED.DUEL_MAP_BOUNDS.maxX - SHARED.PLAYER_RADIUS);
+      assert.ok(sp.z > SHARED.DUEL_MAP_BOUNDS.minZ + SHARED.PLAYER_RADIUS);
+      assert.ok(sp.z < SHARED.DUEL_MAP_BOUNDS.maxZ - SHARED.PLAYER_RADIUS);
+
+      const supportY = SHARED.getSupportingGroundY(sp.x, sp.y + 0.1, sp.z, SHARED.PLAYER_RADIUS, "duel");
+      assert.ok(sp.y >= supportY - 0.05);
+      const resolved = SHARED.resolveHorizontalCollisions(sp.x, sp.y, sp.z, SHARED.PLAYER_RADIUS, SHARED.PLAYER_HEIGHT, "duel");
+      assert.ok(Math.hypot(resolved.x - sp.x, resolved.z - sp.z) < 0.01);
+    }
+  }
+});

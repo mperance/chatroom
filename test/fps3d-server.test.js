@@ -386,3 +386,170 @@ test("snapshot optimization omits redundant skins dict and quiet-tick killFeed, 
   assert.equal(archive.players[0].bestStreak, 2);
   assert.equal(roomRef.timer, null);
 });
+
+test("resolveAuthorizedLoadout and onWeaponKill enforce weapon/skin authz and StatTrak kills", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const statTrakKills = [];
+  const groups = new Map([[FPS3D_ROOM_ID, { groupId: FPS3D_ROOM_ID, members: new Set() }]]);
+  const sentBySocket = new Map();
+  const engine = createFps3dEngine({
+    safeSend: (ws, dataObj) => {
+      if (!sentBySocket.has(ws)) sentBySocket.set(ws, []);
+      sentBySocket.get(ws).push(typeof dataObj === "string" ? JSON.parse(dataObj) : dataObj);
+    },
+    groups,
+    gameConfig: { fps3dEnabled: true },
+    isBufferedAmountHigh: () => false,
+    normalizeAddress: (ip) => ip || "127.0.0.1",
+    resolveAuthorizedLoadout: (userId, rawLoadout, rawSkins) => {
+      if (userId === "killer") {
+        return {
+          loadout: { primary: "ak47", secondary: "deagle", melee: "butterfly" },
+          skins: { ak47: "asiimov", deagle: "default", butterfly: "fade" },
+          itemMetaByWeapon: {
+            ak47: { itemId: "itm_ak_st", wear: "FN", floatValue: 0.02, statTrak: true, statTrakKills: 5 },
+            butterfly: { itemId: "itm_bf_gold", wear: "MW", floatValue: 0.09, statTrak: false, statTrakKills: 0 }
+          }
+        };
+      }
+      return {
+        loadout: { primary: "ak47", secondary: "deagle", melee: "knife" },
+        skins: { ak47: "default", deagle: "default", knife: "default" },
+        itemMetaByWeapon: {}
+      };
+    },
+    onWeaponKill: (userId, itemId) => statTrakKills.push({ userId, itemId })
+  });
+
+  const wsK = { readyState: 1, __clientIp: "10.0.0.1" };
+  const wsV = { readyState: 1, __clientIp: "10.0.0.2" };
+  engine.handleMessage(wsK, { type: "fps3d_join", payload: { team: "red", loadout: { melee: "butterfly" } } }, { userId: "killer", username: "K" });
+  engine.handleMessage(wsV, { type: "fps3d_join", payload: { team: "blue", loadout: { melee: "butterfly" }, skins: { ak47: "dragon" } } }, { userId: "victim", username: "V" });
+
+  const room = engine._getRooms().get(FPS3D_ROOM_ID);
+  const pK = room.players.get("killer");
+  const pV = room.players.get("victim");
+  assert.equal(pK.skins.ak47, "asiimov");
+  assert.equal(pK.loadout.melee, "butterfly");
+  assert.equal(pV.loadout.melee, "knife");
+  assert.equal(pV.skins.ak47, "default");
+
+  pK.spawnShieldUntil = 0; pV.spawnShieldUntil = 0;
+  pK.x = 0; pK.y = 0; pK.z = 12;
+  pV.x = 0; pV.y = 0; pV.z = 6; pV.hp = 20; pV.armor = 0;
+  const tokK = sentBySocket.get(wsK).find((m) => m.type === "fps3d_joined_ack").payload.controlToken;
+  engine.handleMessage(wsK, {
+    type: "fps3d_input",
+    payload: { controlToken: tokK, slot: 1, shoot: true, yaw: 0, pitch: 0 }
+  }, { userId: "killer", username: "K" });
+
+  assert.equal(pV.alive, false);
+  assert.deepEqual(statTrakKills, [{ userId: "killer", itemId: "itm_ak_st" }]);
+  assert.equal(pK.skinMeta.ak47.statTrakKills, 6);
+  engine.shutdown();
+});
+
+test("fps3d_input tracks monotonic inputSeq in snapshots for prediction reconciliation", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const ws = h.makeSocket("10.0.0.5");
+  const profile = { userId: "u_seq", username: "SeqTester" };
+
+  h.engine.handleMessage(ws, { type: "fps3d_join", payload: { team: "red" } }, profile);
+  const token = h.lastMsg(ws, "fps3d_joined_ack").payload.controlToken;
+
+  h.engine.handleMessage(ws, {
+    type: "fps3d_input",
+    payload: { controlToken: token, inputSeq: 7, forward: true, yaw: 0, pitch: 0 }
+  }, profile);
+  h.engine.handleMessage(ws, {
+    type: "fps3d_input",
+    payload: { controlToken: token, inputSeq: 3, forward: true, yaw: 0, pitch: 0 }
+  }, profile);
+
+  t.mock.timers.tick(50);
+  const tick = h.lastMsg(ws, "fps3d_tick").payload;
+  const selfSnap = tick.players.find((p) => p.userId === "u_seq");
+  assert.equal(selfSnap.inputSeq, 7);
+
+  h.engine.shutdown();
+});
+
+test("fps3d_damaged notifies victim with damage, remainingHp, and directional source coordinates", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.0.0.1");
+  const wsB = h.makeSocket("10.0.0.2");
+  const profA = { userId: "a", username: "Shooter" };
+  const profB = { userId: "b", username: "Target" };
+
+  h.engine.handleMessage(wsA, { type: "fps3d_join", payload: { team: "red" } }, profA);
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { team: "blue" } }, profB);
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = room.players.get("a");
+  const pB = room.players.get("b");
+
+  pA.spawnShieldUntil = 0; pB.spawnShieldUntil = 0;
+  pA.x = 0; pA.y = 0; pA.z = 12; pA.yaw = 0; pA.pitch = 0;
+  pB.x = 0; pB.y = 0; pB.z = 8; pB.hp = 100; pB.armor = 50;
+  t.mock.timers.tick(50);
+  pA.fireCooldownUntil = 0; pA.prevShoot = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: 0.015 }
+  }, profA);
+
+  const dmgEvt = h.lastMsg(wsB, "fps3d_damaged")?.payload;
+  assert.ok(dmgEvt, "expected fps3d_damaged for victim");
+  assert.ok(dmgEvt.damage > 0);
+  assert.equal(dmgEvt.remainingHp, pB.hp);
+  assert.equal(dmgEvt.hasDirection, true);
+  assert.equal(dmgEvt.sourceX, 0);
+  assert.equal(dmgEvt.sourceZ, 12);
+
+  h.engine.shutdown();
+});
+
+test("createDuelRoom hosts isolated 1v1 duel on duel map with challenger red vs opponent blue", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.0.0.1");
+  const wsB = h.makeSocket("10.0.0.2");
+  const wsC = h.makeSocket("10.0.0.3");
+  const profA = { userId: "duel_a", username: "Challenger" };
+  const profB = { userId: "duel_b", username: "Opponent" };
+  const profC = { userId: "duel_c", username: "Intruder" };
+
+  const duelRoom = h.engine.createDuelRoom({
+    roomId: "fps3d_duel_test1",
+    challenger: profA,
+    opponent: profB,
+    inviteId: "inv_test1"
+  });
+  assert.equal(duelRoom.mode, "duel");
+  assert.equal(duelRoom.mapId, "duel");
+
+  // Uninvited third party cannot join
+  h.engine.handleMessage(wsC, { type: "fps3d_join", payload: { roomId: "fps3d_duel_test1" } }, profC);
+  assert.equal(h.lastMsg(wsC, "fps3d_join_rejected")?.payload?.reason, "duel_forbidden");
+
+  // Invited players join and are automatically assigned red / blue on duel map
+  h.engine.handleMessage(wsA, { type: "fps3d_join", payload: { roomId: "fps3d_duel_test1", team: "blue" } }, profA);
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { roomId: "fps3d_duel_test1", team: "red" } }, profB);
+
+  const ackA = h.lastMsg(wsA, "fps3d_joined_ack").payload;
+  const ackB = h.lastMsg(wsB, "fps3d_joined_ack").payload;
+  assert.equal(ackA.mode, "duel");
+  assert.equal(ackA.mapId, "duel");
+  assert.equal(ackA.team, "red");
+  assert.equal(ackB.team, "blue");
+
+  const tick = h.lastMsg(wsB, "fps3d_tick").payload;
+  assert.equal(tick.roomId, "fps3d_duel_test1");
+  assert.equal(tick.mapId, "duel");
+  assert.equal(tick.killTarget, 7);
+  assert.equal(tick.players.length, 2);
+
+  h.engine.shutdown();
+});

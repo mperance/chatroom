@@ -37,6 +37,14 @@ test("fps3d client enforces disabled shadow maps, underfoot fake shadow, and mer
   assert.match(fps3dSrc, /SHARED\.buildMergedBoxGeometryData/);
   assert.match(fps3dSrc, /SHARED\.resolveHorizontalCollisions/);
   assert.match(fps3dSrc, /SHARED\.getSupportingGroundY/);
+  assert.match(fps3dSrc, /mergeGroupChildrenByMaterial/);
+  assert.match(fps3dSrc, /getRemoteWeaponTemplate/);
+  assert.match(fps3dSrc, /getFps3dInterpolationWindow/);
+  assert.match(fps3dSrc, /reconcileLocalPrediction/);
+  assert.match(fps3dSrc, /showIncomingDamage/);
+  assert.match(fps3dSrc, /addDamageIndicator/);
+  assert.match(fps3dSrc, /openSettingsOverlay/);
+  assert.match(fps3dSrc, /applyKeybindChange/);
 });
 
 test("grouping all Dust2 solid blocks by material merges cleanly with zero invalid indices", () => {

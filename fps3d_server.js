@@ -11,6 +11,9 @@ const FPS3D_KILL_TARGET = Math.max(5, Number(process.env.FPS3D_KILL_TARGET) || 3
 const FPS3D_ROUND_MS = Math.max(10000, Number(process.env.FPS3D_ROUND_MS) || 300000);
 const FPS3D_RESTART_MS = Math.max(2000, Number(process.env.FPS3D_RESTART_MS) || 8000);
 const FPS3D_RESPAWN_MS = 3000;
+const FPS3D_DUEL_KILL_TARGET = Math.max(3, Number(process.env.FPS3D_DUEL_KILL_TARGET) || 7);
+const FPS3D_DUEL_ROUND_MS = Math.max(10000, Number(process.env.FPS3D_DUEL_ROUND_MS) || 180000);
+const FPS3D_DUEL_RESPAWN_MS = 1800;
 const FPS3D_SPAWN_SHIELD_MS = 1600;
 const FPS3D_INPUT_TTL_MS = 350;
 const FPS3D_SEAT_GRACE_MS = 7000;
@@ -25,6 +28,18 @@ const CROUCH_SPEED = 3.6;
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
+}
+
+function round2(v) {
+  return Math.round(v * 100) / 100;
+}
+
+function round3(v) {
+  return Math.round(v * 1000) / 1000;
+}
+
+function round4(v) {
+  return Math.round(v * 10000) / 10000;
 }
 
 function getWeaponDef(id) {
@@ -42,7 +57,7 @@ const getRampSurfaceY = SHARED.getRampSurfaceY;
 const getSupportingGroundY = SHARED.getSupportingGroundY;
 const resolveHorizontalCollisions = SHARED.resolveHorizontalCollisions;
 
-function getCeilingY(x, footY, z, radius, playerHeight) {
+function getCeilingY(x, footY, z, radius, playerHeight, mapId = "dust2") {
   let ceiling = 999;
   const r = radius * 0.72;
   const minX = x - r;
@@ -50,7 +65,7 @@ function getCeilingY(x, footY, z, radius, playerHeight) {
   const minZ = z - r;
   const maxZ = z + r;
   const minY = footY + playerHeight - 0.15;
-  const solids = SHARED.SOLID_BLOCKS;
+  const solids = SHARED.getMapConfig(mapId).solidBlocks;
   for (let i = 0; i < solids.length; i++) {
     const b = solids[i];
     if (maxX <= b.x || minX >= b.x2 || maxZ <= b.z || minZ >= b.z2) continue;
@@ -123,9 +138,10 @@ function rayIntersectSphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r, maxDist) {
   return t >= 0 && t <= maxDist ? t : null;
 }
 
-function raycastMapDistance(ox, oy, oz, dx, dy, dz, maxDist) {
+function raycastMapDistance(ox, oy, oz, dx, dy, dz, maxDist, mapId = "dust2") {
   let best = maxDist;
-  const solids = SHARED.SOLID_BLOCKS;
+  const mapCfg = SHARED.getMapConfig(mapId);
+  const solids = mapCfg.solidBlocks;
   for (let i = 0; i < solids.length; i++) {
     const b = solids[i];
     const t = rayIntersectAABB(
@@ -135,7 +151,7 @@ function raycastMapDistance(ox, oy, oz, dx, dy, dz, maxDist) {
     );
     if (t !== null && t < best) best = t;
   }
-  const ramps = SHARED.RAMP_BLOCKS;
+  const ramps = mapCfg.rampBlocks;
   for (let i = 0; i < ramps.length; i++) {
     const b = ramps[i];
     const hit = rayIntersectAABBInterval(
@@ -196,17 +212,30 @@ function createFps3dEngine(deps) {
     groups,
     gameConfig,
     isBufferedAmountHigh,
-    normalizeAddress
+    normalizeAddress,
+    resolveAuthorizedLoadout,
+    onWeaponKill
   } = deps;
 
   const rooms = new Map();
   const socketToPlayer = new Map();
   const socketToRoom = new Map();
 
-  function getOrCreateRoom(roomId = FPS3D_ROOM_ID) {
+  function getOrCreateRoom(roomId = FPS3D_ROOM_ID, options = {}) {
     if (!rooms.has(roomId)) {
+      const mode = options.mode === "duel" ? "duel" : "deathmatch";
+      const mapId = options.mapId === "duel" || mode === "duel" ? "duel" : "dust2";
       rooms.set(roomId, {
         roomId,
+        mode,
+        mapId,
+        killTarget: mode === "duel" ? FPS3D_DUEL_KILL_TARGET : FPS3D_KILL_TARGET,
+        roundMs: mode === "duel" ? FPS3D_DUEL_ROUND_MS : FPS3D_ROUND_MS,
+        respawnMs: mode === "duel" ? FPS3D_DUEL_RESPAWN_MS : FPS3D_RESPAWN_MS,
+        maxPlayers: mode === "duel" ? 2 : FPS3D_MAX_PLAYERS,
+        allowedUsers: Array.isArray(options.allowedUsers) ? new Set(options.allowedUsers) : null,
+        duelMeta: options.duelMeta || null,
+        duelStarted: false,
         status: "waiting",
         round: 0,
         roundStartedAt: 0,
@@ -236,6 +265,30 @@ function createFps3dEngine(deps) {
     return rooms.get(roomId);
   }
 
+  function createDuelRoom({ roomId, challenger, opponent, inviteId }) {
+    const rid = String(roomId || `fps3d_duel_${crypto.randomBytes(6).toString("hex")}`);
+    if (rooms.has(rid)) {
+      const existing = rooms.get(rid);
+      if (existing.timer) {
+        clearInterval(existing.timer);
+        existing.timer = null;
+      }
+      rooms.delete(rid);
+    }
+    return getOrCreateRoom(rid, {
+      mode: "duel",
+      mapId: "duel",
+      allowedUsers: [challenger.userId, opponent.userId],
+      duelMeta: {
+        inviteId: String(inviteId || ""),
+        challengerId: challenger.userId,
+        challengerName: challenger.username,
+        opponentId: opponent.userId,
+        opponentName: opponent.username
+      }
+    });
+  }
+
   function getTeamCounts(room) {
     let red = 0;
     let blue = 0;
@@ -246,16 +299,21 @@ function createFps3dEngine(deps) {
     return { red, blue };
   }
 
-  function pickTeam(room, requestedTeam) {
+  function pickTeam(room, requestedTeam, userId = "") {
+    if (room.mode === "duel" && room.duelMeta && userId) {
+      if (userId === room.duelMeta.challengerId) return "red";
+      if (userId === room.duelMeta.opponentId) return "blue";
+    }
     const counts = getTeamCounts(room);
-    const maxPerTeam = Math.ceil(FPS3D_MAX_PLAYERS / 2);
+    const maxPerTeam = Math.ceil((room.maxPlayers || FPS3D_MAX_PLAYERS) / 2);
     if (requestedTeam === "red" && counts.red < maxPerTeam) return "red";
     if (requestedTeam === "blue" && counts.blue < maxPerTeam) return "blue";
     return counts.red <= counts.blue ? "red" : "blue";
   }
 
   function pickSpawnPoint(room, team) {
-    const list = SHARED.SPAWNS[team] || SHARED.SPAWNS.red;
+    const spawns = SHARED.getMapConfig(room.mapId).spawns;
+    const list = spawns[team] || spawns.red;
     let bestSpawn = list[0];
     let bestScore = -Infinity;
     for (const sp of list) {
@@ -322,9 +380,22 @@ function createFps3dEngine(deps) {
     }
   }
 
+  function resolvePlayerLoadoutAndSkins(userId, rawLoadout, rawSkins) {
+    if (typeof resolveAuthorizedLoadout === "function") {
+      return resolveAuthorizedLoadout(userId, rawLoadout, rawSkins);
+    }
+    return {
+      loadout: sanitizeLoadout(rawLoadout),
+      skins: sanitizeSkins(rawSkins),
+      itemMetaByWeapon: {}
+    };
+  }
+
   function createPlayer(profile, team, admissionIp, options = {}) {
-    const loadout = sanitizeLoadout(options.loadout);
-    const skins = sanitizeSkins(options.skins);
+    const resolved = resolvePlayerLoadoutAndSkins(profile.userId, options.loadout, options.skins);
+    const loadout = resolved.loadout;
+    const skins = resolved.skins;
+    const skinMeta = resolved.itemMetaByWeapon || {};
     const pDef = getWeaponDef(loadout.primary);
     const sDef = getWeaponDef(loadout.secondary);
     return {
@@ -354,6 +425,7 @@ function createFps3dEngine(deps) {
       spawnShieldUntil: 0,
       loadout,
       skins,
+      skinMeta,
       activeGrenade: "hegrenade",
       grenades: { hegrenade: 1, smokegrenade: 1, flashbang: 1 },
       activeSlot: 1,
@@ -381,7 +453,8 @@ function createFps3dEngine(deps) {
       prevShoot: false,
       prevHeavyMelee: false,
       prevJump: false,
-      inputExpiresAt: 0
+      inputExpiresAt: 0,
+      lastInputSeq: 0
     };
   }
 
@@ -393,7 +466,7 @@ function createFps3dEngine(deps) {
     room.status = "running";
     room.roundStartedAt = room.logicalNowMs;
     room.endedDurationMs = 0;
-    room.roundEndsAt = room.logicalNowMs + FPS3D_ROUND_MS;
+    room.roundEndsAt = room.logicalNowMs + (room.roundMs || FPS3D_ROUND_MS);
     room.restartAt = 0;
     room.teamScores = { red: 0, blue: 0 };
     room.winnerTeam = null;
@@ -448,6 +521,9 @@ function createFps3dEngine(deps) {
       room.tracers = [];
       room.grenades = [];
       room.smokes = [];
+      if (room.mode === "duel" && room.viewers.size === 0) {
+        rooms.delete(room.roomId);
+      }
     }
   }
 
@@ -472,7 +548,7 @@ function createFps3dEngine(deps) {
     victim.deaths += 1;
     victim.streak = 0;
     victim.adsLevel = 0;
-    victim.respawnAt = now + FPS3D_RESPAWN_MS;
+    victim.respawnAt = now + (room.respawnMs || FPS3D_RESPAWN_MS);
 
     if (killer && killer.userId !== victim.userId) {
       killer.kills += 1;
@@ -482,6 +558,14 @@ function createFps3dEngine(deps) {
       }
       if (headshot) killer.headshots += 1;
       room.teamScores[killer.team] += 1;
+      const wSlot = SHARED.WEAPONS[weaponId]?.slot || 0;
+      const wMeta = wSlot >= 1 && wSlot <= 3 ? killer.skinMeta?.[weaponId] : null;
+      if (wMeta && wMeta.statTrak && wMeta.itemId) {
+        wMeta.statTrakKills = (wMeta.statTrakKills || 0) + 1;
+        if (typeof onWeaponKill === "function") {
+          onWeaponKill(killer.userId, wMeta.itemId, killer);
+        }
+      }
     }
 
     const killEvent = {
@@ -511,7 +595,7 @@ function createFps3dEngine(deps) {
       }
     });
 
-    if (killer && room.teamScores[killer.team] >= FPS3D_KILL_TARGET) {
+    if (killer && room.teamScores[killer.team] >= (room.killTarget || FPS3D_KILL_TARGET)) {
       endRound(room, killer.team, now);
     }
   }
@@ -519,8 +603,9 @@ function createFps3dEngine(deps) {
   function applyDamageToPlayer(room, attacker, victim, rawDmg, weaponName, weaponId, headshot, now, hitMeta = {}) {
     if (!victim.alive) return;
     let dmg = rawDmg;
+    let absorbed = 0;
     if (victim.armor > 0) {
-      const absorbed = Math.min(victim.armor, Math.round(dmg * 0.25));
+      absorbed = Math.min(victim.armor, Math.round(dmg * 0.25));
       victim.armor -= absorbed;
       dmg = Math.max(1, dmg - Math.round(absorbed * 0.5));
     }
@@ -540,6 +625,32 @@ function createFps3dEngine(deps) {
           remainingHp: victim.hp,
           killed,
           ...hitMeta
+        }
+      });
+    }
+
+    if (victim.controllerSocket) {
+      const hasSourceCoords = Number.isFinite(Number(hitMeta.sourceX)) && Number.isFinite(Number(hitMeta.sourceZ));
+      const hasAttackerPos = Boolean(attacker && attacker.userId !== victim.userId);
+      const sourceX = hasSourceCoords ? Number(hitMeta.sourceX) : (hasAttackerPos ? attacker.x : victim.x);
+      const sourceZ = hasSourceCoords ? Number(hitMeta.sourceZ) : (hasAttackerPos ? attacker.z : victim.z);
+      safeSend(victim.controllerSocket, {
+        type: "fps3d_damaged",
+        payload: {
+          attackerId: attacker ? attacker.userId : "",
+          attackerName: attacker ? attacker.username : "",
+          damage: dmg,
+          armorAbsorbed: absorbed,
+          remainingHp: victim.hp,
+          remainingArmor: victim.armor,
+          headshot: !!headshot,
+          weaponName,
+          killed,
+          sourceX: round2(sourceX),
+          sourceZ: round2(sourceZ),
+          selfX: round2(victim.x),
+          selfZ: round2(victim.z),
+          hasDirection: hasSourceCoords || hasAttackerPos
         }
       });
     }
@@ -569,7 +680,7 @@ function createFps3dEngine(deps) {
     const dz = -Math.cos(shooter.yaw) * cosPitch;
 
     const maxRange = weapon.range || 2.6;
-    const wallDist = raycastMapDistance(ox, oy, oz, dx, dy, dz, maxRange);
+    const wallDist = raycastMapDistance(ox, oy, oz, dx, dy, dz, maxRange, room.mapId);
 
     let hitTarget = null;
     let hitHeadshot = false;
@@ -704,14 +815,18 @@ function createFps3dEngine(deps) {
         if (dist > radius) continue;
 
         const wallDist = dist > 0.1
-          ? raycastMapDistance(g.x, g.y + 0.25, g.z, vx / dist, vy / dist, vz / dist, dist)
+          ? raycastMapDistance(g.x, g.y + 0.25, g.z, vx / dist, vy / dist, vz / dist, dist, room.mapId)
           : dist;
         const occludedMult = wallDist < dist - 0.35 ? 0.28 : 1.0;
         const falloff = clamp(1 - dist / (radius + 0.4), 0.18, 1.0);
         let dmg = Math.round(maxDmg * falloff * occludedMult);
         if (target.userId === g.ownerId) dmg = Math.round(dmg * 0.5);
         if (dmg > 0) {
-          applyDamageToPlayer(room, owner, target, dmg, "高爆手雷", "hegrenade", false, now, { grenade: true });
+          applyDamageToPlayer(room, owner, target, dmg, "高爆手雷", "hegrenade", false, now, {
+            grenade: true,
+            sourceX: g.x,
+            sourceZ: g.z
+          });
         }
       }
     } else if (g.kind === "smokegrenade") {
@@ -739,7 +854,7 @@ function createFps3dEngine(deps) {
         if (dist > maxR) continue;
 
         const wallDist = dist > 0.1
-          ? raycastMapDistance(ex, ey, ez, vx / dist, vy / dist, vz / dist, dist)
+          ? raycastMapDistance(ex, ey, ez, vx / dist, vy / dist, vz / dist, dist, room.mapId)
           : dist;
         if (wallDist < dist - 0.45) continue; // Blocked by solid wall
 
@@ -765,6 +880,9 @@ function createFps3dEngine(deps) {
 
   function stepGrenades(room, dtSec, now) {
     const remaining = [];
+    const mapCfg = SHARED.getMapConfig(room.mapId);
+    const solids = mapCfg.solidBlocks;
+    const bounds = mapCfg.bounds;
     for (const g of room.grenades) {
       g.vy -= 18.0 * dtSec;
       let nx = g.x + g.vx * dtSec;
@@ -772,7 +890,6 @@ function createFps3dEngine(deps) {
       let nz = g.z + g.vz * dtSec;
 
       const r = 0.16;
-      const solids = SHARED.SOLID_BLOCKS;
       for (let bi = 0; bi < solids.length; bi++) {
         const b = solids[bi];
         if (
@@ -799,7 +916,7 @@ function createFps3dEngine(deps) {
         }
       }
 
-      const groundY = getSupportingGroundY(nx, ny + 0.15, nz, r);
+      const groundY = getSupportingGroundY(nx, ny + 0.15, nz, r, room.mapId);
       if (ny - r <= groundY) {
         ny = groundY + r;
         if (Math.abs(g.vy) > 1.2) {
@@ -811,9 +928,9 @@ function createFps3dEngine(deps) {
         g.vz *= 0.76;
       }
 
-      g.x = clamp(nx, SHARED.MAP_BOUNDS.minX + r, SHARED.MAP_BOUNDS.maxX - r);
+      g.x = clamp(nx, bounds.minX + r, bounds.maxX - r);
       g.y = ny;
-      g.z = clamp(nz, SHARED.MAP_BOUNDS.minZ + r, SHARED.MAP_BOUNDS.maxZ - r);
+      g.z = clamp(nz, bounds.minZ + r, bounds.maxZ - r);
 
       if (now >= g.detonateAt) {
         detonateGrenade(room, g, now);
@@ -879,7 +996,7 @@ function createFps3dEngine(deps) {
       const dy = Math.sin(effPitch);
       const dz = -Math.cos(effYaw) * cosPitch;
 
-      const wallDist = raycastMapDistance(ox, oy, oz, dx, dy, dz, weapon.range);
+      const wallDist = raycastMapDistance(ox, oy, oz, dx, dy, dz, weapon.range, room.mapId);
       let hitTarget = null;
       let hitDist = wallDist;
       let hitHeadshot = false;
@@ -1076,13 +1193,13 @@ function createFps3dEngine(deps) {
       const nextZ = p.z + p.vz * dtSec;
 
       const resolvedXZ = resolveHorizontalCollisions(
-        nextX, p.y, nextZ, SHARED.PLAYER_RADIUS, pHeight
+        nextX, p.y, nextZ, SHARED.PLAYER_RADIUS, pHeight, room.mapId
       );
       p.x = resolvedXZ.x;
       p.z = resolvedXZ.z;
 
-      const groundY = getSupportingGroundY(p.x, p.y, p.z, SHARED.PLAYER_RADIUS);
-      const ceilY = getCeilingY(p.x, p.y, p.z, SHARED.PLAYER_RADIUS, pHeight);
+      const groundY = getSupportingGroundY(p.x, p.y, p.z, SHARED.PLAYER_RADIUS, room.mapId);
+      const ceilY = getCeilingY(p.x, p.y, p.z, SHARED.PLAYER_RADIUS, pHeight, room.mapId);
 
       if (nextY <= groundY) {
         p.y = groundY;
@@ -1119,11 +1236,12 @@ function createFps3dEngine(deps) {
         connected: p.connected,
         alive: p.alive,
         crouch: p.crouch,
-        x: Number(p.x.toFixed(3)),
-        y: Number(p.y.toFixed(3)),
-        z: Number(p.z.toFixed(3)),
-        yaw: Number(p.yaw.toFixed(4)),
-        pitch: Number(p.pitch.toFixed(4)),
+        x: round3(p.x),
+        y: round3(p.y),
+        z: round3(p.z),
+        yaw: round4(p.yaw),
+        pitch: round4(p.pitch),
+        inputSeq: p.lastInputSeq || 0,
         hp: p.hp,
         armor: p.armor,
         kills: p.kills,
@@ -1134,6 +1252,9 @@ function createFps3dEngine(deps) {
         bestStreak: p.bestStreak || 0,
         weaponId: w.id,
         skinId: p.skins?.[w.id] || "default",
+        skinWear: p.skinMeta?.[w.id]?.wear || "FN",
+        statTrak: !!p.skinMeta?.[w.id]?.statTrak,
+        statTrakKills: p.skinMeta?.[w.id]?.statTrakKills || 0,
         activeSlot: p.activeSlot,
         activeGrenade: p.activeGrenade,
         grenades: { ...p.grenades },
@@ -1151,6 +1272,9 @@ function createFps3dEngine(deps) {
 
     const payload = {
       roomId: room.roomId,
+      mode: room.mode || "deathmatch",
+      mapId: room.mapId || "dust2",
+      duelMeta: room.duelMeta || null,
       seq: room.seq,
       status: room.status,
       round: room.round,
@@ -1158,7 +1282,7 @@ function createFps3dEngine(deps) {
       roundTimeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
       roundDurationMs: room.status === "ended" ? (room.endedDurationMs || 0) : 0,
       restartInMs: room.status === "ended" ? Math.max(0, room.restartAt - now) : 0,
-      killTarget: FPS3D_KILL_TARGET,
+      killTarget: room.killTarget || FPS3D_KILL_TARGET,
       teamScores: { ...room.teamScores },
       teamCounts: getTeamCounts(room),
       winnerTeam: room.winnerTeam,
@@ -1167,21 +1291,21 @@ function createFps3dEngine(deps) {
         id: tr.id,
         team: tr.team,
         weaponId: tr.weaponId,
-        sx: Number(tr.sx.toFixed(2)),
-        sy: Number(tr.sy.toFixed(2)),
-        sz: Number(tr.sz.toFixed(2)),
-        ex: Number(tr.ex.toFixed(2)),
-        ey: Number(tr.ey.toFixed(2)),
-        ez: Number(tr.ez.toFixed(2)),
+        sx: round2(tr.sx),
+        sy: round2(tr.sy),
+        sz: round2(tr.sz),
+        ex: round2(tr.ex),
+        ey: round2(tr.ey),
+        ez: round2(tr.ez),
         headshot: tr.headshot,
         hitPlayer: tr.hitPlayer
       })),
       grenades: room.grenades.map((g) => ({
         id: g.id,
         kind: g.kind,
-        x: Number(g.x.toFixed(2)),
-        y: Number(g.y.toFixed(2)),
-        z: Number(g.z.toFixed(2))
+        x: round2(g.x),
+        y: round2(g.y),
+        z: round2(g.z)
       })),
       smokes: room.smokes.map((s) => ({
         id: s.id,
@@ -1248,7 +1372,16 @@ function createFps3dEngine(deps) {
     if (!roomId) return;
     socketToRoom.delete(ws);
     const room = rooms.get(roomId);
-    if (room) room.viewers.delete(ws);
+    if (room) {
+      room.viewers.delete(ws);
+      if (room.mode === "duel" && room.players.size === 0 && room.viewers.size === 0 && room.round > 0) {
+        if (room.timer) {
+          clearInterval(room.timer);
+          room.timer = null;
+        }
+        rooms.delete(room.roomId);
+      }
+    }
   }
 
   function bindController(ws, room, player) {
@@ -1264,6 +1397,7 @@ function createFps3dEngine(deps) {
       jump: false, crouch: false, shoot: false, heavyMelee: false
     };
     player.inputExpiresAt = 0;
+    player.lastInputSeq = 0;
     socketToPlayer.set(ws, { roomId: room.roomId, userId: player.userId });
   }
 
@@ -1301,10 +1435,18 @@ function createFps3dEngine(deps) {
       player.controllerSocket = null;
     }
     room.players.delete(userId);
-    const grp = groups.get(FPS3D_ROOM_ID);
-    if (grp) grp.members.delete(userId);
-    if (room.players.size === 0) stopLoopIfEmpty(room);
+    if (room.roomId === FPS3D_ROOM_ID) {
+      const grp = groups.get(FPS3D_ROOM_ID);
+      if (grp) grp.members.delete(userId);
+    }
     if (options.broadcast !== false) broadcastSnapshot(room);
+    if (room.players.size === 0) stopLoopIfEmpty(room);
+  }
+
+  function resolveControlledRoom(ws, payloadRoomId) {
+    const binding = socketToPlayer.get(ws);
+    if (binding) return rooms.get(binding.roomId) || null;
+    return rooms.get(String(payloadRoomId || FPS3D_ROOM_ID)) || null;
   }
 
   function tokenMatches(supplied, expected) {
@@ -1328,7 +1470,16 @@ function createFps3dEngine(deps) {
     const p = msg.payload || {};
 
     if (msg.type === "fps3d_sync") {
-      const room = getOrCreateRoom(FPS3D_ROOM_ID);
+      const roomId = String(p.roomId || FPS3D_ROOM_ID);
+      const room = roomId === FPS3D_ROOM_ID ? getOrCreateRoom(FPS3D_ROOM_ID) : rooms.get(roomId);
+      if (!room) {
+        safeSend(ws, { type: "warning", content: "单挑房间不存在或已结束。", timestamp: Date.now() });
+        return true;
+      }
+      if (room.allowedUsers && !room.allowedUsers.has(currentProfile.userId)) {
+        safeSend(ws, { type: "warning", content: "该 1v1 单挑房间仅限受邀双方进入。", timestamp: Date.now() });
+        return true;
+      }
       const wasSub = room.viewers.has(ws);
       const sub = subscribeViewer(room, ws);
       if (!wasSub && sub) safeSend(ws, buildSnapshot(room));
@@ -1341,7 +1492,23 @@ function createFps3dEngine(deps) {
     }
 
     if (msg.type === "fps3d_join") {
-      const room = getOrCreateRoom(FPS3D_ROOM_ID);
+      const targetRoomId = String(p.roomId || FPS3D_ROOM_ID);
+      const prevBinding = socketToPlayer.get(ws);
+      if (prevBinding && prevBinding.roomId !== targetRoomId) {
+        detachController(ws, { explicit: true });
+        unsubscribeViewer(ws);
+      }
+
+      const room = targetRoomId === FPS3D_ROOM_ID ? getOrCreateRoom(FPS3D_ROOM_ID) : rooms.get(targetRoomId);
+      if (!room) {
+        rejectJoin(ws, "单挑决斗房间不存在或已结束，请返回死斗大厅或重新发起邀请。", "duel_not_found");
+        return true;
+      }
+      if (room.allowedUsers && !room.allowedUsers.has(currentProfile.userId)) {
+        rejectJoin(ws, "该 1v1 单挑房间仅限受邀双方进入。", "duel_forbidden");
+        return true;
+      }
+
       let player = room.players.get(currentProfile.userId);
 
       if (player) {
@@ -1349,40 +1516,56 @@ function createFps3dEngine(deps) {
           rejectJoin(ws, "当前账号已在其他标签页占用 3D 枪战座位。", "seat_in_use");
           return true;
         }
-        if (p.team === "red" || p.team === "blue") {
-          const nextTeam = pickTeam(room, p.team);
+        if (room.mode !== "duel" && (p.team === "red" || p.team === "blue")) {
+          const nextTeam = pickTeam(room, p.team, currentProfile.userId);
           if (nextTeam !== player.team) {
             player.team = nextTeam;
             spawnPlayer(room, player, false);
           }
         }
-        if (p.loadout) {
-          player.loadout = sanitizeLoadout(p.loadout);
-          player.ammo[1] = getWeaponDef(player.loadout.primary).magSize;
-          player.ammo[2] = getWeaponDef(player.loadout.secondary).magSize;
-        }
-        if (p.skins) {
-          player.skins = { ...player.skins, ...sanitizeSkins(p.skins) };
+        if (p.loadout || p.skins) {
+          const resolved = resolvePlayerLoadoutAndSkins(
+            currentProfile.userId,
+            p.loadout || player.loadout,
+            p.skins || player.skins
+          );
+          if (p.loadout) {
+            player.loadout = resolved.loadout;
+            player.ammo[1] = getWeaponDef(player.loadout.primary).magSize;
+            player.ammo[2] = getWeaponDef(player.loadout.secondary).magSize;
+          }
+          player.skins = { ...player.skins, ...resolved.skins };
+          player.skinMeta = { ...(player.skinMeta || {}), ...(resolved.itemMetaByWeapon || {}) };
         }
       } else {
         if (!gameConfig.fps3dEnabled) {
-          rejectJoin(ws, "3D 团队死斗正在封盘或已被老师关闭。", "game_unavailable");
+          rejectJoin(ws, "3D 枪战正在封盘或已被老师关闭。", "game_unavailable");
           return true;
         }
-        if (room.players.size >= FPS3D_MAX_PLAYERS) {
-          rejectJoin(ws, `3D 枪战已满 ${FPS3D_MAX_PLAYERS} 人，请稍后观战或加入。`, "room_full");
+        const roomMax = room.maxPlayers || FPS3D_MAX_PLAYERS;
+        if (room.players.size >= roomMax) {
+          rejectJoin(ws, `该房间已满 ${roomMax} 人，请稍后再试。`, "room_full");
           return true;
         }
         const admissionIp = String(
           ws.__clientIp || normalizeAddress(ws._socket?.remoteAddress || "") || "unknown"
         );
-        const team = pickTeam(room, p.team);
+        const team = pickTeam(room, p.team, currentProfile.userId);
         player = createPlayer(currentProfile, team, admissionIp, {
           loadout: p.loadout,
           skins: p.skins
         });
         room.players.set(player.userId, player);
-        if (room.status === "waiting") {
+        if (room.mode === "duel") {
+          if (room.players.size >= 2 && !room.duelStarted) {
+            room.duelStarted = true;
+            startRound(room);
+          } else if (room.status === "waiting") {
+            startRound(room);
+          } else if (room.status === "running") {
+            spawnPlayer(room, player, false);
+          }
+        } else if (room.status === "waiting") {
           startRound(room);
         } else if (room.status === "running") {
           spawnPlayer(room, player, false);
@@ -1392,13 +1575,19 @@ function createFps3dEngine(deps) {
       bindController(ws, room, player);
       if (!room.timer) startLoop(room);
       subscribeViewer(room, ws, { participant: true });
-      const grp = groups.get(FPS3D_ROOM_ID);
-      if (grp) grp.members.add(player.userId);
+      if (room.roomId === FPS3D_ROOM_ID) {
+        const grp = groups.get(FPS3D_ROOM_ID);
+        if (grp) grp.members.add(player.userId);
+      }
 
       safeSend(ws, {
         type: "fps3d_joined_ack",
         payload: {
           roomId: room.roomId,
+          mode: room.mode || "deathmatch",
+          mapId: room.mapId || "dust2",
+          killTarget: room.killTarget || FPS3D_KILL_TARGET,
+          duelMeta: room.duelMeta || null,
           selfUserId: player.userId,
           controlToken: player.controlToken,
           team: player.team,
@@ -1410,7 +1599,7 @@ function createFps3dEngine(deps) {
     }
 
     if (msg.type === "fps3d_leave") {
-      const room = rooms.get(FPS3D_ROOM_ID);
+      const room = resolveControlledRoom(ws, p.roomId);
       const player = room?.players.get(currentProfile.userId);
       if (!room || !player || player.controllerSocket !== ws || !tokenMatches(p.controlToken, player.controlToken)) {
         return true;
@@ -1420,7 +1609,7 @@ function createFps3dEngine(deps) {
     }
 
     if (msg.type === "fps3d_input") {
-      const room = rooms.get(FPS3D_ROOM_ID);
+      const room = resolveControlledRoom(ws, p.roomId);
       const player = room?.players.get(currentProfile.userId);
       if (
         !room || !player || room.status !== "running" ||
@@ -1440,6 +1629,10 @@ function createFps3dEngine(deps) {
       player.input.shoot = !!p.shoot;
       player.input.heavyMelee = !!p.heavyMelee;
       player.inputExpiresAt = Date.now() + FPS3D_INPUT_TTL_MS;
+      const inputSeq = Number(p.inputSeq);
+      if (Number.isFinite(inputSeq) && inputSeq > player.lastInputSeq) {
+        player.lastInputSeq = Math.floor(inputSeq);
+      }
 
       const yaw = Number(p.yaw);
       const pitch = Number(p.pitch);
@@ -1500,7 +1693,7 @@ function createFps3dEngine(deps) {
     }
 
     if (msg.type === "fps3d_select_weapon") {
-      const room = rooms.get(FPS3D_ROOM_ID);
+      const room = resolveControlledRoom(ws, p.roomId);
       const player = room?.players.get(currentProfile.userId);
       if (!room || !player || player.controllerSocket !== ws || !tokenMatches(p.controlToken, player.controlToken)) {
         return true;
@@ -1508,16 +1701,25 @@ function createFps3dEngine(deps) {
       const wId = String(p.weaponId || "");
       const def = SHARED.WEAPONS[wId];
       if (def) {
+        const nextLoadout = { ...player.loadout };
+        if (def.slot === 1) nextLoadout.primary = def.id;
+        else if (def.slot === 2) nextLoadout.secondary = def.id;
+        else if (def.slot === 3) nextLoadout.melee = def.id;
+
+        const nextSkins = { ...player.skins };
+        if (p.skinId && SHARED.SKINS?.[p.skinId]) nextSkins[def.id] = p.skinId;
+
+        const resolved = resolvePlayerLoadoutAndSkins(currentProfile.userId, nextLoadout, nextSkins);
         if (def.slot === 1) {
-          player.loadout.primary = def.id;
-          player.ammo[1] = def.magSize;
+          player.loadout.primary = resolved.loadout.primary;
+          player.ammo[1] = getWeaponDef(player.loadout.primary).magSize;
           player.activeSlot = 1;
         } else if (def.slot === 2) {
-          player.loadout.secondary = def.id;
-          player.ammo[2] = def.magSize;
+          player.loadout.secondary = resolved.loadout.secondary;
+          player.ammo[2] = getWeaponDef(player.loadout.secondary).magSize;
           player.activeSlot = 2;
         } else if (def.slot === 3) {
-          player.loadout.melee = def.id;
+          player.loadout.melee = resolved.loadout.melee;
           player.ammo[3] = 0;
           player.activeSlot = 3;
         } else if (def.slot === 4) {
@@ -1526,19 +1728,18 @@ function createFps3dEngine(deps) {
             player.activeSlot = 4;
           }
         }
+        player.skins = { ...player.skins, ...resolved.skins };
+        player.skinMeta = { ...(player.skinMeta || {}), ...(resolved.itemMetaByWeapon || {}) };
         player.reloadingUntil = 0;
         player.adsLevel = 0;
         player.fireCooldownUntil = room.logicalNowMs + 260;
-      }
-      if (p.skinId && SHARED.SKINS?.[p.skinId] && def) {
-        player.skins[def.id] = p.skinId;
       }
       safeSend(ws, buildSnapshot(room));
       return true;
     }
 
     if (msg.type === "fps3d_select_skin") {
-      const room = rooms.get(FPS3D_ROOM_ID);
+      const room = resolveControlledRoom(ws, p.roomId);
       const player = room?.players.get(currentProfile.userId);
       if (!room || !player || player.controllerSocket !== ws || !tokenMatches(p.controlToken, player.controlToken)) {
         return true;
@@ -1546,7 +1747,16 @@ function createFps3dEngine(deps) {
       const sId = String(p.skinId || "");
       const targetWeaponId = String(p.weaponId || getActiveWeapon(player).id);
       if (SHARED.SKINS?.[sId] && SHARED.WEAPONS[targetWeaponId]) {
-        player.skins[targetWeaponId] = sId;
+        const resolved = resolvePlayerLoadoutAndSkins(
+          currentProfile.userId,
+          player.loadout,
+          { ...player.skins, [targetWeaponId]: sId }
+        );
+        player.skins[targetWeaponId] = resolved.skins[targetWeaponId] || "default";
+        if (!player.skinMeta) player.skinMeta = {};
+        if (resolved.itemMetaByWeapon?.[targetWeaponId]) {
+          player.skinMeta[targetWeaponId] = resolved.itemMetaByWeapon[targetWeaponId];
+        }
         safeSend(ws, buildSnapshot(room));
       }
       return true;
@@ -1620,6 +1830,7 @@ function createFps3dEngine(deps) {
 
   return {
     FPS3D_ROOM_ID,
+    createDuelRoom,
     handleMessage,
     detachController,
     unsubscribeViewer,

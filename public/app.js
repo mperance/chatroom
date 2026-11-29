@@ -611,6 +611,9 @@ function handleIncomingMessage(data) {
     if (typeof window.handleFps3dAuthAck === "function") {
       window.handleFps3dAuthAck();
     }
+    if (payload.economy && typeof window.syncEconomyFromAuthAck === "function") {
+      window.syncEconomyFromAuthAck(payload.economy);
+    }
     if (myIdentity.mustChangePassword && !sessionStorage.getItem(`chat_pw_prompted_${myIdentity.userId}`)) {
       sessionStorage.setItem(`chat_pw_prompted_${myIdentity.userId}`, "1");
       openChangePasswordModal();
@@ -813,6 +816,13 @@ function handleIncomingMessage(data) {
     return;
   }
 
+  if (typeof window.handleEconomyWsMessage === "function" && window.handleEconomyWsMessage(data)) {
+    if (data.type === "economy_drop_available") {
+      sound.playChime();
+    }
+    return;
+  }
+
   if (data.type === "new_msg") {
     const msg = data.payload?.message;
     if (!msg) return;
@@ -923,8 +933,30 @@ function handleIncomingMessage(data) {
   }
 
   // ======================================================================
-  // 🔫 3D 团队死斗 (Dust2) 客户端信令接收
+  // 🔫 3D 团队死斗 (Dust2) & 1v1 单挑决斗客户端信令接收
   // ======================================================================
+  if (data.type === "fps3d_duel_invite_update") {
+    const inv = data.payload?.invite;
+    if (inv && inv.inviteId) {
+      updateDuelInviteCardsInUI(inv);
+    }
+    return;
+  }
+
+  if (data.type === "fps3d_duel_started") {
+    const { invite, roomId } = data.payload || {};
+    if (invite && invite.inviteId) {
+      updateDuelInviteCardsInUI(invite);
+    }
+    if (roomId && typeof window.openFps3dDuelRoom === "function") {
+      if (typeof showToast === "function") {
+        showToast("1v1 单挑决斗开始，正在进入沙城单挑场！", "info");
+      }
+      window.openFps3dDuelRoom(roomId, { invite, autoJoin: true });
+    }
+    return;
+  }
+
   if (data.type.startsWith("fps3d_")) {
     if (typeof window.handleFps3dMessage === "function") {
       window.handleFps3dMessage(data);
@@ -994,6 +1026,122 @@ function handleIncomingMessage(data) {
 // ======================================================================
 // 6. DOM 安全渲染与消息去重上屏 (Strict textContent / Safe Image)
 // ======================================================================
+function renderDuelInviteCardContents(card, inv) {
+  if (!card || !inv) return;
+  card.textContent = "";
+  card.dataset.duelInviteId = inv.inviteId || "";
+
+  const statusTextMap = {
+    pending: "待应战",
+    accepted: "决斗进行中",
+    declined: "已婉拒",
+    cancelled: "已取消"
+  };
+
+  const head = document.createElement("div");
+  head.className = "msg-duel-head";
+  const kicker = document.createElement("span");
+  kicker.className = "msg-duel-kicker";
+  kicker.textContent = "⚔️ Dust2 1v1 单挑决斗";
+  const statusPill = document.createElement("span");
+  statusPill.className = `msg-duel-status is-${inv.status || "pending"}`;
+  statusPill.textContent = statusTextMap[inv.status] || "待应战";
+  head.append(kicker, statusPill);
+
+  const title = document.createElement("div");
+  title.className = "msg-duel-title";
+  title.textContent = `${inv.fromUsername} VS ${inv.toUsername}`;
+
+  const meta = document.createElement("div");
+  meta.className = "msg-duel-meta";
+  meta.textContent = "地图：沙城单挑场 (1/4 决斗地图 · 先到 7 杀胜)";
+
+  card.append(head, title, meta);
+
+  const selfId = myIdentity?.userId || "";
+  const isParticipant = selfId && (selfId === inv.fromUserId || selfId === inv.toUserId);
+  if (!isParticipant) return;
+
+  const actions = document.createElement("div");
+  actions.className = "msg-duel-actions";
+
+  if (inv.status === "pending") {
+    if (selfId === inv.toUserId) {
+      const acceptBtn = document.createElement("button");
+      acceptBtn.type = "button";
+      acceptBtn.className = "msg-duel-btn is-primary";
+      acceptBtn.textContent = "接受决斗";
+      acceptBtn.addEventListener("click", () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "fps3d_duel_respond",
+            payload: { inviteId: inv.inviteId, accept: true }
+          }));
+        }
+      });
+
+      const declineBtn = document.createElement("button");
+      declineBtn.type = "button";
+      declineBtn.className = "msg-duel-btn is-secondary";
+      declineBtn.textContent = "婉拒";
+      declineBtn.addEventListener("click", () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "fps3d_duel_respond",
+            payload: { inviteId: inv.inviteId, accept: false }
+          }));
+        }
+      });
+      actions.append(acceptBtn, declineBtn);
+    } else if (selfId === inv.fromUserId) {
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "msg-duel-btn is-secondary";
+      cancelBtn.textContent = "取消邀请";
+      cancelBtn.addEventListener("click", () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "fps3d_duel_cancel",
+            payload: { inviteId: inv.inviteId }
+          }));
+        }
+      });
+      actions.appendChild(cancelBtn);
+    }
+  } else if (inv.status === "accepted") {
+    const enterBtn = document.createElement("button");
+    enterBtn.type = "button";
+    enterBtn.className = "msg-duel-btn is-primary";
+    enterBtn.textContent = "进入 1v1 决斗";
+    enterBtn.addEventListener("click", () => {
+      if (typeof window.openFps3dDuelRoom === "function") {
+        window.openFps3dDuelRoom(inv.roomId, { invite: inv, autoJoin: true });
+      }
+    });
+    actions.appendChild(enterBtn);
+  }
+
+  if (actions.children.length > 0) {
+    card.appendChild(actions);
+  }
+}
+
+function updateDuelInviteCardsInUI(updatedInv) {
+  if (!updatedInv || !updatedInv.inviteId) return;
+  Object.values(sessionMessages).forEach((list) => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (m && m.contentType === "fps3d_duel_invite" && m.duelInvite?.inviteId === updatedInv.inviteId) {
+        m.duelInvite = { ...m.duelInvite, ...updatedInv };
+      }
+    }
+  });
+  document.querySelectorAll(`.msg-duel-card[data-duel-invite-id="${updatedInv.inviteId}"]`).forEach((card) => {
+    renderDuelInviteCardContents(card, updatedInv);
+  });
+}
+
 function appendMessageToDOM(msg) {
   if (msg && msg.id) {
     if (seenMessageIds.has(msg.id)) return;
@@ -1046,6 +1194,50 @@ function appendMessageToDOM(msg) {
       stkSpan.textContent = msg.content || "🎉";
       body.appendChild(stkSpan);
     }
+  } else if (msg.contentType === "skin_showcase" && msg.skinCard) {
+    const sc = msg.skinCard;
+    const shared = window.FPS3D_SHARED;
+    const rarity = shared?.RARITIES?.[sc.rarity] || { name: sc.rarity, color: "#4b69ff" };
+    const wName = shared?.WEAPONS?.[sc.weaponId]?.shortName || sc.weaponId;
+    const sName = shared?.SKINS?.[sc.skinId]?.name || sc.skinId;
+    const wearName = shared?.WEARS?.find((w) => w.id === sc.wear)?.name || sc.wear || "";
+    const isKnife = shared?.isKnifeWeapon?.(sc.weaponId);
+
+    const card = document.createElement("div");
+    card.className = "msg-skin-card";
+    card.style.setProperty("--rarity-color", rarity.color);
+
+    const kicker = document.createElement("div");
+    kicker.className = "msg-skin-kicker";
+    kicker.textContent = sc.isRareBroadcast
+      ? `🎉 开箱出货 · ${rarity.name} (${sc.caseName || "武器箱"})`
+      : `🎯 武器库展示 · ${rarity.name}`;
+
+    const title = document.createElement("div");
+    title.className = "msg-skin-title";
+    title.textContent = `${isKnife ? "★ " : ""}${sc.statTrak ? "StatTrak™ " : ""}${wName} | ${sName}`;
+
+    const meta = document.createElement("div");
+    meta.className = "msg-skin-meta";
+    meta.textContent = `${wearName} (${sc.wear || "FT"}) · Float ${Number(sc.floatValue || 0).toFixed(4)}${sc.statTrak ? ` · 击杀 ${sc.statTrakKills || 0}` : ""}`;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "msg-skin-btn";
+    btn.textContent = "3D 检视";
+    btn.addEventListener("click", () => {
+      if (typeof window.openInspectModalFromChat === "function") {
+        window.openInspectModalFromChat(sc);
+      }
+    });
+
+    card.append(kicker, title, meta, btn);
+    body.appendChild(card);
+  } else if (msg.contentType === "fps3d_duel_invite" && msg.duelInvite) {
+    const card = document.createElement("div");
+    card.className = "msg-duel-card";
+    renderDuelInviteCardContents(card, msg.duelInvite);
+    body.appendChild(card);
   } else {
     const content = document.createElement("div");
     content.className = "msg-text";
@@ -1133,6 +1325,11 @@ function switchSession(type, targetId, name, avatar, desc) {
   const pill = document.getElementById("chat-session-pill");
   if (pill) {
     pill.textContent = type === "direct" ? "私聊 · 仅双方可见" : "小组群聊";
+  }
+  const duelInviteBtn = document.getElementById("btn-invite-fps3d-duel");
+  if (duelInviteBtn) {
+    const canInviteDuel = type === "direct" && targetId && targetId !== myIdentity?.userId;
+    duelInviteBtn.style.display = canInviteDuel ? "inline-flex" : "none";
   }
   const topicDesc = document.getElementById("chat-topic-desc");
   if (topicDesc) {
@@ -1292,10 +1489,23 @@ function buildDirectoryUserCard(u) {
   card.appendChild(av);
   card.appendChild(meta);
 
-  if (myIdentity.isAdmin && !u.isAdmin && u.role !== "teacher" && u.role !== "super_admin") {
-    const actions = document.createElement("div");
-    actions.className = "admin-user-actions";
+  const actions = document.createElement("div");
+  actions.className = "admin-user-actions";
 
+  const showcaseBtn = document.createElement("button");
+  showcaseBtn.type = "button";
+  showcaseBtn.className = "admin-user-action-btn";
+  showcaseBtn.textContent = "展柜";
+  showcaseBtn.title = "查看同学 CS 武器库展柜";
+  showcaseBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (typeof window.openClassmateShowcase === "function") {
+      window.openClassmateShowcase(u.userId);
+    }
+  });
+  actions.appendChild(showcaseBtn);
+
+  if (myIdentity.isAdmin && !u.isAdmin && u.role !== "teacher" && u.role !== "super_admin") {
     const renameBtn = document.createElement("button");
     renameBtn.type = "button";
     renameBtn.className = "admin-user-action-btn";
@@ -1327,8 +1537,8 @@ function buildDirectoryUserCard(u) {
       });
       actions.appendChild(muteBtn);
     }
-    card.appendChild(actions);
   }
+  card.appendChild(actions);
 
   card.addEventListener("click", () => {
     const desc = u.isOnline ? u.statusText : "同学当前离线 · 发送的私聊消息将在对方登录后看到";
@@ -3396,6 +3606,9 @@ function handleSnakeDied(payload) {
 }
 
 function handleSnakeTick(payload) {
+  if (payload && payload.foods === undefined && snakeCurrentFrame?.foods) {
+    payload.foods = snakeCurrentFrame.foods;
+  }
   latestSnakeTickData = payload;
   const receivedAt = performance.now();
   if (snakeLastTickReceivedAt > 0) {
@@ -3559,7 +3772,7 @@ function renderSnakeFrame(now) {
     : 1;
   const hasInvincibleSnake = (snakeCurrentFrame.snakes || []).some((snake) => snake.isInvincible);
   if (snakeFrameDirty || alpha < 1 || hasInvincibleSnake) {
-    renderSnakeCanvas(snakeCurrentFrame, snakePreviousFrame, alpha);
+    renderSnakeCanvas(snakeCurrentFrame, snakePreviousFrame, alpha, now);
     snakeFrameDirty = false;
   }
   if (alpha < 1 || hasInvincibleSnake) {
@@ -3567,7 +3780,7 @@ function renderSnakeFrame(now) {
   }
 }
 
-function renderSnakeCanvas(data, previousData, alpha) {
+function renderSnakeCanvas(data, previousData, alpha, frameNow = performance.now()) {
   if (!snakeCtx || !snakeCanvas) return;
   const w = snakeCanvas.width;
   const h = snakeCanvas.height;
@@ -3622,7 +3835,7 @@ function renderSnakeCanvas(data, previousData, alpha) {
 
   const bodyWidth = Math.max(5.5, 17 * scaleX);
   const headR = Math.max(4.5, 11 * scaleX);
-  const blinkBlue = Math.floor(Date.now() / 150) % 2 === 0;
+  const blinkBlue = Math.floor(frameNow / 150) % 2 === 0;
   snakeCtx.lineCap = "round";
   snakeCtx.lineJoin = "round";
 
@@ -4479,11 +4692,48 @@ const adminSaveTeacherPwBtn = document.getElementById("admin-save-teacher-pw-btn
 const adminDefaultPwInput = document.getElementById("admin-default-pw-input");
 const adminSaveDefaultPwBtn = document.getElementById("admin-save-default-pw-btn");
 const adminPersistHistoryCheckbox = document.getElementById("admin-persist-history-checkbox");
+const adminDropRateSelect = document.getElementById("admin-drop-rate-select");
+const adminBroadcastRareCheckbox = document.getElementById("admin-broadcast-rare-checkbox");
+const adminSelectAllStudents = document.getElementById("admin-select-all-students");
+const adminDropReasonInput = document.getElementById("admin-drop-reason-input");
+const adminGrantDropSelectedBtn = document.getElementById("admin-grant-drop-selected-btn");
+const adminGrantDropAllBtn = document.getElementById("admin-grant-drop-all-btn");
 const adminSettingsFeedback = document.getElementById("admin-settings-feedback");
 const adminClearHistoryBtn = document.getElementById("admin-clear-history-btn");
 
 let adminAccountsCache = [];
+let adminSelectedUserIds = new Set();
 let viewerIsSuperAdminCache = false;
+
+window.sendSkinShowcaseMessage = function (itemId) {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !itemId) return;
+  ws.send(JSON.stringify({
+    type: "chat_share_skin",
+    payload: {
+      itemId,
+      chatType: activeSession.type,
+      targetId: activeSession.targetId
+    }
+  }));
+};
+
+const duelInviteHeaderBtn = document.getElementById("btn-invite-fps3d-duel");
+if (duelInviteHeaderBtn) {
+  duelInviteHeaderBtn.addEventListener("click", () => {
+    if (activeSession.type !== "direct" || !activeSession.targetId) {
+      if (typeof showToast === "function") showToast("请先打开与目标同学的私聊窗口再发起 1v1 单挑。", "info");
+      return;
+    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (typeof showToast === "function") showToast("正在连接服务器，请稍候...", "info");
+      return;
+    }
+    ws.send(JSON.stringify({
+      type: "fps3d_duel_invite",
+      payload: { targetUserId: activeSession.targetId }
+    }));
+  });
+}
 
 function canViewerManageTeachers() {
   return Boolean(viewerIsSuperAdminCache || myIdentity.isSuperAdmin);
@@ -4600,6 +4850,17 @@ function renderAdminAccountsTable() {
 
     const title = document.createElement("div");
     title.className = "admin-acct-title";
+    if (acct.role !== "super_admin" && acct.role !== "teacher") {
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.className = "admin-acct-checkbox";
+      chk.checked = adminSelectedUserIds.has(acct.userId);
+      chk.addEventListener("change", () => {
+        if (chk.checked) adminSelectedUserIds.add(acct.userId);
+        else adminSelectedUserIds.delete(acct.userId);
+      });
+      title.appendChild(chk);
+    }
     const nameTxt = document.createElement("span");
     nameTxt.textContent = `${acct.username}（${acct.account}）`;
     title.appendChild(nameTxt);
@@ -4642,13 +4903,16 @@ function renderAdminAccountsTable() {
 
     const sub = document.createElement("div");
     sub.className = "admin-acct-sub";
+    const eco = acct.economy || { points: 0, totalCases: 0, pendingDropsCount: 0, inventoryCount: 0 };
+    const ptsText = (eco.unlimitedPoints || acct.role === "super_admin" || acct.role === "teacher") ? "∞" : eco.points;
+    const ecoLine = `积分 ${ptsText} · 箱子 ${eco.totalCases} · 待领 ${eco.pendingDropsCount} · 皮肤 ${eco.inventoryCount}`;
     sub.textContent = acct.note
-      ? `备注/班级：${acct.note}`
+      ? `备注/班级：${acct.note} | ${ecoLine}`
       : acct.role === "super_admin"
-        ? "本机免密直通 · 远程凭强密码登录"
+        ? `本机免密直通 · 远程凭强密码登录 | ${ecoLine}`
         : acct.role === "teacher"
           ? "普通管理员 · 可管理学生与课堂秩序"
-          : "未填写班级/备注";
+          : `未填写班级/备注 | ${ecoLine}`;
 
     main.appendChild(title);
     main.appendChild(sub);
@@ -4673,6 +4937,33 @@ function renderAdminAccountsTable() {
       }));
 
       if (acct.role !== "teacher") {
+        actions.appendChild(createAdminActionButton("+1积分", "admin-btn-gold", async () => {
+          const reason = (adminDropReasonInput?.value || "").trim() || "课堂完课奖励";
+          const res = await authFetch("/api/admin/drops/grant", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "selected", userIds: [acct.userId], reason })
+          });
+          const data = await res.json();
+          showAdminFeedback(adminRosterFeedback, res.ok ? `已为「${acct.username}」发放 1 次课后积分奖励！` : (data.message || "发放失败"), !res.ok);
+          if (res.ok) await refreshAdminAccountsData();
+        }));
+
+        actions.appendChild(createAdminActionButton("±积分", "im-btn-secondary", async () => {
+          const raw = prompt(`为「${acct.username}」调整积分（正数加分，负数扣分）：`, "50");
+          if (raw === null || !raw.trim()) return;
+          const delta = Number(raw.trim());
+          if (!Number.isFinite(delta) || delta === 0) return;
+          const res = await authFetch("/api/admin/points/adjust", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userId: acct.userId, delta })
+          });
+          const data = await res.json();
+          showAdminFeedback(adminRosterFeedback, res.ok ? `「${acct.username}」当前积分：${data.points}` : (data.message || "调分失败"), !res.ok);
+          if (res.ok) await refreshAdminAccountsData();
+        }));
+
         actions.appendChild(createAdminActionButton(acct.isNameLocked ? "解锁改名" : "锁实名", "im-btn-secondary", async () => {
           const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
             method: "PATCH",
@@ -4754,6 +5045,12 @@ async function refreshAdminAccountsData() {
     if (adminPersistHistoryCheckbox) {
       adminPersistHistoryCheckbox.checked = !!s.persistChatHistory;
       adminPersistHistoryCheckbox.disabled = !!s.persistForcedOffByEnv;
+    }
+    if (adminDropRateSelect && s.dropRateMode) {
+      adminDropRateSelect.value = s.dropRateMode;
+    }
+    if (adminBroadcastRareCheckbox && s.broadcastRareDrops !== undefined) {
+      adminBroadcastRareCheckbox.checked = !!s.broadcastRareDrops;
     }
   } catch (err) {
     showAdminFeedback(adminRosterFeedback, `加载失败：${err.message}`, true);
@@ -4937,6 +5234,84 @@ if (adminPersistHistoryCheckbox) {
     });
     const data = await res.json();
     showAdminFeedback(adminSettingsFeedback, res.ok ? `聊天记录持久化已${adminPersistHistoryCheckbox.checked ? "开启" : "关闭"}` : (data.message || "设置失败"), !res.ok);
+  });
+}
+
+if (adminDropRateSelect) {
+  adminDropRateSelect.addEventListener("change", async () => {
+    const res = await authFetch("/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dropRateMode: adminDropRateSelect.value })
+    });
+    const data = await res.json();
+    showAdminFeedback(adminSettingsFeedback, res.ok ? `开箱爆率已切换为：${adminDropRateSelect.value === "official" ? "CS 官方原版" : "课堂爽快版"}` : (data.message || "设置失败"), !res.ok);
+  });
+}
+
+if (adminBroadcastRareCheckbox) {
+  adminBroadcastRareCheckbox.addEventListener("change", async () => {
+    const res = await authFetch("/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ broadcastRareDrops: adminBroadcastRareCheckbox.checked })
+    });
+    const data = await res.json();
+    showAdminFeedback(adminSettingsFeedback, res.ok ? `出红/出金全员播报已${adminBroadcastRareCheckbox.checked ? "开启" : "关闭"}` : (data.message || "设置失败"), !res.ok);
+  });
+}
+
+if (adminSelectAllStudents) {
+  adminSelectAllStudents.addEventListener("change", () => {
+    const checked = adminSelectAllStudents.checked;
+    adminSelectedUserIds.clear();
+    if (checked) {
+      adminAccountsCache.forEach((a) => {
+        if (a.role !== "super_admin" && a.role !== "teacher" && !a.disabled) {
+          adminSelectedUserIds.add(a.userId);
+        }
+      });
+    }
+    renderAdminAccountsTable();
+  });
+}
+
+if (adminGrantDropAllBtn) {
+  adminGrantDropAllBtn.addEventListener("click", async () => {
+    const reason = (adminDropReasonInput?.value || "").trim() || "课堂完课奖励";
+    const res = await authFetch("/api/admin/drops/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "all", reason })
+    });
+    const data = await res.json();
+    showAdminFeedback(adminRosterFeedback, res.ok ? `已为全班 ${data.grantedCount} 位同学发放课后积分奖励！` : (data.message || "发放失败"), !res.ok);
+    if (res.ok) {
+      sound.playChime();
+      await refreshAdminAccountsData();
+    }
+  });
+}
+
+if (adminGrantDropSelectedBtn) {
+  adminGrantDropSelectedBtn.addEventListener("click", async () => {
+    const ids = Array.from(adminSelectedUserIds);
+    if (ids.length === 0) {
+      showAdminFeedback(adminRosterFeedback, "请先勾选至少一名学生", true);
+      return;
+    }
+    const reason = (adminDropReasonInput?.value || "").trim() || "课堂完课奖励";
+    const res = await authFetch("/api/admin/drops/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "selected", userIds: ids, reason })
+    });
+    const data = await res.json();
+    showAdminFeedback(adminRosterFeedback, res.ok ? `已为选中的 ${data.grantedCount} 位同学发放课后积分奖励！` : (data.message || "发放失败"), !res.ok);
+    if (res.ok) {
+      sound.playChime();
+      await refreshAdminAccountsData();
+    }
   });
 }
 

@@ -124,6 +124,8 @@
     lastFrameAt: 0,
     background: null,
     backgroundSignature: "",
+    cachedPlatforms: [],
+    lootCrateGradient: null,
     explosionSprite: null,
     lastLeaderboardSignature: "",
     lastKillFeedSignature: "",
@@ -1084,10 +1086,13 @@
     ctx.fill();
 
     ctx.translate(x, y + bob);
-    const body = ctx.createLinearGradient(0, -13, 0, 13);
-    body.addColorStop(0, "#1f6960");
-    body.addColorStop(1, "#0d3b38");
-    ctx.fillStyle = body;
+    if (!state.lootCrateGradient) {
+      const grad = ctx.createLinearGradient(0, -13, 0, 13);
+      grad.addColorStop(0, "#1f6960");
+      grad.addColorStop(1, "#0d3b38");
+      state.lootCrateGradient = grad;
+    }
+    ctx.fillStyle = state.lootCrateGradient;
     roundRectPath(ctx, -16, -12, 32, 24, 5);
     ctx.fill();
     ctx.strokeStyle = "#85d0c2";
@@ -1282,23 +1287,23 @@
   }
 
   function updateAndDrawParticles(dtSeconds, now) {
+    if (state.particles.length === 0) return;
     const remaining = [];
+    ctx.save();
     for (const particle of state.particles) {
       particle.life -= dtSeconds;
       if (particle.life <= 0) continue;
       particle.vy += particle.gravity * dtSeconds;
       particle.x += particle.vx * dtSeconds;
       particle.y += particle.vy * dtSeconds;
-      const alpha = clamp(particle.life / particle.maxLife, 0, 1);
-      ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = clamp(particle.life / particle.maxLife, 0, 1);
       ctx.fillStyle = particle.color;
       ctx.beginPath();
       ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
       remaining.push(particle);
     }
+    ctx.restore();
     state.particles = remaining;
   }
 
@@ -1386,7 +1391,7 @@
     state.lastFrameAt = now;
 
     const world = state.snapshot?.world || ARENA_WORLD_FALLBACK;
-    const platforms = Array.isArray(state.snapshot?.platforms) ? state.snapshot.platforms : [];
+    const platforms = Array.isArray(state.snapshot?.platforms) ? state.snapshot.platforms : state.cachedPlatforms;
     const background = buildArenaBackground(world, platforms);
 
     let shakeX = 0;
@@ -1553,6 +1558,9 @@
       previous && !roundChanged && seqGap > 0 && seqGap <= 2
         ? previous
         : null;
+    if (Array.isArray(payload.platforms)) {
+      state.cachedPlatforms = payload.platforms;
+    }
     state.snapshot = payload;
     if (roundChanged || !previous || seqGap > 2) state.snapshotHistory = [];
     state.snapshotHistory.push(payload);

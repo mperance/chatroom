@@ -19,7 +19,47 @@
   const TOKEN_KEY = "chat_fps3d_control_token";
   const SKINS_MAP_KEY = "chat_fps3d_skins_map";
   const LOADOUT_KEY = "chat_fps3d_loadout";
+  const SETTINGS_KEY = "chat_fps3d_settings_v1";
   const INPUT_INTERVAL_MS = 50;
+  const FPS3D_INTERP_HISTORY_LIMIT = 12;
+  const FPS3D_CLOCK_SAMPLE_LIMIT = 12;
+  const FPS3D_MAX_PRED_HISTORY = 48;
+
+  const DEFAULT_KEYBINDS = Object.freeze({
+    forward: "KeyW",
+    back: "KeyS",
+    left: "KeyA",
+    right: "KeyD",
+    jump: "Space",
+    crouch: "ShiftLeft",
+    shoot: "KeyJ",
+    reload: "KeyR",
+    inspect: "KeyF",
+    buy: "KeyB",
+    scoreboard: "Tab",
+    slot1: "Digit1",
+    slot2: "Digit2",
+    slot3: "Digit3",
+    slot4: "Digit4"
+  });
+
+  const KEYBIND_DEFS = [
+    { action: "forward", label: "前进" },
+    { action: "back", label: "后退" },
+    { action: "left", label: "左移" },
+    { action: "right", label: "右移" },
+    { action: "jump", label: "跳跃" },
+    { action: "crouch", label: "下蹲" },
+    { action: "shoot", label: "键盘开火" },
+    { action: "reload", label: "换弹" },
+    { action: "inspect", label: "检视武器" },
+    { action: "buy", label: "阵营配装" },
+    { action: "scoreboard", label: "战绩面板" },
+    { action: "slot1", label: "主武器" },
+    { action: "slot2", label: "副武器" },
+    { action: "slot3", label: "近战刀具" },
+    { action: "slot4", label: "投掷物" }
+  ];
 
   function loadStoredJson(key, fallback) {
     try {
@@ -30,12 +70,85 @@
     }
   }
 
+  function sanitizeSettings(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const sens = Number(src.sensitivity);
+    const adsSens = Number(src.adsSensitivity);
+    const keybinds = { ...DEFAULT_KEYBINDS };
+    if (src.keybinds && typeof src.keybinds === "object") {
+      for (const { action } of KEYBIND_DEFS) {
+        const code = String(src.keybinds[action] || "").trim();
+        if (code && code.length <= 24) {
+          keybinds[action] = code;
+        }
+      }
+    }
+    return {
+      sensitivity: Number.isFinite(sens) ? Math.max(0.2, Math.min(3.0, Math.round(sens * 100) / 100)) : 1.0,
+      adsSensitivity: Number.isFinite(adsSens) ? Math.max(0.2, Math.min(1.5, Math.round(adsSens * 100) / 100)) : 0.65,
+      keybinds
+    };
+  }
+
+  function loadStoredSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      return sanitizeSettings(raw ? JSON.parse(raw) : null);
+    } catch (_) {
+      return sanitizeSettings(null);
+    }
+  }
+
+  function saveStoredSettings(settings) {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (_) {}
+  }
+
+  function formatKeyCodeLabel(code) {
+    if (!code) return "未绑定";
+    if (code.startsWith("Key")) return code.slice(3);
+    if (code.startsWith("Digit")) return code.slice(5);
+    if (code.startsWith("Numpad")) return `Num${code.slice(6)}`;
+    const map = {
+      Space: "Space",
+      ShiftLeft: "Shift",
+      ShiftRight: "RShift",
+      ControlLeft: "Ctrl",
+      ControlRight: "RCtrl",
+      AltLeft: "Alt",
+      AltRight: "RAlt",
+      Tab: "Tab",
+      CapsLock: "Caps",
+      Backquote: "`",
+      Minus: "-",
+      Equal: "=",
+      BracketLeft: "[",
+      BracketRight: "]",
+      Backslash: "\\",
+      Semicolon: ";",
+      Quote: "'",
+      Comma: ",",
+      Period: ".",
+      Slash: "/",
+      ArrowUp: "↑",
+      ArrowDown: "↓",
+      ArrowLeft: "←",
+      ArrowRight: "→",
+      Enter: "Enter"
+    };
+    return map[code] || code;
+  }
+
   const ui = {
     railBtn: document.getElementById("rail-fps3d-btn"),
     headerBtn: document.getElementById("header-toggle-fps3d-btn"),
     toolbarBtn: document.getElementById("btn-toggle-fps3d"),
     channelCard: document.getElementById("channel-card-fps3d"),
+    modeBadge: document.getElementById("fps3d-mode-badge"),
+    backDmBtn: document.getElementById("fps3d-back-dm-btn"),
     joinBtn: document.getElementById("fps3d-join-btn"),
+    settingsBtn: document.getElementById("fps3d-settings-btn"),
     weaponBtn: document.getElementById("fps3d-weapon-btn"),
     closeBtn: document.getElementById("fps3d-close-stage-btn"),
     timePill: document.getElementById("fps3d-time-pill"),
@@ -51,6 +164,8 @@
     bannerTitle: document.getElementById("val-banner-title"),
     bannerSub: document.getElementById("val-banner-sub"),
     hpVal: document.getElementById("fps3d-hp-val"),
+    hpDelta: document.getElementById("fps3d-hp-delta"),
+    vitalsHud: document.getElementById("fps3d-vitals-hud"),
     armorVal: document.getElementById("fps3d-armor-val"),
     weaponName: document.getElementById("fps3d-weapon-name"),
     weaponSilhouette: document.getElementById("fps3d-weapon-silhouette"),
@@ -64,10 +179,24 @@
     utilFlash: document.getElementById("util-flash"),
     crosshair: document.getElementById("fps3d-crosshair"),
     hitmarker: document.getElementById("fps3d-hitmarker"),
+    hurtVignette: document.getElementById("fps3d-hurt-vignette"),
+    damageIndicators: document.getElementById("fps3d-damage-indicators"),
+    damageFloats: document.getElementById("fps3d-damage-floats"),
     scopeOverlay: document.getElementById("fps3d-scope-overlay"),
     scopeZoom: document.getElementById("fps3d-scope-zoom"),
     flashOverlay: document.getElementById("fps3d-flash-overlay"),
     lockPrompt: document.getElementById("fps3d-lock-prompt"),
+    settingsOverlay: document.getElementById("fps3d-settings-overlay"),
+    settingsClose: document.getElementById("fps3d-settings-close"),
+    settingsResetBtn: document.getElementById("fps3d-settings-reset-btn"),
+    settingsDoneBtn: document.getElementById("fps3d-settings-done-btn"),
+    sensRange: document.getElementById("fps3d-sens-range"),
+    sensVal: document.getElementById("fps3d-sens-val"),
+    adsSensRange: document.getElementById("fps3d-ads-sens-range"),
+    adsSensVal: document.getElementById("fps3d-ads-sens-val"),
+    keybindsGrid: document.getElementById("fps3d-keybinds-grid"),
+    keybindTip: document.getElementById("fps3d-keybind-tip"),
+    controlsHint: document.getElementById("fps3d-controls-hint"),
     buyOverlay: document.getElementById("fps3d-buy-overlay"),
     buyTitle: document.getElementById("fps3d-buy-title"),
     buyClose: document.getElementById("fps3d-buy-close"),
@@ -113,11 +242,26 @@
     joined: false,
     wantsJoin: false,
     joining: false,
+    activeRoomId: FPS3D_ROOM_ID,
+    activeMode: "deathmatch",
+    activeMapId: "dust2",
+    renderedMapId: "",
+    duelMeta: null,
     selfUserId: "",
     controlToken: sessionStorage.getItem(TOKEN_KEY) || "",
     snapshot: null,
     prevSnapshot: null,
     snapshotAt: 0,
+    snapshotHistory: [],
+    serverClockOffsetSamples: [],
+    serverClockOffsetMs: 0,
+    snapshotIntervalMs: 50,
+    interpDelayMs: 85,
+    inputSeq: 0,
+    predHistory: [],
+    prevLocalJump: false,
+    perfOverloadFrames: 0,
+    pixelRatioScale: Math.min(window.devicePixelRatio || 1, 1.35),
     yaw: 0,
     pitch: 0,
     localPos: { x: 0, y: 1.25, z: 31 },
@@ -142,6 +286,7 @@
     selectedTeam: "red",
     loadout: loadStoredJson(LOADOUT_KEY, { primary: "ak47", secondary: "deagle", melee: "knife" }),
     skinsMap: loadStoredJson(SKINS_MAP_KEY, {}),
+    economy: null,
     configWeaponId: "ak47",
     appliedSkinKey: "",
     appliedHandsTeam: "",
@@ -171,6 +316,15 @@
     lastMouseY: 0,
     buyOpen: false,
     buyMode: "deploy", // "deploy" | "loadout"
+    settings: loadStoredSettings(),
+    settingsOpen: false,
+    listeningAction: "",
+    hurtFlashStartedAt: 0,
+    hurtFlashUntil: 0,
+    hurtFlashIntensity: 0,
+    lastDamageEventAt: 0,
+    hpDeltaTimer: null,
+    damageIndicators: [],
     renderFrameId: null,
     inputTimer: null,
     lastFrameTime: 0,
@@ -425,6 +579,8 @@
   let renderer = null;
   let scene = null;
   let camera = null;
+  let mapGeometryGroup = null;
+  let cachedMapMaterials = null;
   let weaponAnchor = null;
   let inspectGroup = null; // Holds weapon + rightHand + leftHand together
   let handsRig = null;
@@ -459,9 +615,12 @@
   const particleMatCache = new Map();
   const explosionLightPool = [];
   let explosionLightCursor = 0;
+  const shockBoxPool = [];
   const particlePool = [];
   const casingPool = [];
   const tracerPool = [];
+  const remoteWeaponTemplateCache = new Map();
+  let sharedMergedSmokeGeo = null;
   const unitParticleGeo = THREE ? new THREE.BoxGeometry(1, 1, 1) : null;
   const unitShockGeo = THREE ? new THREE.BoxGeometry(1, 1, 1) : null;
   const unitTracerGeo = THREE ? new THREE.BoxGeometry(0.022, 0.022, 1) : null;
@@ -652,13 +811,13 @@
   };
 
   const ADS_POSE = {
-    ak47: { pos: [0, -0.142, -0.33], rot: [0, 0, 0] },
-    m4a1: { pos: [0, -0.142, -0.33], rot: [0, 0, 0] },
+    ak47: { pos: [0, -0.141, -0.39], rot: [0, 0, 0] },
+    m4a1: { pos: [0, -0.137, -0.39], rot: [0, 0, 0] },
     awp: { pos: [0, -0.14, -0.31], rot: [0, 0, 0] },
-    mp9: { pos: [0, -0.14, -0.31], rot: [0, 0, 0] },
-    nova: { pos: [0, -0.136, -0.33], rot: [0, 0, 0] },
-    deagle: { pos: [0, -0.132, -0.34], rot: [0, 0, 0] },
-    usp: { pos: [0, -0.132, -0.34], rot: [0, 0, 0] }
+    mp9: { pos: [0, -0.141, -0.37], rot: [0, 0, 0] },
+    nova: { pos: [0, -0.138, -0.38], rot: [0, 0, 0] },
+    deagle: { pos: [0, -0.147, -0.39], rot: [0, 0, 0] },
+    usp: { pos: [0, -0.134, -0.39], rot: [0, 0, 0] }
   };
 
   // Exact grip, forend & mag coordinates in weapon local space (IK arm solver connects wrists to shoulders seamlessly)
@@ -696,99 +855,679 @@
     return tex;
   }
 
-  function getSkinMaterials(skinId = "default") {
-    if (skinMaterialCache.has(skinId)) return skinMaterialCache.get(skinId);
+  const sharedSurfaceTexCache = { ready: false };
 
-    let set;
-    if (skinId === "asiimov") {
-      // Crisp 16x16 Stepped Voxel Asiimov Blocks
-      const tex = makeCanvasTexture((g, s) => {
-        g.fillStyle = "#f8fafc";
-        g.fillRect(0, 0, s, s);
-        g.fillStyle = "#f97316";
-        for (let i = 0; i < s; i += 2) {
-          g.fillRect(i, Math.floor(i * 0.45) + 2, 2, 4);
+  function makeSkinTexture(drawFn, repeatX = 1, repeatY = 1, size = 512, isLinear = false) {
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = true;
+    drawFn(g, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    if (renderer && renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === "function") {
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    }
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    if (!isLinear && THREE.sRGBEncoding) {
+      tex.encoding = THREE.sRGBEncoding;
+    }
+    return tex;
+  }
+
+  function drawBrushedMetalGrain(g, s, alpha = 0.06) {
+    g.save();
+    for (let y = 0; y < s; y += 2) {
+      const seed = (y * 2654435761) >>> 0;
+      const lum = (seed & 1) ? 255 : 0;
+      const a = alpha * (0.35 + ((seed >>> 4) % 100) / 130);
+      g.fillStyle = `rgba(${lum},${lum},${lum},${a})`;
+      g.fillRect(0, y, s, 1);
+    }
+    for (let i = 0; i < Math.round(s * 0.7); i++) {
+      const seed = (i * 1597334677) >>> 0;
+      const px = seed % s;
+      const py = (seed >>> 9) % s;
+      const len = 18 + ((seed >>> 18) % 64);
+      g.fillStyle = i % 2 === 0 ? `rgba(255,255,255,${alpha * 0.65})` : `rgba(0,0,0,${alpha * 0.55})`;
+      g.fillRect(px, py, len, 1);
+    }
+    g.restore();
+  }
+
+  function drawAnodizedSpeckle(g, s, alpha = 0.045) {
+    g.save();
+    const count = Math.round(s * 3.5);
+    for (let i = 0; i < count; i++) {
+      const seed = (i * 2246822519) >>> 0;
+      const px = seed % s;
+      const py = (seed >>> 10) % s;
+      const lum = (seed & 2) ? 255 : 10;
+      g.fillStyle = `rgba(${lum},${lum},${lum},${alpha})`;
+      g.fillRect(px, py, 1.5, 1.5);
+    }
+    g.restore();
+  }
+
+  function getSharedSurfaceTextures() {
+    if (sharedSurfaceTexCache.ready) return sharedSurfaceTexCache;
+
+    sharedSurfaceTexCache.metalBumpTex = makeSkinTexture((g, s) => {
+      g.fillStyle = "#808080";
+      g.fillRect(0, 0, s, s);
+      drawBrushedMetalGrain(g, s, 0.16);
+      drawAnodizedSpeckle(g, s, 0.06);
+    }, 2, 2, 256, true);
+
+    sharedSurfaceTexCache.polymerBumpTex = makeSkinTexture((g, s) => {
+      g.fillStyle = "#7a7a7a";
+      g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 4200; i++) {
+        const seed = (i * 2654435761) >>> 0;
+        const px = seed % s;
+        const py = (seed >>> 9) % s;
+        const r = 1.0 + ((seed >>> 18) % 3) * 0.45;
+        g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.26)";
+        g.fillRect(px, py, r, r);
+      }
+    }, 3, 3, 256, true);
+
+    sharedSurfaceTexCache.polymerColorTex = makeSkinTexture((g, s) => {
+      g.fillStyle = "#e4e7ec";
+      g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 3600; i++) {
+        const seed = (i * 2654435761) >>> 0;
+        const px = seed % s;
+        const py = (seed >>> 9) % s;
+        g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.12)";
+        g.fillRect(px, py, 2, 2);
+      }
+    }, 3, 3, 256, false);
+
+    sharedSurfaceTexCache.accentMetalTex = makeSkinTexture((g, s) => {
+      g.fillStyle = "#f1f5f9";
+      g.fillRect(0, 0, s, s);
+      drawBrushedMetalGrain(g, s, 0.085);
+      drawAnodizedSpeckle(g, s, 0.035);
+    }, 2, 1, 256, false);
+
+    sharedSurfaceTexCache.woodBumpTex = makeSkinTexture((g, s) => {
+      g.fillStyle = "#808080";
+      g.fillRect(0, 0, s, s);
+      for (let y = 0; y < s; y += 3) {
+        g.fillStyle = (y % 6 === 0) ? "rgba(35,35,35,0.35)" : "rgba(215,215,215,0.22)";
+        g.fillRect(0, y, s, 1.5);
+      }
+      g.strokeStyle = "rgba(30,30,30,0.4)";
+      g.lineWidth = 1.4;
+      for (let i = 0; i < 16; i++) {
+        const y0 = i * 16;
+        g.beginPath();
+        g.moveTo(0, y0);
+        g.bezierCurveTo(s * 0.35, y0 - 8, s * 0.7, y0 + 8, s, y0);
+        g.stroke();
+      }
+    }, 2, 1, 256, true);
+
+    sharedSurfaceTexCache.carbonBumpTex = makeSkinTexture((g, s) => {
+      g.fillStyle = "#707070";
+      g.fillRect(0, 0, s, s);
+      const cell = 6;
+      for (let y = 0; y < s; y += cell * 2) {
+        for (let x = 0; x < s; x += cell * 2) {
+          g.fillStyle = "#c8c8c8";
+          g.fillRect(x, y, cell, cell);
+          g.fillRect(x + cell, y + cell, cell, cell);
+          g.fillStyle = "#484848";
+          g.fillRect(x + cell, y, cell, cell);
+          g.fillRect(x, y + cell, cell, cell);
         }
+      }
+    }, 4, 4, 256, true);
+
+    sharedSurfaceTexCache.ready = true;
+    return sharedSurfaceTexCache;
+  }
+
+  function applyWearOverlay(g, s, wearId) {
+    if (!wearId || wearId === "FN") return;
+    const scratchCount = wearId === "BS" ? 320 : (wearId === "WW" ? 190 : (wearId === "FT" ? 90 : 32));
+    g.save();
+    for (let i = 0; i < scratchCount; i++) {
+      const seed = (i * 2654435761) >>> 0;
+      const px = seed % s;
+      const py = (seed >>> 8) % s;
+      const len = (6 + ((seed >>> 16) % (wearId === "BS" ? 38 : 24))) * (s / 256);
+      const ang = (((seed >>> 20) % 100) / 100 - 0.5) * 0.65;
+      const ex = px + Math.cos(ang) * len;
+      const ey = py + Math.sin(ang) * len;
+      // Dark scratch trench + subtle exposed metallic highlight edge
+      g.strokeStyle = i % 3 === 0 ? "rgba(15, 23, 42, 0.36)" : "rgba(51, 65, 85, 0.28)";
+      g.lineWidth = (wearId === "BS" && i % 4 === 0 ? 2.0 : 1.1) * (s / 256);
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(ex, ey);
+      g.stroke();
+
+      g.strokeStyle = "rgba(226, 232, 240, 0.26)";
+      g.lineWidth = 0.8 * (s / 256);
+      g.beginPath();
+      g.moveTo(px, py + 1.2);
+      g.lineTo(ex, ey + 1.2);
+      g.stroke();
+    }
+    if (wearId === "BS" || wearId === "WW") {
+      g.fillStyle = wearId === "BS" ? "rgba(15, 23, 42, 0.22)" : "rgba(15, 23, 42, 0.10)";
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = "rgba(203, 213, 225, 0.24)";
+      const step = Math.round(12 * (s / 256));
+      for (let x = 0; x < s; x += step) {
+        const chipH = (((x * 13) % (wearId === "BS" ? 16 : 8)) + 3) * (s / 256);
+        g.fillRect(x, 0, Math.round(6 * (s / 256)), chipH);
+        g.fillRect(x + 3, s - chipH, Math.round(5 * (s / 256)), chipH);
+      }
+    }
+    g.restore();
+  }
+
+  function getSkinMaterials(skinId = "default", wearId = "FN") {
+    const safeWear = wearId || "FN";
+    const cacheKey = `${skinId}:${safeWear}`;
+    if (skinMaterialCache.has(cacheKey)) return skinMaterialCache.get(cacheKey);
+
+    const wearShininessMult = safeWear === "BS" ? 0.28 : (safeWear === "WW" ? 0.45 : (safeWear === "FT" ? 0.65 : (safeWear === "MW" ? 0.85 : 1.0)));
+    const surf = getSharedSurfaceTextures();
+    let set = null;
+
+    if (skinId === "default") {
+      set = null;
+    } else if (skinId === "asiimov") {
+      const tex = makeSkinTexture((g, s) => {
+        const bgGrad = g.createLinearGradient(0, 0, 0, s);
+        bgGrad.addColorStop(0, "#ffffff");
+        bgGrad.addColorStop(0.65, "#f1f5f9");
+        bgGrad.addColorStop(1, "#cbd5e1");
+        g.fillStyle = bgGrad;
+        g.fillRect(0, 0, s, s);
+
+        // Subtle technical blueprint micro-grid
+        g.strokeStyle = "rgba(148, 163, 184, 0.18)";
+        g.lineWidth = 1;
+        for (let k = 0; k < s; k += 32) {
+          g.beginPath(); g.moveTo(k, 0); g.lineTo(k, s); g.stroke();
+          g.beginPath(); g.moveTo(0, k); g.lineTo(s, k); g.stroke();
+        }
+
+        // Bold orange angular CS Asiimov geometric bands with crisp bevel edge
+        g.fillStyle = "#f97316";
+        g.beginPath();
+        g.moveTo(0, s * 0.16);
+        g.lineTo(s * 0.44, 0);
+        g.lineTo(s * 0.60, 0);
+        g.lineTo(s * 0.18, s * 0.46);
+        g.lineTo(0, s * 0.46);
+        g.closePath();
+        g.fill();
+
+        g.beginPath();
+        g.moveTo(s * 0.56, s);
+        g.lineTo(s, s * 0.36);
+        g.lineTo(s, s * 0.60);
+        g.lineTo(s * 0.76, s);
+        g.closePath();
+        g.fill();
+
+        // Crisp charcoal structural inlays + bright chamfer highlights
         g.fillStyle = "#18181b";
-        g.fillRect(0, s - 4, s, 4);
-        g.fillRect(2, 2, 4, 2);
-      }, 1, 1, 16);
+        g.fillRect(0, s * 0.82, s, s * 0.18);
+        g.beginPath();
+        g.moveTo(s * 0.28, s * 0.55);
+        g.lineTo(s * 0.66, s * 0.12);
+        g.lineTo(s * 0.72, s * 0.12);
+        g.lineTo(s * 0.34, s * 0.55);
+        g.closePath();
+        g.fill();
+
+        g.strokeStyle = "#ea580c";
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(0, s * 0.62);
+        g.lineTo(s * 0.52, s * 0.62);
+        g.lineTo(s * 0.68, s * 0.42);
+        g.lineTo(s, s * 0.42);
+        g.stroke();
+
+        // Fine sci-fi panel seam & telemetry notches
+        g.strokeStyle = "rgba(15, 23, 42, 0.35)";
+        g.lineWidth = 2;
+        g.strokeRect(s * 0.04, s * 0.50, s * 0.44, s * 0.24);
+        g.fillStyle = "#334155";
+        for (let i = 0; i < 8; i++) g.fillRect(s * 0.10 + i * 22, s * 0.69, 13, 5);
+        g.fillStyle = "#f97316";
+        g.fillRect(s * 0.76, s * 0.18, 22, 6);
+        g.fillRect(s * 0.82, s * 0.18, 8, 6);
+        drawBrushedMetalGrain(g, s, 0.035);
+        drawAnodizedSpeckle(g, s, 0.02);
+        applyWearOverlay(g, s, safeWear);
+      }, 1, 1, 512);
       set = {
-        primary: new THREE.MeshLambertMaterial({ map: tex }),
-        secondary: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
-        accent: new THREE.MeshLambertMaterial({ color: 0xf97316 }),
-        blade: new THREE.MeshLambertMaterial({ map: tex }),
+        primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(32 * wearShininessMult), specular: 0x555555 }),
+        secondary: new THREE.MeshPhongMaterial({ color: 0x1e293b, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0022, shininess: 18 }),
+        accent: new THREE.MeshPhongMaterial({ color: 0xf97316, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 42 }),
+        blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.round(52 * wearShininessMult), specular: 0x777777 }),
         edge: new THREE.MeshBasicMaterial({ color: 0xf97316 })
       };
     } else if (skinId === "fade") {
-      // Crisp Quantized Pixel-Stepped Fade Bands
-      const tex = makeCanvasTexture((g, s) => {
-        const bands = ["#5b21b6", "#7c3aed", "#c026d3", "#ec4899", "#f43f5e", "#f97316", "#f59e0b", "#fde047"];
-        const w = s / bands.length;
-        bands.forEach((col, i) => {
-          g.fillStyle = col;
-          g.fillRect(i * w, 0, w, s);
-          g.fillStyle = "rgba(255,255,255,0.12)";
-          g.fillRect(i * w, (i % 2) * 4, w, 2);
-        });
-      }, 1, 1, 16);
+      const tex = makeSkinTexture((g, s) => {
+        const grad = g.createLinearGradient(0, 0, s, s * 0.35);
+        grad.addColorStop(0.0, "#3b0764");
+        grad.addColorStop(0.18, "#6d28d9");
+        grad.addColorStop(0.42, "#db2777");
+        grad.addColorStop(0.65, "#f43f5e");
+        grad.addColorStop(0.84, "#f97316");
+        grad.addColorStop(1.0, "#fde047");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, s, s);
+        // Subtle anodized chrome micro-sparkle bands
+        const sheen = g.createLinearGradient(0, s * 0.2, s, s * 0.8);
+        sheen.addColorStop(0, "rgba(255,255,255,0.02)");
+        sheen.addColorStop(0.5, "rgba(255,255,255,0.16)");
+        sheen.addColorStop(1, "rgba(255,255,255,0.02)");
+        g.fillStyle = sheen;
+        g.fillRect(0, 0, s, s);
+        drawBrushedMetalGrain(g, s, 0.075);
+        drawAnodizedSpeckle(g, s, 0.04);
+        applyWearOverlay(g, s, safeWear);
+      }, 1, 1, 512);
       set = {
-        primary: new THREE.MeshPhongMaterial({ map: tex, shininess: 40 }),
-        secondary: new THREE.MeshLambertMaterial({ color: 0x1f242d }),
-        accent: new THREE.MeshLambertMaterial({ color: 0xf472b6 }),
-        blade: new THREE.MeshPhongMaterial({ map: tex, shininess: 65 }),
+        primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(78 * wearShininessMult), specular: 0xffffff }),
+        secondary: new THREE.MeshPhongMaterial({ color: 0x181c24, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 22 }),
+        accent: new THREE.MeshPhongMaterial({ color: 0xf472b6, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: 72, specular: 0xffffff }),
+        blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.round(98 * wearShininessMult), specular: 0xffffff }),
         edge: new THREE.MeshBasicMaterial({ color: 0xfde047 })
       };
     } else if (skinId === "dragon") {
-      // Stepped Pixel Dragon Lore Armor Scales
-      const tex = makeCanvasTexture((g, s) => {
-        g.fillStyle = "#7f1d1d";
+      const tex = makeSkinTexture((g, s) => {
+        const bg = g.createLinearGradient(0, 0, s, s);
+        bg.addColorStop(0, "#3b0707");
+        bg.addColorStop(0.5, "#7f1d1d");
+        bg.addColorStop(1, "#1c1917");
+        g.fillStyle = bg;
         g.fillRect(0, 0, s, s);
-        g.fillStyle = "#f59e0b";
-        for (let y = 0; y < s; y += 4) {
-          for (let x = (y % 8 === 0 ? 0 : 2); x < s; x += 4) {
-            g.fillRect(x, y, 2, 2);
+
+        // Embossed golden dragon scale lattice with inner shadow & rim highlight
+        const rScale = 22;
+        for (let row = -1; row < 18; row++) {
+          for (let col = -1; col < 14; col++) {
+            const cx = col * 42 + (row % 2 ? 21 : 0);
+            const cy = row * 30;
+            g.fillStyle = "rgba(24, 10, 10, 0.32)";
+            g.beginPath();
+            g.arc(cx, cy + 2, rScale, 0.1 * Math.PI, 0.9 * Math.PI);
+            g.fill();
+            g.strokeStyle = "rgba(251, 191, 36, 0.34)";
+            g.lineWidth = 2.2;
+            g.beginPath();
+            g.arc(cx, cy, rScale, 0.12 * Math.PI, 0.88 * Math.PI);
+            g.stroke();
           }
         }
-        g.fillStyle = "#1c1917";
-        g.fillRect(0, 12, s, 4);
-      }, 1, 1, 16);
+
+        // Sweeping gold-leaf dragon flame ribbons with bright inner core
+        for (let i = 0; i < 4; i++) {
+          const yBase = s * (0.15 + i * 0.21);
+          const fGrad = g.createLinearGradient(0, yBase - 32, s, yBase + 32);
+          fGrad.addColorStop(0, "rgba(254, 240, 138, 0.92)");
+          fGrad.addColorStop(0.45, "rgba(245, 158, 11, 0.82)");
+          fGrad.addColorStop(1, "rgba(180, 83, 9, 0.25)");
+          g.strokeStyle = fGrad;
+          g.lineWidth = 18 - i * 2.5;
+          g.lineCap = "round";
+          g.beginPath();
+          g.moveTo(0, yBase);
+          g.bezierCurveTo(s * 0.28, yBase - 54, s * 0.66, yBase + 54, s, yBase - 14);
+          g.stroke();
+
+          g.strokeStyle = "rgba(255, 251, 235, 0.45)";
+          g.lineWidth = 3;
+          g.beginPath();
+          g.moveTo(0, yBase - 2);
+          g.bezierCurveTo(s * 0.28, yBase - 56, s * 0.66, yBase + 52, s, yBase - 16);
+          g.stroke();
+        }
+        drawBrushedMetalGrain(g, s, 0.045);
+        applyWearOverlay(g, s, safeWear);
+      }, 1, 1, 512);
       set = {
-        primary: new THREE.MeshLambertMaterial({ map: tex }),
-        secondary: new THREE.MeshLambertMaterial({ color: 0x292524 }),
-        accent: new THREE.MeshLambertMaterial({ color: 0xfbbf24 }),
-        blade: new THREE.MeshPhongMaterial({ map: tex, shininess: 50 }),
+        primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0014, shininess: Math.round(58 * wearShininessMult), specular: 0xfde68a }),
+        secondary: new THREE.MeshPhongMaterial({ color: 0x292524, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 22 }),
+        accent: new THREE.MeshPhongMaterial({ color: 0xfbbf24, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 76, specular: 0xffffff }),
+        blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(84 * wearShininessMult), specular: 0xfef08a }),
         edge: new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
       };
     } else if (skinId === "emerald") {
-      // Crystalline Pixel Doppler Emerald Facets
-      const tex = makeCanvasTexture((g, s) => {
-        const shades = ["#022c22", "#065f46", "#059669", "#10b981", "#34d399", "#6ee7b7"];
-        for (let y = 0; y < s; y += 2) {
-          for (let x = 0; x < s; x += 2) {
-            g.fillStyle = shades[((x >> 1) * 3 + (y >> 1) * 5) % shades.length];
-            g.fillRect(x, y, 2, 2);
-          }
+      const tex = makeSkinTexture((g, s) => {
+        const bg = g.createLinearGradient(0, 0, s, s);
+        bg.addColorStop(0, "#022c22");
+        bg.addColorStop(0.42, "#047857");
+        bg.addColorStop(0.74, "#10b981");
+        bg.addColorStop(1, "#064e3b");
+        g.fillStyle = bg;
+        g.fillRect(0, 0, s, s);
+
+        for (let i = 0; i < 14; i++) {
+          const cx = ((i * 113) % s);
+          const cy = ((i * 167) % s);
+          const rad = g.createRadialGradient(cx, cy, 8, cx, cy, 145);
+          rad.addColorStop(0, i % 2 === 0 ? "rgba(167, 243, 208, 0.36)" : "rgba(6, 78, 59, 0.48)");
+          rad.addColorStop(1, "rgba(16, 185, 129, 0)");
+          g.fillStyle = rad;
+          g.fillRect(0, 0, s, s);
         }
-      }, 1, 1, 16);
+        drawBrushedMetalGrain(g, s, 0.065);
+        drawAnodizedSpeckle(g, s, 0.04);
+        applyWearOverlay(g, s, safeWear);
+      }, 1, 1, 512);
       set = {
-        primary: new THREE.MeshPhongMaterial({ map: tex, shininess: 55 }),
-        secondary: new THREE.MeshLambertMaterial({ color: 0x0f172a }),
-        accent: new THREE.MeshLambertMaterial({ color: 0x34d399 }),
-        blade: new THREE.MeshPhongMaterial({ map: tex, shininess: 75 }),
+        primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(82 * wearShininessMult), specular: 0xa7f3d0 }),
+        secondary: new THREE.MeshPhongMaterial({ color: 0x0f172a, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 24 }),
+        accent: new THREE.MeshPhongMaterial({ color: 0x34d399, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: 76, specular: 0xffffff }),
+        blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.round(100 * wearShininessMult), specular: 0xffffff }),
         edge: new THREE.MeshBasicMaterial({ color: 0x6ee7b7 })
       };
     } else {
-      set = null;
+      const specs = {
+        sand_dune: { bg: "#d6bc8b", p1: "#b99a64", p2: "#7c653e", sec: 0x44403c, acc: 0xd6bc8b, shiny: 16, spec: 0x333333, pattern: "camo", bump: "polymer" },
+        urban_ddpat: { bg: "#64748b", p1: "#334155", p2: "#cbd5e1", sec: 0x1e293b, acc: 0x94a3b8, shiny: 20, spec: 0x444444, pattern: "ddpat", bump: "polymer" },
+        safari_mesh: { bg: "#787a4e", p1: "#4d5135", p2: "#a8a97c", sec: 0x292524, acc: 0xa3a375, shiny: 16, spec: 0x333333, pattern: "mesh", bump: "polymer" },
+        cobalt: { bg: "#172554", p1: "#2563eb", p2: "#38bdf8", sec: 0x0f172a, acc: 0x60a5fa, shiny: 64, spec: 0x93c5fd, pattern: "diag", bump: "metal" },
+        redline: { bg: "#141417", p1: "#232329", p2: "#ef4444", sec: 0x09090b, acc: 0xef4444, shiny: 48, spec: 0x666666, pattern: "carbon_stripe", bump: "carbon" },
+        cortex: { bg: "#18181b", p1: "#f472b6", p2: "#38bdf8", sec: 0x27272a, acc: 0xf472b6, shiny: 48, spec: 0xfbcfe8, pattern: "waves", bump: "metal" },
+        blue_steel: { bg: "#273447", p1: "#475569", p2: "#93c5fd", sec: 0x1e293b, acc: 0x60a5fa, shiny: 78, spec: 0xbfdbfe, pattern: "patina", bump: "metal" },
+        neon_rider: { bg: "#3b0764", p1: "#ec4899", p2: "#06b6d4", sec: 0x09090b, acc: 0x22d3ee, shiny: 66, spec: 0xf0abfc, pattern: "diag", bump: "metal" },
+        printstream: { bg: "#f8fafc", p1: "#0f172a", p2: "#cbd5e1", sec: 0x0f172a, acc: 0xf1f5f9, shiny: 72, spec: 0xffffff, pattern: "printstream", bump: "metal" },
+        hyper_beast: { bg: "#0f172a", p1: "#f43f5e", p2: "#f59e0b", p3: "#06b6d4", sec: 0x1e293b, acc: 0x06b6d4, shiny: 58, spec: 0xfef08a, pattern: "waves", bump: "metal" },
+        neo_noir: { bg: "#09090b", p1: "#db2777", p2: "#38bdf8", sec: 0x18181b, acc: 0xf472b6, shiny: 58, spec: 0xf9a8d4, pattern: "diag", bump: "metal" },
+        case_hardened: { bg: "#94a3b8", p1: "#2563eb", p2: "#eab308", p3: "#7c3aed", sec: 0x334155, acc: 0x3b82f6, shiny: 84, spec: 0xffffff, pattern: "case_hardened", bump: "metal" },
+        tiger_tooth: { bg: "#f59e0b", p1: "#fef08a", p2: "#78350f", sec: 0x1c1917, acc: 0xfbbf24, shiny: 88, spec: 0xfef08a, pattern: "tiger", bump: "metal" },
+        marble_fade: { bg: "#dc2626", p1: "#eab308", p2: "#2563eb", sec: 0x1e293b, acc: 0xfacc15, shiny: 92, spec: 0xffffff, pattern: "marble", bump: "metal" },
+        crimson_web: { bg: "#7f1d1d", p1: "#dc2626", p2: "#111827", sec: 0x111827, acc: 0xef4444, shiny: 70, spec: 0xfca5a5, pattern: "web", bump: "metal" }
+      };
+      const sp = specs[skinId];
+      if (sp) {
+        const tex = makeSkinTexture((g, s) => {
+          g.fillStyle = sp.bg;
+          g.fillRect(0, 0, s, s);
+          if (sp.pattern === "carbon_stripe") {
+            // Crisp 512px 2x2 diagonal carbon fiber twill + razor crimson pinstripes
+            const cell = 8;
+            for (let y = 0; y < s; y += cell * 2) {
+              for (let x = 0; x < s; x += cell * 2) {
+                g.fillStyle = "#22242c";
+                g.fillRect(x, y, cell, cell);
+                g.fillRect(x + cell, y + cell, cell, cell);
+                g.fillStyle = "#111217";
+                g.fillRect(x + cell, y, cell, cell);
+                g.fillRect(x, y + cell, cell, cell);
+                g.fillStyle = "rgba(255,255,255,0.06)";
+                g.fillRect(x, y, cell, 2);
+                g.fillRect(x + cell, y + cell, cell, 2);
+              }
+            }
+            g.fillStyle = sp.p2;
+            g.fillRect(0, s * 0.34, s, 11);
+            g.fillRect(0, s * 0.43, s, 5);
+            g.fillStyle = "rgba(255,255,255,0.30)";
+            g.fillRect(0, s * 0.34, s, 2);
+          } else if (sp.pattern === "printstream") {
+            const pGrad = g.createLinearGradient(0, 0, s, s);
+            pGrad.addColorStop(0, "#ffffff");
+            pGrad.addColorStop(0.45, "#f1f5f9");
+            pGrad.addColorStop(0.72, "#e0f2fe");
+            pGrad.addColorStop(1, "#f5d0fe");
+            g.fillStyle = pGrad;
+            g.fillRect(0, 0, s, s);
+            g.fillStyle = "#0f172a";
+            g.fillRect(0, s * 0.74, s, s * 0.26);
+            g.beginPath();
+            g.moveTo(s * 0.12, 0);
+            g.lineTo(s * 0.34, 0);
+            g.lineTo(s * 0.16, s * 0.38);
+            g.lineTo(0, s * 0.38);
+            g.closePath();
+            g.fill();
+            g.strokeStyle = "#38bdf8";
+            g.lineWidth = 4;
+            g.beginPath();
+            g.moveTo(0, s * 0.74);
+            g.lineTo(s, s * 0.74);
+            g.stroke();
+            // Crisp minimal Printstream geometric icons & micro-ticks
+            g.strokeStyle = "#0f172a";
+            g.lineWidth = 5;
+            [0.50, 0.65].forEach((xr) => {
+              const cx = s * xr;
+              const cy = s * 0.42;
+              g.beginPath();
+              g.moveTo(cx - 13, cy - 13); g.lineTo(cx + 13, cy + 13);
+              g.moveTo(cx + 13, cy - 13); g.lineTo(cx - 13, cy + 13);
+              g.stroke();
+            });
+            g.fillStyle = "#64748b";
+            for (let i = 0; i < 12; i++) g.fillRect(s * 0.08 + i * 18, s * 0.66, 8, 3);
+          } else if (sp.pattern === "tiger") {
+            const tGrad = g.createLinearGradient(0, 0, s, 0);
+            tGrad.addColorStop(0, "#d97706");
+            tGrad.addColorStop(0.5, "#fde047");
+            tGrad.addColorStop(1, "#f59e0b");
+            g.fillStyle = tGrad;
+            g.fillRect(0, 0, s, s);
+            for (let i = 0; i < 9; i++) {
+              const x = i * 62;
+              g.fillStyle = "#3f1703";
+              g.beginPath();
+              g.moveTo(x, 0);
+              g.quadraticCurveTo(x + 34, s * 0.34, x + 8, s * 0.64);
+              g.quadraticCurveTo(x - 12, s * 0.85, x + 22, s);
+              g.lineTo(x + 42, s);
+              g.quadraticCurveTo(x + 16, s * 0.82, x + 34, s * 0.60);
+              g.quadraticCurveTo(x + 54, s * 0.32, x + 22, 0);
+              g.closePath();
+              g.fill();
+              g.strokeStyle = "rgba(254, 240, 138, 0.35)";
+              g.lineWidth = 2;
+              g.stroke();
+            }
+          } else if (sp.pattern === "marble") {
+            const mGrad = g.createLinearGradient(0, 0, s, s);
+            mGrad.addColorStop(0.0, "#dc2626");
+            mGrad.addColorStop(0.32, "#f97316");
+            mGrad.addColorStop(0.54, "#facc15");
+            mGrad.addColorStop(0.76, "#2563eb");
+            mGrad.addColorStop(1.0, "#1e3a8a");
+            g.fillStyle = mGrad;
+            g.fillRect(0, 0, s, s);
+            g.fillStyle = "rgba(255,255,255,0.14)";
+            for (let i = 0; i < 6; i++) {
+              g.beginPath();
+              g.moveTo(0, i * 90);
+              g.bezierCurveTo(s * 0.33, i * 90 - 52, s * 0.66, i * 90 + 52, s, i * 90);
+              g.lineTo(s, i * 90 + 20);
+              g.bezierCurveTo(s * 0.66, i * 90 + 72, s * 0.33, i * 90 - 32, 0, i * 90 + 20);
+              g.closePath();
+              g.fill();
+            }
+          } else if (sp.pattern === "web") {
+            const rGrad = g.createRadialGradient(s * 0.45, s * 0.45, 16, s * 0.45, s * 0.45, s * 0.85);
+            rGrad.addColorStop(0, "#ef4444");
+            rGrad.addColorStop(0.55, "#991b1b");
+            rGrad.addColorStop(1, "#450a0a");
+            g.fillStyle = rGrad;
+            g.fillRect(0, 0, s, s);
+            const cx = s * 0.45;
+            const cy = s * 0.45;
+            g.lineCap = "round";
+            for (const pass of [{ off: 2, col: "rgba(255,255,255,0.12)", w: 2 }, { off: 0, col: "#09090b", w: 3.4 }]) {
+              g.strokeStyle = pass.col;
+              g.lineWidth = pass.w;
+              for (let a = 0; a < 12; a++) {
+                const ang = (a / 12) * Math.PI * 2;
+                g.beginPath();
+                g.moveTo(cx, cy + pass.off);
+                g.lineTo(cx + Math.cos(ang) * s, cy + Math.sin(ang) * s + pass.off);
+                g.stroke();
+              }
+              for (let r = 36; r < s; r += 42) {
+                g.beginPath();
+                for (let a = 0; a <= 12; a++) {
+                  const ang = (a / 12) * Math.PI * 2;
+                  const px = cx + Math.cos(ang) * r;
+                  const py = cy + Math.sin(ang) * r + pass.off;
+                  if (a === 0) g.moveTo(px, py);
+                  else {
+                    const prevAng = ((a - 0.5) / 12) * Math.PI * 2;
+                    const mx = cx + Math.cos(prevAng) * (r * 0.90);
+                    const my = cy + Math.sin(prevAng) * (r * 0.90) + pass.off;
+                    g.quadraticCurveTo(mx, my, px, py);
+                  }
+                }
+                g.stroke();
+              }
+            }
+          } else if (sp.pattern === "waves") {
+            g.lineCap = "round";
+            for (let i = -1; i < 7; i++) {
+              const col = i % 3 === 0 ? sp.p1 : (i % 3 === 1 ? sp.p2 : (sp.p3 || sp.p1));
+              g.strokeStyle = col;
+              g.lineWidth = 28;
+              g.beginPath();
+              g.moveTo(0, i * 86);
+              g.bezierCurveTo(s * 0.32, i * 86 - 78, s * 0.68, i * 86 + 78, s, i * 86);
+              g.stroke();
+              g.strokeStyle = "rgba(255,255,255,0.22)";
+              g.lineWidth = 3;
+              g.beginPath();
+              g.moveTo(0, i * 86 - 8);
+              g.bezierCurveTo(s * 0.32, i * 86 - 86, s * 0.68, i * 86 + 70, s, i * 86 - 8);
+              g.stroke();
+            }
+          } else if (sp.pattern === "case_hardened") {
+            const pGrad = g.createLinearGradient(0, 0, s, s);
+            pGrad.addColorStop(0, "#cbd5e1");
+            pGrad.addColorStop(0.5, "#94a3b8");
+            pGrad.addColorStop(1, "#64748b");
+            g.fillStyle = pGrad;
+            g.fillRect(0, 0, s, s);
+            const blots = [
+              [0.18, 0.25, 130, "rgba(234,179,8,0.78)", "rgba(124,58,237,0.45)"],
+              [0.52, 0.48, 150, "rgba(37,99,235,0.85)", "rgba(168,85,247,0.45)"],
+              [0.82, 0.24, 120, "rgba(245,158,11,0.75)", "rgba(37,99,235,0.4)"],
+              [0.30, 0.78, 135, "rgba(29,78,216,0.82)", "rgba(234,179,8,0.4)"],
+              [0.78, 0.78, 140, "rgba(124,58,237,0.72)", "rgba(245,158,11,0.4)"]
+            ];
+            blots.forEach(([xr, yr, rr, c1, c2]) => {
+              const rg = g.createRadialGradient(s * xr, s * yr, 10, s * xr, s * yr, rr);
+              rg.addColorStop(0, c1);
+              rg.addColorStop(0.6, c2);
+              rg.addColorStop(1, "rgba(0,0,0,0)");
+              g.fillStyle = rg;
+              g.fillRect(0, 0, s, s);
+            });
+          } else if (sp.pattern === "patina") {
+            const pGrad = g.createLinearGradient(0, 0, s, s);
+            pGrad.addColorStop(0, sp.bg);
+            pGrad.addColorStop(1, sp.p1);
+            g.fillStyle = pGrad;
+            g.fillRect(0, 0, s, s);
+            const blobs = [
+              [0.2, 0.3, 136, sp.p1],
+              [0.5, 0.55, 168, sp.p2],
+              [0.82, 0.28, 124, sp.p3 || sp.p2],
+              [0.75, 0.78, 148, sp.p1]
+            ];
+            blobs.forEach(([xr, yr, rr, col]) => {
+              const rg = g.createRadialGradient(s * xr, s * yr, 8, s * xr, s * yr, rr);
+              rg.addColorStop(0, col);
+              rg.addColorStop(1, "rgba(0,0,0,0)");
+              g.fillStyle = rg;
+              g.fillRect(0, 0, s, s);
+            });
+          } else if (sp.pattern === "diag") {
+            const dGrad = g.createLinearGradient(0, 0, s, s);
+            dGrad.addColorStop(0, sp.bg);
+            dGrad.addColorStop(1, "#09090b");
+            g.fillStyle = dGrad;
+            g.fillRect(0, 0, s, s);
+            for (let i = -2; i < 9; i++) {
+              g.fillStyle = i % 2 === 0 ? sp.p1 : sp.p2;
+              g.beginPath();
+              g.moveTo(i * 84, 0);
+              g.lineTo(i * 84 + 42, 0);
+              g.lineTo(i * 84 - 170, s);
+              g.lineTo(i * 84 - 212, s);
+              g.closePath();
+              g.fill();
+              g.strokeStyle = "rgba(255,255,255,0.20)";
+              g.lineWidth = 2;
+              g.stroke();
+            }
+          } else if (sp.pattern === "mesh") {
+            g.strokeStyle = sp.p1;
+            g.lineWidth = 5;
+            for (let i = -s; i < s * 2; i += 24) {
+              g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke();
+              g.beginPath(); g.moveTo(i + s, 0); g.lineTo(i, s); g.stroke();
+            }
+            g.fillStyle = sp.p2;
+            g.globalAlpha = 0.25;
+            g.fillRect(0, s * 0.2, s, s * 0.25);
+            g.globalAlpha = 1.0;
+          } else if (sp.pattern === "ddpat") {
+            const tile = 16;
+            for (let y = 0; y < s; y += tile) {
+              for (let x = 0; x < s; x += tile) {
+                const h = ((x / tile) * 7 + (y / tile) * 13) % 7;
+                if (h < 2) { g.fillStyle = sp.p1; g.fillRect(x, y, tile, tile); }
+                else if (h === 4 || h === 5) { g.fillStyle = sp.p2; g.fillRect(x, y, tile, tile); }
+              }
+            }
+          } else {
+            for (let i = 0; i < 18; i++) {
+              g.fillStyle = i % 2 === 0 ? sp.p1 : sp.p2;
+              g.beginPath();
+              g.ellipse(((i * 97) % s), ((i * 139) % s), 78, 40, (i * 0.7), 0, Math.PI * 2);
+              g.fill();
+            }
+          }
+          drawBrushedMetalGrain(g, s, 0.05);
+          drawAnodizedSpeckle(g, s, 0.028);
+          applyWearOverlay(g, s, safeWear);
+        }, 1, 1, 512);
+        const effShiny = Math.max(8, Math.round(sp.shiny * wearShininessMult));
+        const primaryBump = sp.bump === "carbon" ? surf.carbonBumpTex : (sp.bump === "polymer" ? surf.polymerBumpTex : surf.metalBumpTex);
+        const primaryBumpScale = sp.bump === "carbon" ? 0.0024 : (sp.bump === "polymer" ? 0.002 : 0.0012);
+        set = {
+          primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: primaryBump, bumpScale: primaryBumpScale, shininess: effShiny, specular: sp.spec || 0x777777 }),
+          secondary: new THREE.MeshPhongMaterial({ color: sp.sec, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 18 }),
+          accent: new THREE.MeshPhongMaterial({ color: sp.acc, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 54, specular: 0xaaaaaa }),
+          blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.min(100, effShiny + 14), specular: 0xffffff }),
+          edge: new THREE.MeshBasicMaterial({ color: sp.acc })
+        };
+      }
     }
 
-    skinMaterialCache.set(skinId, set);
+    skinMaterialCache.set(cacheKey, set);
     return set;
   }
 
-  function applySkinToRig(rig, skinId) {
+  function applySkinToRig(rig, skinId, wearId = "FN") {
     if (!rig || !rig.root) return;
-    const matSet = getSkinMaterials(skinId);
+    const matSet = getSkinMaterials(skinId, wearId);
     rig.root.traverse((obj) => {
       if (!obj.isMesh) return;
       if (!obj.userData.defaultMat) obj.userData.defaultMat = obj.material;
@@ -950,6 +1689,153 @@
   const _armVecE = new THREE.Vector3();
   const _armUp = new THREE.Vector3(0, 1, 0);
   const _armInvMat = new THREE.Matrix4();
+  const _mergePos = new THREE.Vector3();
+  const _mergeNorm = new THREE.Vector3();
+  const _mergeNormalMat = new THREE.Matrix3();
+  const _mergeRootInv = new THREE.Matrix4();
+  const _mergeRelMat = new THREE.Matrix4();
+  const _muzzleWorldVec = new THREE.Vector3();
+  const _muzzleFwdVec = new THREE.Vector3();
+
+  function mergeMeshEntriesToGeometry(entries) {
+    if (!entries || entries.length === 0) return null;
+    let totalVerts = 0;
+    let totalIndices = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const geo = entries[i].mesh.geometry;
+      const posAttr = geo.attributes.position;
+      if (!posAttr) continue;
+      totalVerts += posAttr.count;
+      totalIndices += geo.index ? geo.index.count : posAttr.count;
+    }
+    if (totalVerts === 0 || totalIndices === 0) return null;
+
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = new Float32Array(totalVerts * 3);
+    const uvs = new Float32Array(totalVerts * 2);
+    const IndexArray = totalVerts > 65535 ? Uint32Array : Uint16Array;
+    const indices = new IndexArray(totalIndices);
+
+    let vOff = 0;
+    let iOff = 0;
+    for (let eIdx = 0; eIdx < entries.length; eIdx++) {
+      const { mesh, matrix } = entries[eIdx];
+      const geo = mesh.geometry;
+      const posAttr = geo.attributes.position;
+      const normAttr = geo.attributes.normal;
+      const uvAttr = geo.attributes.uv;
+      if (!posAttr) continue;
+
+      _mergeNormalMat.getNormalMatrix(matrix);
+      const vCount = posAttr.count;
+      for (let vi = 0; vi < vCount; vi++) {
+        _mergePos.fromBufferAttribute(posAttr, vi).applyMatrix4(matrix);
+        const pIdx = (vOff + vi) * 3;
+        positions[pIdx] = _mergePos.x;
+        positions[pIdx + 1] = _mergePos.y;
+        positions[pIdx + 2] = _mergePos.z;
+
+        if (normAttr) {
+          _mergeNorm.fromBufferAttribute(normAttr, vi).applyMatrix3(_mergeNormalMat).normalize();
+          normals[pIdx] = _mergeNorm.x;
+          normals[pIdx + 1] = _mergeNorm.y;
+          normals[pIdx + 2] = _mergeNorm.z;
+        }
+        if (uvAttr) {
+          const uIdx = (vOff + vi) * 2;
+          uvs[uIdx] = uvAttr.getX(vi);
+          uvs[uIdx + 1] = uvAttr.getY(vi);
+        }
+      }
+
+      if (geo.index) {
+        const idxAttr = geo.index;
+        for (let ii = 0; ii < idxAttr.count; ii++) {
+          indices[iOff++] = vOff + idxAttr.getX(ii);
+        }
+      } else {
+        for (let ii = 0; ii < vCount; ii++) {
+          indices[iOff++] = vOff + ii;
+        }
+      }
+      vOff += vCount;
+    }
+
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    merged.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    merged.setIndex(new THREE.BufferAttribute(indices, 1));
+    merged.computeBoundingSphere();
+    return merged;
+  }
+
+  function applyWeaponPlanarUVsToGeometry(geo) {
+    const pos = geo?.attributes?.position;
+    const norm = geo?.attributes?.normal;
+    const uv = geo?.attributes?.uv;
+    if (!pos || !uv) return;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const nx = norm ? Math.abs(norm.getX(i)) : 1;
+      const ny = norm ? Math.abs(norm.getY(i)) : 0;
+      const nz = norm ? Math.abs(norm.getZ(i)) : 0;
+      let u;
+      let v;
+      if (nx >= ny && nx >= nz) {
+        u = (0.36 - pz) * 0.92;
+        v = (py + 0.08) * 3.2;
+      } else if (ny >= nx && ny >= nz) {
+        u = (0.36 - pz) * 0.92;
+        v = (px + 0.08) * 3.6;
+      } else {
+        u = (px + 0.08) * 3.6;
+        v = (py + 0.08) * 3.2;
+      }
+      uv.setXY(i, u, v);
+    }
+    uv.needsUpdate = true;
+  }
+
+  function mergeGroupChildrenByMaterial(group, opts = {}) {
+    if (!group || !group.children || group.children.length === 0) return group;
+    const weaponUVs = !!opts.weaponUVs;
+    if (!weaponUVs && group.children.length < 2) return group;
+    const buckets = new Map();
+    for (let i = 0; i < group.children.length; i++) {
+      const child = group.children[i];
+      if (!child || !child.isMesh || Array.isArray(child.material) || !child.geometry?.attributes?.position) {
+        continue;
+      }
+      child.updateMatrix();
+      const role = child.userData.skinRole || "";
+      const key = `${child.material.uuid}|${role}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { material: child.material, skinRole: role, entries: [] };
+        buckets.set(key, bucket);
+      }
+      bucket.entries.push({ mesh: child, matrix: child.matrix });
+    }
+    buckets.forEach((bucket) => {
+      const shouldProcess = bucket.entries.length >= 2 || (weaponUVs && bucket.skinRole);
+      if (!shouldProcess) return;
+      const mergedGeo = mergeMeshEntriesToGeometry(bucket.entries);
+      if (!mergedGeo) return;
+      if (weaponUVs && bucket.skinRole) {
+        applyWeaponPlanarUVsToGeometry(mergedGeo);
+      }
+      for (let i = 0; i < bucket.entries.length; i++) {
+        group.remove(bucket.entries[i].mesh);
+      }
+      const mergedMesh = new THREE.Mesh(mergedGeo, bucket.material);
+      if (bucket.skinRole) mergedMesh.userData.skinRole = bucket.skinRole;
+      group.add(mergedMesh);
+    });
+    return group;
+  }
 
   function addVox(parent, w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0, skinRole = "") {
     const m = new THREE.Mesh(getSharedBoxGeo(w, h, d), mat);
@@ -960,6 +1846,439 @@
     if (skinRole) m.userData.skinRole = skinRole;
     parent.add(m);
     return m;
+  }
+
+  // Micro-voxel sculpting grid with hidden-face culling and 2D greedy meshing
+  const VOX_OFFSET = 1024;
+  const VOX_STRIDE_Y = 2048;
+  const VOX_STRIDE_X = 4194304;
+  const VOX_DIR_DELTA = [VOX_STRIDE_X, -VOX_STRIDE_X, VOX_STRIDE_Y, -VOX_STRIDE_Y, 1, -1];
+  const VOX_NORMALS = [
+    [1, 0, 0], [-1, 0, 0],
+    [0, 1, 0], [0, -1, 0],
+    [0, 0, 1], [0, 0, -1]
+  ];
+
+  function createVoxelGrid(step = 0.003) {
+    const cells = new Map();
+    const buckets = [null];
+    const bucketLookup = new Map();
+    const invStep = 1 / step;
+
+    function encodeKey(ix, iy, iz) {
+      return (ix + VOX_OFFSET) * VOX_STRIDE_X + (iy + VOX_OFFSET) * VOX_STRIDE_Y + (iz + VOX_OFFSET);
+    }
+
+    function getBucketId(mat, skinRole = "") {
+      if (!mat) return 0;
+      const role = skinRole || "";
+      const bKey = `${mat.uuid}|${role}`;
+      let id = bucketLookup.get(bKey);
+      if (!id) {
+        id = buckets.length;
+        buckets.push({ id, material: mat, skinRole: role });
+        bucketLookup.set(bKey, id);
+      }
+      return id;
+    }
+
+    function setCell(ix, iy, iz, mat, skinRole = "") {
+      if (
+        ix < -VOX_OFFSET + 1 || ix >= VOX_OFFSET - 1 ||
+        iy < -VOX_OFFSET + 1 || iy >= VOX_OFFSET - 1 ||
+        iz < -VOX_OFFSET + 1 || iz >= VOX_OFFSET - 1
+      ) return;
+      const key = encodeKey(ix, iy, iz);
+      if (!mat) {
+        cells.delete(key);
+        return;
+      }
+      cells.set(key, getBucketId(mat, skinRole));
+    }
+
+    function rangeFromCenter(center, size) {
+      const half = Math.max(size * 0.5, step * 0.45);
+      let i0 = Math.round((center - half) * invStep);
+      let i1 = Math.round((center + half) * invStep) - 1;
+      if (i1 < i0) i1 = i0;
+      return [i0, i1];
+    }
+
+    function fillBox(cx, cy, cz, w, h, d, mat, skinRole = "") {
+      const bId = mat ? getBucketId(mat, skinRole) : 0;
+      const [x0, x1] = rangeFromCenter(cx, w);
+      const [y0, y1] = rangeFromCenter(cy, h);
+      const [z0, z1] = rangeFromCenter(cz, d);
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iy = y0; iy <= y1; iy++) {
+          for (let iz = z0; iz <= z1; iz++) {
+            const key = encodeKey(ix, iy, iz);
+            if (bId) cells.set(key, bId);
+            else cells.delete(key);
+          }
+        }
+      }
+    }
+
+    function carveBox(cx, cy, cz, w, h, d) {
+      fillBox(cx, cy, cz, w, h, d, null, "");
+    }
+
+    function fillBounds(x0m, y0m, z0m, x1m, y1m, z1m, mat, skinRole = "") {
+      const bId = mat ? getBucketId(mat, skinRole) : 0;
+      const x0 = Math.round(Math.min(x0m, x1m) * invStep);
+      const x1 = Math.max(x0, Math.round(Math.max(x0m, x1m) * invStep) - 1);
+      const y0 = Math.round(Math.min(y0m, y1m) * invStep);
+      const y1 = Math.max(y0, Math.round(Math.max(y0m, y1m) * invStep) - 1);
+      const z0 = Math.round(Math.min(z0m, z1m) * invStep);
+      const z1 = Math.max(z0, Math.round(Math.max(z0m, z1m) * invStep) - 1);
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iy = y0; iy <= y1; iy++) {
+          for (let iz = z0; iz <= z1; iz++) {
+            const key = encodeKey(ix, iy, iz);
+            if (bId) cells.set(key, bId);
+            else cells.delete(key);
+          }
+        }
+      }
+    }
+
+    function fillRotatedBox(cx, cy, cz, w, h, d, rx = 0, ry = 0, rz = 0, mat, skinRole = "") {
+      if (!rx && !ry && !rz) {
+        fillBox(cx, cy, cz, w, h, d, mat, skinRole);
+        return;
+      }
+      const bId = mat ? getBucketId(mat, skinRole) : 0;
+      const hw = Math.max(w * 0.5, step * 0.45);
+      const hh = Math.max(h * 0.5, step * 0.45);
+      const hd = Math.max(d * 0.5, step * 0.45);
+      const qInv = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, "XYZ")).invert();
+      const m = new THREE.Matrix4().makeRotationFromQuaternion(qInv);
+      const e = m.elements;
+      const boundR = Math.hypot(hw, hh, hd) + step;
+      const x0 = Math.floor((cx - boundR) * invStep);
+      const x1 = Math.ceil((cx + boundR) * invStep);
+      const y0 = Math.floor((cy - boundR) * invStep);
+      const y1 = Math.ceil((cy + boundR) * invStep);
+      const z0 = Math.floor((cz - boundR) * invStep);
+      const z1 = Math.ceil((cz + boundR) * invStep);
+      for (let ix = x0; ix <= x1; ix++) {
+        const vx = (ix + 0.5) * step - cx;
+        for (let iy = y0; iy <= y1; iy++) {
+          const vy = (iy + 0.5) * step - cy;
+          for (let iz = z0; iz <= z1; iz++) {
+            const vz = (iz + 0.5) * step - cz;
+            const lx = e[0] * vx + e[4] * vy + e[8] * vz;
+            const ly = e[1] * vx + e[5] * vy + e[9] * vz;
+            const lz = e[2] * vx + e[6] * vy + e[10] * vz;
+            if (Math.abs(lx) <= hw && Math.abs(ly) <= hh && Math.abs(lz) <= hd) {
+              const key = encodeKey(ix, iy, iz);
+              if (bId) cells.set(key, bId);
+              else cells.delete(key);
+            }
+          }
+        }
+      }
+    }
+
+    function fillCylinder(axis, c1, c2, startM, endM, radius, mat, skinRole = "", opts = {}) {
+      const bId = mat ? getBucketId(mat, skinRole) : 0;
+      const sMin = Math.min(startM, endM);
+      const sMax = Math.max(startM, endM);
+      const len = Math.max(1e-6, sMax - sMin);
+      const endR = opts.endRadius !== undefined ? opts.endRadius : radius;
+      const maxR = Math.max(radius, endR);
+      const hollowR = opts.hollowRadius || 0;
+      const hollowSq = hollowR * hollowR;
+      const a0 = Math.round(sMin * invStep);
+      const a1 = Math.max(a0, Math.round(sMax * invStep) - 1);
+      const rSpan = Math.ceil(maxR * invStep) + 1;
+      const p0 = Math.round(c1 * invStep) - rSpan;
+      const p1 = Math.round(c1 * invStep) + rSpan;
+      const q0 = Math.round(c2 * invStep) - rSpan;
+      const q1 = Math.round(c2 * invStep) + rSpan;
+
+      for (let ia = a0; ia <= a1; ia++) {
+        const am = (ia + 0.5) * step;
+        const t = Math.max(0, Math.min(1, (am - startM) / (endM - startM || 1)));
+        const r = radius + (endR - radius) * t;
+        const rSq = r * r;
+        for (let ip = p0; ip <= p1; ip++) {
+          const dp = (ip + 0.5) * step - c1;
+          for (let iq = q0; iq <= q1; iq++) {
+            const dq = (iq + 0.5) * step - c2;
+            const dSq = dp * dp + dq * dq;
+            if (dSq > rSq || (hollowR > 0 && dSq < hollowSq)) continue;
+            let key;
+            if (axis === "z") key = encodeKey(ip, iq, ia);
+            else if (axis === "x") key = encodeKey(ia, ip, iq);
+            else key = encodeKey(ip, ia, iq);
+            if (bId) cells.set(key, bId);
+            else cells.delete(key);
+          }
+        }
+      }
+    }
+
+    function carveCylinder(axis, c1, c2, startM, endM, radius) {
+      fillCylinder(axis, c1, c2, startM, endM, radius, null, "");
+    }
+
+    function fillTorus(axis, cx, cy, cz, majorR, tubeR, mat, skinRole = "") {
+      const bId = mat ? getBucketId(mat, skinRole) : 0;
+      const outer = majorR + tubeR + step;
+      const tubeSq = tubeR * tubeR;
+      const x0 = Math.floor((cx - outer) * invStep);
+      const x1 = Math.ceil((cx + outer) * invStep);
+      const y0 = Math.floor((cy - outer) * invStep);
+      const y1 = Math.ceil((cy + outer) * invStep);
+      const z0 = Math.floor((cz - outer) * invStep);
+      const z1 = Math.ceil((cz + outer) * invStep);
+      for (let ix = x0; ix <= x1; ix++) {
+        const dx = (ix + 0.5) * step - cx;
+        for (let iy = y0; iy <= y1; iy++) {
+          const dy = (iy + 0.5) * step - cy;
+          for (let iz = z0; iz <= z1; iz++) {
+            const dz = (iz + 0.5) * step - cz;
+            let rho;
+            let axial;
+            if (axis === "x") {
+              rho = Math.hypot(dy, dz);
+              axial = dx;
+            } else if (axis === "y") {
+              rho = Math.hypot(dx, dz);
+              axial = dy;
+            } else {
+              rho = Math.hypot(dx, dy);
+              axial = dz;
+            }
+            const dr = rho - majorR;
+            if (dr * dr + axial * axial <= tubeSq) {
+              const key = encodeKey(ix, iy, iz);
+              if (bId) cells.set(key, bId);
+              else cells.delete(key);
+            }
+          }
+        }
+      }
+    }
+
+    function fillSweptCurve(samples, mat, skinRole = "") {
+      if (!samples || samples.length < 2) return;
+      for (let i = 0; i < samples.length - 1; i++) {
+        const a = samples[i];
+        const b = samples[i + 1];
+        const dist = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+        const steps = Math.max(2, Math.ceil(dist / (step * 0.4)));
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const cx = a.x + (b.x - a.x) * t;
+          const cy = a.y + (b.y - a.y) * t;
+          const cz = a.z + (b.z - a.z) * t;
+          const w = a.w + (b.w - a.w) * t;
+          const h = a.h + (b.h - a.h) * t;
+          const d = (a.d !== undefined && b.d !== undefined) ? (a.d + (b.d - a.d) * t) : step * 1.4;
+          const rx = (a.rx || 0) + ((b.rx || 0) - (a.rx || 0)) * t;
+          const ry = (a.ry || 0) + ((b.ry || 0) - (a.ry || 0)) * t;
+          const rz = (a.rz || 0) + ((b.rz || 0) - (a.rz || 0)) * t;
+          if (a.chamfer || b.chamfer) {
+            fillRotatedBox(cx, cy, cz, w * 0.72, h, d, rx, ry, rz, mat, skinRole);
+            fillRotatedBox(cx, cy, cz, w, h * 0.72, d, rx, ry, rz, mat, skinRole);
+          } else {
+            fillRotatedBox(cx, cy, cz, w, h, d, rx, ry, rz, mat, skinRole);
+          }
+        }
+      }
+    }
+
+    function fillBladeArc(spinePts, edgePts, bladeMat, bladeRole, edgeMat, edgeRole, opts = {}) {
+      const n = Math.min(spinePts.length, edgePts.length);
+      if (n < 2) return;
+      const maxThick = opts.maxThickness || 0.008;
+      const tipThick = opts.tipThickness || 0.003;
+      const segSamples = opts.segSamples || 26;
+      const edgeBand = opts.edgeBand !== undefined ? opts.edgeBand : 0.84;
+
+      function samplePoly(pts, tNorm) {
+        const f = Math.max(0, Math.min(1, tNorm)) * (pts.length - 1);
+        const idx = Math.min(pts.length - 2, Math.floor(f));
+        const lt = f - idx;
+        return [
+          pts[idx][0] + (pts[idx + 1][0] - pts[idx][0]) * lt,
+          pts[idx][1] + (pts[idx + 1][1] - pts[idx][1]) * lt
+        ];
+      }
+
+      const totalT = (n - 1) * segSamples;
+      for (let ti = 0; ti <= totalT; ti++) {
+        const t = ti / totalT;
+        const [sy, sz] = samplePoly(spinePts, t);
+        const [ey, ez] = samplePoly(edgePts, t);
+        const chord = Math.hypot(ey - sy, ez - sz);
+        const sSteps = Math.max(4, Math.ceil(chord / (step * 0.45)));
+        const baseThick = maxThick + (tipThick - maxThick) * Math.pow(t, 1.35);
+        for (let si = 0; si <= sSteps; si++) {
+          const s = si / sSteps;
+          const py = sy + (ey - sy) * s;
+          const pz = sz + (ez - sz) * s;
+          let profile = 1.0 - Math.pow(s, 1.6) * 0.55;
+          if (opts.fuller && t > 0.06 && t < 0.72 && s > 0.18 && s < 0.40) {
+            profile *= 0.52;
+          }
+          const thick = Math.max(step * 0.9, baseThick * profile);
+          const halfX = Math.max(0, Math.round((thick * 0.5) * invStep) - 1);
+          const iy = Math.round(py * invStep);
+          const iz = Math.round(pz * invStep);
+          const isEdge = s >= edgeBand;
+          const mat = isEdge ? edgeMat : bladeMat;
+          const role = isEdge ? edgeRole : bladeRole;
+          for (let ix = -halfX - 1; ix <= halfX + 1; ix++) {
+            const xDist = Math.abs((ix + 0.5) * step);
+            if (xDist <= thick * 0.5 + step * 0.15) {
+              setCell(ix, iy, iz, mat, role);
+            }
+          }
+        }
+      }
+    }
+
+    function buildIntoGroup(group) {
+      const dirSlices = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
+      cells.forEach((bId, key) => {
+        const ox = Math.floor(key / VOX_STRIDE_X);
+        const rem = key - ox * VOX_STRIDE_X;
+        const oy = Math.floor(rem / VOX_STRIDE_Y);
+        const oz = rem - oy * VOX_STRIDE_Y;
+        const ix = ox - VOX_OFFSET;
+        const iy = oy - VOX_OFFSET;
+        const iz = oz - VOX_OFFSET;
+        for (let d = 0; d < 6; d++) {
+          if (cells.has(key + VOX_DIR_DELTA[d])) continue;
+          let sVal;
+          let uVal;
+          let vVal;
+          if (d < 2) { sVal = ix; uVal = iz; vVal = iy; }
+          else if (d < 4) { sVal = iy; uVal = ix; vVal = iz; }
+          else { sVal = iz; uVal = ix; vVal = iy; }
+          let list = dirSlices[d].get(sVal);
+          if (!list) {
+            list = [];
+            dirSlices[d].set(sVal, list);
+          }
+          list.push(uVal, vVal, bId);
+        }
+      });
+
+      const bucketBuffers = buckets.map((b) => (b ? { pos: [], norm: [], uv: [], idx: [] } : null));
+
+      function emitQuad(bId, d, sliceVal, u, v, w, h) {
+        const buf = bucketBuffers[bId];
+        if (!buf) return;
+        const base = buf.pos.length / 3;
+        const u0 = u * step;
+        const u1 = (u + w) * step;
+        const v0 = v * step;
+        const v1 = (v + h) * step;
+        const s = (d % 2 === 0 ? sliceVal + 1 : sliceVal) * step;
+        const [nx, ny, nz] = VOX_NORMALS[d];
+
+        if (d === 0) {
+          buf.pos.push(s, v0, u1, s, v0, u0, s, v1, u0, s, v1, u1);
+        } else if (d === 1) {
+          buf.pos.push(s, v0, u0, s, v0, u1, s, v1, u1, s, v1, u0);
+        } else if (d === 2) {
+          buf.pos.push(u0, s, v1, u1, s, v1, u1, s, v0, u0, s, v0);
+        } else if (d === 3) {
+          buf.pos.push(u0, s, v0, u1, s, v0, u1, s, v1, u0, s, v1);
+        } else if (d === 4) {
+          buf.pos.push(u0, v0, s, u1, v0, s, u1, v1, s, u0, v1, s);
+        } else {
+          buf.pos.push(u1, v0, s, u0, v0, s, u0, v1, s, u1, v1, s);
+        }
+        buf.norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+        buf.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+        buf.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+
+      for (let d = 0; d < 6; d++) {
+        dirSlices[d].forEach((list, sliceVal) => {
+          let minU = Infinity;
+          let maxU = -Infinity;
+          let minV = Infinity;
+          let maxV = -Infinity;
+          for (let i = 0; i < list.length; i += 3) {
+            const u = list[i];
+            const v = list[i + 1];
+            if (u < minU) minU = u;
+            if (u > maxU) maxU = u;
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+          }
+          const width = maxU - minU + 1;
+          const height = maxV - minV + 1;
+          const mask = new Int32Array(width * height);
+          for (let i = 0; i < list.length; i += 3) {
+            mask[(list[i + 1] - minV) * width + (list[i] - minU)] = list[i + 2];
+          }
+          for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+              const idx = row * width + col;
+              const bId = mask[idx];
+              if (!bId) continue;
+              let w = 1;
+              while (col + w < width && mask[idx + w] === bId) w++;
+              let h = 1;
+              outer: while (row + h < height) {
+                const rOff = (row + h) * width + col;
+                for (let k = 0; k < w; k++) {
+                  if (mask[rOff + k] !== bId) break outer;
+                }
+                h++;
+              }
+              for (let dy = 0; dy < h; dy++) {
+                const rOff = (row + dy) * width + col;
+                for (let dx = 0; dx < w; dx++) mask[rOff + dx] = 0;
+              }
+              emitQuad(bId, d, sliceVal, minU + col, minV + row, w, h);
+            }
+          }
+        });
+      }
+
+      for (let i = 1; i < buckets.length; i++) {
+        const b = buckets[i];
+        const buf = bucketBuffers[i];
+        if (!b || !buf || buf.pos.length === 0) continue;
+        const geo = new THREE.BufferGeometry();
+        const vCount = buf.pos.length / 3;
+        const IndexArr = vCount > 65535 ? Uint32Array : Uint16Array;
+        geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(buf.pos), 3));
+        geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(buf.norm), 3));
+        geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(buf.uv), 2));
+        geo.setIndex(new THREE.BufferAttribute(new IndexArr(buf.idx), 1));
+        applyWeaponPlanarUVsToGeometry(geo);
+        geo.computeBoundingSphere();
+        const mesh = new THREE.Mesh(geo, b.material);
+        if (b.skinRole) mesh.userData.skinRole = b.skinRole;
+        group.add(mesh);
+      }
+      return group;
+    }
+
+    return {
+      step,
+      setCell,
+      fillBox,
+      carveBox,
+      fillBounds,
+      fillRotatedBox,
+      fillCylinder,
+      carveCylinder,
+      fillTorus,
+      fillSweptCurve,
+      fillBladeArc,
+      buildIntoGroup
+    };
   }
 
   function buildArticulatedVoxelFinger(size, len1, len2, bend1, bend2, mat, tipMat) {
@@ -1077,6 +2396,9 @@
     lThumb.rotation.x = 0.65;
     leftSupportGroup.add(lThumb);
 
+    mergeGroupChildrenByMaterial(rightHand);
+    mergeGroupChildrenByMaterial(leftSupportGroup);
+
     // ------------------------------------------------------------------
     // Continuous Two-Bone Voxel Arm Chains (Chunky Pixel Forearm + Elbow + Sleeve)
     // ------------------------------------------------------------------
@@ -1175,35 +2497,59 @@
   // ------------------------------------------------------------------------
   function getBaseWeaponMaterials() {
     if (baseWeaponMatCache.ready) return baseWeaponMatCache;
-    const metalTex = makeCanvasTexture((g, s) => {
-      g.fillStyle = "#262c34";
+    const surf = getSharedSurfaceTextures();
+    const metalTex = makeSkinTexture((g, s) => {
+      const grad = g.createLinearGradient(0, 0, 0, s);
+      grad.addColorStop(0, "#47515e");
+      grad.addColorStop(0.5, "#3a424e");
+      grad.addColorStop(1, "#2f3640");
+      g.fillStyle = grad;
       g.fillRect(0, 0, s, s);
-      g.fillStyle = "#1d2229";
-      for (let i = 0; i < 18; i++) g.fillRect((i * 5) % s, (i * 7) % s, 2, 1);
-    }, 2, 1, 16);
-    const woodTex = makeCanvasTexture((g, s) => {
-      g.fillStyle = "#8d5227";
-      g.fillRect(0, 0, s, s);
-      g.fillStyle = "#703f1b";
-      for (let y = 1; y < s; y += 4) g.fillRect(0, y, s, 1);
-      g.fillStyle = "#a66433";
-      for (let y = 3; y < s; y += 6) g.fillRect(0, y, s - 2, 1);
-    }, 2, 1, 16);
+      drawBrushedMetalGrain(g, s, 0.09);
+      drawAnodizedSpeckle(g, s, 0.04);
+    }, 2, 1, 256);
 
-    baseWeaponMatCache.gunMetal = new THREE.MeshLambertMaterial({ color: 0x333b45, map: metalTex });
-    baseWeaponMatCache.mattePolymer = new THREE.MeshLambertMaterial({ color: 0x343a44 });
-    baseWeaponMatCache.steelMat = new THREE.MeshLambertMaterial({ color: 0x9aa3af });
-    baseWeaponMatCache.chromeMat = new THREE.MeshPhongMaterial({ color: 0xdbe3ec, shininess: 65 });
-    baseWeaponMatCache.walnutMat = new THREE.MeshLambertMaterial({ color: 0xb06b39, map: woodTex });
-    baseWeaponMatCache.walnutLightMat = new THREE.MeshLambertMaterial({ color: 0xb4703c });
-    baseWeaponMatCache.oliveMat = new THREE.MeshLambertMaterial({ color: 0x3c5438 });
+    function makeWoodGrainTex(baseHex, midHex, darkHex) {
+      return makeSkinTexture((g, s) => {
+        g.fillStyle = baseHex;
+        g.fillRect(0, 0, s, s);
+        for (let y = 0; y < s; y += 3) {
+          const seed = (y * 1597334677) >>> 0;
+          g.fillStyle = (seed % 3 === 0) ? darkHex : midHex;
+          g.globalAlpha = 0.25 + ((seed >>> 4) % 40) / 100;
+          g.fillRect(0, y, s, 2);
+        }
+        g.globalAlpha = 1.0;
+        g.strokeStyle = "rgba(52, 24, 8, 0.36)";
+        g.lineWidth = 1.8;
+        for (let i = 0; i < 16; i++) {
+          const y0 = i * 16;
+          g.beginPath();
+          g.moveTo(0, y0);
+          g.bezierCurveTo(s * 0.32, y0 - 9, s * 0.68, y0 + 9, s, y0);
+          g.stroke();
+        }
+        drawAnodizedSpeckle(g, s, 0.03);
+      }, 2, 1, 256);
+    }
+
+    const woodTex = makeWoodGrainTex("#935629", "#a66230", "#6e3c18");
+    const woodLightTex = makeWoodGrainTex("#b26d38", "#c27b44", "#8a4e22");
+
+    baseWeaponMatCache.gunMetal = new THREE.MeshPhongMaterial({ color: 0xffffff, map: metalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 30, specular: 0x64748b });
+    baseWeaponMatCache.mattePolymer = new THREE.MeshPhongMaterial({ color: 0x3a414d, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0022, shininess: 14, specular: 0x2b3340 });
+    baseWeaponMatCache.steelMat = new THREE.MeshPhongMaterial({ color: 0xa8b2bf, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 44, specular: 0x94a3b8 });
+    baseWeaponMatCache.chromeMat = new THREE.MeshPhongMaterial({ color: 0xe2eaf2, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0008, shininess: 76, specular: 0xffffff });
+    baseWeaponMatCache.walnutMat = new THREE.MeshPhongMaterial({ color: 0xffffff, map: woodTex, bumpMap: surf.woodBumpTex, bumpScale: 0.0016, shininess: 15, specular: 0x452b18 });
+    baseWeaponMatCache.walnutLightMat = new THREE.MeshPhongMaterial({ color: 0xffffff, map: woodLightTex, bumpMap: surf.woodBumpTex, bumpScale: 0.0015, shininess: 18, specular: 0x4e311c });
+    baseWeaponMatCache.oliveMat = new THREE.MeshPhongMaterial({ color: 0x465e41, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0020, shininess: 14, specular: 0x263423 });
     baseWeaponMatCache.lensMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     baseWeaponMatCache.glowGreen = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
     baseWeaponMatCache.glowOrange = new THREE.MeshBasicMaterial({ color: 0xf97316 });
     baseWeaponMatCache.glowCyan = new THREE.MeshBasicMaterial({ color: 0x2dd4bf });
-    baseWeaponMatCache.heGreenMat = new THREE.MeshLambertMaterial({ color: 0x3f6212 });
-    baseWeaponMatCache.smokeGreyMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
-    baseWeaponMatCache.flashSilverMat = new THREE.MeshPhongMaterial({ color: 0xcbd5e1, shininess: 50 });
+    baseWeaponMatCache.heGreenMat = new THREE.MeshPhongMaterial({ color: 0x466b17, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0020, shininess: 14, specular: 0x2c3e14 });
+    baseWeaponMatCache.smokeGreyMat = new THREE.MeshPhongMaterial({ color: 0x64748b, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 22, specular: 0x475569 });
+    baseWeaponMatCache.flashSilverMat = new THREE.MeshPhongMaterial({ color: 0xcbd5e1, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0010, shininess: 56, specular: 0xffffff });
     baseWeaponMatCache.shellRedMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
     baseWeaponMatCache.yellowPinMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     baseWeaponMatCache.smokeBandMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
@@ -1231,308 +2577,604 @@
     let handleB = null;
     let bladePivot = null;
     let spinPivot = null;
+    let extraStaticGroups = [];
+    let usesVoxelGrid = false;
     let muzzlePos = [0, 0.1, -0.78];
     let ejectPos = [0.026, 0.095, -0.04];
 
     if (id === "ak47") {
-      // Multi-tiered Voxel AK-47 Receiver & Ribbed Stamped Dust Cover
-      addBox(root, 0.052, 0.052, 0.34, 0, 0.070, -0.04, gunMetal, 0, 0, 0, "primary");
-      addBox(root, 0.044, 0.022, 0.28, 0, 0.106, -0.03, mattePolymer, 0, 0, 0, "primary");
-      addBox(root, 0.038, 0.010, 0.24, 0, 0.120, -0.03, gunMetal, 0, 0, 0, "primary");
-      for (let i = 0; i < 5; i++) addBox(root, 0.046, 0.006, 0.018, 0, 0.126, -0.11 + i * 0.042, steelMat, 0, 0, 0, "accent");
-      // Ejection port recess & fire selector notch
-      addBox(root, 0.008, 0.024, 0.09, 0.024, 0.094, -0.04, steelMat);
-      addBox(root, 0.006, 0.014, 0.05, 0.029, 0.072, -0.01, mattePolymer);
-      // Stepped Voxel Wooden Stock + Steel Buttplate + Sling Swivel
-      addBox(root, 0.042, 0.048, 0.09, 0, 0.068, 0.17, walnutMat, 0, 0, 0, "secondary");
-      addBox(root, 0.040, 0.066, 0.09, 0, 0.052, 0.25, walnutMat, 0, 0, 0, "secondary");
-      addBox(root, 0.042, 0.082, 0.08, 0, 0.036, 0.32, walnutMat, 0, 0, 0, "secondary");
-      addBox(root, 0.044, 0.086, 0.016, 0, 0.035, 0.362, steelMat);
-      // Slanted Stepped Wooden Pistol Grip + Connected Trigger Guard & Trigger
-      addBox(root, 0.032, 0.094, 0.042, 0, 0.006, 0.062, walnutLightMat, -0.34, 0, 0, "secondary");
-      addBox(root, 0.014, 0.006, 0.080, 0, 0.020, 0.006, gunMetal);
-      addBox(root, 0.012, 0.028, 0.009, 0, 0.033, -0.032, gunMetal);
-      addBox(root, 0.006, 0.022, 0.008, 0, 0.035, 0.005, steelMat, 0.25);
-      // Voxel Handguards + Vents + Gas Tube + Square Barrel + Slant Brake
-      addBox(root, 0.050, 0.038, 0.20, 0, 0.066, -0.31, walnutMat, 0, 0, 0, "primary");
-      addBox(root, 0.042, 0.026, 0.19, 0, 0.098, -0.305, walnutLightMat, 0, 0, 0, "accent");
-      for (let i = 0; i < 3; i++) addBox(root, 0.054, 0.044, 0.014, 0, 0.078, -0.23 - i * 0.08, steelMat);
-      addBox(root, 0.022, 0.022, 0.24, 0, 0.112, -0.32, gunMetal);
-      addBox(root, 0.026, 0.038, 0.028, 0, 0.098, -0.43, gunMetal);
-      addBox(root, 0.022, 0.022, 0.36, 0, 0.088, -0.58, gunMetal);
-      addBox(root, 0.008, 0.008, 0.30, 0, 0.056, -0.56, steelMat);
-      addBox(root, 0.026, 0.028, 0.046, 0, 0.088, -0.77, steelMat, 0, 0, 0, "accent");
-      // Stepped Charging Handle
-      boltPart = new THREE.Group();
-      addBox(boltPart, 0.016, 0.018, 0.092, 0.025, 0.098, -0.045, chromeMat);
-      addBox(boltPart, 0.032, 0.014, 0.016, 0.040, 0.098, -0.025, chromeMat);
-      root.add(boltPart);
-      // Iconic Stepped 6-Brick Voxel Banana Magazine (tighter overlap prevents curved gaps)
-      for (let i = 0; i < 6; i++) {
-        const drop = i * 0.027;
-        const fwd = i * i * 0.0036 + i * 0.0045;
-        addBox(magGroup, 0.033, 0.038, 0.058, 0, 0.036 - drop, -0.092 - fwd, i === 5 ? steelMat : walnutMat, i * 0.08, 0, 0, i === 5 ? "accent" : "secondary");
+      // High-Density 3mm Micro-Voxel AK-47 (sculpted dust cover, vented handguard, cylindrical barrel/gas tube, curved banana mag)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // Lower stamped receiver + chamfered belly + magwell lip
+      g.fillBox(0, 0.068, -0.04, 0.048, 0.046, 0.34, gunMetal, "primary");
+      g.fillBox(0, 0.072, -0.04, 0.052, 0.036, 0.334, gunMetal, "primary");
+      g.fillBox(0, 0.046, -0.095, 0.048, 0.016, 0.088, gunMetal, "primary");
+      g.carveBox(0, 0.044, -0.095, 0.032, 0.018, 0.068);
+      // Stepped/rounded stamped dust cover with 5 stamped ribs + takedown button
+      g.fillBox(0, 0.101, -0.025, 0.046, 0.022, 0.295, mattePolymer, "primary");
+      g.fillBox(0, 0.114, -0.025, 0.040, 0.012, 0.285, gunMetal, "primary");
+      g.fillBox(0, 0.121, -0.025, 0.032, 0.008, 0.270, gunMetal, "primary");
+      for (let i = 0; i < 5; i++) {
+        g.fillBox(0, 0.125, -0.105 + i * 0.042, 0.034, 0.004, 0.012, gunMetal, "accent");
       }
+      g.fillBox(0, 0.105, 0.132, 0.014, 0.012, 0.012, steelMat);
+      // Ejection port recess, receiver rivets & fire selector lever
+      g.carveBox(0.020, 0.095, -0.042, 0.016, 0.022, 0.092);
+      g.fillBox(0.012, 0.094, -0.042, 0.006, 0.018, 0.088, steelMat);
+      g.fillBox(0.027, 0.072, -0.010, 0.005, 0.012, 0.054, mattePolymer);
+      g.fillBox(0.027, 0.075, 0.016, 0.007, 0.014, 0.012, steelMat);
+      g.fillBox(0, 0.072, -0.18, 0.054, 0.006, 0.006, gunMetal);
+      g.fillBox(0, 0.064, 0.105, 0.054, 0.006, 0.006, gunMetal);
+
+      // Ergonomic Swept Wooden Buttstock + Steel Buttplate + Sling Swivel
+      g.fillSweptCurve([
+        { x: 0, y: 0.072, z: 0.128, w: 0.040, h: 0.048, d: 0.012, chamfer: true },
+        { x: 0, y: 0.062, z: 0.195, w: 0.040, h: 0.058, d: 0.012, chamfer: true },
+        { x: 0, y: 0.048, z: 0.275, w: 0.042, h: 0.072, d: 0.012, chamfer: true },
+        { x: 0, y: 0.036, z: 0.352, w: 0.044, h: 0.086, d: 0.012, chamfer: true }
+      ], walnutMat, "secondary");
+      g.fillBox(0, 0.036, 0.360, 0.044, 0.086, 0.012, gunMetal);
+      g.fillBox(0, -0.009, 0.315, 0.012, 0.014, 0.020, gunMetal);
+      g.carveBox(0, -0.011, 0.315, 0.016, 0.006, 0.010);
+
+      // Contoured Slanted Wooden Pistol Grip + Trigger Guard + Curved Trigger + Mag Catch
+      g.fillSweptCurve([
+        { x: 0, y: 0.044, z: 0.048, w: 0.028, h: 0.012, d: 0.038, rx: -0.34, chamfer: true },
+        { x: 0, y: 0.008, z: 0.062, w: 0.032, h: 0.012, d: 0.042, rx: -0.34, chamfer: true },
+        { x: 0, y: -0.030, z: 0.076, w: 0.030, h: 0.012, d: 0.042, rx: -0.34, chamfer: true }
+      ], walnutLightMat, "secondary");
+      g.fillBox(0, 0.045, 0.048, 0.032, 0.008, 0.040, gunMetal);
+      g.fillRotatedBox(0, -0.034, 0.077, 0.031, 0.007, 0.042, -0.34, 0, 0, gunMetal);
+      g.fillBox(0, 0.020, 0.006, 0.014, 0.006, 0.078, gunMetal);
+      g.fillBox(0, 0.033, -0.032, 0.012, 0.028, 0.009, gunMetal);
+      g.fillRotatedBox(0, 0.035, 0.005, 0.006, 0.022, 0.008, 0.25, 0, 0, steelMat);
+      g.fillRotatedBox(0, 0.034, -0.046, 0.012, 0.018, 0.008, -0.25, 0, 0, steelMat);
+
+      // Sculpted Wooden Handguard with Recessed Cooling Slots + Barrel Retainers
+      g.fillBox(0, 0.066, -0.31, 0.048, 0.036, 0.20, walnutMat, "primary");
+      g.fillBox(0, 0.056, -0.31, 0.038, 0.022, 0.194, walnutMat, "primary");
+      g.fillCylinder("z", 0, 0.098, -0.40, -0.215, 0.021, walnutLightMat, "accent");
+      g.carveBox(0, 0.080, -0.31, 0.032, 0.020, 0.205);
+      for (let i = 0; i < 3; i++) {
+        const vz = -0.255 - i * 0.052;
+        g.carveBox(-0.022, 0.070, vz, 0.009, 0.009, 0.028);
+        g.carveBox(0.022, 0.070, vz, 0.009, 0.009, 0.028);
+      }
+      g.fillBox(0, 0.076, -0.215, 0.050, 0.042, 0.014, gunMetal);
+      g.fillBox(0, 0.078, -0.412, 0.048, 0.040, 0.014, gunMetal);
+
+      // Cylindrical Gas Tube + Angled Gas Block + Cylindrical Barrel + Cleaning Rod + Slant Brake
+      g.fillCylinder("z", 0, 0.112, -0.435, -0.195, 0.011, gunMetal);
+      g.fillRotatedBox(0, 0.099, -0.428, 0.026, 0.040, 0.026, 0.42, 0, 0, gunMetal);
+      g.fillCylinder("z", 0, 0.088, -0.755, -0.405, 0.011, gunMetal);
+      g.fillCylinder("z", 0, 0.068, -0.680, -0.415, 0.0038, steelMat);
+      g.fillCylinder("z", 0, 0.088, -0.796, -0.752, 0.014, gunMetal, "accent");
+      g.carveCylinder("z", 0, 0.088, -0.805, -0.768, 0.006);
+      g.fillRotatedBox(0, 0.102, -0.795, 0.034, 0.022, 0.020, -0.65, 0, 0, null);
+      g.buildIntoGroup(root);
+
+      // Reciprocating Charging Handle & Cylindrical Bolt Carrier
+      boltPart = new THREE.Group();
+      const boltGrid = createVoxelGrid(0.003);
+      boltGrid.fillCylinder("z", 0.024, 0.096, -0.088, 0.002, 0.0085, chromeMat);
+      boltGrid.fillBox(0.034, 0.097, -0.024, 0.022, 0.010, 0.012, chromeMat);
+      boltGrid.fillBox(0.044, 0.098, -0.024, 0.010, 0.014, 0.015, chromeMat);
+      boltGrid.buildIntoGroup(boltPart);
+      root.add(boltPart);
+
+      // Smooth Curved Banana Magazine with Full Chord & Stamped Side Ribs + Steel Baseplate
+      const magGrid = createVoxelGrid(0.003);
+      magGrid.fillSweptCurve([
+        { x: 0, y: 0.050, z: -0.092, w: 0.030, h: 0.012, d: 0.054, rx: 0.04, chamfer: true },
+        { x: 0, y: 0.010, z: -0.097, w: 0.031, h: 0.012, d: 0.055, rx: 0.14, chamfer: true },
+        { x: 0, y: -0.032, z: -0.108, w: 0.031, h: 0.012, d: 0.055, rx: 0.25, chamfer: true },
+        { x: 0, y: -0.072, z: -0.126, w: 0.031, h: 0.012, d: 0.055, rx: 0.36, chamfer: true },
+        { x: 0, y: -0.108, z: -0.150, w: 0.031, h: 0.012, d: 0.055, rx: 0.46, chamfer: true }
+      ], walnutMat, "secondary");
+      magGrid.fillSweptCurve([
+        { x: 0, y: 0.044, z: -0.092, w: 0.034, h: 0.010, d: 0.012, rx: 0.05 },
+        { x: 0, y: 0.004, z: -0.098, w: 0.034, h: 0.010, d: 0.012, rx: 0.15 },
+        { x: 0, y: -0.042, z: -0.112, w: 0.034, h: 0.010, d: 0.012, rx: 0.27 },
+        { x: 0, y: -0.098, z: -0.144, w: 0.034, h: 0.010, d: 0.012, rx: 0.44 }
+      ], walnutLightMat, "secondary");
+      magGrid.fillRotatedBox(0, -0.113, -0.153, 0.034, 0.010, 0.058, 0.46, 0, 0, gunMetal, "accent");
+      magGrid.buildIntoGroup(magGroup);
       root.add(magGroup);
-      // Seated Tangent Voxel Rear Sight & Gas-Block-Mounted Front Sight
-      addBox(root, 0.034, 0.018, 0.032, 0, 0.128, -0.16, gunMetal);
-      addBox(root, 0.034, 0.014, 0.028, 0, 0.125, 0.03, gunMetal);
-      addBox(root, 0.008, 0.020, 0.024, -0.013, 0.136, 0.03, gunMetal);
-      addBox(root, 0.008, 0.020, 0.024, 0.013, 0.136, 0.03, gunMetal);
-      addBox(root, 0.028, 0.030, 0.030, 0, 0.104, -0.68, gunMetal);
-      addBox(root, 0.006, 0.026, 0.016, -0.012, 0.128, -0.68, gunMetal);
-      addBox(root, 0.006, 0.026, 0.016, 0.012, 0.128, -0.68, gunMetal);
-      addBox(root, 0.005, 0.024, 0.008, 0, 0.128, -0.68, gunMetal);
-      addBox(root, 0.005, 0.010, 0.008, 0, 0.141, -0.68, glowGreen);
+
+      // Open-Notch Low-Profile AK-47 Rear Sight & Slim Hooded Front Sight (exact ADS sight picture)
+      const sightGrid = createVoxelGrid(0.0025);
+      sightGrid.fillBox(0, 0.124, -0.165, 0.028, 0.010, 0.032, gunMetal);
+      sightGrid.fillBox(0, 0.129, -0.162, 0.020, 0.006, 0.022, steelMat);
+      sightGrid.fillBox(0, 0.123, 0.030, 0.040, 0.008, 0.022, gunMetal);
+      sightGrid.fillBox(-0.0175, 0.131, 0.030, 0.0045, 0.013, 0.018, gunMetal);
+      sightGrid.fillBox(0.0175, 0.131, 0.030, 0.0045, 0.013, 0.018, gunMetal);
+      sightGrid.fillCylinder("z", 0, 0.094, -0.694, -0.666, 0.014, gunMetal);
+      sightGrid.fillBox(0, 0.106, -0.680, 0.024, 0.014, 0.024, gunMetal);
+      sightGrid.fillBox(-0.0145, 0.119, -0.680, 0.004, 0.019, 0.014, gunMetal);
+      sightGrid.fillBox(0.0145, 0.119, -0.680, 0.004, 0.019, 0.014, gunMetal);
+      sightGrid.fillBox(0, 0.120, -0.680, 0.0035, 0.015, 0.006, gunMetal);
+      sightGrid.fillBox(0, 0.130, -0.680, 0.004, 0.006, 0.006, glowGreen);
+      sightGrid.buildIntoGroup(root);
       muzzlePos = [0, 0.09, -0.82];
       ejectPos = [0.032, 0.098, -0.05];
     } else if (id === "m4a1") {
-      // High-Detail Voxel M4A1-S: Flat-top Upper + Magwell + Quad Rail + 3-Tier Crane Stock + Suppressor
-      addBox(root, 0.052, 0.058, 0.34, 0, 0.076, -0.05, gunMetal, 0, 0, 0, "primary");
-      addBox(root, 0.044, 0.022, 0.076, 0, 0.044, -0.100, gunMetal, 0, 0, 0, "primary"); // Magwell collar
-      addBox(root, 0.034, 0.034, 0.18, 0, 0.076, 0.21, mattePolymer, 0, 0, 0, "secondary");
-      addBox(root, 0.044, 0.078, 0.14, 0, 0.054, 0.27, mattePolymer, 0, 0, 0, "secondary");
-      addBox(root, 0.048, 0.092, 0.018, 0, 0.050, 0.348, gunMetal);
-      addBox(root, 0.032, 0.096, 0.042, 0, 0.006, 0.064, mattePolymer, -0.30, 0, 0, "secondary");
-      // Connected Trigger Guard + Post + Trigger
-      addBox(root, 0.014, 0.006, 0.078, 0, 0.020, 0.006, gunMetal);
-      addBox(root, 0.012, 0.028, 0.010, 0, 0.034, -0.030, gunMetal);
-      addBox(root, 0.006, 0.022, 0.008, 0, 0.036, 0.005, steelMat, 0.25);
-      // Seated Top Picatinny Rail
-      addBox(root, 0.032, 0.014, 0.44, 0, 0.108, -0.15, mattePolymer);
-      for (let i = 0; i < 11; i++) addBox(root, 0.034, 0.006, 0.016, 0, 0.116, 0.03 - i * 0.038, steelMat, 0, 0, 0, "accent");
-      // Fixed Rear Charging Handle T-Latch seated flush on upper receiver
-      addBox(root, 0.036, 0.012, 0.032, 0, 0.105, 0.115, mattePolymer);
-      // Quad-Rail Handguard with 6 cooling notches
-      addBox(root, 0.052, 0.052, 0.22, 0, 0.082, -0.32, mattePolymer, 0, 0, 0, "primary");
-      for (let i = 0; i < 6; i++) addBox(root, 0.058, 0.012, 0.016, 0, 0.082, -0.22 - i * 0.034, steelMat, 0, 0, 0, "accent");
-      // Boxy 3-Tier Baffled Silencer
-      addBox(root, 0.044, 0.044, 0.32, 0, 0.084, -0.58, gunMetal, 0, 0, 0, "primary");
-      addBox(root, 0.048, 0.048, 0.022, 0, 0.084, -0.44, steelMat, 0, 0, 0, "accent");
-      addBox(root, 0.048, 0.048, 0.022, 0, 0.084, -0.71, steelMat, 0, 0, 0, "accent");
-      addBox(root, 0.032, 0.032, 0.024, 0, 0.084, -0.75, mattePolymer);
+      // High-Density 3mm Micro-Voxel M4A1-S (chamfered AR-15 receiver, vented quad-rail, cylindrical suppressor, Crane stock)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // Flat-top upper & lower receiver + flared hollow magwell + brass deflector + forward assist
+      g.fillBox(0, 0.078, -0.05, 0.048, 0.054, 0.34, gunMetal, "primary");
+      g.fillBox(0, 0.080, -0.05, 0.052, 0.042, 0.33, gunMetal, "primary");
+      g.fillBox(0, 0.046, -0.100, 0.044, 0.024, 0.078, gunMetal, "primary");
+      g.carveBox(0, 0.042, -0.100, 0.032, 0.026, 0.060);
+      g.carveBox(0.021, 0.084, -0.04, 0.014, 0.022, 0.074);
+      g.fillBox(0.028, 0.082, 0.025, 0.010, 0.018, 0.016, gunMetal);
+      g.fillCylinder("z", 0.024, 0.078, 0.045, 0.095, 0.008, steelMat);
+      g.fillBox(-0.026, 0.068, 0.045, 0.006, 0.014, 0.024, steelMat);
+      // T-Latch charging handle
+      g.fillBox(0, 0.104, 0.116, 0.038, 0.011, 0.026, mattePolymer);
+      // Buffer tube + 3-Tier Crane Stock + ribbed buttpad
+      g.fillCylinder("z", 0, 0.078, 0.11, 0.31, 0.017, gunMetal);
+      g.fillSweptCurve([
+        { x: 0, y: 0.074, z: 0.195, w: 0.036, h: 0.050, d: 0.012, chamfer: true },
+        { x: 0, y: 0.058, z: 0.265, w: 0.044, h: 0.074, d: 0.012, chamfer: true },
+        { x: 0, y: 0.050, z: 0.336, w: 0.046, h: 0.090, d: 0.012, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillBox(0, 0.050, 0.348, 0.046, 0.092, 0.016, gunMetal);
+      g.carveBox(0, 0.030, 0.275, 0.050, 0.012, 0.055);
+      // Contoured pistol grip + trigger guard + trigger
+      g.fillSweptCurve([
+        { x: 0, y: 0.046, z: 0.050, w: 0.028, h: 0.012, d: 0.038, rx: -0.30, chamfer: true },
+        { x: 0, y: 0.008, z: 0.062, w: 0.032, h: 0.012, d: 0.042, rx: -0.30, chamfer: true },
+        { x: 0, y: -0.030, z: 0.074, w: 0.030, h: 0.012, d: 0.042, rx: -0.30, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillBox(0, 0.020, 0.006, 0.014, 0.006, 0.078, gunMetal);
+      g.fillBox(0, 0.034, -0.030, 0.012, 0.028, 0.010, gunMetal);
+      g.fillRotatedBox(0, 0.036, 0.005, 0.006, 0.022, 0.008, 0.25, 0, 0, steelMat);
+      // Top Picatinny Rail + Quad-Rail Handguard with cooling slots + Cylindrical Silencer
+      g.fillBox(0, 0.107, -0.15, 0.030, 0.012, 0.44, mattePolymer);
+      for (let i = 0; i < 11; i++) {
+        g.fillBox(0, 0.114, 0.03 - i * 0.038, 0.032, 0.005, 0.014, steelMat, "accent");
+      }
+      g.fillCylinder("z", 0, 0.084, -0.43, -0.21, 0.026, mattePolymer, "primary");
+      g.fillBox(0, 0.084, -0.32, 0.054, 0.020, 0.21, mattePolymer, "primary");
+      g.fillBox(0, 0.084, -0.32, 0.020, 0.054, 0.21, mattePolymer, "primary");
+      for (let i = 0; i < 6; i++) {
+        const rz = -0.23 - i * 0.034;
+        g.fillBox(0, 0.084, rz, 0.058, 0.012, 0.014, steelMat, "accent");
+        g.carveBox(-0.022, 0.096, rz, 0.012, 0.008, 0.014);
+        g.carveBox(0.022, 0.096, rz, 0.012, 0.008, 0.014);
+      }
+      g.fillCylinder("z", 0, 0.084, -0.745, -0.425, 0.022, gunMetal, "primary");
+      g.fillCylinder("z", 0, 0.084, -0.455, -0.425, 0.024, steelMat, "accent");
+      g.fillCylinder("z", 0, 0.084, -0.720, -0.695, 0.024, steelMat, "accent");
+      g.fillCylinder("z", 0, 0.084, -0.758, -0.742, 0.016, mattePolymer);
+      g.carveCylinder("z", 0, 0.084, -0.764, -0.725, 0.008);
+      g.buildIntoGroup(root);
+
       boltPart = new THREE.Group();
-      addBox(boltPart, 0.010, 0.018, 0.068, 0.026, 0.084, -0.04, chromeMat);
+      const boltGrid = createVoxelGrid(0.003);
+      boltGrid.fillCylinder("z", 0.021, 0.084, -0.074, -0.006, 0.009, chromeMat);
+      boltGrid.buildIntoGroup(boltPart);
       root.add(boltPart);
-      // 3-Brick Stepped STANAG Mag seated deep inside magwell
-      addBox(magGroup, 0.032, 0.070, 0.060, 0, 0.028, -0.100, steelMat, 0, 0, 0, "secondary");
-      addBox(magGroup, 0.032, 0.070, 0.060, 0, -0.034, -0.107, steelMat, 0.10, 0, 0, "secondary");
-      addBox(magGroup, 0.038, 0.018, 0.064, 0, -0.075, -0.114, mattePolymer, 0.10, 0, 0, "accent");
+
+      const magGrid = createVoxelGrid(0.003);
+      magGrid.fillSweptCurve([
+        { x: 0, y: 0.048, z: -0.100, w: 0.030, h: 0.012, d: 0.058, rx: 0.0, chamfer: true },
+        { x: 0, y: -0.005, z: -0.101, w: 0.031, h: 0.012, d: 0.058, rx: 0.05, chamfer: true },
+        { x: 0, y: -0.068, z: -0.110, w: 0.031, h: 0.012, d: 0.058, rx: 0.11, chamfer: true }
+      ], steelMat, "secondary");
+      magGrid.fillRotatedBox(0, -0.075, -0.112, 0.036, 0.014, 0.062, 0.11, 0, 0, mattePolymer, "accent");
+      magGrid.buildIntoGroup(magGroup);
       root.add(magGroup);
-      // Seated Rear & Front Sights
-      addBox(root, 0.034, 0.014, 0.028, 0, 0.120, 0.03, gunMetal);
-      addBox(root, 0.009, 0.022, 0.024, -0.013, 0.132, 0.03, gunMetal);
-      addBox(root, 0.009, 0.022, 0.024, 0.013, 0.132, 0.03, gunMetal);
-      addBox(root, 0.032, 0.018, 0.024, 0, 0.114, -0.38, gunMetal);
-      addBox(root, 0.005, 0.024, 0.014, -0.013, 0.130, -0.38, gunMetal);
-      addBox(root, 0.005, 0.024, 0.014, 0.013, 0.130, -0.38, gunMetal);
-      addBox(root, 0.005, 0.024, 0.008, 0, 0.130, -0.38, gunMetal);
-      addBox(root, 0.005, 0.010, 0.008, 0, 0.141, -0.38, glowGreen);
+
+      const sightGrid = createVoxelGrid(0.0025);
+      sightGrid.fillBox(0, 0.119, 0.030, 0.038, 0.008, 0.022, gunMetal);
+      sightGrid.fillBox(-0.0175, 0.127, 0.030, 0.0045, 0.013, 0.018, gunMetal);
+      sightGrid.fillBox(0.0175, 0.127, 0.030, 0.0045, 0.013, 0.018, gunMetal);
+      sightGrid.fillBox(0, 0.114, -0.380, 0.032, 0.009, 0.020, gunMetal);
+      sightGrid.fillBox(-0.015, 0.124, -0.380, 0.004, 0.014, 0.012, gunMetal);
+      sightGrid.fillBox(0.015, 0.124, -0.380, 0.004, 0.014, 0.012, gunMetal);
+      sightGrid.fillBox(0, 0.123, -0.380, 0.0035, 0.012, 0.006, gunMetal);
+      sightGrid.fillBox(0, 0.132, -0.380, 0.004, 0.006, 0.006, glowGreen);
+      sightGrid.buildIntoGroup(root);
       muzzlePos = [0, 0.085, -0.78];
       ejectPos = [0.03, 0.09, -0.04];
     } else if (id === "awp") {
-      // Voxel AWP Accuracy International Chassis WITH Connected Hollow Thumbhole Frame & Seated Scope
-      addBox(root, 0.054, 0.064, 0.44, 0, 0.072, -0.13, oliveMat, 0, 0, 0, "primary");
-      addBox(root, 0.046, 0.032, 0.25, 0, 0.090, 0.21, oliveMat, 0, 0, 0, "primary"); // Top bridge
-      addBox(root, 0.046, 0.024, 0.24, 0, 0.012, 0.20, oliveMat, 0, 0, 0, "primary"); // Lower stock rail reaching grip post
-      addBox(root, 0.036, 0.078, 0.042, 0, 0.048, 0.10, oliveMat, -0.22, 0, 0, "primary"); // Thumbhole grip post
-      addBox(root, 0.046, 0.026, 0.12, 0, 0.114, 0.21, mattePolymer, 0, 0, 0, "accent"); // Cheek riser
-      addBox(root, 0.048, 0.098, 0.024, 0, 0.054, 0.34, gunMetal); // Rubber buttpad
-      // Trigger Guard & Trigger
-      addBox(root, 0.016, 0.006, 0.074, 0, 0.020, 0.040, oliveMat);
-      addBox(root, 0.014, 0.024, 0.010, 0, 0.032, 0.006, oliveMat);
-      addBox(root, 0.006, 0.020, 0.008, 0, 0.032, 0.038, steelMat, 0.2);
-      // Heavy Stepped Sniper Barrel + Boxy Tank Muzzle Brake + Anchored Bipod Mount & Legs
-      addBox(root, 0.036, 0.036, 0.18, 0, 0.104, -0.43, gunMetal);
-      addBox(root, 0.028, 0.028, 0.36, 0, 0.104, -0.68, gunMetal);
-      addBox(root, 0.046, 0.034, 0.068, 0, 0.104, -0.87, steelMat, 0, 0, 0, "accent");
-      addBox(root, 0.050, 0.014, 0.044, 0, 0.104, -0.87, gunMetal);
-      addBox(root, 0.052, 0.046, 0.044, 0, 0.068, -0.355, gunMetal); // Front bipod mount spigot
-      addBox(root, 0.066, 0.018, 0.024, 0, 0.054, -0.365, steelMat);
-      addBox(root, 0.014, 0.014, 0.21, -0.028, 0.054, -0.46, gunMetal);
-      addBox(root, 0.014, 0.014, 0.21, 0.028, 0.054, -0.46, gunMetal);
-      // Voxel Bolt Action Handle & Cube Knob
+      // High-Density 3mm Micro-Voxel AWP (sculpted AI thumbhole chassis, cylindrical fluted barrel, tank brake, 10x optical scope)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // AI Chassis body + contoured forend + true sculpted thumbhole frame
+      g.fillBox(0, 0.072, -0.13, 0.050, 0.058, 0.44, oliveMat, "primary");
+      g.fillBox(0, 0.072, -0.13, 0.054, 0.044, 0.43, oliveMat, "primary");
+      g.carveBox(0.022, 0.098, -0.03, 0.016, 0.018, 0.090);
+      g.fillBox(0, 0.088, 0.21, 0.044, 0.028, 0.25, oliveMat, "primary");
+      g.fillBox(0, 0.014, 0.20, 0.044, 0.022, 0.24, oliveMat, "primary");
+      g.fillSweptCurve([
+        { x: 0, y: 0.076, z: 0.092, w: 0.034, h: 0.014, d: 0.040, rx: -0.22, chamfer: true },
+        { x: 0, y: 0.044, z: 0.100, w: 0.036, h: 0.014, d: 0.042, rx: -0.22, chamfer: true },
+        { x: 0, y: 0.014, z: 0.108, w: 0.036, h: 0.014, d: 0.044, rx: -0.22, chamfer: true }
+      ], oliveMat, "primary");
+      g.fillBox(0, 0.054, 0.325, 0.046, 0.092, 0.032, oliveMat, "primary");
+      g.fillBox(0, 0.112, 0.21, 0.044, 0.022, 0.125, mattePolymer, "accent");
+      g.fillBox(0, 0.054, 0.346, 0.048, 0.096, 0.020, gunMetal);
+      // Trigger guard & trigger
+      g.fillBox(0, 0.020, 0.040, 0.016, 0.006, 0.074, oliveMat);
+      g.fillBox(0, 0.032, 0.006, 0.014, 0.024, 0.010, oliveMat);
+      g.fillRotatedBox(0, 0.032, 0.038, 0.006, 0.020, 0.008, 0.2, 0, 0, steelMat);
+      // Heavy Stepped Cylindrical Sniper Barrel + Ported Tank Muzzle Brake + Bipod
+      g.fillCylinder("z", 0, 0.104, -0.52, -0.33, 0.017, gunMetal);
+      g.fillCylinder("z", 0, 0.104, -0.845, -0.515, 0.0135, gunMetal);
+      g.fillBox(0, 0.104, -0.872, 0.046, 0.030, 0.066, steelMat, "accent");
+      g.carveBox(0, 0.104, -0.858, 0.052, 0.016, 0.014);
+      g.carveBox(0, 0.104, -0.884, 0.052, 0.016, 0.014);
+      g.carveCylinder("z", 0, 0.104, -0.910, -0.845, 0.007);
+      // Front bipod mount spigot + cylindrical legs + rubber feet
+      g.fillBox(0, 0.068, -0.355, 0.052, 0.042, 0.044, gunMetal);
+      g.fillBox(0, 0.054, -0.365, 0.064, 0.016, 0.022, steelMat);
+      g.fillCylinder("z", -0.028, 0.054, -0.56, -0.36, 0.007, gunMetal);
+      g.fillCylinder("z", 0.028, 0.054, -0.56, -0.36, 0.007, gunMetal);
+      g.fillCylinder("z", -0.028, 0.054, -0.575, -0.555, 0.010, mattePolymer);
+      g.fillCylinder("z", 0.028, 0.054, -0.575, -0.555, 0.010, mattePolymer);
+      // Scope Rail + Dual Scope Rings + Stepped Cylindrical 10x Scope + Turrets + Blue Lens
+      g.fillBox(0, 0.107, -0.105, 0.032, 0.012, 0.20, gunMetal);
+      g.fillCylinder("z", 0, 0.148, -0.055, -0.025, 0.022, gunMetal);
+      g.fillCylinder("z", 0, 0.148, -0.185, -0.155, 0.022, gunMetal);
+      g.fillBox(0, 0.124, -0.04, 0.026, 0.026, 0.024, gunMetal);
+      g.fillBox(0, 0.124, -0.17, 0.026, 0.026, 0.024, gunMetal);
+      g.fillCylinder("z", 0, 0.148, -0.22, 0.02, 0.018, gunMetal, "secondary");
+      g.fillCylinder("z", 0, 0.148, -0.295, -0.215, 0.025, gunMetal, "accent", { endRadius: 0.019 });
+      g.carveCylinder("z", 0, 0.148, -0.300, -0.280, 0.021);
+      g.fillCylinder("z", 0, 0.148, 0.015, 0.082, 0.022, mattePolymer);
+      g.fillCylinder("z", 0, 0.148, 0.078, 0.086, 0.018, lensMat);
+      g.fillCylinder("y", 0, -0.10, 0.164, 0.180, 0.010, steelMat);
+      g.fillCylinder("x", 0.148, -0.10, 0.016, 0.030, 0.009, steelMat);
+      g.buildIntoGroup(root);
+
+      // Cylindrical Bolt Action Handle & Spherical Knob
       boltPart = new THREE.Group();
       boltPart.position.set(0.022, 0.106, -0.01);
-      addBox(boltPart, 0.018, 0.018, 0.12, 0, 0, -0.01, chromeMat);
-      addBox(boltPart, 0.036, 0.012, 0.012, 0.020, -0.004, 0.03, chromeMat);
-      addBox(boltPart, 0.020, 0.020, 0.020, 0.042, -0.008, 0.03, gunMetal);
+      const boltGrid = createVoxelGrid(0.0025);
+      boltGrid.fillCylinder("z", 0, 0, -0.065, 0.045, 0.009, chromeMat);
+      boltGrid.fillCylinder("x", -0.003, 0.030, 0.006, 0.038, 0.0055, chromeMat);
+      boltGrid.fillCylinder("z", 0.042, -0.006, 0.021, 0.039, 0.0105, gunMetal);
+      boltGrid.buildIntoGroup(boltPart);
       root.add(boltPart);
-      // Seated Rail + Blocky 10x Optical Scope
-      addBox(root, 0.034, 0.012, 0.20, 0, 0.107, -0.105, gunMetal);
-      addBox(root, 0.028, 0.030, 0.026, 0, 0.122, -0.04, gunMetal);
-      addBox(root, 0.028, 0.030, 0.026, 0, 0.122, -0.17, gunMetal);
-      addBox(root, 0.036, 0.036, 0.26, 0, 0.148, -0.10, gunMetal, 0, 0, 0, "secondary");
-      addBox(root, 0.050, 0.050, 0.085, 0, 0.148, -0.26, gunMetal, 0, 0, 0, "accent");
-      addBox(root, 0.044, 0.044, 0.068, 0, 0.148, 0.05, mattePolymer);
-      addBox(root, 0.036, 0.036, 0.008, 0, 0.148, 0.085, lensMat);
-      addBox(root, 0.020, 0.020, 0.020, 0, 0.172, -0.10, steelMat);
-      addBox(magGroup, 0.035, 0.084, 0.088, 0, 0.012, -0.12, mattePolymer, 0, 0, 0, "secondary");
-      addBox(magGroup, 0.040, 0.014, 0.094, 0, -0.034, -0.12, steelMat, 0, 0, 0, "accent");
+
+      const magGrid = createVoxelGrid(0.003);
+      magGrid.fillBox(0, 0.012, -0.12, 0.034, 0.082, 0.086, mattePolymer, "secondary");
+      magGrid.fillBox(0, -0.033, -0.12, 0.038, 0.012, 0.092, steelMat, "accent");
+      magGrid.buildIntoGroup(magGroup);
       root.add(magGroup);
       muzzlePos = [0, 0.105, -0.92];
       ejectPos = [0.032, 0.11, -0.04];
     } else if (id === "mp9") {
-      // Voxel MP9 SMG (Seated Foregrip, Trigger Guard, Hinge Stock & Continuous Stick Mag)
-      addBox(root, 0.052, 0.066, 0.28, 0, 0.078, -0.05, mattePolymer, 0, 0, 0, "primary");
-      addBox(root, 0.046, 0.022, 0.24, 0, 0.118, -0.05, gunMetal, 0, 0, 0, "accent");
-      addBox(root, 0.034, 0.092, 0.042, 0, 0.006, 0.045, gunMetal, -0.22, 0, 0, "secondary");
-      addBox(root, 0.014, 0.006, 0.058, 0, 0.024, -0.012, mattePolymer);
-      addBox(root, 0.012, 0.024, 0.008, 0, 0.036, -0.038, mattePolymer);
-      addBox(root, 0.006, 0.020, 0.007, 0, 0.036, -0.005, steelMat, 0.2);
-      // Folding dual-bar wire stock with solid receiver hinge block
-      addBox(root, 0.018, 0.048, 0.026, 0.022, 0.081, 0.085, mattePolymer);
-      addBox(root, 0.010, 0.010, 0.18, 0.026, 0.096, 0.16, steelMat);
-      addBox(root, 0.010, 0.010, 0.18, 0.026, 0.066, 0.16, steelMat);
-      addBox(root, 0.024, 0.066, 0.020, 0.020, 0.080, 0.25, mattePolymer);
-      addBox(root, 0.026, 0.078, 0.032, 0, 0.016, -0.15, gunMetal, 0.15, 0, 0, "secondary");
-      addBox(root, 0.032, 0.032, 0.12, 0, 0.088, -0.24, steelMat, 0, 0, 0, "accent");
-      boltPart = new THREE.Group();
-      addBox(boltPart, 0.016, 0.016, 0.058, -0.028, 0.096, -0.02, chromeMat);
-      root.add(boltPart);
-      for (let i = 0; i < 4; i++) {
-        addBox(magGroup, 0.026, 0.048, 0.040, 0, 0.022 - i * 0.038, 0.041 + i * 0.009, i === 3 ? mattePolymer : steelMat, -0.22, 0, 0, i === 3 ? "accent" : "secondary");
+      // High-Density 3mm Micro-Voxel MP9 SMG (chamfered polymer shell, cylindrical suppressor/shroud, dual-wire stock, slanted stick mag)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      g.fillBox(0, 0.078, -0.05, 0.048, 0.062, 0.28, mattePolymer, "primary");
+      g.fillBox(0, 0.078, -0.05, 0.052, 0.048, 0.272, mattePolymer, "primary");
+      g.fillBox(0, 0.117, -0.05, 0.044, 0.020, 0.24, gunMetal, "accent");
+      for (let i = 0; i < 6; i++) {
+        g.fillBox(0, 0.127, 0.025 - i * 0.032, 0.026, 0.004, 0.012, steelMat, "accent");
       }
+      g.carveBox(0.020, 0.094, -0.04, 0.014, 0.018, 0.056);
+      // Angled grip & integrated vertical foregrip
+      g.fillSweptCurve([
+        { x: 0, y: 0.046, z: 0.036, w: 0.030, h: 0.012, d: 0.038, rx: -0.22, chamfer: true },
+        { x: 0, y: 0.006, z: 0.045, w: 0.034, h: 0.012, d: 0.042, rx: -0.22, chamfer: true },
+        { x: 0, y: -0.036, z: 0.055, w: 0.032, h: 0.012, d: 0.042, rx: -0.22, chamfer: true }
+      ], gunMetal, "secondary");
+      g.fillBox(0, 0.024, -0.012, 0.014, 0.006, 0.058, mattePolymer);
+      g.fillBox(0, 0.036, -0.038, 0.012, 0.024, 0.008, mattePolymer);
+      g.fillRotatedBox(0, 0.036, -0.005, 0.006, 0.020, 0.007, 0.2, 0, 0, steelMat);
+      g.fillSweptCurve([
+        { x: 0, y: 0.048, z: -0.145, w: 0.026, h: 0.012, d: 0.030, rx: 0.15, chamfer: true },
+        { x: 0, y: -0.018, z: -0.155, w: 0.026, h: 0.012, d: 0.030, rx: 0.15, chamfer: true }
+      ], gunMetal, "secondary");
+      // Folding dual-bar cylindrical wire stock
+      g.fillBox(0.022, 0.081, 0.085, 0.018, 0.048, 0.026, mattePolymer);
+      g.fillCylinder("z", 0.026, 0.096, 0.085, 0.245, 0.005, steelMat);
+      g.fillCylinder("z", 0.026, 0.066, 0.085, 0.245, 0.005, steelMat);
+      g.fillBox(0.020, 0.080, 0.250, 0.024, 0.066, 0.020, mattePolymer);
+      // Cylindrical ribbed muzzle shroud / flash hider with hollow bore
+      g.fillCylinder("z", 0, 0.088, -0.305, -0.185, 0.016, steelMat, "accent");
+      g.carveCylinder("z", 0, 0.088, -0.310, -0.265, 0.008);
+      g.buildIntoGroup(root);
+
+      boltPart = new THREE.Group();
+      const boltGrid = createVoxelGrid(0.003);
+      boltGrid.fillBox(-0.027, 0.096, -0.02, 0.016, 0.015, 0.056, chromeMat);
+      boltGrid.fillBox(-0.036, 0.096, 0.002, 0.010, 0.014, 0.014, chromeMat);
+      boltGrid.buildIntoGroup(boltPart);
+      root.add(boltPart);
+
+      const magGrid = createVoxelGrid(0.003);
+      magGrid.fillSweptCurve([
+        { x: 0, y: 0.034, z: 0.038, w: 0.025, h: 0.012, d: 0.038, rx: -0.22, chamfer: true },
+        { x: 0, y: -0.096, z: 0.068, w: 0.026, h: 0.012, d: 0.038, rx: -0.22, chamfer: true }
+      ], steelMat, "secondary");
+      magGrid.fillRotatedBox(0, -0.102, 0.069, 0.030, 0.014, 0.044, -0.22, 0, 0, mattePolymer, "accent");
+      magGrid.buildIntoGroup(magGroup);
       root.add(magGroup);
-      addBox(root, 0.030, 0.012, 0.024, 0, 0.129, 0.04, gunMetal);
-      addBox(root, 0.008, 0.020, 0.020, -0.012, 0.136, 0.04, gunMetal);
-      addBox(root, 0.008, 0.020, 0.020, 0.012, 0.136, 0.04, gunMetal);
-      addBox(root, 0.006, 0.022, 0.010, 0, 0.134, -0.16, gunMetal);
-      addBox(root, 0.005, 0.010, 0.008, 0, 0.143, -0.16, glowGreen);
+
+      const sightGrid = createVoxelGrid(0.0025);
+      sightGrid.fillBox(0, 0.128, 0.040, 0.036, 0.008, 0.022, gunMetal);
+      sightGrid.fillBox(-0.0165, 0.135, 0.040, 0.004, 0.012, 0.018, gunMetal);
+      sightGrid.fillBox(0.0165, 0.135, 0.040, 0.004, 0.012, 0.018, gunMetal);
+      sightGrid.fillBox(0, 0.129, -0.160, 0.0035, 0.012, 0.008, gunMetal);
+      sightGrid.fillBox(0, 0.137, -0.160, 0.004, 0.006, 0.006, glowGreen);
+      sightGrid.buildIntoGroup(root);
       muzzlePos = [0, 0.088, -0.32];
       ejectPos = [0.028, 0.095, -0.04];
     } else if (id === "nova") {
-      // Voxel Nova Pump Shotgun (Seated Sights, Vent Rib Pillars, Front Clamp & Trigger Guard)
-      addBox(root, 0.054, 0.068, 0.28, 0, 0.076, -0.04, gunMetal, 0, 0, 0, "primary");
-      addBox(root, 0.042, 0.058, 0.09, 0, 0.054, 0.13, walnutMat, 0, 0, 0, "secondary");
-      addBox(root, 0.042, 0.068, 0.09, 0, 0.034, 0.21, walnutMat, 0, 0, 0, "secondary");
-      addBox(root, 0.042, 0.076, 0.09, 0, 0.016, 0.29, walnutMat, 0, 0, 0, "secondary");
-      addBox(root, 0.046, 0.082, 0.016, 0, 0.016, 0.34, mattePolymer);
-      addBox(root, 0.014, 0.006, 0.062, 0, 0.024, 0.015, gunMetal);
-      addBox(root, 0.012, 0.024, 0.008, 0, 0.036, -0.014, gunMetal);
-      addBox(root, 0.006, 0.020, 0.007, 0, 0.036, 0.020, steelMat, 0.2);
-      addBox(root, 0.030, 0.030, 0.56, 0, 0.104, -0.45, steelMat, 0, 0, 0, "primary");
-      addBox(root, 0.012, 0.008, 0.54, 0, 0.124, -0.45, gunMetal);
-      for (let i = 0; i < 6; i++) addBox(root, 0.010, 0.012, 0.020, 0, 0.119, -0.22 - i * 0.09, gunMetal);
-      addBox(root, 0.026, 0.026, 0.48, 0, 0.068, -0.41, gunMetal, 0, 0, 0, "accent");
-      addBox(root, 0.034, 0.056, 0.028, 0, 0.086, -0.62, gunMetal); // Barrel-to-mag-tube clamp
+      // High-Density 3mm Micro-Voxel Nova Pump Shotgun (vented rib cylindrical barrel, mag tube, ribbed cylindrical pump, swept stock)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      g.fillBox(0, 0.076, -0.04, 0.050, 0.064, 0.28, gunMetal, "primary");
+      g.fillBox(0, 0.076, -0.04, 0.054, 0.048, 0.272, gunMetal, "primary");
+      g.carveBox(0.022, 0.090, -0.05, 0.016, 0.020, 0.076);
+      g.fillBox(0.014, 0.090, -0.05, 0.006, 0.016, 0.070, chromeMat);
+      g.carveBox(0, 0.040, -0.055, 0.026, 0.012, 0.072);
+      // Swept walnut stock + recoil buttpad
+      g.fillSweptCurve([
+        { x: 0, y: 0.062, z: 0.10, w: 0.038, h: 0.052, d: 0.012, chamfer: true },
+        { x: 0, y: 0.044, z: 0.18, w: 0.040, h: 0.062, d: 0.012, chamfer: true },
+        { x: 0, y: 0.024, z: 0.26, w: 0.042, h: 0.072, d: 0.012, chamfer: true },
+        { x: 0, y: 0.016, z: 0.33, w: 0.044, h: 0.080, d: 0.012, chamfer: true }
+      ], walnutMat, "secondary");
+      g.fillBox(0, 0.016, 0.340, 0.046, 0.082, 0.016, mattePolymer);
+      g.fillBox(0, 0.024, 0.015, 0.014, 0.006, 0.062, gunMetal);
+      g.fillBox(0, 0.036, -0.014, 0.012, 0.024, 0.008, gunMetal);
+      g.fillRotatedBox(0, 0.036, 0.020, 0.006, 0.020, 0.007, 0.2, 0, 0, steelMat);
+      // Cylindrical Barrel + Vent Rib + Pillars + Cylindrical Mag Tube + Front Clamp
+      g.fillCylinder("z", 0, 0.104, -0.73, -0.17, 0.0145, steelMat, "primary");
+      g.carveCylinder("z", 0, 0.104, -0.735, -0.70, 0.009);
+      g.fillBox(0, 0.124, -0.45, 0.012, 0.007, 0.54, gunMetal);
+      for (let i = 0; i < 6; i++) {
+        g.fillBox(0, 0.119, -0.22 - i * 0.09, 0.009, 0.012, 0.018, gunMetal);
+      }
+      g.fillCylinder("z", 0, 0.068, -0.65, -0.17, 0.0125, gunMetal, "accent");
+      g.fillBox(0, 0.086, -0.62, 0.032, 0.056, 0.026, gunMetal);
+      g.buildIntoGroup(root);
+
       pumpPart = new THREE.Group();
-      addBox(pumpPart, 0.048, 0.048, 0.18, 0, 0.064, -0.31, mattePolymer, 0, 0, 0, "secondary");
-      for (let i = 0; i < 6; i++) addBox(pumpPart, 0.054, 0.054, 0.012, 0, 0.064, -0.23 - i * 0.03, gunMetal);
+      const pumpGrid = createVoxelGrid(0.003);
+      pumpGrid.fillCylinder("z", 0, 0.065, -0.40, -0.22, 0.024, mattePolymer, "secondary");
+      for (let i = 0; i < 6; i++) {
+        pumpGrid.fillCylinder("z", 0, 0.065, -0.238 - i * 0.03, -0.226 - i * 0.03, 0.027, gunMetal);
+      }
+      pumpGrid.buildIntoGroup(pumpPart);
       root.add(pumpPart);
-      addBox(magGroup, 0.020, 0.020, 0.054, 0, 0.038, -0.06, shellRedMat);
-      addBox(magGroup, 0.022, 0.022, 0.016, 0, 0.038, -0.028, steelMat, 0, 0, 0, "accent");
+
+      const magGrid = createVoxelGrid(0.0025);
+      magGrid.fillCylinder("z", 0, 0.038, -0.087, -0.033, 0.010, shellRedMat);
+      magGrid.fillCylinder("z", 0, 0.038, -0.036, -0.020, 0.011, steelMat, "accent");
+      magGrid.buildIntoGroup(magGroup);
       root.add(magGroup);
-      // Seated Rear Sight Base + Ears & Front Bead
-      addBox(root, 0.034, 0.014, 0.026, 0, 0.114, 0.04, gunMetal);
-      addBox(root, 0.008, 0.018, 0.020, -0.012, 0.124, 0.04, gunMetal);
-      addBox(root, 0.008, 0.018, 0.020, 0.012, 0.124, 0.04, gunMetal);
-      addBox(root, 0.007, 0.014, 0.014, 0, 0.130, -0.71, glowOrange);
+
+      const sightGrid = createVoxelGrid(0.0025);
+      sightGrid.fillBox(0, 0.114, 0.040, 0.036, 0.008, 0.022, gunMetal);
+      sightGrid.fillBox(-0.016, 0.121, 0.040, 0.0045, 0.012, 0.018, gunMetal);
+      sightGrid.fillBox(0.016, 0.121, 0.040, 0.0045, 0.012, 0.018, gunMetal);
+      sightGrid.fillBox(0, 0.132, -0.710, 0.0045, 0.008, 0.010, glowOrange);
+      sightGrid.buildIntoGroup(root);
       muzzlePos = [0, 0.104, -0.75];
       ejectPos = [0.032, 0.095, -0.05];
     } else if (id === "deagle") {
-      // Voxel Desert Eagle Heavy Slide + Serrations + Connected Frame & Trigger Guard
-      addBox(root, 0.036, 0.030, 0.24, 0, 0.074, -0.08, gunMetal, 0, 0, 0, "secondary");
-      addBox(root, 0.034, 0.096, 0.054, 0, 0.016, 0.022, mattePolymer, -0.22);
-      addBox(root, 0.014, 0.006, 0.064, 0, 0.036, -0.028, gunMetal);
-      addBox(root, 0.014, 0.028, 0.010, 0, 0.048, -0.056, gunMetal);
-      addBox(root, 0.006, 0.022, 0.008, 0, 0.050, -0.022, steelMat, 0.25);
+      // High-Density 2.5mm Micro-Voxel Desert Eagle (contoured frame, Picatinny under-rail, finger-grooved grip, chamfered heavy slide)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.0025);
+      g.fillBox(0, 0.074, -0.08, 0.034, 0.028, 0.24, gunMetal, "secondary");
+      g.fillBox(0, 0.062, -0.14, 0.030, 0.010, 0.11, gunMetal, "secondary");
+      for (let i = 0; i < 4; i++) g.carveBox(0, 0.059, -0.10 - i * 0.024, 0.034, 0.005, 0.008);
+      g.fillBox(0, 0.084, 0.042, 0.030, 0.010, 0.024, gunMetal, "secondary"); // Beavertail
+      g.fillSweptCurve([
+        { x: 0, y: 0.058, z: 0.012, w: 0.031, h: 0.010, d: 0.048, rx: -0.22, chamfer: true },
+        { x: 0, y: 0.016, z: 0.022, w: 0.034, h: 0.010, d: 0.052, rx: -0.22, chamfer: true },
+        { x: 0, y: -0.028, z: 0.032, w: 0.033, h: 0.010, d: 0.052, rx: -0.22, chamfer: true }
+      ], mattePolymer);
+      g.carveCylinder("x", 0.034, -0.004, -0.020, 0.020, 0.0045);
+      g.carveCylinder("x", 0.014, 0.000, -0.020, 0.020, 0.0045);
+      g.fillBox(0, 0.036, -0.028, 0.014, 0.006, 0.064, gunMetal);
+      g.fillBox(0, 0.048, -0.056, 0.014, 0.028, 0.010, gunMetal);
+      g.fillRotatedBox(0, 0.050, -0.022, 0.006, 0.022, 0.008, 0.25, 0, 0, steelMat);
+      g.buildIntoGroup(root);
+
       slidePart = new THREE.Group();
-      addBox(slidePart, 0.042, 0.042, 0.265, 0, 0.106, -0.09, chromeMat, 0, 0, 0, "primary");
-      addBox(slidePart, 0.034, 0.010, 0.16, 0, 0.132, -0.13, steelMat, 0, 0, 0, "accent");
-      for (let i = 0; i < 4; i++) addBox(slidePart, 0.045, 0.028, 0.006, 0, 0.106, -0.002 + i * 0.012, gunMetal);
-      addBox(slidePart, 0.008, 0.016, 0.018, -0.013, 0.131, 0.02, gunMetal);
-      addBox(slidePart, 0.008, 0.016, 0.018, 0.013, 0.131, 0.02, gunMetal);
-      addBox(slidePart, 0.005, 0.016, 0.010, 0, 0.130, -0.21, gunMetal);
-      addBox(slidePart, 0.005, 0.009, 0.009, 0, 0.136, -0.21, glowOrange);
+      const slideGrid = createVoxelGrid(0.0025);
+      // Heavy triangular-chamfered Desert Eagle slide + top rib + carved serrations + hollow muzzle bore
+      slideGrid.fillBox(0, 0.104, -0.09, 0.042, 0.036, 0.265, chromeMat, "primary");
+      slideGrid.fillBox(0, 0.122, -0.09, 0.034, 0.010, 0.262, chromeMat, "primary");
+      slideGrid.fillBox(0, 0.129, -0.09, 0.026, 0.006, 0.256, chromeMat, "primary");
+      slideGrid.fillBox(0, 0.133, -0.13, 0.028, 0.007, 0.155, steelMat, "accent");
+      slideGrid.carveBox(0.016, 0.114, -0.055, 0.016, 0.018, 0.056);
+      slideGrid.fillBox(0.008, 0.112, -0.055, 0.005, 0.014, 0.052, steelMat);
+      slideGrid.carveCylinder("z", 0, 0.106, -0.228, -0.205, 0.007);
+      for (let i = 0; i < 5; i++) {
+        const sz = -0.008 + i * 0.011;
+        slideGrid.carveBox(-0.020, 0.104, sz, 0.005, 0.026, 0.005);
+        slideGrid.carveBox(0.020, 0.104, sz, 0.005, 0.026, 0.005);
+      }
+      // Low-profile rear ears & front blade sight
+      slideGrid.fillBox(-0.0165, 0.135, 0.020, 0.0045, 0.011, 0.016, gunMetal);
+      slideGrid.fillBox(0.0165, 0.135, 0.020, 0.0045, 0.011, 0.016, gunMetal);
+      slideGrid.fillBox(0, 0.134, -0.210, 0.0035, 0.010, 0.008, gunMetal);
+      slideGrid.fillBox(0, 0.141, -0.210, 0.004, 0.006, 0.007, glowOrange);
+      slideGrid.buildIntoGroup(slidePart);
       root.add(slidePart);
-      addBox(magGroup, 0.026, 0.092, 0.042, 0, 0.008, 0.022, steelMat, -0.22);
-      addBox(magGroup, 0.032, 0.014, 0.050, 0, -0.040, 0.034, gunMetal, -0.22, 0, 0, "accent");
+
+      const magGrid = createVoxelGrid(0.0025);
+      magGrid.fillSweptCurve([
+        { x: 0, y: 0.048, z: 0.013, w: 0.024, h: 0.010, d: 0.040, rx: -0.22, chamfer: true },
+        { x: 0, y: -0.032, z: 0.031, w: 0.025, h: 0.010, d: 0.040, rx: -0.22, chamfer: true }
+      ], steelMat);
+      magGrid.fillRotatedBox(0, -0.040, 0.034, 0.032, 0.014, 0.048, -0.22, 0, 0, gunMetal, "accent");
+      magGrid.buildIntoGroup(magGroup);
       root.add(magGroup);
       muzzlePos = [0, 0.11, -0.24];
       ejectPos = [0.024, 0.115, -0.04];
     } else if (id === "usp") {
-      // Voxel USP-S with Continuous Outer Barrel, Booster Collar, Trigger Guard & Silencer
-      addBox(root, 0.034, 0.026, 0.21, 0, 0.072, -0.06, mattePolymer, 0, 0, 0, "secondary");
-      addBox(root, 0.032, 0.092, 0.048, 0, 0.016, 0.022, mattePolymer, -0.22);
-      addBox(root, 0.014, 0.006, 0.060, 0, 0.036, -0.024, mattePolymer);
-      addBox(root, 0.014, 0.028, 0.010, 0, 0.048, -0.050, mattePolymer);
-      addBox(root, 0.006, 0.020, 0.008, 0, 0.049, -0.018, steelMat, 0.25);
-      addBox(root, 0.022, 0.022, 0.11, 0, 0.102, -0.16, steelMat); // Fixed outer barrel bridging slide & silencer
-      addBox(root, 0.030, 0.030, 0.032, 0, 0.102, -0.185, gunMetal); // Booster thread collar
-      addBox(root, 0.034, 0.034, 0.18, 0, 0.102, -0.28, gunMetal, 0, 0, 0, "primary");
-      addBox(root, 0.038, 0.038, 0.016, 0, 0.102, -0.36, steelMat, 0, 0, 0, "accent");
+      // High-Density 2.5mm Micro-Voxel USP-S (HK rail frame, cylindrical outer barrel & booster collar, cylindrical suppressor, chamfered slide)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.0025);
+      g.fillBox(0, 0.072, -0.06, 0.032, 0.024, 0.21, mattePolymer, "secondary");
+      g.carveBox(0, 0.061, -0.125, 0.036, 0.006, 0.042);
+      g.fillSweptCurve([
+        { x: 0, y: 0.058, z: 0.012, w: 0.030, h: 0.010, d: 0.044, rx: -0.22, chamfer: true },
+        { x: 0, y: 0.016, z: 0.022, w: 0.032, h: 0.010, d: 0.046, rx: -0.22, chamfer: true },
+        { x: 0, y: -0.026, z: 0.032, w: 0.031, h: 0.010, d: 0.046, rx: -0.22, chamfer: true }
+      ], mattePolymer);
+      g.fillBox(0, 0.036, -0.024, 0.014, 0.006, 0.060, mattePolymer);
+      g.fillBox(0, 0.048, -0.050, 0.014, 0.028, 0.010, mattePolymer);
+      g.fillRotatedBox(0, 0.049, -0.018, 0.006, 0.020, 0.008, 0.25, 0, 0, steelMat);
+      // Cylindrical outer barrel, knurled booster collar & cylindrical suppressor with hollow bore
+      g.fillCylinder("z", 0, 0.102, -0.195, -0.105, 0.0095, steelMat);
+      g.fillCylinder("z", 0, 0.102, -0.200, -0.172, 0.014, gunMetal);
+      g.fillCylinder("z", 0, 0.102, -0.370, -0.195, 0.0175, gunMetal, "primary");
+      g.fillCylinder("z", 0, 0.102, -0.215, -0.195, 0.019, steelMat, "accent");
+      g.fillCylinder("z", 0, 0.102, -0.368, -0.352, 0.019, steelMat, "accent");
+      g.carveCylinder("z", 0, 0.102, -0.376, -0.348, 0.007);
+      g.buildIntoGroup(root);
+
       slidePart = new THREE.Group();
-      addBox(slidePart, 0.036, 0.038, 0.21, 0, 0.104, -0.07, gunMetal, 0, 0, 0, "primary");
-      for (let i = 0; i < 4; i++) addBox(slidePart, 0.039, 0.024, 0.006, 0, 0.104, -0.004 + i * 0.011, steelMat);
-      addBox(slidePart, 0.008, 0.018, 0.016, -0.012, 0.128, 0.02, gunMetal);
-      addBox(slidePart, 0.008, 0.018, 0.016, 0.012, 0.128, 0.02, gunMetal);
-      addBox(slidePart, 0.005, 0.018, 0.010, 0, 0.128, -0.16, gunMetal);
-      addBox(slidePart, 0.005, 0.009, 0.009, 0, 0.135, -0.16, glowGreen);
+      const slideGrid = createVoxelGrid(0.0025);
+      slideGrid.fillBox(0, 0.102, -0.07, 0.036, 0.032, 0.21, gunMetal, "primary");
+      slideGrid.fillBox(0, 0.119, -0.07, 0.028, 0.008, 0.206, gunMetal, "primary");
+      slideGrid.carveBox(0.013, 0.110, -0.048, 0.014, 0.016, 0.046);
+      slideGrid.fillBox(0.006, 0.108, -0.048, 0.005, 0.012, 0.042, steelMat);
+      for (let i = 0; i < 5; i++) {
+        const sz = -0.006 + i * 0.010;
+        slideGrid.carveBox(-0.017, 0.102, sz, 0.004, 0.022, 0.005);
+        slideGrid.carveBox(0.017, 0.102, sz, 0.004, 0.022, 0.005);
+      }
+      slideGrid.fillBox(-0.0155, 0.125, 0.020, 0.0045, 0.011, 0.014, gunMetal);
+      slideGrid.fillBox(0.0155, 0.125, 0.020, 0.0045, 0.011, 0.014, gunMetal);
+      slideGrid.fillBox(0, 0.124, -0.160, 0.0035, 0.010, 0.008, gunMetal);
+      slideGrid.fillBox(0, 0.130, -0.160, 0.004, 0.006, 0.007, glowGreen);
+      slideGrid.buildIntoGroup(slidePart);
       root.add(slidePart);
-      addBox(magGroup, 0.024, 0.090, 0.040, 0, 0.008, 0.022, steelMat, -0.22);
-      addBox(magGroup, 0.030, 0.014, 0.046, 0, -0.038, 0.032, gunMetal, -0.22, 0, 0, "accent");
+
+      const magGrid = createVoxelGrid(0.0025);
+      magGrid.fillSweptCurve([
+        { x: 0, y: 0.046, z: 0.013, w: 0.022, h: 0.010, d: 0.038, rx: -0.22, chamfer: true },
+        { x: 0, y: -0.032, z: 0.031, w: 0.023, h: 0.010, d: 0.038, rx: -0.22, chamfer: true }
+      ], steelMat);
+      magGrid.fillRotatedBox(0, -0.038, 0.032, 0.030, 0.014, 0.046, -0.22, 0, 0, gunMetal, "accent");
+      magGrid.buildIntoGroup(magGroup);
       root.add(magGroup);
       muzzlePos = [0, 0.1, -0.40];
       ejectPos = [0.022, 0.112, -0.03];
     } else if (id === "butterfly") {
-      // CS Balisong angled in Saber Grip (+0.80 pitch, -0.24 slight side tilt so dual handles & broad blade side face camera cleanly)
+      // High-Density 2mm Micro-Voxel Balisong (perforated channel handles, kukri-curved fuller blade, tail latch)
+      usesVoxelGrid = true;
       const baliPoseGroup = new THREE.Group();
       baliPoseGroup.rotation.set(0.80, 0, -0.24);
       root.add(baliPoseGroup);
+      extraStaticGroups.push(baliPoseGroup);
 
       handleA = new THREE.Group();
       handleA.position.set(0, 0.010, -0.002);
-      addBox(handleA, 0.016, 0.0055, 0.112, 0, 0.007, 0.048, mattePolymer, 0, 0, 0, "primary");
-      addBox(handleA, 0.016, 0.0055, 0.112, 0, -0.007, 0.048, mattePolymer, 0, 0, 0, "primary");
-      for (let i = 0; i < 4; i++) addBox(handleA, 0.018, 0.017, 0.011, 0, 0, 0.002 + i * 0.030, steelMat, 0, 0, 0, "accent");
+      const hAGrid = createVoxelGrid(0.002);
+      hAGrid.fillBox(0, 0.007, 0.048, 0.016, 0.005, 0.112, mattePolymer, "primary");
+      hAGrid.fillBox(0, -0.007, 0.048, 0.016, 0.005, 0.112, mattePolymer, "primary");
+      hAGrid.fillBox(0, 0, 0.104, 0.016, 0.014, 0.008, steelMat, "accent");
+      for (let i = 0; i < 4; i++) {
+        const hz = 0.016 + i * 0.024;
+        hAGrid.carveCylinder("y", 0, hz, -0.014, 0.014, 0.004);
+      }
+      for (let i = 0; i < 3; i++) {
+        hAGrid.fillBox(0, 0, 0.004 + i * 0.034, 0.018, 0.016, 0.006, steelMat, "accent");
+      }
+      hAGrid.buildIntoGroup(handleA);
       baliPoseGroup.add(handleA);
 
       bladePivot = new THREE.Group();
       bladePivot.position.set(0, 0.010, -0.002);
-      // Tang Block enclosing both handleA pivot (0,0,0) and handleB pivot (0,-0.019,0.002)
-      addBox(bladePivot, 0.011, 0.030, 0.032, 0, -0.008, -0.004, steelMat, 0, 0, 0, "accent");
-      // Curved / Spear Balisong Blade (spine on +Y, sharp edge on -Y pointing forward-left)
-      addBox(bladePivot, 0.008, 0.025, 0.130, 0, 0.001, -0.075, chromeMat, 0, 0, 0, "blade");
-      addBox(bladePivot, 0.007, 0.019, 0.044, 0, 0.002, -0.152, chromeMat, 0, 0, 0, "blade");
-      addBox(bladePivot, 0.006, 0.012, 0.028, 0, 0.000, -0.180, chromeMat, 0, 0, 0, "blade");
-      addBox(bladePivot, 0.010, 0.007, 0.112, 0, 0.004, -0.082, gunMetal);
-      addBox(bladePivot, 0.005, 0.006, 0.160, 0, -0.013, -0.092, glowCyan, 0, 0, 0, "edge");
+      const bpGrid = createVoxelGrid(0.002);
+      bpGrid.fillBox(0, -0.008, -0.004, 0.011, 0.030, 0.030, steelMat, "accent");
+      const baliSpine = [
+        [0.013, -0.016],
+        [0.015, -0.068],
+        [0.014, -0.125],
+        [0.008, -0.168],
+        [-0.001, -0.194]
+      ];
+      const baliEdge = [
+        [-0.012, -0.018],
+        [-0.013, -0.068],
+        [-0.014, -0.125],
+        [-0.010, -0.168],
+        [-0.001, -0.194]
+      ];
+      bpGrid.fillBladeArc(baliSpine, baliEdge, chromeMat, "blade", glowCyan, "edge", {
+        maxThickness: 0.008,
+        tipThickness: 0.003,
+        fuller: true,
+        edgeBand: 0.84
+      });
+      bpGrid.buildIntoGroup(bladePivot);
 
       handleB = new THREE.Group();
       handleB.position.set(0, -0.019, 0.002);
-      addBox(handleB, 0.016, 0.0055, 0.110, 0, 0.007, 0.048, gunMetal, 0, 0, 0, "secondary");
-      addBox(handleB, 0.016, 0.0055, 0.110, 0, -0.007, 0.048, gunMetal, 0, 0, 0, "secondary");
-      for (let i = 0; i < 3; i++) addBox(handleB, 0.018, 0.015, 0.011, 0, 0, 0.002 + i * 0.032, steelMat, 0, 0, 0, "accent");
-      addBox(handleB, 0.019, 0.014, 0.018, 0, -0.005, 0.106, steelMat, 0, 0, 0, "accent");
+      const hBGrid = createVoxelGrid(0.002);
+      hBGrid.fillBox(0, 0.007, 0.048, 0.016, 0.005, 0.110, gunMetal, "secondary");
+      hBGrid.fillBox(0, -0.007, 0.048, 0.016, 0.005, 0.110, gunMetal, "secondary");
+      for (let i = 0; i < 4; i++) {
+        hBGrid.carveCylinder("y", 0, 0.016 + i * 0.023, -0.014, 0.014, 0.004);
+      }
+      for (let i = 0; i < 3; i++) {
+        hBGrid.fillBox(0, 0, 0.004 + i * 0.034, 0.018, 0.015, 0.006, steelMat, "accent");
+      }
+      hBGrid.fillBox(0, -0.005, 0.106, 0.019, 0.014, 0.018, steelMat, "accent");
+      hBGrid.buildIntoGroup(handleB);
       bladePivot.add(handleB);
       baliPoseGroup.add(bladePivot);
       muzzlePos = [0, 0.14, -0.16];
     } else if (id === "m9") {
-      // CS M9 Bayonet in upright Saber Grip (+0.86 pitch, -0.14 slight side cant so wide blade & sawback are clearly angled in 3/4 view)
+      // High-Density 2mm Micro-Voxel M9 Bayonet (cylindrical ribbed grip, torus muzzle ring, clip-point fuller blade, sawback)
+      usesVoxelGrid = true;
       const m9GripGroup = new THREE.Group();
       m9GripGroup.rotation.set(0.86, 0, -0.14);
       root.add(m9GripGroup);
+      extraStaticGroups.push(m9GripGroup);
 
-      for (let i = 0; i < 5; i++) {
-        addBox(m9GripGroup, i % 2 ? 0.026 : 0.032, i % 2 ? 0.026 : 0.032, 0.022, 0, 0, -0.004 + i * 0.021, i % 2 ? gunMetal : oliveMat, 0, 0, 0, "secondary");
+      const m9Grid = createVoxelGrid(0.002);
+      // Ribbed cylindrical handle + steel pommel cap + crossguard + circular bayonet muzzle ring
+      m9Grid.fillCylinder("z", 0, 0, -0.012, 0.090, 0.0165, oliveMat, "secondary");
+      for (let i = 0; i < 4; i++) {
+        m9Grid.fillCylinder("z", 0, 0, 0.004 + i * 0.020, 0.012 + i * 0.020, 0.0135, gunMetal, "secondary");
       }
-      addBox(m9GripGroup, 0.034, 0.034, 0.012, 0, 0, 0.094, steelMat, 0, 0, 0, "accent"); // Pommel cap
-      addBox(m9GripGroup, 0.026, 0.056, 0.016, 0, 0.008, -0.022, steelMat, 0, 0, 0, "accent");
-      // Square Bayonet Ring seated cleanly into upper crossguard
-      addBox(m9GripGroup, 0.018, 0.006, 0.024, 0, 0.048, -0.022, steelMat);
-      addBox(m9GripGroup, 0.018, 0.024, 0.006, 0, 0.038, -0.032, steelMat);
-      addBox(m9GripGroup, 0.018, 0.024, 0.006, 0, 0.038, -0.012, steelMat);
-      // Stepped Clip-Point Blade + Fuller + 8 Spine Saw Teeth on upper spine, sharp edge on lower front
-      addBox(m9GripGroup, 0.008, 0.042, 0.19, 0, 0.004, -0.123, chromeMat, 0, 0, 0, "blade");
-      addBox(m9GripGroup, 0.007, 0.028, 0.05, 0, -0.002, -0.233, chromeMat, 0, 0, 0, "blade");
-      addBox(m9GripGroup, 0.006, 0.016, 0.035, 0, -0.008, -0.268, chromeMat, 0, 0, 0, "blade");
-      addBox(m9GripGroup, 0.011, 0.010, 0.15, 0, 0.008, -0.123, gunMetal);
-      for (let i = 0; i < 8; i++) addBox(m9GripGroup, 0.007, 0.012, 0.011, 0, 0.027, -0.048 - i * 0.021, steelMat, 0, 0, 0, "accent");
-      addBox(m9GripGroup, 0.005, 0.007, 0.25, 0, -0.019, -0.153, glowCyan, 0, 0, 0, "edge");
+      m9Grid.fillCylinder("z", 0, 0, 0.088, 0.100, 0.018, steelMat, "accent");
+      m9Grid.fillBox(0, 0.008, -0.022, 0.024, 0.056, 0.014, steelMat, "accent");
+      m9Grid.fillTorus("z", 0, 0.038, -0.022, 0.011, 0.004, steelMat);
+      // Clip-Point M9 Blade + Fuller + 10 Spine Saw Teeth + Glowing Edge
+      const m9Spine = [
+        [0.024, -0.028],
+        [0.024, -0.205],
+        [0.008, -0.246],
+        [-0.008, -0.282]
+      ];
+      const m9Edge = [
+        [-0.020, -0.028],
+        [-0.020, -0.195],
+        [-0.017, -0.242],
+        [-0.008, -0.282]
+      ];
+      m9Grid.fillBladeArc(m9Spine, m9Edge, chromeMat, "blade", glowCyan, "edge", {
+        maxThickness: 0.0085,
+        tipThickness: 0.003,
+        fuller: true,
+        edgeBand: 0.85
+      });
+      for (let i = 0; i < 10; i++) {
+        m9Grid.fillRotatedBox(0, 0.027, -0.042 - i * 0.0165, 0.006, 0.009, 0.009, 0.78, 0, 0, steelMat, "accent");
+      }
+      m9Grid.buildIntoGroup(m9GripGroup);
       muzzlePos = [0, 0.19, -0.20];
     } else if (id === "knife") {
-      // CS Reverse-Grip Karambit: Blade/Handle pitched forward-down (-0.88) around index ring while keeping wrist dead straight!
+      // High-Density 2mm Micro-Voxel Karambit (true machined torus ring, contoured finger-grooved handle, crescent fuller blade)
+      usesVoxelGrid = true;
       spinPivot = new THREE.Group();
       spinPivot.position.set(0, 0.005, 0.006);
       const bladeTiltGroup = new THREE.Group();
@@ -1540,83 +3182,252 @@
       const bladeGroup = new THREE.Group();
       bladeGroup.position.set(0, -0.005, -0.006);
       bladeTiltGroup.add(bladeGroup);
+      extraStaticGroups.push(bladeGroup);
       spinPivot.add(bladeTiltGroup);
       root.add(spinPivot);
 
-      // Bold 8-Piece Hollow Octagonal Voxel Finger Ring wrapping cleanly around index finger
+      const kg = createVoxelGrid(0.002);
       const rcY = 0.005;
       const rcZ = 0.006;
-      addBox(bladeGroup, 0.017, 0.008, 0.024, 0, rcY + 0.024, rcZ, steelMat, 0, 0, 0, "accent");
-      addBox(bladeGroup, 0.017, 0.008, 0.024, 0, rcY - 0.024, rcZ, steelMat, 0, 0, 0, "accent");
-      addBox(bladeGroup, 0.017, 0.024, 0.008, 0, rcY, rcZ + 0.024, steelMat, 0, 0, 0, "accent");
-      addBox(bladeGroup, 0.017, 0.024, 0.008, 0, rcY, rcZ - 0.024, steelMat, 0, 0, 0, "accent");
-      [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sy, sz]) => {
-        addBox(bladeGroup, 0.017, 0.013, 0.013, 0, rcY + sy * 0.017, rcZ + sz * 0.017, steelMat, 0, 0, 0, "accent");
-      });
+      // Smooth machined finger ring (16mm thick flat-sided torus)
+      kg.fillTorus("x", 0, rcY, rcZ, 0.021, 0.0065, steelMat, "accent");
+      kg.carveBox(-0.013, rcY, rcZ, 0.010, 0.060, 0.060);
+      kg.carveBox(0.013, rcY, rcZ, 0.010, 0.060, 0.060);
 
-      // Continuous Overlapping Reverse-Grip Polymer Handle descending through Lower Fist
-      addBox(bladeGroup, 0.020, 0.028, 0.030, 0, -0.018, -0.002, mattePolymer, 0.25, 0, 0, "primary");
-      addBox(bladeGroup, 0.022, 0.028, 0.032, 0, -0.036, -0.018, gunMetal, 0.35, 0, 0, "primary");
-      addBox(bladeGroup, 0.022, 0.026, 0.030, 0, -0.050, -0.035, mattePolymer, 0.45, 0, 0, "primary");
-      addBox(bladeGroup, 0.024, 0.036, 0.022, 0, -0.058, -0.052, steelMat, 0.15, 0, 0, "accent");
+      // Curved steel tang + contoured polymer grip scales + 3 ergonomic finger grooves + bolster
+      kg.fillSweptCurve([
+        { x: 0, y: -0.014, z: 0.001, w: 0.016, h: 0.024, d: 0.010, rx: 0.28, chamfer: true },
+        { x: 0, y: -0.034, z: -0.016, w: 0.020, h: 0.028, d: 0.010, rx: 0.38, chamfer: true },
+        { x: 0, y: -0.050, z: -0.036, w: 0.020, h: 0.028, d: 0.010, rx: 0.46, chamfer: true },
+        { x: 0, y: -0.058, z: -0.056, w: 0.022, h: 0.032, d: 0.010, rx: 0.18, chamfer: true }
+      ], mattePolymer, "primary");
+      kg.fillSweptCurve([
+        { x: 0, y: -0.015, z: 0.002, w: 0.008, h: 0.026, d: 0.010, rx: 0.28 },
+        { x: 0, y: -0.035, z: -0.015, w: 0.008, h: 0.030, d: 0.010, rx: 0.38 },
+        { x: 0, y: -0.051, z: -0.035, w: 0.008, h: 0.030, d: 0.010, rx: 0.46 },
+        { x: 0, y: -0.058, z: -0.055, w: 0.010, h: 0.034, d: 0.010, rx: 0.18 }
+      ], gunMetal, "primary");
+      // Finger grooves on upper/inner grip edge + handle rivets + steel bolster
+      kg.carveCylinder("x", -0.014, -0.016, -0.016, 0.016, 0.005);
+      kg.carveCylinder("x", -0.028, -0.032, -0.016, 0.016, 0.005);
+      kg.carveCylinder("x", -0.042, -0.048, -0.016, 0.016, 0.005);
+      kg.fillBox(0, -0.028, -0.010, 0.023, 0.004, 0.004, steelMat);
+      kg.fillBox(0, -0.048, -0.034, 0.023, 0.004, 0.004, steelMat);
+      kg.fillRotatedBox(0, -0.058, -0.058, 0.022, 0.036, 0.014, 0.12, 0, 0, steelMat, "accent");
 
-      // Solid Overlapping Coplanar Crescent Claw Blade (X = 0, graceful hooked C-arc curving -Z & +Y)
-      const clawSteps = [
-        [-0.072, -0.058, 0.038, 0.036, -0.10],
-        [-0.100, -0.052, 0.040, 0.034, 0.18],
-        [-0.130, -0.038, 0.040, 0.031, 0.46],
-        [-0.156, -0.018, 0.038, 0.027, 0.74],
-        [-0.178, 0.006, 0.036, 0.023, 1.02],
-        [-0.192, 0.030, 0.032, 0.018, 1.26],
-        [-0.198, 0.052, 0.024, 0.012, 1.45]
+      // Swept Crescent Claw Blade with fuller groove & continuous glowing inner edge
+      const spinePts = [
+        [-0.076, -0.062],
+        [-0.070, -0.098],
+        [-0.054, -0.134],
+        [-0.030, -0.164],
+        [0.002, -0.186],
+        [0.030, -0.195],
+        [0.056, -0.198]
       ];
-      clawSteps.forEach(([z, y, d, h, rx], idx) => {
-        const w = Math.max(0.006, 0.010 - idx * 0.0005);
-        addBox(bladeGroup, w, h, d, 0, y, z, chromeMat, rx, 0, 0, "blade");
-        const offY = Math.cos(rx) * (h * 0.5 + 0.001);
-        const offZ = Math.sin(rx) * (h * 0.5 + 0.001);
-        addBox(bladeGroup, 0.0055, 0.006, d, 0, y + offY, z + offZ, glowCyan, rx, 0, 0, "edge");
+      const edgePts = [
+        [-0.040, -0.064],
+        [-0.036, -0.096],
+        [-0.023, -0.124],
+        [-0.004, -0.148],
+        [0.018, -0.168],
+        [0.037, -0.184],
+        [0.056, -0.198]
+      ];
+      kg.fillBladeArc(spinePts, edgePts, chromeMat, "blade", glowCyan, "edge", {
+        maxThickness: 0.0085,
+        tipThickness: 0.003,
+        fuller: true,
+        edgeBand: 0.85
       });
+      kg.buildIntoGroup(bladeGroup);
       muzzlePos = [0, 0.02, -0.20];
     } else if (id === "hegrenade") {
-      // Voxel M67 Pineapple Fragmentation Grenade (Connected Fuse Collar, Hinge Bridge, Spoon & Pin)
-      addBox(root, 0.068, 0.072, 0.068, 0, 0.002, 0, heGreenMat);
-      addBox(root, 0.082, 0.052, 0.052, 0, 0.002, 0, heGreenMat);
-      addBox(root, 0.052, 0.052, 0.082, 0, 0.002, 0, heGreenMat);
-      addBox(root, 0.086, 0.012, 0.086, 0, 0.006, 0, mattePolymer);
-      addBox(root, 0.034, 0.028, 0.034, 0, 0.051, 0, steelMat);
-      addBox(root, 0.048, 0.010, 0.024, 0.015, 0.061, 0, steelMat);
-      addBox(root, 0.014, 0.068, 0.014, 0.036, 0.029, 0, steelMat, 0, 0, -0.16);
-      addBox(root, 0.024, 0.024, 0.006, -0.018, 0.056, 0, yellowPinMat);
+      // High-Density 2.5mm Micro-Voxel M67 Pineapple Grenade (sculpted ovoid shell, waffle grooves, fuse neck, spoon & pull ring)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.0025);
+      for (let iy = -15; iy <= 15; iy++) {
+        const y = iy * 0.0025;
+        const normY = y / 0.041;
+        const r = 0.041 * Math.sqrt(Math.max(0.08, 1 - normY * normY));
+        g.fillCylinder("y", 0, 0, y, y + 0.0025, r, heGreenMat);
+      }
+      g.fillCylinder("y", 0, 0, 0.001, 0.011, 0.0425, mattePolymer);
+      g.carveBox(0, -0.016, 0, 0.088, 0.004, 0.088);
+      g.carveBox(0, 0.020, 0, 0.088, 0.004, 0.088);
+      g.fillCylinder("y", 0, 0, 0.036, 0.064, 0.016, steelMat);
+      g.fillBox(0.015, 0.061, 0, 0.046, 0.009, 0.022, steelMat);
+      g.fillSweptCurve([
+        { x: 0.032, y: 0.058, z: 0, w: 0.010, h: 0.008, d: 0.014 },
+        { x: 0.042, y: 0.032, z: 0, w: 0.010, h: 0.008, d: 0.014 },
+        { x: 0.046, y: -0.002, z: 0, w: 0.010, h: 0.008, d: 0.014 }
+      ], steelMat);
+      g.fillTorus("z", -0.022, 0.056, 0, 0.011, 0.0028, yellowPinMat);
+      g.buildIntoGroup(root);
       muzzlePos = [0, 0, -0.1];
     } else if (id === "smokegrenade") {
-      addBox(root, 0.064, 0.112, 0.064, 0, 0, 0, smokeGreyMat);
-      addBox(root, 0.068, 0.024, 0.068, 0, 0.018, 0, smokeBandMat);
-      addBox(root, 0.034, 0.026, 0.034, 0, 0.065, 0, steelMat);
-      addBox(root, 0.048, 0.010, 0.024, 0.015, 0.073, 0, steelMat);
-      addBox(root, 0.014, 0.068, 0.014, 0.036, 0.040, 0, steelMat, 0, 0, -0.12);
-      addBox(root, 0.022, 0.022, 0.006, -0.018, 0.066, 0, chromeMat);
+      // High-Density 2.5mm Micro-Voxel M18 Smoke Grenade (cylindrical canister, chamfered rims, white band, spoon & ring)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.0025);
+      g.fillCylinder("y", 0, 0, -0.054, 0.054, 0.032, smokeGreyMat);
+      g.fillCylinder("y", 0, 0, 0.050, 0.058, 0.029, smokeGreyMat);
+      g.fillCylinder("y", 0, 0, -0.058, -0.050, 0.029, smokeGreyMat);
+      g.fillCylinder("y", 0, 0, 0.006, 0.030, 0.0335, smokeBandMat);
+      g.fillCylinder("y", 0, 0, 0.054, 0.076, 0.015, steelMat);
+      g.fillBox(0.015, 0.073, 0, 0.046, 0.009, 0.022, steelMat);
+      g.fillSweptCurve([
+        { x: 0.033, y: 0.070, z: 0, w: 0.010, h: 0.008, d: 0.014 },
+        { x: 0.040, y: 0.040, z: 0, w: 0.010, h: 0.008, d: 0.014 },
+        { x: 0.042, y: 0.006, z: 0, w: 0.010, h: 0.008, d: 0.014 }
+      ], steelMat);
+      g.fillTorus("z", -0.021, 0.066, 0, 0.0105, 0.0028, chromeMat);
+      g.buildIntoGroup(root);
       muzzlePos = [0, 0, -0.1];
     } else {
-      addBox(root, 0.058, 0.108, 0.058, 0, 0, 0, flashSilverMat);
-      addBox(root, 0.064, 0.016, 0.064, 0, 0.044, 0, gunMetal);
-      addBox(root, 0.064, 0.016, 0.064, 0, -0.044, 0, gunMetal);
-      addBox(root, 0.062, 0.014, 0.062, 0, 0.012, 0, flashRedMat);
-      addBox(root, 0.034, 0.026, 0.034, 0, 0.062, 0, steelMat);
-      addBox(root, 0.046, 0.010, 0.022, 0.014, 0.071, 0, steelMat);
-      addBox(root, 0.014, 0.068, 0.014, 0.034, 0.038, 0, steelMat, 0, 0, -0.12);
-      addBox(root, 0.022, 0.022, 0.006, -0.018, 0.064, 0, flashCyanMat);
+      // High-Density 2.5mm Micro-Voxel M84 Flashbang (ported steel endcaps, cylindrical body, red band, spoon & cyan pull ring)
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.0025);
+      g.fillCylinder("y", 0, 0, -0.052, 0.052, 0.029, flashSilverMat);
+      g.fillCylinder("y", 0, 0, 0.036, 0.054, 0.032, gunMetal);
+      g.fillCylinder("y", 0, 0, -0.054, -0.036, 0.032, gunMetal);
+      g.carveBox(0, 0.045, 0, 0.068, 0.006, 0.012);
+      g.carveBox(0, 0.045, 0, 0.012, 0.006, 0.068);
+      g.fillCylinder("y", 0, 0, 0.005, 0.019, 0.0305, flashRedMat);
+      g.fillCylinder("y", 0, 0, 0.052, 0.074, 0.015, steelMat);
+      g.fillBox(0.014, 0.071, 0, 0.044, 0.009, 0.020, steelMat);
+      g.fillSweptCurve([
+        { x: 0.031, y: 0.068, z: 0, w: 0.010, h: 0.008, d: 0.014 },
+        { x: 0.038, y: 0.038, z: 0, w: 0.010, h: 0.008, d: 0.014 },
+        { x: 0.040, y: 0.006, z: 0, w: 0.010, h: 0.008, d: 0.014 }
+      ], steelMat);
+      g.fillTorus("z", -0.020, 0.064, 0, 0.0105, 0.0028, flashCyanMat);
+      g.buildIntoGroup(root);
       muzzlePos = [0, 0, -0.1];
     }
 
+    if (!usesVoxelGrid) {
+      const uvOpt = { weaponUVs: true };
+      mergeGroupChildrenByMaterial(root, uvOpt);
+      mergeGroupChildrenByMaterial(magGroup, uvOpt);
+      if (boltPart) mergeGroupChildrenByMaterial(boltPart, uvOpt);
+      if (slidePart) mergeGroupChildrenByMaterial(slidePart, uvOpt);
+      if (pumpPart) mergeGroupChildrenByMaterial(pumpPart, uvOpt);
+      if (handleA) mergeGroupChildrenByMaterial(handleA, uvOpt);
+      if (handleB) mergeGroupChildrenByMaterial(handleB, uvOpt);
+      if (bladePivot) mergeGroupChildrenByMaterial(bladePivot, uvOpt);
+      for (let i = 0; i < extraStaticGroups.length; i++) {
+        mergeGroupChildrenByMaterial(extraStaticGroups[i], uvOpt);
+      }
+    }
+
     return { root, magGroup, boltPart, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, muzzlePos, ejectPos };
+  }
+
+  function getRemoteWeaponTemplate(wId) {
+    if (remoteWeaponTemplateCache.has(wId)) return remoteWeaponTemplateCache.get(wId);
+    const rig = buildWeaponModel(wId);
+    rig.root.updateMatrixWorld(true);
+    _mergeRootInv.copy(rig.root.matrixWorld).invert();
+
+    const buckets = new Map();
+    rig.root.traverse((obj) => {
+      if (!obj.isMesh || Array.isArray(obj.material) || !obj.geometry?.attributes?.position) return;
+      const role = obj.userData.skinRole || "";
+      const key = `${obj.material.uuid}|${role}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { material: obj.material, skinRole: role, entries: [] };
+        buckets.set(key, bucket);
+      }
+      const relMat = new THREE.Matrix4().multiplyMatrices(_mergeRootInv, obj.matrixWorld);
+      bucket.entries.push({ mesh: obj, matrix: relMat });
+    });
+
+    const parts = [];
+    buckets.forEach((bucket) => {
+      const mergedGeo = mergeMeshEntriesToGeometry(bucket.entries);
+      if (mergedGeo) {
+        if (bucket.skinRole) applyWeaponPlanarUVsToGeometry(mergedGeo);
+        parts.push({ geometry: mergedGeo, material: bucket.material, skinRole: bucket.skinRole });
+      }
+    });
+    remoteWeaponTemplateCache.set(wId, parts);
+    return parts;
+  }
+
+  function instantiateRemoteWeaponRig(wId) {
+    const root = new THREE.Group();
+    const parts = getRemoteWeaponTemplate(wId);
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const m = new THREE.Mesh(part.geometry, part.material);
+      if (part.skinRole) m.userData.skinRole = part.skinRole;
+      root.add(m);
+    }
+    return { root };
+  }
+
+  function rebuildMapWorld(mapId = "dust2") {
+    if (!scene || !THREE || !SHARED) return;
+    const targetMapId = SHARED.MAPS?.[mapId] ? mapId : "dust2";
+    if (state.renderedMapId === targetMapId && mapGeometryGroup) return;
+
+    if (!mapGeometryGroup) {
+      mapGeometryGroup = new THREE.Group();
+      scene.add(mapGeometryGroup);
+    }
+    while (mapGeometryGroup.children.length > 0) {
+      const child = mapGeometryGroup.children.pop();
+      mapGeometryGroup.remove(child);
+      if (child.geometry && typeof child.geometry.dispose === "function") {
+        child.geometry.dispose();
+      }
+    }
+
+    const mapCfg = SHARED.getMapConfig(targetMapId);
+    const mats = cachedMapMaterials || (cachedMapMaterials = createDust2Materials());
+    const floorSize = mapCfg.floorSize || 80;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorSize, floorSize), mats.ground);
+    floor.rotation.x = -Math.PI / 2;
+    mapGeometryGroup.add(floor);
+
+    const groupedBoxes = new Map();
+    for (const b of mapCfg.blocks) {
+      if (b.kind === "ramp") {
+        const rampMesh = new THREE.Mesh(createRampGeometry(b), mats[b.mat] || mats.sandstone);
+        rampMesh.position.set(b.x, b.y, b.z);
+        mapGeometryGroup.add(rampMesh);
+      } else {
+        const key = b.mat || "sandstone";
+        if (!groupedBoxes.has(key)) groupedBoxes.set(key, []);
+        groupedBoxes.get(key).push(b);
+      }
+    }
+    groupedBoxes.forEach((boxes, matKey) => {
+      const raw = SHARED.buildMergedBoxGeometryData(boxes);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(raw.positions, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(raw.normals, 3));
+      geo.setAttribute("uv", new THREE.BufferAttribute(raw.uvs, 2));
+      geo.setIndex(new THREE.BufferAttribute(raw.indices, 1));
+      mapGeometryGroup.add(new THREE.Mesh(geo, mats[matKey] || mats.sandstone));
+    });
+
+    if (targetMapId === "dust2") {
+      addSiteDecal(mapGeometryGroup, "A", 35.4, 3.2, -25, -Math.PI / 2);
+      addSiteDecal(mapGeometryGroup, "B", -35.4, 3.0, -21, Math.PI / 2);
+    } else {
+      addSiteDecal(mapGeometryGroup, "1V1", 17.65, 3.2, 0, -Math.PI / 2);
+      addSiteDecal(mapGeometryGroup, "1V1", -17.65, 3.2, 0, Math.PI / 2);
+    }
+    state.renderedMapId = targetMapId;
   }
 
   function initThreeWorld() {
     if (renderer || !THREE || !SHARED) return true;
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setPixelRatio(state.pixelRatioScale);
       renderer.outputEncoding = THREE.sRGBEncoding || renderer.outputEncoding;
       renderer.shadowMap.enabled = false;
 
@@ -1656,36 +3467,8 @@
         explosionLightPool.push(expLight);
       }
 
-      const mats = createDust2Materials();
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mats.ground);
-      floor.rotation.x = -Math.PI / 2;
-      scene.add(floor);
-
-      // Batch all static solid map blocks by material into merged BufferGeometries
-      const groupedBoxes = new Map();
-      for (const b of SHARED.BLOCKS) {
-        if (b.kind === "ramp") {
-          const rampMesh = new THREE.Mesh(createRampGeometry(b), mats[b.mat] || mats.sandstone);
-          rampMesh.position.set(b.x, b.y, b.z);
-          scene.add(rampMesh);
-        } else {
-          const key = b.mat || "sandstone";
-          if (!groupedBoxes.has(key)) groupedBoxes.set(key, []);
-          groupedBoxes.get(key).push(b);
-        }
-      }
-      groupedBoxes.forEach((boxes, matKey) => {
-        const raw = SHARED.buildMergedBoxGeometryData(boxes);
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.BufferAttribute(raw.positions, 3));
-        geo.setAttribute("normal", new THREE.BufferAttribute(raw.normals, 3));
-        geo.setAttribute("uv", new THREE.BufferAttribute(raw.uvs, 2));
-        geo.setIndex(new THREE.BufferAttribute(raw.indices, 1));
-        scene.add(new THREE.Mesh(geo, mats[matKey] || mats.sandstone));
-      });
-
-      addSiteDecal(scene, "A", 35.4, 3.2, -25, -Math.PI / 2);
-      addSiteDecal(scene, "B", -35.4, 3.0, -21, Math.PI / 2);
+      const mats = cachedMapMaterials || (cachedMapMaterials = createDust2Materials());
+      rebuildMapWorld(state.activeMapId || "dust2");
 
       weaponAnchor = new THREE.Group();
       camera.add(weaponAnchor);
@@ -1799,6 +3582,7 @@
     const team = state.selectedTeam === "blue" ? "blue" : "red";
     const wId = state.configWeaponId || state.loadout.primary || "ak47";
     const sId = state.skinsMap[wId] || "default";
+    const wearId = getEquippedWearForWeapon(wId);
 
     if (!previewOperatorMesh || previewOperatorTeam !== team) {
       if (previewOperatorMesh) previewScene.remove(previewOperatorMesh);
@@ -1820,8 +3604,9 @@
       previewScene.add(previewOperatorMesh);
       previewOperatorTeam = team;
     } else {
-      syncRemoteWeaponVisual(previewOperatorMesh, wId, sId);
+      syncRemoteWeaponVisual(previewOperatorMesh, wId, sId, wearId);
     }
+    syncRemoteWeaponVisual(previewOperatorMesh, wId, sId, wearId);
 
     if (previewRimLight) {
       previewRimLight.color.setHex(team === "red" ? 0xef4444 : 0x3b82f6);
@@ -1967,6 +3752,7 @@
       addBox(leg, 0.16, 0.11, 0.24, 0, -0.69, -0.03, bootMat);
       addBox(leg, 0.14, 0.07, 0.08, 0, -0.71, -0.16, bootMat);
       if (!isRed && sideX > 0) addBox(leg, 0.07, 0.21, 0.14, 0.12, -0.18, 0, armorMat); // CT drop holster
+      mergeGroupChildrenByMaterial(leg);
       group.add(leg);
       return leg;
     };
@@ -2031,6 +3817,9 @@
     gunAnchor.position.set(0.14, 0.26, -0.36);
     upperBody.add(gunAnchor);
 
+    mergeGroupChildrenByMaterial(upperBody);
+    mergeGroupChildrenByMaterial(group);
+
     let nameTag = null;
     if (!opts.skipTag) {
       nameTag = createNameTagSprite(player.username, player.team);
@@ -2058,7 +3847,11 @@
       heldRig: null,
       lastX: player.x,
       lastZ: player.z,
-      stridePhase: 0
+      stridePhase: 0,
+      shadowLastX: NaN,
+      shadowLastY: NaN,
+      shadowLastZ: NaN,
+      cachedGroundY: 0
     };
     syncRemoteWeaponVisual(group, player.weaponId || "ak47", player.skinId || "default");
     if (!opts.skipAdd && scene) scene.add(group);
@@ -2067,18 +3860,20 @@
 
   function steelMatSafe(a, b) { return b || a; }
 
-  function syncRemoteWeaponVisual(mesh, weaponId, skinId) {
+  function syncRemoteWeaponVisual(mesh, weaponId, skinId, wearId = "FN") {
     const ud = mesh?.userData;
     if (!ud || !ud.gunAnchor) return;
     const wId = SHARED?.WEAPONS?.[weaponId] ? weaponId : "ak47";
     const sId = skinId || "default";
-    if (ud.heldWeaponId === wId && ud.heldSkinId === sId) return;
+    const wWear = wearId || "FN";
+    const fullKey = `${sId}:${wWear}`;
+    if (ud.heldWeaponId === wId && ud.heldSkinId === fullKey) return;
 
     if (ud.heldWeaponId !== wId) {
       if (ud.heldRig) ud.heldRig.root.visible = false;
       let rig = ud.weaponRigCache?.get(wId);
       if (!rig) {
-        rig = buildWeaponModel(wId);
+        rig = instantiateRemoteWeaponRig(wId);
         rig.root.scale.setScalar(1.05);
         ud.gunAnchor.add(rig.root);
         if (ud.weaponRigCache) ud.weaponRigCache.set(wId, rig);
@@ -2088,9 +3883,9 @@
       ud.heldWeaponId = wId;
     }
     if (ud.heldRig) {
-      applySkinToRig(ud.heldRig, sId);
+      applySkinToRig(ud.heldRig, sId, wWear);
     }
-    ud.heldSkinId = sId;
+    ud.heldSkinId = fullKey;
   }
 
   // ========================================================================
@@ -2265,18 +4060,30 @@
     return light;
   }
 
+  function obtainShockBoxMesh(colorHex, initialOpacity) {
+    let mesh = shockBoxPool.pop();
+    if (!mesh) {
+      mesh = new THREE.Mesh(
+        unitShockGeo,
+        new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: initialOpacity })
+      );
+      scene.add(mesh);
+    } else {
+      mesh.material.color.setHex(colorHex);
+      mesh.material.opacity = initialOpacity;
+      mesh.visible = true;
+    }
+    return mesh;
+  }
+
   function spawnExplosionFx(x, y, z, kind) {
     if (!scene || !THREE) return;
     const now = performance.now();
     if (kind === "he" || kind === "hegrenade") {
-      const shockBox = new THREE.Mesh(
-        unitShockGeo,
-        new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.86 })
-      );
+      const shockBox = obtainShockBoxMesh(0xf97316, 0.86);
       shockBox.scale.setScalar(0.85);
       shockBox.position.set(x, y + 0.4, z);
       shockBox.rotation.set(0.3, 0.6, 0.2);
-      scene.add(shockBox);
       const flashLight = claimExplosionLight(x, y + 0.6, z, 0xffedd5, 3.8, 16);
       explosionEffects.push({ mesh: shockBox, light: flashLight, peakIntensity: 3.8, baseScale: 0.85, startedAt: now, duration: 360, maxScale: 7.5 });
 
@@ -2289,14 +4096,10 @@
         ttl: 680
       });
     } else if (kind === "flash" || kind === "flashbang") {
-      const shockBox = new THREE.Mesh(
-        unitShockGeo,
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 })
-      );
+      const shockBox = obtainShockBoxMesh(0xffffff, 0.92);
       shockBox.scale.setScalar(0.75);
       shockBox.position.set(x, y + 0.35, z);
       shockBox.rotation.set(0.4, 0.8, 0.4);
-      scene.add(shockBox);
       const flashLight = claimExplosionLight(x, y + 0.5, z, 0xffffff, 5.0, 22);
       explosionEffects.push({ mesh: shockBox, light: flashLight, peakIntensity: 5.0, baseScale: 0.75, startedAt: now, duration: 220, maxScale: 5.5 });
 
@@ -2311,10 +4114,8 @@
     }
   }
 
-  function createSmokeCloudMesh(s) {
-    const group = new THREE.Group();
-    group.position.set(s.x, s.y + 0.3, s.z);
-    const mat = new THREE.MeshLambertMaterial({ color: 0xd1d5db, transparent: true, opacity: 0.86 });
+  function getSharedSmokeGeometry() {
+    if (sharedMergedSmokeGeo) return sharedMergedSmokeGeo;
     const voxelOffsets = [
       [0, 1.3, 0, 2.7], [-1.7, 0.9, 1.0, 2.1], [1.7, 1.0, -0.9, 2.2],
       [-0.9, 1.4, -1.7, 2.0], [1.2, 1.3, 1.6, 2.1], [0.2, 2.6, 0.3, 1.9],
@@ -2322,23 +4123,150 @@
       [2.3, 0.8, 0.7, 1.6], [0, 0.7, 2.3, 1.6], [0, 0.7, -2.3, 1.6],
       [-1.1, 2.8, 1.1, 1.3], [1.1, 2.7, -1.1, 1.3], [0, 3.2, 0, 1.5], [-0.4, 0.6, -0.4, 2.0]
     ];
+    const entries = [];
+    const dummyMat = new THREE.MeshBasicMaterial();
     for (let idx = 0; idx < voxelOffsets.length; idx++) {
       const [ox, oy, oz, size] = voxelOffsets[idx];
-      const cube = new THREE.Mesh(unitSmokeGeo, mat);
-      cube.scale.setScalar(size);
-      cube.position.set(ox, oy, oz);
-      cube.rotation.y = idx * 0.35;
-      group.add(cube);
+      const m = new THREE.Mesh(unitSmokeGeo, dummyMat);
+      m.scale.setScalar(size);
+      m.position.set(ox, oy, oz);
+      m.rotation.y = idx * 0.35;
+      m.updateMatrix();
+      entries.push({ mesh: m, matrix: m.matrix });
     }
-    group.userData = { mat, createdAt: performance.now() };
-    scene.add(group);
-    return group;
+    sharedMergedSmokeGeo = mergeMeshEntriesToGeometry(entries) || unitSmokeGeo;
+    dummyMat.dispose();
+    return sharedMergedSmokeGeo;
+  }
+
+  function createSmokeCloudMesh(s) {
+    const mat = new THREE.MeshLambertMaterial({ color: 0xd1d5db, transparent: true, opacity: 0.86 });
+    const mesh = new THREE.Mesh(getSharedSmokeGeometry(), mat);
+    mesh.position.set(s.x, s.y + 0.3, s.z);
+    mesh.userData = { mat, createdAt: performance.now() };
+    scene.add(mesh);
+    return mesh;
   }
 
   // ========================================================================
-  // Local Physics Prediction (Shared Geometry Collision Engine)
+  // Local Physics Prediction & Timed Snapshot Interpolation
   // ========================================================================
   function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+  function lerpAngle(a, b, t) {
+    let diff = b - a;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return a + diff * t;
+  }
+
+  function recordFps3dServerClock(payload, receivedAt) {
+    const serverNowMs = Number(payload?.serverNowMs);
+    if (!Number.isFinite(serverNowMs)) return;
+    state.serverClockOffsetSamples.push(serverNowMs - receivedAt);
+    if (state.serverClockOffsetSamples.length > FPS3D_CLOCK_SAMPLE_LIMIT) {
+      state.serverClockOffsetSamples.splice(0, state.serverClockOffsetSamples.length - FPS3D_CLOCK_SAMPLE_LIMIT);
+    }
+    const sorted = state.serverClockOffsetSamples.slice().sort((a, b) => a - b);
+    state.serverClockOffsetMs = sorted[Math.floor((sorted.length - 1) / 2)] || 0;
+  }
+
+  function getFps3dInterpolationWindow(nowMs) {
+    const history = state.snapshotHistory;
+    if (history.length === 0) return null;
+    const latest = history[history.length - 1];
+    if (latest.status === "ended" || history.length === 1) {
+      return { from: latest, to: latest, alpha: 1 };
+    }
+
+    const targetServerNowMs = nowMs + state.serverClockOffsetMs - state.interpDelayMs;
+    let nextIdx = -1;
+    for (let i = 1; i < history.length; i++) {
+      if (Number(history[i].serverNowMs) >= targetServerNowMs) {
+        nextIdx = i;
+        break;
+      }
+    }
+
+    if (nextIdx < 0) {
+      // Smoothly clamp to latest snapshot when render clock slightly outruns buffer
+      const prev = history[history.length - 2];
+      return { from: prev, to: latest, alpha: 1 };
+    }
+
+    const to = history[nextIdx];
+    const from = history[nextIdx - 1];
+    const fromMs = Number(from.serverNowMs) || 0;
+    const toMs = Number(to.serverNowMs) || fromMs;
+    const span = Math.max(1, toMs - fromMs);
+    return {
+      from,
+      to,
+      alpha: clamp((targetServerNowMs - fromMs) / span, 0, 1)
+    };
+  }
+
+  function reconcileLocalPrediction(me, forceSnap) {
+    if (!me || !me.alive) return;
+    if (forceSnap) {
+      state.localPos.x = me.x;
+      state.localPos.y = me.y;
+      state.localPos.z = me.z;
+      state.localVelY = 0;
+      state.localGrounded = true;
+      state.yaw = me.yaw;
+      state.pitch = me.pitch;
+      state.predHistory.length = 0;
+      return;
+    }
+
+    const ackSeq = Number(me.inputSeq || 0);
+    if (ackSeq <= 0 || state.predHistory.length === 0) return;
+
+    let matchIdx = -1;
+    for (let i = 0; i < state.predHistory.length; i++) {
+      if (state.predHistory[i].seq === ackSeq) {
+        matchIdx = i;
+        break;
+      }
+    }
+    if (matchIdx < 0) {
+      // Prune entries older than ackSeq
+      while (state.predHistory.length > 0 && state.predHistory[0].seq < ackSeq) {
+        state.predHistory.shift();
+      }
+      return;
+    }
+
+    const pred = state.predHistory[matchIdx];
+    state.predHistory.splice(0, matchIdx + 1);
+
+    const errX = me.x - pred.x;
+    const errY = me.y - pred.y;
+    const errZ = me.z - pred.z;
+    const err = Math.hypot(errX, errY, errZ);
+
+    if (err > 2.0) {
+      state.localPos.x = me.x;
+      state.localPos.y = me.y;
+      state.localPos.z = me.z;
+      state.localVelY = 0;
+      state.predHistory.length = 0;
+    } else if (err > 0.06) {
+      const blend = 0.45;
+      const dx = errX * blend;
+      const dy = errY * blend;
+      const dz = errZ * blend;
+      state.localPos.x += dx;
+      state.localPos.y += dy;
+      state.localPos.z += dz;
+      for (let i = 0; i < state.predHistory.length; i++) {
+        state.predHistory[i].x += dx;
+        state.predHistory[i].y += dy;
+        state.predHistory[i].z += dz;
+      }
+    }
+  }
 
   function stepLocalPrediction(dt) {
     const me = getSelfPlayer();
@@ -2362,20 +4290,21 @@
     const wl = Math.hypot(wx, wz);
     if (wl > 1e-5) { wx /= wl; wz /= wl; }
 
-    if (state.input.jump && state.localGrounded) {
+    if (state.input.jump && !state.prevLocalJump && state.localGrounded) {
       state.localVelY = 7.4;
       state.localGrounded = false;
     }
+    state.prevLocalJump = !!state.input.jump;
 
     state.localVelY -= 21.0 * dt;
     const rawNx = state.localPos.x + wx * speed * dt;
     const rawNz = state.localPos.z + wz * speed * dt;
     const ny = state.localPos.y + state.localVelY * dt;
 
-    const resolved = SHARED.resolveHorizontalCollisions(rawNx, state.localPos.y, rawNz, r, h);
+    const resolved = SHARED.resolveHorizontalCollisions(rawNx, state.localPos.y, rawNz, r, h, state.activeMapId);
     const nx = resolved.x;
     const nz = resolved.z;
-    const groundY = SHARED.getSupportingGroundY(nx, state.localPos.y, nz, r);
+    const groundY = SHARED.getSupportingGroundY(nx, state.localPos.y, nz, r, state.activeMapId);
 
     if (ny <= groundY) {
       state.localPos.y = groundY;
@@ -2387,17 +4316,6 @@
     }
     state.localPos.x = nx;
     state.localPos.z = nz;
-
-    const err = Math.hypot(me.x - state.localPos.x, me.y - state.localPos.y, me.z - state.localPos.z);
-    if (err > 2.0) {
-      state.localPos.x = me.x;
-      state.localPos.y = me.y;
-      state.localPos.z = me.z;
-    } else if (err > 0.04) {
-      state.localPos.x += (me.x - state.localPos.x) * Math.min(1, dt * 10);
-      state.localPos.y += (me.y - state.localPos.y) * Math.min(1, dt * 10);
-      state.localPos.z += (me.z - state.localPos.z) * Math.min(1, dt * 10);
-    }
 
     if (wl > 0.1 && state.localGrounded) {
       state.walkPhase += dt * (crouch ? 6 : 10);
@@ -2560,10 +4478,11 @@
 
     // 1. CS Recoil Kickback, Chatter, Bolt Blowback, AWP Bolt Cycle & Shotgun Pump
     const adsDamp = state.adsBlend > 0.5 ? 0.52 : 1.0;
+    const adsSightDamp = 1 - state.adsBlend * 0.68;
     pz += state.recoilVisual * 0.062 * adsDamp;
-    py += state.recoilVisual * 0.014 * adsDamp;
+    py += state.recoilVisual * 0.014 * adsSightDamp;
     px += state.recoilLatKick * 0.25 * adsDamp;
-    rx += state.recoilVisual * 0.15 * adsDamp;
+    rx += state.recoilVisual * 0.15 * adsSightDamp;
     rz += state.recoilLatKick * 1.4 * adsDamp;
 
     if (rig.slidePart && state.boltKick > 0.01) rig.slidePart.position.z = state.boltKick * 0.055;
@@ -2912,6 +4831,20 @@
     const dt = state.lastFrameTime ? Math.min(0.05, (nowMs - state.lastFrameTime) / 1000) : 0.016;
     state.lastFrameTime = nowMs;
 
+    if (state.joined && state.pixelRatioScale > 1.05) {
+      if (dt > 0.028) {
+        state.perfOverloadFrames += 1;
+        if (state.perfOverloadFrames >= 45) {
+          state.perfOverloadFrames = 0;
+          state.pixelRatioScale = 1.0;
+          renderer.setPixelRatio(1.0);
+          resizeRenderer();
+        }
+      } else if (state.perfOverloadFrames > 0) {
+        state.perfOverloadFrames -= 1;
+      }
+    }
+
     const lookSpeed = state.adsLevel > 0 ? 1.15 : 2.1;
     if (state.input.lookLeft) state.yaw += lookSpeed * dt;
     if (state.input.lookRight) state.yaw -= lookSpeed * dt;
@@ -2942,6 +4875,37 @@
         ui.flashOverlay.style.opacity = alpha.toFixed(3);
       } else if (ui.flashOverlay.style.opacity !== "0") {
         ui.flashOverlay.style.opacity = "0";
+      }
+    }
+
+    // Hurt vignette fade & live-rotating directional damage indicators
+    if (ui.hurtVignette) {
+      if (nowMs < state.hurtFlashUntil) {
+        const total = Math.max(120, state.hurtFlashUntil - state.hurtFlashStartedAt);
+        const rem = clamp((state.hurtFlashUntil - nowMs) / total, 0, 1);
+        ui.hurtVignette.style.opacity = (rem * state.hurtFlashIntensity).toFixed(3);
+      } else if (ui.hurtVignette.style.opacity !== "0") {
+        ui.hurtVignette.style.opacity = "0";
+      }
+    }
+    if (state.damageIndicators.length > 0) {
+      for (let i = state.damageIndicators.length - 1; i >= 0; i--) {
+        const ind = state.damageIndicators[i];
+        if (nowMs >= ind.expiresAt) {
+          ind.el.remove();
+          state.damageIndicators.splice(i, 1);
+          continue;
+        }
+        const rem = clamp((ind.expiresAt - nowMs) / Math.max(1, ind.expiresAt - ind.createdAt), 0, 1);
+        ind.el.style.opacity = rem.toFixed(3);
+        if (ind.hasDirection) {
+          const dx = ind.sourceX - state.localPos.x;
+          const dz = ind.sourceZ - state.localPos.z;
+          const fwd = dx * (-Math.sin(state.yaw)) + dz * (-Math.cos(state.yaw));
+          const right = dx * Math.cos(state.yaw) + dz * (-Math.sin(state.yaw));
+          const deg = Math.atan2(right, fwd) * (180 / Math.PI);
+          ind.el.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+        }
       }
     }
 
@@ -2988,21 +4952,17 @@
       }
     }
 
-    // Remote Players (Pooled per-player meshes, articulated legs, underfoot fake shadow decal)
+    // Remote Players (Timed snapshot interpolation buffer, yaw/pitch lerp, cached ground Y)
     const snap = state.snapshot;
-    frameSeenIds.clear();
-    framePrevPlayerMap.clear();
-    if (snap && Array.isArray(snap.players)) {
-      const prevPlayers = state.prevSnapshot?.players;
-      if (Array.isArray(prevPlayers)) {
-        for (let i = 0; i < prevPlayers.length; i++) {
-          framePrevPlayerMap.set(prevPlayers[i].userId, prevPlayers[i]);
-        }
-      }
-      const alpha = clamp((nowMs - state.snapshotAt) / 50, 0, 1);
+    const interpWindow = getFps3dInterpolationWindow(nowMs);
+    const renderSnap = interpWindow ? interpWindow.to : snap;
+    const fromMap = interpWindow?.from?._playersById || null;
+    const alpha = interpWindow ? interpWindow.alpha : 1;
 
-      for (let i = 0; i < snap.players.length; i++) {
-        const p = snap.players[i];
+    frameSeenIds.clear();
+    if (renderSnap && Array.isArray(renderSnap.players)) {
+      for (let i = 0; i < renderSnap.players.length; i++) {
+        const p = renderSnap.players[i];
         if (p.userId === state.selfUserId) continue;
         frameSeenIds.add(p.userId);
         let mesh = remotePlayerMeshes.get(p.userId);
@@ -3018,10 +4978,13 @@
         }
         mesh.visible = true;
 
-        const prev = framePrevPlayerMap.get(p.userId);
-        const ix = prev ? prev.x + (p.x - prev.x) * alpha : p.x;
-        const iy = prev ? prev.y + (p.y - prev.y) * alpha : p.y;
-        const iz = prev ? prev.z + (p.z - prev.z) * alpha : p.z;
+        const prev = fromMap ? fromMap.get(p.userId) : null;
+        const canInterp = prev && prev.alive && Math.abs(p.x - prev.x) < 6 && Math.abs(p.z - prev.z) < 6;
+        const ix = canInterp ? prev.x + (p.x - prev.x) * alpha : p.x;
+        const iy = canInterp ? prev.y + (p.y - prev.y) * alpha : p.y;
+        const iz = canInterp ? prev.z + (p.z - prev.z) * alpha : p.z;
+        const iyaw = canInterp ? lerpAngle(prev.yaw || 0, p.yaw || 0, alpha) : p.yaw;
+        const ipitch = canInterp ? (prev.pitch || 0) + ((p.pitch || 0) - (prev.pitch || 0)) * alpha : (p.pitch || 0);
 
         const moveDist = Math.hypot(ix - mesh.userData.lastX, iz - mesh.userData.lastZ);
         mesh.userData.lastX = ix;
@@ -3034,15 +4997,28 @@
         const legSwing = Math.sin(mesh.userData.stridePhase) * 0.55;
         mesh.userData.leftLeg.rotation.x = legSwing;
         mesh.userData.rightLeg.rotation.x = -legSwing;
-        mesh.userData.upperBody.rotation.x = clamp((p.pitch || 0) * 0.45, -0.5, 0.5);
+        mesh.userData.upperBody.rotation.x = clamp(ipitch * 0.45, -0.5, 0.5);
 
         mesh.position.set(ix, iy, iz);
-        mesh.rotation.y = p.yaw;
-        mesh.scale.y = p.crouch ? 0.72 : 1.0;
+        mesh.rotation.y = iyaw;
+        const targetScaleY = p.crouch ? 0.72 : 1.0;
+        mesh.scale.y += (targetScaleY - mesh.scale.y) * Math.min(1, dt * 16);
 
         const sm = mesh.userData.shadowMesh;
         if (sm && SHARED) {
-          const groundY = SHARED.getSupportingGroundY(ix, iy + 0.25, iz, SHARED.PLAYER_RADIUS);
+          const ud = mesh.userData;
+          if (
+            !Number.isFinite(ud.shadowLastX) ||
+            Math.abs(ix - ud.shadowLastX) > 0.025 ||
+            Math.abs(iy - ud.shadowLastY) > 0.025 ||
+            Math.abs(iz - ud.shadowLastZ) > 0.025
+          ) {
+            ud.shadowLastX = ix;
+            ud.shadowLastY = iy;
+            ud.shadowLastZ = iz;
+            ud.cachedGroundY = SHARED.getSupportingGroundY(ix, iy + 0.25, iz, SHARED.PLAYER_RADIUS, state.activeMapId);
+          }
+          const groundY = ud.cachedGroundY;
           const heightAbove = Math.max(0, iy - groundY);
           const sScale = clamp(1 - heightAbove * 0.16, 0.48, 1.0) * (p.crouch ? 1.06 : 0.94);
           sm.position.set(ix, groundY + 0.025, iz);
@@ -3050,7 +5026,7 @@
           sm.visible = true;
         }
 
-        syncRemoteWeaponVisual(mesh, p.weaponId || "ak47", p.skinId || "default");
+        syncRemoteWeaponVisual(mesh, p.weaponId || "ak47", p.skinId || "default", p.skinWear || "FN");
       }
     }
     for (const [uid, mesh] of remotePlayerMeshes.entries()) {
@@ -3093,7 +5069,7 @@
         gm.rotation.x += dt * 9;
         gm.rotation.z += dt * 7;
         if (gm.userData.shadowMesh && SHARED) {
-          const gGround = SHARED.getSupportingGroundY(g.x, g.y + 0.25, g.z, 0.16);
+          const gGround = SHARED.getSupportingGroundY(g.x, g.y + 0.25, g.z, 0.16, state.activeMapId);
           const gScale = clamp(0.42 - Math.max(0, g.y - gGround) * 0.06, 0.18, 0.42);
           gm.userData.shadowMesh.position.set(g.x, gGround + 0.025, g.z);
           gm.userData.shadowMesh.scale.set(gScale, 1, gScale);
@@ -3135,14 +5111,14 @@
       }
     }
 
-    // Voxel Explosion & Flash Shock-Cubes
+    // Voxel Explosion & Flash Shock-Cubes (pooled meshes & materials)
     for (let i = explosionEffects.length - 1; i >= 0; i--) {
       const fx = explosionEffects[i];
       const t = (nowMs - fx.startedAt) / fx.duration;
       if (t >= 1) {
-        scene.remove(fx.mesh);
+        fx.mesh.visible = false;
+        shockBoxPool.push(fx.mesh);
         if (fx.light) fx.light.intensity = 0;
-        fx.mesh.material.dispose();
         explosionEffects.splice(i, 1);
       } else {
         const sc = fx.baseScale * (1 + t * fx.maxScale);
@@ -3241,6 +5217,98 @@
     }, 170);
   }
 
+  function spawnDamageFloat(text, kind, headshot = false) {
+    if (!ui.damageFloats || !text) return;
+    while (ui.damageFloats.children.length >= 8) {
+      ui.damageFloats.firstElementChild?.remove();
+    }
+    const el = document.createElement("div");
+    el.className = `fps3d-dmg-float ${kind === "incoming" ? "is-incoming" : "is-outgoing"}${headshot ? " is-headshot" : ""}`;
+    el.textContent = text;
+    const jitterX = (Math.random() - 0.5) * 18;
+    const jitterY = (Math.random() - 0.5) * 10;
+    if (kind === "incoming") {
+      el.style.left = `${-42 + jitterX}px`;
+      el.style.top = `${18 + jitterY}px`;
+    } else {
+      el.style.left = `${36 + jitterX}px`;
+      el.style.top = `${-22 + jitterY}px`;
+    }
+    ui.damageFloats.appendChild(el);
+    window.setTimeout(() => el.remove(), 860);
+  }
+
+  function addDamageIndicator(payload) {
+    if (!ui.damageIndicators) return;
+    const now = performance.now();
+    while (state.damageIndicators.length >= 6) {
+      const oldest = state.damageIndicators.shift();
+      oldest?.el?.remove();
+    }
+    const el = document.createElement("div");
+    const hasDir = Boolean(payload?.hasDirection && Number.isFinite(Number(payload.sourceX)) && Number.isFinite(Number(payload.sourceZ)));
+    el.className = `fps3d-dmg-arc${payload?.headshot ? " is-headshot" : ""}${hasDir ? "" : " is-omnidirectional"}`;
+    const sourceX = hasDir ? Number(payload.sourceX) : state.localPos.x;
+    const sourceZ = hasDir ? Number(payload.sourceZ) : state.localPos.z;
+    if (hasDir) {
+      const dx = sourceX - state.localPos.x;
+      const dz = sourceZ - state.localPos.z;
+      const fwd = dx * (-Math.sin(state.yaw)) + dz * (-Math.cos(state.yaw));
+      const right = dx * Math.cos(state.yaw) + dz * (-Math.sin(state.yaw));
+      const deg = Math.atan2(right, fwd) * (180 / Math.PI);
+      el.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    }
+    ui.damageIndicators.appendChild(el);
+    state.damageIndicators.push({
+      el,
+      sourceX,
+      sourceZ,
+      hasDirection: hasDir,
+      createdAt: now,
+      expiresAt: now + 1150
+    });
+  }
+
+  function clearDamageIndicators() {
+    for (let i = 0; i < state.damageIndicators.length; i++) {
+      state.damageIndicators[i]?.el?.remove();
+    }
+    state.damageIndicators.length = 0;
+    if (ui.damageFloats) ui.damageFloats.textContent = "";
+    if (ui.hurtVignette) ui.hurtVignette.style.opacity = "0";
+    if (ui.hpDelta) {
+      ui.hpDelta.textContent = "";
+      ui.hpDelta.classList.remove("is-visible");
+    }
+    if (ui.vitalsHud) ui.vitalsHud.classList.remove("is-hurt");
+    state.hurtFlashUntil = 0;
+  }
+
+  function showIncomingDamage(damage, headshot = false, payload = null) {
+    const dmg = Math.max(1, Math.round(Number(damage || 0)));
+    const now = performance.now();
+    state.lastDamageEventAt = now;
+    state.hurtFlashStartedAt = now;
+    state.hurtFlashUntil = now + (headshot ? 620 : 460);
+    state.hurtFlashIntensity = clamp(0.45 + dmg / 110 + (headshot ? 0.25 : 0), 0.45, 0.98);
+
+    if (payload) {
+      addDamageIndicator(payload);
+    }
+    spawnDamageFloat(headshot ? `-${dmg} 爆头` : `-${dmg}`, "incoming", headshot);
+
+    if (ui.hpDelta) {
+      if (state.hpDeltaTimer) clearTimeout(state.hpDeltaTimer);
+      ui.hpDelta.textContent = `-${dmg}`;
+      ui.hpDelta.classList.add("is-visible");
+      if (ui.vitalsHud) ui.vitalsHud.classList.add("is-hurt");
+      state.hpDeltaTimer = setTimeout(() => {
+        if (ui.hpDelta) ui.hpDelta.classList.remove("is-visible");
+        if (ui.vitalsHud) ui.vitalsHud.classList.remove("is-hurt");
+      }, 900);
+    }
+  }
+
   function showValorantKillBanner(killEvent) {
     if (!ui.killBanner) return;
     if (state.bannerTimer) clearTimeout(state.bannerTimer);
@@ -3270,6 +5338,194 @@
     }, 2800);
   }
 
+  function getOwnedSkinsForWeapon(weaponId) {
+    const eco = state.economy;
+    const owned = new Set();
+    if (SHARED?.isWeaponFreeToUse?.(weaponId) ?? (weaponId !== "butterfly" && weaponId !== "m9")) {
+      owned.add("default");
+    }
+    if (eco && Array.isArray(eco.inventory)) {
+      for (const it of eco.inventory) {
+        if (it.weaponId === weaponId && it.skinId) {
+          owned.add(it.skinId);
+        }
+      }
+    }
+    return owned;
+  }
+
+  function isWeaponUnlockedClient(weaponId) {
+    if (SHARED?.isWeaponFreeToUse?.(weaponId) ?? (weaponId !== "butterfly" && weaponId !== "m9")) {
+      return true;
+    }
+    const eco = state.economy;
+    return Boolean(eco && Array.isArray(eco.inventory) && eco.inventory.some((it) => it.weaponId === weaponId));
+  }
+
+  function getEquippedWearForWeapon(weaponId) {
+    const eco = state.economy;
+    const activeSkin = state.skinsMap[weaponId] || "default";
+    if (!eco || !Array.isArray(eco.inventory) || activeSkin === "default") return "FN";
+    const eqId = eco.equipped?.[weaponId];
+    if (eqId) {
+      const eq = eco.inventory.find((it) => it.itemId === eqId && it.weaponId === weaponId);
+      if (eq && eq.skinId === activeSkin) return eq.wear || "FN";
+    }
+    const match = eco.inventory.find((it) => it.weaponId === weaponId && it.skinId === activeSkin);
+    return match?.wear || "FN";
+  }
+
+  function getSkinsCatalogForWeapon(weaponId) {
+    const list = [];
+    if (SHARED?.isWeaponFreeToUse?.(weaponId) ?? (weaponId !== "butterfly" && weaponId !== "m9")) {
+      list.push("default");
+    }
+    const seen = new Set(list);
+    if (SHARED?.CASES) {
+      Object.values(SHARED.CASES).forEach((c) => {
+        Object.values(c.pools || {}).forEach((pool) => {
+          pool.forEach((entry) => {
+            if (entry.weaponId === weaponId && !seen.has(entry.skinId)) {
+              seen.add(entry.skinId);
+              list.push(entry.skinId);
+            }
+          });
+        });
+      });
+    }
+    const ownedSet = getOwnedSkinsForWeapon(weaponId);
+    ownedSet.forEach((sId) => {
+      if (!seen.has(sId) && SHARED?.SKINS?.[sId]) {
+        seen.add(sId);
+        list.push(sId);
+      }
+    });
+    return list;
+  }
+
+  function selectSkinForWeapon(targetWeapon, sId) {
+    if (!sId || !targetWeapon) return;
+    state.skinsMap[targetWeapon] = sId;
+    localStorage.setItem(SKINS_MAP_KEY, JSON.stringify(state.skinsMap));
+
+    const wearId = getEquippedWearForWeapon(targetWeapon);
+    const rig = weaponRigs.get(targetWeapon);
+    if (rig) applySkinToRig(rig, sId, wearId);
+    state.appliedSkinKey = "";
+
+    if (state.joined) {
+      sendWs("fps3d_select_skin", {
+        roomId: state.activeRoomId || FPS3D_ROOM_ID,
+        controlToken: state.controlToken,
+        weaponId: targetWeapon,
+        skinId: sId
+      });
+    }
+    syncBuyPanelSelection();
+    updateHUD();
+  }
+
+  function renderSkinRowForActiveWeapon() {
+    const skinRow = document.getElementById("fps3d-skin-row");
+    if (!skinRow) return;
+    const targetWeapon = state.configWeaponId || state.activeWeaponId || "ak47";
+    const catalog = getSkinsCatalogForWeapon(targetWeapon);
+    const ownedSet = getOwnedSkinsForWeapon(targetWeapon);
+    let targetSkin = state.skinsMap[targetWeapon] || (ownedSet.has("default") ? "default" : Array.from(ownedSet)[0] || "default");
+    if (!ownedSet.has(targetSkin)) {
+      targetSkin = ownedSet.has("default") ? "default" : (Array.from(ownedSet)[0] || "default");
+      state.skinsMap[targetWeapon] = targetSkin;
+    }
+
+    skinRow.textContent = "";
+    catalog.forEach((sId) => {
+      const def = SHARED?.SKINS?.[sId];
+      if (!def) return;
+      const unlocked = ownedSet.has(sId);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `fps3d-skin-chip${sId === targetSkin ? " active" : ""}${unlocked ? "" : " is-locked"}`;
+      btn.dataset.skin = sId;
+      btn.title = unlocked ? def.name : `${def.name}（未解锁，点击前往开箱）`;
+
+      const dot = document.createElement("span");
+      dot.className = "skin-dot";
+      dot.style.background = def.swatch || "#64748b";
+      btn.appendChild(dot);
+
+      const label = document.createTextNode(unlocked ? def.name : `🔒 ${def.name}`);
+      btn.appendChild(label);
+
+      btn.addEventListener("click", () => {
+        if (!unlocked) {
+          if (typeof window.openCasesModal === "function") {
+            closeBuyOverlay();
+            window.openCasesModal("cases");
+          }
+          return;
+        }
+        selectSkinForWeapon(targetWeapon, sId);
+      });
+      skinRow.appendChild(btn);
+    });
+  }
+
+  function syncFps3dEconomy(ecoSnap) {
+    state.economy = ecoSnap || null;
+    if (ecoSnap && ecoSnap.equipped) {
+      for (const [wId, itemId] of Object.entries(ecoSnap.equipped)) {
+        const it = ecoSnap.inventory?.find((x) => x.itemId === itemId);
+        if (it && it.skinId) {
+          state.skinsMap[wId] = it.skinId;
+        }
+      }
+    }
+    // Enforce locked state client-side to mirror server
+    for (const wId of Object.keys(SHARED?.WEAPONS || {})) {
+      const ownedSet = getOwnedSkinsForWeapon(wId);
+      const cur = state.skinsMap[wId];
+      if (cur && !ownedSet.has(cur)) {
+        state.skinsMap[wId] = ownedSet.has("default") ? "default" : (Array.from(ownedSet)[0] || "default");
+      }
+    }
+    if (!isWeaponUnlockedClient(state.loadout.melee)) {
+      state.loadout.melee = "knife";
+    }
+    localStorage.setItem(SKINS_MAP_KEY, JSON.stringify(state.skinsMap));
+    localStorage.setItem(LOADOUT_KEY, JSON.stringify(state.loadout));
+    state.appliedSkinKey = "";
+    if (state.buyOpen) {
+      const counts = state.snapshot?.teamCounts || { red: 0, blue: 0 };
+      setTextCached(ui.redCountTip, "buyRedCount", counts.red);
+      setTextCached(ui.blueCountTip, "buyBlueCount", counts.blue);
+    }
+  }
+
+  function applyWeaponEquipToFps3d(item) {
+    if (!item || !item.weaponId) return;
+    const def = SHARED?.WEAPONS?.[item.weaponId];
+    if (!def) return;
+    state.skinsMap[item.weaponId] = item.skinId || "default";
+    localStorage.setItem(SKINS_MAP_KEY, JSON.stringify(state.skinsMap));
+    if (def.slot === 1) state.loadout.primary = item.weaponId;
+    else if (def.slot === 2) state.loadout.secondary = item.weaponId;
+    else if (def.slot === 3) state.loadout.melee = item.weaponId;
+    localStorage.setItem(LOADOUT_KEY, JSON.stringify(state.loadout));
+    state.configWeaponId = item.weaponId;
+    state.appliedSkinKey = "";
+    const rig = weaponRigs.get(item.weaponId);
+    if (rig) applySkinToRig(rig, item.skinId || "default", item.wear || "FN");
+    if (state.joined) {
+      sendWs("fps3d_select_weapon", {
+        roomId: state.activeRoomId || FPS3D_ROOM_ID,
+        controlToken: state.controlToken,
+        weaponId: item.weaponId,
+        skinId: item.skinId || "default"
+      });
+    }
+    if (state.buyOpen) syncBuyPanelSelection();
+  }
+
   function syncBuyPanelSelection() {
     if (ui.pickRed) ui.pickRed.classList.toggle("active", state.selectedTeam === "red");
     if (ui.pickBlue) ui.pickBlue.classList.toggle("active", state.selectedTeam === "blue");
@@ -3280,8 +5536,12 @@
     const equippedSet = new Set([state.loadout.primary, state.loadout.secondary, state.loadout.melee, state.activeWeaponId]);
     document.querySelectorAll(".fps3d-weapon-choice").forEach((btn) => {
       const wId = btn.dataset.weapon;
-      btn.classList.toggle("active", wId === state.configWeaponId || equippedSet.has(wId));
+      const unlocked = isWeaponUnlockedClient(wId);
+      btn.classList.toggle("is-locked", !unlocked);
+      btn.classList.toggle("active", unlocked && (wId === state.configWeaponId || equippedSet.has(wId)));
     });
+
+    renderSkinRowForActiveWeapon();
 
     const targetSkin = state.skinsMap[state.configWeaponId] || "default";
     const targetDef = SHARED?.WEAPONS[state.configWeaponId];
@@ -3289,11 +5549,12 @@
     if (ui.skinTargetName) {
       ui.skinTargetName.textContent = (targetDef ? targetDef.shortName : state.configWeaponId) + (targetSkin !== "default" && targetSkinName ? ` · ${targetSkinName}` : "");
     }
-    document.querySelectorAll(".fps3d-skin-chip").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.skin === targetSkin);
-    });
     document.querySelectorAll("[data-skin-badge]").forEach((badge) => {
       const wId = badge.getAttribute("data-skin-badge");
+      if (!isWeaponUnlockedClient(wId)) {
+        badge.textContent = "🔒 出金解锁";
+        return;
+      }
       const sId = state.skinsMap[wId] || "default";
       badge.textContent = SHARED?.SKINS?.[sId]?.name || "原版";
     });
@@ -3333,13 +5594,31 @@
     const me = getSelfPlayer();
 
     if (snap) {
+      if (snap.mode) state.activeMode = snap.mode;
+      if (snap.mapId) state.activeMapId = snap.mapId;
+      if (snap.duelMeta) state.duelMeta = snap.duelMeta;
       setTextCached(ui.timePill, "timeText", formatTime(snap.roundTimeLeftMs || 0));
-      setTextCached(ui.scorePill, "scoreText", `红 ${snap.teamScores?.red || 0} : ${snap.teamScores?.blue || 0} 蓝`);
+      if (state.activeMode === "duel") {
+        const dm = state.duelMeta || snap.duelMeta;
+        const rName = dm?.challengerName || "红方";
+        const bName = dm?.opponentName || "蓝方";
+        const kTarget = snap.killTarget || 7;
+        setTextCached(ui.scorePill, "scoreText", `${rName} ${snap.teamScores?.red || 0} : ${snap.teamScores?.blue || 0} ${bName} (先到${kTarget})`);
+      } else {
+        setTextCached(ui.scorePill, "scoreText", `红 ${snap.teamScores?.red || 0} : ${snap.teamScores?.blue || 0} 蓝`);
+      }
       if (Array.isArray(snap.killFeed)) {
         renderKillFeed(snap.killFeed);
       }
       renderScoreboard(snap);
     }
+
+    const isDuelMode = state.activeMode === "duel";
+    if (ui.modeBadge) {
+      setTextCached(ui.modeBadge, "modeBadgeText", isDuelMode ? "1v1 单挑 · 决斗场" : "Dust2 死斗");
+      setClassCached(ui.modeBadge, "modeBadgeClass", `game-badge-round${isDuelMode ? " is-duel" : ""}`);
+    }
+    setDisplayCached(ui.backDmBtn, "backDmDisplay", isDuelMode ? "inline-flex" : "none");
 
     if (me) {
       state.activeWeaponId = me.weaponId || state.activeWeaponId;
@@ -3348,12 +5627,13 @@
         state.equipAnim = 1.0;
         fpsAudio.playEquip(state.activeWeaponId);
       }
-      const activeSkin = state.skinsMap[state.activeWeaponId] || me.skinId || "default";
-      const skinKey = `${state.activeWeaponId}:${activeSkin}`;
+      const activeSkin = me.skinId || state.skinsMap[state.activeWeaponId] || "default";
+      const activeWear = me.skinWear || getEquippedWearForWeapon(state.activeWeaponId);
+      const skinKey = `${state.activeWeaponId}:${activeSkin}:${activeWear}`;
       if (state.appliedSkinKey !== skinKey) {
         state.appliedSkinKey = skinKey;
         const rig = weaponRigs.get(state.activeWeaponId);
-        if (rig) applySkinToRig(rig, activeSkin);
+        if (rig) applySkinToRig(rig, activeSkin, activeWear);
       }
       if (hudCache.visibleWeaponId !== state.activeWeaponId) {
         if (hudCache.visibleWeaponId) {
@@ -3381,7 +5661,8 @@
         setSilhouetteSvg(ui.weaponSilhouette, state.activeWeaponId);
       }
       const skinSuffix = skinDef && skinDef.id !== "default" ? ` [${skinDef.name}]` : "";
-      setTextCached(ui.weaponName, "weaponName", `${wDef?.name || me.weaponId}${skinSuffix}`);
+      const stSuffix = me.statTrak ? ` · ST™ ${Number(me.statTrakKills || 0)}` : "";
+      setTextCached(ui.weaponName, "weaponName", `${wDef?.name || me.weaponId}${skinSuffix}${stSuffix}`);
 
       if (wDef?.type === "melee") {
         setTextCached(ui.ammoVal, "ammoText", "∞");
@@ -3495,14 +5776,17 @@
       }
     }
 
-    setTextCached(ui.joinBtn, "joinText", state.joined ? "退出死斗" : "加入死斗");
+    const isDuel = state.activeMode === "duel";
+    setTextCached(ui.joinBtn, "joinText", state.joined ? (isDuel ? "退出决斗" : "退出死斗") : (isDuel ? "加入决斗" : "加入死斗"));
     setDisplayCached(
       ui.lockPrompt,
       "lockDisplay",
       (state.isOpen && state.joined && !state.pointerLocked && !state.buyOpen) ? "block" : "none"
     );
     if (state.buyOpen) {
-      syncBuyPanelSelection();
+      const counts = state.snapshot?.teamCounts || { red: 0, blue: 0 };
+      setTextCached(ui.redCountTip, "buyRedCount", counts.red);
+      setTextCached(ui.blueCountTip, "buyBlueCount", counts.blue);
     }
   }
 
@@ -3812,9 +6096,20 @@
 
   function publishInput() {
     if (!state.isOpen || !state.joined) return;
+    state.inputSeq += 1;
+    state.predHistory.push({
+      seq: state.inputSeq,
+      x: state.localPos.x,
+      y: state.localPos.y,
+      z: state.localPos.z
+    });
+    if (state.predHistory.length > FPS3D_MAX_PRED_HISTORY) {
+      state.predHistory.splice(0, state.predHistory.length - FPS3D_MAX_PRED_HISTORY);
+    }
     sendWs("fps3d_input", {
-      roomId: FPS3D_ROOM_ID,
+      roomId: state.activeRoomId || FPS3D_ROOM_ID,
       controlToken: state.controlToken,
+      inputSeq: state.inputSeq,
       forward: state.input.forward,
       back: state.input.back,
       left: state.input.left,
@@ -3922,18 +6217,18 @@
     const activeRig = weaponRigs.get(state.activeWeaponId);
     spawnShellCasing(wDef, activeRig);
     if (activeRig?.muzzlePos && inspectGroup && camera) {
-      const mw = new THREE.Vector3(...activeRig.muzzlePos);
+      _muzzleWorldVec.set(activeRig.muzzlePos[0], activeRig.muzzlePos[1], activeRig.muzzlePos[2]);
       inspectGroup.updateMatrixWorld(true);
-      inspectGroup.localToWorld(mw);
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      spawnVoxelParticles(mw.x, mw.y, mw.z, 4, {
+      inspectGroup.localToWorld(_muzzleWorldVec);
+      _muzzleFwdVec.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      spawnVoxelParticles(_muzzleWorldVec.x, _muzzleWorldVec.y, _muzzleWorldVec.z, 4, {
         colors: [0xfef08a, 0xf97316, 0x9ca3af],
         sizeMin: 0.025,
         sizeMax: 0.055,
         speed: 2.2,
         gravity: 2.0,
         ttl: 220,
-        dir: fwd
+        dir: _muzzleFwdVec
       });
     }
     fpsAudio.playShot(state.activeWeaponId);
@@ -3955,6 +6250,7 @@
 
   function openBuyOverlay(mode = "loadout") {
     if (!ui.buyOverlay) return;
+    if (state.settingsOpen) closeSettingsOverlay();
     state.buyMode = mode;
     state.buyOpen = true;
     ui.buyOverlay.style.display = "flex";
@@ -3975,20 +6271,186 @@
     updateHUD();
   }
 
+  function updateControlsHintBar() {
+    const kb = state.settings.keybinds;
+    const f = formatKeyCodeLabel;
+    if (ui.weaponBtn) {
+      const bLabel = f(kb.buy);
+      ui.weaponBtn.textContent = `配装 (${bLabel})`;
+      ui.weaponBtn.title = `配装 (${bLabel})`;
+    }
+    if (!ui.controlsHint) return;
+    ui.controlsHint.textContent = "";
+    const groups = [
+      [kb.forward, kb.left, kb.back, kb.right],
+      [kb.jump, kb.crouch],
+      ["LMB", kb.shoot],
+      ["RMB"],
+      [kb.reload],
+      [kb.slot1, kb.slot2, kb.slot3, kb.slot4],
+      [kb.inspect],
+      [kb.buy],
+      [kb.scoreboard]
+    ];
+    groups.forEach((codes) => {
+      const span = document.createElement("span");
+      codes.forEach((c, idx) => {
+        if (idx > 0 && codes.length === 2 && c === kb.shoot) {
+          span.appendChild(document.createTextNode("/"));
+        } else if (idx > 0 && codes.length === 2) {
+          span.appendChild(document.createTextNode(" "));
+        }
+        const kbd = document.createElement("kbd");
+        kbd.textContent = c === "LMB" || c === "RMB" ? c : f(c);
+        span.appendChild(kbd);
+      });
+      ui.controlsHint.appendChild(span);
+    });
+  }
+
+  function syncSettingsUI() {
+    if (ui.sensRange) ui.sensRange.value = String(state.settings.sensitivity);
+    if (ui.sensVal) ui.sensVal.textContent = `${state.settings.sensitivity.toFixed(2)}x`;
+    if (ui.adsSensRange) ui.adsSensRange.value = String(state.settings.adsSensitivity);
+    if (ui.adsSensVal) ui.adsSensVal.textContent = `${state.settings.adsSensitivity.toFixed(2)}x`;
+    renderKeybindsGrid();
+  }
+
+  function renderKeybindsGrid() {
+    if (!ui.keybindsGrid) return;
+    ui.keybindsGrid.textContent = "";
+    KEYBIND_DEFS.forEach(({ action, label }) => {
+      const item = document.createElement("div");
+      item.className = "fps3d-keybind-item";
+
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = label;
+      item.appendChild(nameSpan);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `fps3d-keybind-btn${state.listeningAction === action ? " is-listening" : ""}`;
+      btn.dataset.action = action;
+      btn.textContent = state.listeningAction === action
+        ? "请按键..."
+        : formatKeyCodeLabel(state.settings.keybinds[action]);
+      btn.addEventListener("click", () => {
+        state.listeningAction = state.listeningAction === action ? "" : action;
+        if (ui.keybindTip) {
+          ui.keybindTip.textContent = state.listeningAction
+            ? `正在设置【${label}】，请按下新键（ESC 取消）`
+            : "点击右侧按键框后按下新键（按 ESC 取消）";
+        }
+        renderKeybindsGrid();
+      });
+      item.appendChild(btn);
+      ui.keybindsGrid.appendChild(item);
+    });
+  }
+
+  function openSettingsOverlay() {
+    if (!ui.settingsOverlay) return;
+    if (state.buyOpen) closeBuyOverlay();
+    state.settingsOpen = true;
+    state.listeningAction = "";
+    resetInputs();
+    if (document.pointerLockElement === canvas && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    syncSettingsUI();
+    ui.settingsOverlay.style.display = "flex";
+  }
+
+  function closeSettingsOverlay() {
+    state.settingsOpen = false;
+    state.listeningAction = "";
+    if (ui.settingsOverlay) ui.settingsOverlay.style.display = "none";
+    if (ui.keybindTip) ui.keybindTip.textContent = "点击右侧按键框后按下新键（按 ESC 取消）";
+  }
+
+  function applyKeybindChange(action, nextCode) {
+    if (!action || !nextCode) return false;
+    const kb = state.settings.keybinds;
+    const prevCode = kb[action];
+    if (prevCode === nextCode) return true;
+    // Swap if another action already uses nextCode
+    let swappedLabel = "";
+    for (const def of KEYBIND_DEFS) {
+      if (def.action !== action && kb[def.action] === nextCode) {
+        kb[def.action] = prevCode;
+        swappedLabel = def.label;
+        break;
+      }
+    }
+    kb[action] = nextCode;
+    saveStoredSettings(state.settings);
+    updateControlsHintBar();
+    renderKeybindsGrid();
+    if (ui.keybindTip) {
+      ui.keybindTip.textContent = swappedLabel
+        ? `已更新键位，并与【${swappedLabel}】互换按键`
+        : "键位已保存";
+    }
+    return true;
+  }
+
+  function isCodeBoundToAny(code) {
+    const kb = state.settings.keybinds;
+    for (const k in kb) {
+      if (kb[k] === code) return true;
+    }
+    return false;
+  }
+
+  function matchesKeyAction(e, action) {
+    const bound = state.settings.keybinds[action];
+    if (!bound) return false;
+    const code = e.code || "";
+    if (code === bound) return true;
+    if (bound === "ShiftLeft" && code === "ShiftRight" && !isCodeBoundToAny("ShiftRight")) return true;
+    if (bound === "ShiftRight" && code === "ShiftLeft" && !isCodeBoundToAny("ShiftLeft")) return true;
+    if (bound === "ControlLeft" && code === "ControlRight" && !isCodeBoundToAny("ControlRight")) return true;
+    if (action === "crouch" && bound === "ShiftLeft" && code === "KeyC" && !isCodeBoundToAny("KeyC")) return true;
+    return false;
+  }
+
+  function resetRoomVisualState() {
+    state.joined = false;
+    state.wantsJoin = false;
+    state.joining = false;
+    state.adsLevel = 0;
+    state.lastRoundEnded = false;
+    state.snapshot = null;
+    state.prevSnapshot = null;
+    state.snapshotHistory = [];
+    state.serverClockOffsetSamples = [];
+    state.serverClockOffsetMs = 0;
+    state.predHistory = [];
+    state.inputSeq = 0;
+    state.prevLocalJump = false;
+    state.lastSpawnedTracerId = 0;
+    state.lastKillFeedSig = "";
+    hudCache.roundSig = "";
+    cancelInspect();
+    clearDamageIndicators();
+    if (ui.sbOverlay) ui.sbOverlay.style.display = "none";
+    if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
+  }
+
   function deployIntoMatch() {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       if (typeof showToast === "function") showToast("正在连接服务器，请稍候...", "info");
       return;
     }
     if (!gameConfig.fps3dEnabled || pendingGameShutdowns.fps3d > Date.now()) {
-      if (typeof showToast === "function") showToast("3D 团队死斗已关闭或正在封盘。", "info");
+      if (typeof showToast === "function") showToast("3D 枪战已关闭或正在封盘。", "info");
       return;
     }
     state.wantsJoin = true;
     state.joining = true;
     closeBuyOverlay();
     sendWs("fps3d_join", {
-      roomId: FPS3D_ROOM_ID,
+      roomId: state.activeRoomId || FPS3D_ROOM_ID,
       controlToken: state.controlToken,
       team: state.selectedTeam,
       loadout: state.loadout,
@@ -4003,6 +6465,7 @@
     if (typeof window.closeArenaStage === "function") window.closeArenaStage();
 
     initThreeWorld();
+    rebuildMapWorld(state.activeMapId || "dust2");
     stage.style.display = "flex";
     state.isOpen = true;
     setEntryButtonsActive(true);
@@ -4016,7 +6479,7 @@
       state.inputTimer = setInterval(publishInput, INPUT_INTERVAL_MS);
     }
 
-    sendWs("fps3d_sync", { roomId: FPS3D_ROOM_ID });
+    sendWs("fps3d_sync", { roomId: state.activeRoomId || FPS3D_ROOM_ID });
     const audioCtx = fpsAudio.getCtx();
     if (audioCtx && window.FPS3D_AUDIO_BANK?.preload) {
       window.FPS3D_AUDIO_BANK.preload(audioCtx);
@@ -4024,9 +6487,58 @@
     updateHUD();
   }
 
+  function openFps3dDuelRoom(roomId, opts = {}) {
+    const targetRoomId = String(roomId || "").trim();
+    if (!targetRoomId) return;
+    const prevRoomId = state.activeRoomId || FPS3D_ROOM_ID;
+    if (state.isOpen && prevRoomId !== targetRoomId) {
+      if (state.joined) {
+        sendWs("fps3d_leave", { roomId: prevRoomId, controlToken: state.controlToken });
+      }
+      sendWs("fps3d_unwatch", { roomId: prevRoomId });
+    }
+    state.activeRoomId = targetRoomId;
+    state.activeMode = "duel";
+    state.activeMapId = "duel";
+    state.duelMeta = opts.invite || null;
+    resetRoomVisualState();
+    openFps3dStage();
+    if (opts.autoJoin !== false) {
+      deployIntoMatch();
+    } else {
+      openBuyOverlay("deploy");
+    }
+  }
+
+  function returnToDeathmatchRoom() {
+    const prevRoomId = state.activeRoomId || FPS3D_ROOM_ID;
+    if (prevRoomId !== FPS3D_ROOM_ID) {
+      if (state.joined) {
+        sendWs("fps3d_leave", { roomId: prevRoomId, controlToken: state.controlToken });
+      }
+      sendWs("fps3d_unwatch", { roomId: prevRoomId });
+    }
+    if (document.pointerLockElement === canvas && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    state.activeRoomId = FPS3D_ROOM_ID;
+    state.activeMode = "deathmatch";
+    state.activeMapId = "dust2";
+    state.duelMeta = null;
+    resetRoomVisualState();
+    if (state.isOpen) {
+      rebuildMapWorld("dust2");
+      sendWs("fps3d_sync", { roomId: FPS3D_ROOM_ID });
+      updateHUD();
+    } else {
+      openFps3dStage();
+    }
+  }
+
   function closeFps3dStage() {
     if (!stage) return;
     const wasOpen = state.isOpen;
+    const closingRoomId = state.activeRoomId || FPS3D_ROOM_ID;
     if (typeof window.exitGameFullscreen === "function") {
       window.exitGameFullscreen(stage);
     }
@@ -4034,17 +6546,12 @@
       try { document.exitPointerLock(); } catch (_) {}
     }
     state.isOpen = false;
-    state.joined = false;
-    state.wantsJoin = false;
-    state.joining = false;
     state.buyOpen = false;
-    state.adsLevel = 0;
-    state.lastRoundEnded = false;
-    hudCache.roundSig = "";
-    cancelInspect();
+    resetRoomVisualState();
     if (ui.buyOverlay) ui.buyOverlay.style.display = "none";
-    if (ui.sbOverlay) ui.sbOverlay.style.display = "none";
-    if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
+    if (ui.settingsOverlay) ui.settingsOverlay.style.display = "none";
+    state.settingsOpen = false;
+    state.listeningAction = "";
     resetInputs();
 
     if (state.renderFrameId !== null) {
@@ -4060,9 +6567,13 @@
     setEntryButtonsActive(false);
 
     if (wasOpen) {
-      sendWs("fps3d_leave", { roomId: FPS3D_ROOM_ID, controlToken: state.controlToken });
-      sendWs("fps3d_unwatch", { roomId: FPS3D_ROOM_ID });
+      sendWs("fps3d_leave", { roomId: closingRoomId, controlToken: state.controlToken });
+      sendWs("fps3d_unwatch", { roomId: closingRoomId });
     }
+    state.activeRoomId = FPS3D_ROOM_ID;
+    state.activeMode = "deathmatch";
+    state.activeMapId = "dust2";
+    state.duelMeta = null;
   }
 
   function toggleFps3dStage() {
@@ -4083,7 +6594,7 @@
       if (document.pointerLockElement === canvas) {
         try { document.exitPointerLock(); } catch (_) {}
       }
-      sendWs("fps3d_leave", { roomId: FPS3D_ROOM_ID, controlToken: state.controlToken });
+      sendWs("fps3d_leave", { roomId: state.activeRoomId || FPS3D_ROOM_ID, controlToken: state.controlToken });
       updateHUD();
       return;
     }
@@ -4097,6 +6608,7 @@
   if (ui.railBtn) ui.railBtn.addEventListener("click", toggleFps3dStage);
   if (ui.headerBtn) ui.headerBtn.addEventListener("click", toggleFps3dStage);
   if (ui.toolbarBtn) ui.toolbarBtn.addEventListener("click", toggleFps3dStage);
+  if (ui.backDmBtn) ui.backDmBtn.addEventListener("click", returnToDeathmatchRoom);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeFps3dStage);
   if (ui.roundLeaveBtn) ui.roundLeaveBtn.addEventListener("click", closeFps3dStage);
   if (ui.archiveCloseBtn) ui.archiveCloseBtn.addEventListener("click", closeFps3dArchiveModal);
@@ -4106,6 +6618,43 @@
     });
   }
   if (ui.joinBtn) ui.joinBtn.addEventListener("click", handleJoinButtonClick);
+  if (ui.settingsBtn) {
+    ui.settingsBtn.addEventListener("click", () => {
+      if (state.settingsOpen) closeSettingsOverlay();
+      else openSettingsOverlay();
+    });
+  }
+  if (ui.settingsClose) ui.settingsClose.addEventListener("click", closeSettingsOverlay);
+  if (ui.settingsDoneBtn) ui.settingsDoneBtn.addEventListener("click", closeSettingsOverlay);
+  if (ui.settingsOverlay) {
+    ui.settingsOverlay.addEventListener("click", (e) => {
+      if (e.target === ui.settingsOverlay) closeSettingsOverlay();
+    });
+  }
+  if (ui.settingsResetBtn) {
+    ui.settingsResetBtn.addEventListener("click", () => {
+      state.settings = sanitizeSettings(null);
+      state.listeningAction = "";
+      saveStoredSettings(state.settings);
+      syncSettingsUI();
+      updateControlsHintBar();
+      if (ui.keybindTip) ui.keybindTip.textContent = "已恢复默认灵敏度与键位";
+    });
+  }
+  if (ui.sensRange) {
+    ui.sensRange.addEventListener("input", () => {
+      state.settings.sensitivity = sanitizeSettings({ ...state.settings, sensitivity: Number(ui.sensRange.value) }).sensitivity;
+      if (ui.sensVal) ui.sensVal.textContent = `${state.settings.sensitivity.toFixed(2)}x`;
+      saveStoredSettings(state.settings);
+    });
+  }
+  if (ui.adsSensRange) {
+    ui.adsSensRange.addEventListener("input", () => {
+      state.settings.adsSensitivity = sanitizeSettings({ ...state.settings, adsSensitivity: Number(ui.adsSensRange.value) }).adsSensitivity;
+      if (ui.adsSensVal) ui.adsSensVal.textContent = `${state.settings.adsSensitivity.toFixed(2)}x`;
+      saveStoredSettings(state.settings);
+    });
+  }
   if (ui.weaponBtn) {
     ui.weaponBtn.addEventListener("click", () => {
       if (state.buyOpen) closeBuyOverlay();
@@ -4166,6 +6715,13 @@
       const wId = btn.dataset.weapon;
       const def = SHARED?.WEAPONS[wId];
       if (!wId || !def) return;
+      if (!isWeaponUnlockedClient(wId)) {
+        if (typeof window.openCasesModal === "function") {
+          closeBuyOverlay();
+          window.openCasesModal("cases");
+        }
+        return;
+      }
 
       state.configWeaponId = wId;
       if (def.slot === 1) state.loadout.primary = wId;
@@ -4179,35 +6735,10 @@
         state.localReloadUntil = 0;
         cancelInspect();
         sendWs("fps3d_select_weapon", {
-          roomId: FPS3D_ROOM_ID,
+          roomId: state.activeRoomId || FPS3D_ROOM_ID,
           controlToken: state.controlToken,
           weaponId: wId,
           skinId: state.skinsMap[wId] || "default"
-        });
-      }
-      syncBuyPanelSelection();
-      updateHUD();
-    });
-  });
-
-  document.querySelectorAll(".fps3d-skin-chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const sId = btn.dataset.skin;
-      const targetWeapon = state.configWeaponId || state.activeWeaponId;
-      if (!sId || !targetWeapon) return;
-      state.skinsMap[targetWeapon] = sId;
-      localStorage.setItem(SKINS_MAP_KEY, JSON.stringify(state.skinsMap));
-
-      const rig = weaponRigs.get(targetWeapon);
-      if (rig) applySkinToRig(rig, sId);
-      state.appliedSkinKey = "";
-
-      if (state.joined) {
-        sendWs("fps3d_select_skin", {
-          roomId: FPS3D_ROOM_ID,
-          controlToken: state.controlToken,
-          weaponId: targetWeapon,
-          skinId: sId
         });
       }
       syncBuyPanelSelection();
@@ -4226,7 +6757,7 @@
       }
       return;
     }
-    if (e.button === 0 && state.joined && !state.buyOpen) {
+    if (e.button === 0 && state.joined && !state.buyOpen && !state.settingsOpen) {
       if (!state.pointerLocked && canvas.requestPointerLock) {
         try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch (_) {}
       }
@@ -4248,8 +6779,11 @@
   });
 
   window.addEventListener("mousemove", (e) => {
-    if (!state.isOpen || !state.joined || state.buyOpen) return;
-    const sens = state.adsLevel === 2 ? 0.0009 : (state.adsLevel === 1 ? 0.0014 : 0.0022);
+    if (!state.isOpen || !state.joined || state.buyOpen || state.settingsOpen) return;
+    const baseSens = 0.0022 * state.settings.sensitivity;
+    const adsMult = state.adsLevel > 0 ? state.settings.adsSensitivity : 1.0;
+    const scopeMult = state.adsLevel === 2 ? 0.42 : (state.adsLevel === 1 ? 0.68 : 1.0);
+    const sens = baseSens * adsMult * scopeMult;
     if (state.pointerLocked) {
       state.yaw -= e.movementX * sens;
       state.pitch = clamp(state.pitch - e.movementY * sens, -1.45, 1.45);
@@ -4274,39 +6808,63 @@
     const tag = String(e.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea") return;
 
-    const k = e.key.toLowerCase();
-    if (k === "b") {
+    if (state.settingsOpen) {
+      if (state.listeningAction) {
+        e.preventDefault();
+        if (e.code === "Escape") {
+          state.listeningAction = "";
+          if (ui.keybindTip) ui.keybindTip.textContent = "已取消改键";
+          renderKeybindsGrid();
+          return;
+        }
+        if (e.code && e.code !== "MetaLeft" && e.code !== "MetaRight" && e.code !== "Unidentified") {
+          const action = state.listeningAction;
+          state.listeningAction = "";
+          applyKeybindChange(action, e.code);
+        }
+        return;
+      }
+      if (e.code === "Escape") {
+        e.preventDefault();
+        closeSettingsOverlay();
+      }
+      return;
+    }
+
+    if (matchesKeyAction(e, "buy")) {
       e.preventDefault();
       if (state.buyOpen) closeBuyOverlay();
       else openBuyOverlay(state.joined ? "loadout" : "deploy");
       return;
     }
-    if (!state.joined) return;
+    if (!state.joined || state.buyOpen) return;
 
-    if (k === "w") state.input.forward = true;
-    else if (k === "s") state.input.back = true;
-    else if (k === "a") state.input.left = true;
-    else if (k === "d") state.input.right = true;
-    else if (e.code === "Space") { e.preventDefault(); state.input.jump = true; }
-    else if (k === "shift" || k === "c") state.input.crouch = true;
-    else if (k === "j") {
+    if (matchesKeyAction(e, "forward")) state.input.forward = true;
+    else if (matchesKeyAction(e, "back")) state.input.back = true;
+    else if (matchesKeyAction(e, "left")) state.input.left = true;
+    else if (matchesKeyAction(e, "right")) state.input.right = true;
+    else if (matchesKeyAction(e, "jump")) { e.preventDefault(); state.input.jump = true; }
+    else if (matchesKeyAction(e, "crouch")) state.input.crouch = true;
+    else if (matchesKeyAction(e, "shoot")) {
       if (!state.input.shoot) {
         state.input.shoot = true;
         triggerClientShotFeedback();
         publishInput();
       }
-    } else if (k === "f") {
+    } else if (matchesKeyAction(e, "inspect")) {
       e.preventDefault();
       startInspect();
-    } else if (k === "r") {
+    } else if (matchesKeyAction(e, "reload")) {
       triggerReload();
-    } else if (k === "1" || k === "2" || k === "3" || k === "4") {
-      state.pendingSlot = Number(k);
-      state.adsLevel = 0;
-      state.localReloadUntil = 0;
-      cancelInspect();
-      publishInput();
-    } else if (e.key === "Tab") {
+    } else if (matchesKeyAction(e, "slot1")) {
+      state.pendingSlot = 1; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+    } else if (matchesKeyAction(e, "slot2")) {
+      state.pendingSlot = 2; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+    } else if (matchesKeyAction(e, "slot3")) {
+      state.pendingSlot = 3; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+    } else if (matchesKeyAction(e, "slot4")) {
+      state.pendingSlot = 4; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+    } else if (matchesKeyAction(e, "scoreboard")) {
       e.preventDefault();
       if (ui.sbOverlay) {
         ui.sbOverlay.style.display = "flex";
@@ -4320,15 +6878,14 @@
 
   window.addEventListener("keyup", (e) => {
     if (!state.isOpen) return;
-    const k = e.key.toLowerCase();
-    if (k === "w") state.input.forward = false;
-    else if (k === "s") state.input.back = false;
-    else if (k === "a") state.input.left = false;
-    else if (k === "d") state.input.right = false;
-    else if (e.code === "Space") state.input.jump = false;
-    else if (k === "shift" || k === "c") state.input.crouch = false;
-    else if (k === "j") state.input.shoot = false;
-    else if (e.key === "Tab" && ui.sbOverlay) ui.sbOverlay.style.display = "none";
+    if (matchesKeyAction(e, "forward")) state.input.forward = false;
+    else if (matchesKeyAction(e, "back")) state.input.back = false;
+    else if (matchesKeyAction(e, "left")) state.input.left = false;
+    else if (matchesKeyAction(e, "right")) state.input.right = false;
+    else if (matchesKeyAction(e, "jump")) state.input.jump = false;
+    else if (matchesKeyAction(e, "crouch")) state.input.crouch = false;
+    else if (matchesKeyAction(e, "shoot")) state.input.shoot = false;
+    else if (matchesKeyAction(e, "scoreboard") && ui.sbOverlay) ui.sbOverlay.style.display = "none";
     else if (e.key === "ArrowLeft") state.input.lookLeft = false;
     else if (e.key === "ArrowRight") state.input.lookRight = false;
     else if (e.key === "ArrowUp") state.input.lookUp = false;
@@ -4345,8 +6902,17 @@
     if (data.type === "fps3d_joined_ack") {
       state.joined = true;
       state.joining = false;
+      if (p.roomId) state.activeRoomId = p.roomId;
+      if (p.mode) state.activeMode = p.mode;
+      if (p.mapId) {
+        state.activeMapId = p.mapId;
+        if (state.renderedMapId !== p.mapId) rebuildMapWorld(p.mapId);
+      }
+      if (p.duelMeta) state.duelMeta = p.duelMeta;
       state.selfUserId = p.selfUserId || "";
       state.controlToken = p.controlToken || state.controlToken;
+      state.inputSeq = 0;
+      state.predHistory.length = 0;
       if (p.team === "red" || p.team === "blue") state.selectedTeam = p.team;
       if (state.controlToken) sessionStorage.setItem(TOKEN_KEY, state.controlToken);
       updateHUD();
@@ -4363,7 +6929,18 @@
 
     if (data.type === "fps3d_hit") {
       showHitmarker(!!p.headshot);
+      if (Number(p.damage) > 0) {
+        const dmgVal = Math.round(Number(p.damage));
+        spawnDamageFloat(p.headshot ? `-${dmgVal} 爆头` : `-${dmgVal}`, "outgoing", !!p.headshot);
+      }
       fpsAudio.playHit(!!p.headshot, !!p.melee);
+      return;
+    }
+
+    if (data.type === "fps3d_damaged") {
+      if (Number(p.damage) > 0) {
+        showIncomingDamage(p.damage, !!p.headshot, p);
+      }
       return;
     }
 
@@ -4391,9 +6968,49 @@
     }
 
     if (data.type === "fps3d_tick") {
-      state.prevSnapshot = state.snapshot;
+      if (p.roomId && state.activeRoomId && p.roomId !== state.activeRoomId) return;
+      const receivedAt = performance.now();
+      const prev = state.snapshot;
+      const roundChanged = Boolean(prev && Number(prev.round || 0) !== Number(p.round || 0));
+      const seqGap = prev && Number.isFinite(Number(p.seq))
+        ? Number(p.seq) - Number(prev.seq || 0)
+        : 1;
+      if (prev && !roundChanged && seqGap <= 0) return;
+
+      if (p.mode) state.activeMode = p.mode;
+      if (p.mapId) {
+        state.activeMapId = p.mapId;
+        if (state.renderedMapId !== p.mapId) rebuildMapWorld(p.mapId);
+      }
+      if (p.duelMeta) state.duelMeta = p.duelMeta;
+
+      const byId = new Map();
+      if (Array.isArray(p.players)) {
+        for (let i = 0; i < p.players.length; i++) {
+          byId.set(p.players[i].userId, p.players[i]);
+        }
+      }
+      p._playersById = byId;
+
+      recordFps3dServerClock(p, receivedAt);
+      if (state.snapshotAt > 0) {
+        const elapsed = receivedAt - state.snapshotAt;
+        if (elapsed >= 20 && elapsed <= 220) {
+          state.snapshotIntervalMs = state.snapshotIntervalMs * 0.72 + elapsed * 0.28;
+          state.interpDelayMs = clamp(state.snapshotIntervalMs * 1.7, 70, 125);
+        }
+      }
+
+      state.prevSnapshot = prev;
       state.snapshot = p;
-      state.snapshotAt = performance.now();
+      state.snapshotAt = receivedAt;
+      if (roundChanged || !prev || seqGap > 3) {
+        state.snapshotHistory = [];
+      }
+      state.snapshotHistory.push(p);
+      if (state.snapshotHistory.length > FPS3D_INTERP_HISTORY_LIMIT) {
+        state.snapshotHistory.splice(0, state.snapshotHistory.length - FPS3D_INTERP_HISTORY_LIMIT);
+      }
 
       if (Array.isArray(p.tracers)) {
         for (const tr of p.tracers) {
@@ -4404,22 +7021,28 @@
         }
       }
 
-      const me = getSelfPlayer();
-      if (me && (!state.prevSnapshot || !state.prevSnapshot.players?.some((x) => x.userId === me.userId && x.alive)) && me.alive) {
-        state.localPos.x = me.x;
-        state.localPos.y = me.y;
-        state.localPos.z = me.z;
-        state.yaw = me.yaw;
-        state.pitch = me.pitch;
+      const me = byId.get(state.selfUserId) || null;
+      const prevMe = state.prevSnapshot?._playersById?.get(state.selfUserId) || null;
+      const justSpawned = Boolean(me && me.alive && (!prevMe || !prevMe.alive || roundChanged));
+      if (justSpawned) {
         state.localReloadUntil = 0;
+        clearDamageIndicators();
         cancelInspect();
+      } else if (
+        prevMe && prevMe.alive && me && me.alive &&
+        Number(me.hp) < Number(prevMe.hp) &&
+        receivedAt - state.lastDamageEventAt > 120
+      ) {
+        showIncomingDamage(Number(prevMe.hp) - Number(me.hp), false, null);
       }
-      if (me && me.reloading && performance.now() >= state.localReloadUntil) {
+      reconcileLocalPrediction(me, justSpawned);
+
+      if (me && me.reloading && receivedAt >= state.localReloadUntil) {
         const wDef = SHARED?.WEAPONS[me.weaponId];
-        state.localReloadStartedAt = performance.now();
+        state.localReloadStartedAt = receivedAt;
         state.localReloadDuration = wDef?.reloadMs || 1600;
         state.localReloadUntil = state.localReloadStartedAt + state.localReloadDuration * (1 - (me.reloadProgress || 0));
-      } else if (me && !me.reloading && performance.now() - state.localReloadStartedAt > 200) {
+      } else if (me && !me.reloading && receivedAt - state.localReloadStartedAt > 200) {
         state.localReloadUntil = 0;
       }
       if (me && me.adsLevel !== state.adsLevel && me.weaponId === "awp" && me.adsLevel === 0) {
@@ -4432,10 +7055,11 @@
 
   function handleFps3dAuthAck() {
     if (!state.isOpen) return;
-    sendWs("fps3d_sync", { roomId: FPS3D_ROOM_ID });
+    const targetRoomId = state.activeRoomId || FPS3D_ROOM_ID;
+    sendWs("fps3d_sync", { roomId: targetRoomId });
     if (state.wantsJoin) {
       sendWs("fps3d_join", {
-        roomId: FPS3D_ROOM_ID,
+        roomId: targetRoomId,
         controlToken: state.controlToken,
         team: state.selectedTeam,
         loadout: state.loadout,
@@ -4447,19 +7071,686 @@
   function handleFps3dDisconnect() {
     state.joined = false;
     state.joining = false;
+    state.snapshotHistory = [];
+    state.predHistory = [];
+    state.inputSeq = 0;
+    state.prevLocalJump = false;
     resetInputs();
   }
 
+  function createFps3dInspectViewer(canvasEl) {
+    if (!canvasEl || !THREE) return null;
+    const rendererInst = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
+    rendererInst.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    rendererInst.outputEncoding = THREE.sRGBEncoding || rendererInst.outputEncoding;
+    rendererInst.shadowMap.enabled = false;
+
+    const inspectScene = new THREE.Scene();
+    const inspectCam = new THREE.PerspectiveCamera(36, 16 / 9, 0.05, 20);
+    inspectCam.position.set(0, 0.14, 1.05);
+    inspectCam.lookAt(0, 0.02, 0);
+
+    inspectScene.add(new THREE.HemisphereLight(0xfffbeb, 0x1e293b, 1.15));
+    const dirA = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirA.position.set(1.8, 2.5, 2.2);
+    inspectScene.add(dirA);
+    const dirB = new THREE.DirectionalLight(0x93c5fd, 0.55);
+    dirB.position.set(-2.0, -0.6, -1.5);
+    inspectScene.add(dirB);
+
+    const pivot = new THREE.Group();
+    inspectScene.add(pivot);
+
+    let currentRig = null;
+    let disposed = false;
+    let rafId = null;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    let rotY = 0.58;
+    let rotX = 0.16;
+    let camDist = 1.28;
+    let lastW = 0;
+    let lastH = 0;
+
+    function resize() {
+      if (disposed) return;
+      const w = Math.max(240, canvasEl.clientWidth || canvasEl.width || 560);
+      const h = Math.max(160, canvasEl.clientHeight || canvasEl.height || 300);
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      rendererInst.setSize(w, h, false);
+      inspectCam.aspect = w / h;
+      inspectCam.updateProjectionMatrix();
+    }
+
+    function onDown(e) {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
+    function onMove(e) {
+      if (!dragging) return;
+      rotY += (e.clientX - lastX) * 0.012;
+      rotX = clamp(rotX + (e.clientY - lastY) * 0.01, -0.95, 0.95);
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
+    function onUp() {
+      dragging = false;
+    }
+    function onWheel(e) {
+      e.preventDefault();
+      camDist = clamp(camDist + e.deltaY * 0.001, 0.58, 1.85);
+    }
+
+    canvasEl.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    canvasEl.addEventListener("wheel", onWheel, { passive: false });
+
+    function tick(now) {
+      if (disposed) return;
+      if (canvasEl.clientWidth > 0 && canvasEl.clientHeight > 0) {
+        resize();
+        if (!dragging) rotY += 0.0045;
+        pivot.rotation.y = rotY;
+        pivot.rotation.x = rotX;
+        pivot.position.y = Math.sin(now * 0.002) * 0.012;
+        inspectCam.position.z = camDist;
+        rendererInst.render(inspectScene, inspectCam);
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+    rafId = requestAnimationFrame(tick);
+
+    return {
+      setItem(weaponId, skinId, wearId = "FN") {
+        if (disposed) return;
+        if (currentRig && currentRig.root) {
+          pivot.remove(currentRig.root);
+        }
+        const safeW = SHARED?.WEAPONS?.[weaponId] ? weaponId : "ak47";
+        currentRig = buildWeaponModel(safeW);
+        applySkinToRig(currentRig, skinId || "default", wearId || "FN");
+        const isMelee = SHARED?.isKnifeWeapon?.(safeW);
+        const isPistol = SHARED?.WEAPONS?.[safeW]?.type === "pistol";
+        const scale = isMelee ? 1.55 : (isPistol ? 1.85 : (safeW === "awp" ? 0.88 : 1.08));
+        currentRig.root.scale.setScalar(scale);
+        currentRig.root.rotation.set(0, Math.PI * 0.5, 0);
+        currentRig.root.position.set(0, 0, 0);
+        currentRig.root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(currentRig.root);
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        currentRig.root.position.sub(center);
+        pivot.add(currentRig.root);
+      },
+      dispose() {
+        disposed = true;
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        canvasEl.removeEventListener("pointerdown", onDown);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        canvasEl.removeEventListener("wheel", onWheel);
+        try { rendererInst.dispose(); } catch (_) {}
+      }
+    };
+  }
+
+  function createFps3dCaseStageViewer(canvasEl) {
+    if (!canvasEl || !THREE) return null;
+    const rendererInst = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
+    rendererInst.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    rendererInst.outputEncoding = THREE.sRGBEncoding || rendererInst.outputEncoding;
+    rendererInst.shadowMap.enabled = false;
+
+    const stageScene = new THREE.Scene();
+    stageScene.fog = new THREE.Fog(0x0b1220, 4.2, 10.5);
+
+    const stageCam = new THREE.PerspectiveCamera(38, 16 / 9, 0.08, 25);
+    stageScene.add(new THREE.HemisphereLight(0xfffbeb, 0x1e293b, 1.0));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.0);
+    sun.position.set(2.8, 4.8, 3.2);
+    stageScene.add(sun);
+    const rim = new THREE.DirectionalLight(0x60a5fa, 0.45);
+    rim.position.set(-2.5, 1.8, -2.6);
+    stageScene.add(rim);
+
+    // Dust2 sandstone pixel floor
+    const floorTex = makeCanvasTexture((g, s) => {
+      g.fillStyle = "#e0c79c";
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = "#d2b483";
+      for (let i = 0; i < 28; i++) g.fillRect((i * 5) % s, (i * 9) % s, 1, 1);
+      g.fillStyle = "rgba(165, 130, 88, 0.25)";
+      g.fillRect(0, 0, s, 1);
+      g.fillRect(0, 0, 1, s);
+    }, 10, 10, 16);
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 12),
+      new THREE.MeshLambertMaterial({ map: floorTex })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = 0;
+    stageScene.add(floorMesh);
+
+    const caseShadow = createBlobShadowMesh(1.42);
+    caseShadow.position.set(0, 0.008, 0);
+    stageScene.add(caseShadow);
+
+    const stagePivot = new THREE.Group();
+    stageScene.add(stagePivot);
+
+    const caseRoot = new THREE.Group();
+    stagePivot.add(caseRoot);
+
+    const innerGlowLight = new THREE.PointLight(0xf59e0b, 0, 3.8);
+    innerGlowLight.position.set(0, 0.48, 0);
+    caseRoot.add(innerGlowLight);
+
+    const innerBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    });
+    const innerBeamMesh = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.65, 0.52), innerBeamMat);
+    innerBeamMesh.position.set(0, 0.56, 0);
+    innerBeamMesh.visible = false;
+    caseRoot.add(innerBeamMesh);
+
+    function makeCaseWallTexture(isLegend) {
+      return makeCanvasTexture((g, s) => {
+        if (isLegend) {
+          g.fillStyle = "#2b5b84";
+          g.fillRect(0, 0, s, s);
+          g.fillStyle = "#193a57";
+          g.fillRect(0, 0, s, 2); g.fillRect(0, s - 2, s, 2);
+          g.fillRect(0, 0, 2, s); g.fillRect(s - 2, 0, 2, s);
+          for (let y = 4; y < s - 3; y += 4) g.fillRect(2, y, s - 4, 1);
+          g.fillStyle = "#38bdf8";
+          g.fillRect(3, 6, s - 6, 1);
+        } else {
+          g.fillStyle = "#b07c45";
+          g.fillRect(0, 0, s, s);
+          g.fillStyle = "#6e4722";
+          g.fillRect(0, 0, s, 2); g.fillRect(0, s - 2, s, 2);
+          g.fillRect(0, 0, 2, s); g.fillRect(s - 2, 0, 2, s);
+          for (let i = 2; i < s - 2; i++) {
+            g.fillRect(i, i, 2, 2);
+            g.fillRect(s - 2 - i, i, 2, 2);
+          }
+        }
+      }, 1, 1, 16);
+    }
+
+    function makeLidBadgeTexture(isLegend) {
+      return makeCanvasTexture((g, s) => {
+        g.fillStyle = isLegend ? "#0f172a" : "#292524";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = isLegend ? "#38bdf8" : "#f59e0b";
+        g.fillRect(1, 1, s - 2, 2);
+        g.fillRect(1, s - 3, s - 2, 2);
+        // Pixel stencil blocks
+        g.fillRect(4, 6, 3, 4);
+        g.fillRect(9, 6, 3, 4);
+        g.fillRect(14, 6, 4, 4);
+        g.fillRect(20, 6, 3, 4);
+        g.fillRect(25, 6, 3, 4);
+      }, 1, 1, 32);
+    }
+
+    let currentCaseId = "";
+    let caseParts = null;
+
+    function buildVoxelCaseRig(caseId) {
+      const isLegend = caseId === "case_mirage_legend";
+      const wallTex = makeCaseWallTexture(isLegend);
+      const badgeTex = makeLidBadgeTexture(isLegend);
+
+      const wallMat = new THREE.MeshLambertMaterial({ map: wallTex });
+      const metalMat = new THREE.MeshLambertMaterial({ color: isLegend ? 0x334155 : 0x292524 });
+      const accentMat = new THREE.MeshPhongMaterial({
+        color: isLegend ? 0x38bdf8 : 0xf59e0b,
+        shininess: 55
+      });
+      const velvetMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+      const badgeMat = new THREE.MeshLambertMaterial({ map: badgeTex });
+
+      const modelGroup = new THREE.Group();
+      const W = 1.08;
+      const H = 0.46;
+      const D = 0.74;
+      const T = 0.08;
+
+      const addPart = (parent, w, h, d, x, y, z, mat) => {
+        const m = new THREE.Mesh(getSharedBoxGeo(w, h, d), mat);
+        m.position.set(x, y, z);
+        parent.add(m);
+        return m;
+      };
+
+      // Hollow base container (bottom + 4 walls + inner dark foam liner)
+      addPart(modelGroup, W, T, D, 0, T / 2, 0, wallMat);
+      addPart(modelGroup, W - 0.16, 0.04, D - 0.16, 0, T + 0.02, 0, velvetMat);
+      addPart(modelGroup, W, H - T, T, 0, T + (H - T) / 2, D / 2 - T / 2, wallMat);
+      addPart(modelGroup, W, H - T, T, 0, T + (H - T) / 2, -D / 2 + T / 2, wallMat);
+      addPart(modelGroup, T, H - T, D - T * 2, -W / 2 + T / 2, T + (H - T) / 2, 0, wallMat);
+      addPart(modelGroup, T, H - T, D - T * 2, W / 2 - T / 2, T + (H - T) / 2, 0, wallMat);
+
+      // Corner steel brackets & bottom rails
+      [-1, 1].forEach((sx) => {
+        [-1, 1].forEach((sz) => {
+          addPart(modelGroup, 0.11, H + 0.02, 0.11, sx * (W / 2 - 0.03), H / 2, sz * (D / 2 - 0.03), metalMat);
+        });
+        // Side carrying handles
+        addPart(modelGroup, 0.07, 0.09, 0.30, sx * (W / 2 + 0.03), H * 0.56, 0, accentMat);
+      });
+
+      // Front latch clasps
+      const claspLeft = new THREE.Group();
+      claspLeft.position.set(-0.26, H, D / 2 + 0.01);
+      addPart(claspLeft, 0.09, 0.14, 0.04, 0, -0.02, 0.01, accentMat);
+      modelGroup.add(claspLeft);
+
+      const claspRight = new THREE.Group();
+      claspRight.position.set(0.26, H, D / 2 + 0.01);
+      addPart(claspRight, 0.09, 0.14, 0.04, 0, -0.02, 0.01, accentMat);
+      modelGroup.add(claspRight);
+
+      // Front center padlock & shackle
+      const padlockGroup = new THREE.Group();
+      padlockGroup.position.set(0, H - 0.06, D / 2 + 0.04);
+      addPart(padlockGroup, 0.15, 0.16, 0.07, 0, -0.04, 0, accentMat);
+      addPart(padlockGroup, 0.03, 0.06, 0.08, 0, -0.04, 0.01, velvetMat); // keyhole
+      const shackleGroup = new THREE.Group();
+      addPart(shackleGroup, 0.028, 0.09, 0.03, -0.042, 0.065, 0, metalMat);
+      addPart(shackleGroup, 0.028, 0.09, 0.03, 0.042, 0.065, 0, metalMat);
+      addPart(shackleGroup, 0.112, 0.028, 0.03, 0, 0.105, 0, metalMat);
+      padlockGroup.add(shackleGroup);
+      modelGroup.add(padlockGroup);
+
+      // Hinged top lid pivoting along rear edge z = -D/2
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, H, -D / 2);
+      const lidH = 0.14;
+      addPart(lidPivot, W + 0.02, lidH, D + 0.02, 0, lidH / 2, D / 2, wallMat);
+      addPart(lidPivot, W + 0.05, 0.05, 0.06, 0, 0.025, D + 0.01, metalMat);
+      addPart(lidPivot, W + 0.05, 0.05, 0.06, 0, 0.025, 0, metalMat);
+      addPart(lidPivot, 0.44, 0.02, 0.24, 0, lidH + 0.01, D / 2, badgeMat);
+      addPart(lidPivot, 0.16, 0.04, 0.05, -0.34, lidH + 0.02, D / 2, accentMat);
+      addPart(lidPivot, 0.16, 0.04, 0.05, 0.34, lidH + 0.02, D / 2, accentMat);
+      modelGroup.add(lidPivot);
+
+      const glowHex = isLegend ? 0x38bdf8 : 0xf59e0b;
+      return {
+        modelGroup,
+        lidPivot,
+        claspLeft,
+        claspRight,
+        padlockGroup,
+        shackleGroup,
+        glowHex
+      };
+    }
+
+    // 3D Voxel Key
+    const keyGroup = new THREE.Group();
+    const keyGoldMat = new THREE.MeshPhongMaterial({ color: 0xfacc15, shininess: 85 });
+    const keySteelMat = new THREE.MeshPhongMaterial({ color: 0xe2e8f0, shininess: 70 });
+    const addKeyBox = (w, h, d, x, y, z, mat) => {
+      const m = new THREE.Mesh(getSharedBoxGeo(w, h, d), mat);
+      m.position.set(x, y, z);
+      keyGroup.add(m);
+    };
+    // Key bow + shaft + teeth oriented along -Z into keyhole
+    addKeyBox(0.11, 0.11, 0.03, 0, 0, 0.18, keyGoldMat);
+    addKeyBox(0.05, 0.05, 0.04, 0, 0, 0.18, new THREE.MeshLambertMaterial({ color: 0x0f172a }));
+    addKeyBox(0.032, 0.032, 0.22, 0, 0, 0.04, keySteelMat);
+    addKeyBox(0.022, 0.048, 0.03, 0, -0.028, -0.04, keySteelMat);
+    addKeyBox(0.022, 0.036, 0.025, 0, -0.022, 0.01, keySteelMat);
+    keyGroup.visible = false;
+    stagePivot.add(keyGroup);
+
+    // Lightweight voxel particle pool for floor impact dust + unboxing glow sparks
+    const particles = [];
+    const particleGeo = getSharedBoxGeo(0.05, 0.05, 0.05);
+    const dustMat = new THREE.MeshLambertMaterial({ color: 0xd6bc8b });
+    const sparkGoldMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    const sparkCyanMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+
+    function spawnDustBurst() {
+      for (let i = 0; i < 14; i++) {
+        const m = new THREE.Mesh(particleGeo, dustMat);
+        const angle = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
+        const speed = 0.8 + Math.random() * 1.1;
+        m.position.set(Math.cos(angle) * 0.42, 0.04, Math.sin(angle) * 0.3);
+        stageScene.add(m);
+        particles.push({
+          mesh: m,
+          vx: Math.cos(angle) * speed,
+          vy: 0.7 + Math.random() * 0.8,
+          vz: Math.sin(angle) * speed,
+          gravity: 4.5,
+          life: 0,
+          maxLife: 0.48 + Math.random() * 0.22
+        });
+      }
+    }
+
+    function spawnSparkBurst(isLegend) {
+      const mat = isLegend ? sparkCyanMat : sparkGoldMat;
+      for (let i = 0; i < 20; i++) {
+        const m = new THREE.Mesh(particleGeo, mat);
+        m.position.set((Math.random() - 0.5) * 0.65, 0.38, (Math.random() - 0.5) * 0.4);
+        stageScene.add(m);
+        particles.push({
+          mesh: m,
+          vx: (Math.random() - 0.5) * 0.55,
+          vy: 1.0 + Math.random() * 1.35,
+          vz: (Math.random() - 0.5) * 0.55,
+          gravity: -0.25,
+          life: 0,
+          maxLife: 0.9 + Math.random() * 0.45
+        });
+      }
+    }
+
+    let phase = "idle"; // "dropping" | "idle" | "unlocking" | "lid_opening" | "open_idle"
+    let phaseStart = performance.now();
+    let thudDone = false;
+    let active = true;
+    let disposed = false;
+    let rafId = null;
+
+    let orbitYaw = 0.34;
+    let orbitPitch = 0.38;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    let openResolve = null;
+    let openStepCb = null;
+    let unlockSoundFired = false;
+    let lidSoundFired = false;
+    let sparkFired = false;
+
+    function applyCaseRig(caseId) {
+      if (caseParts && caseParts.modelGroup) {
+        caseRoot.remove(caseParts.modelGroup);
+      }
+      currentCaseId = caseId || "case_dust2_classic";
+      caseParts = buildVoxelCaseRig(currentCaseId);
+      caseRoot.add(caseParts.modelGroup);
+      innerGlowLight.color.setHex(caseParts.glowHex);
+      innerBeamMat.color.setHex(caseParts.glowHex);
+    }
+
+    function resetVisualParts() {
+      if (!caseParts) return;
+      caseRoot.position.set(0, 0, 0);
+      caseRoot.rotation.set(0, 0, 0);
+      caseParts.lidPivot.rotation.x = 0;
+      caseParts.claspLeft.rotation.x = 0;
+      caseParts.claspRight.rotation.x = 0;
+      caseParts.shackleGroup.position.y = 0;
+      caseParts.padlockGroup.position.y = 0.40;
+      caseParts.padlockGroup.visible = true;
+      keyGroup.visible = false;
+      innerGlowLight.intensity = 0;
+      innerBeamMesh.visible = false;
+      innerBeamMat.opacity = 0;
+    }
+
+    let lastW = 0;
+    let lastH = 0;
+
+    function resize() {
+      if (disposed) return;
+      const w = Math.max(280, canvasEl.clientWidth || canvasEl.width || 640);
+      const h = Math.max(200, canvasEl.clientHeight || canvasEl.height || 310);
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      rendererInst.setSize(w, h, false);
+      stageCam.aspect = w / h;
+      stageCam.updateProjectionMatrix();
+    }
+
+    function onDown(e) {
+      if (phase === "unlocking" || phase === "lid_opening" || phase === "open_idle") return;
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
+    function onMove(e) {
+      if (!dragging) return;
+      orbitYaw += (e.clientX - lastX) * 0.011;
+      orbitPitch = clamp(orbitPitch + (e.clientY - lastY) * 0.008, 0.14, 0.95);
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
+    function onUp() { dragging = false; }
+
+    canvasEl.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+
+    let prevNow = performance.now();
+    function tick(now) {
+      if (disposed) return;
+      if (!active) {
+        rafId = null;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000));
+      prevNow = now;
+      resize();
+
+      const elapsed = (now - phaseStart) / 1000;
+
+      if (phase === "dropping") {
+        // Gravity fall (0..0.34s) + crisp bounce (0.34..0.62s)
+        let y = 0;
+        if (elapsed < 0.34) {
+          const p = elapsed / 0.34;
+          y = 2.6 * (1 - p * p);
+        } else if (elapsed < 0.52) {
+          if (!thudDone) {
+            thudDone = true;
+            spawnDustBurst();
+            if (typeof openStepCb === "function") openStepCb("thud");
+          }
+          const p = (elapsed - 0.34) / 0.18;
+          y = Math.sin(p * Math.PI) * 0.22;
+        } else if (elapsed < 0.64) {
+          const p = (elapsed - 0.52) / 0.12;
+          y = Math.sin(p * Math.PI) * 0.06;
+        } else {
+          y = 0;
+          phase = "idle";
+        }
+        caseRoot.position.y = y;
+        const s = clamp(1 - y * 0.22, 0.35, 1.0);
+        caseShadow.scale.set(s, 1, s);
+      } else if (phase === "idle") {
+        if (!dragging) orbitYaw += dt * 0.22;
+        caseRoot.position.y = 0;
+        caseShadow.scale.set(1, 1, 1);
+      } else if (phase === "unlocking") {
+        // Smooth camera alignment to front-3/4 view
+        orbitYaw += (0.22 - orbitYaw) * Math.min(1, dt * 8);
+        orbitPitch += (0.38 - orbitPitch) * Math.min(1, dt * 8);
+
+        keyGroup.visible = true;
+        if (elapsed < 0.32) {
+          const p = clamp(elapsed / 0.32, 0, 1);
+          const e = 1 - Math.pow(1 - p, 3);
+          keyGroup.position.set(0.45 * (1 - e), 0.36 + (1 - e) * 0.22, 0.92 - e * 0.44);
+          keyGroup.rotation.z = 0;
+        } else if (elapsed < 0.62) {
+          keyGroup.position.set(0, 0.36, 0.48);
+          const p = clamp((elapsed - 0.32) / 0.3, 0, 1);
+          keyGroup.rotation.z = p * (Math.PI / 2);
+          if (!unlockSoundFired && p > 0.15) {
+            unlockSoundFired = true;
+            if (typeof openStepCb === "function") openStepCb("unlock");
+          }
+          if (p > 0.55 && caseParts) {
+            const pop = (p - 0.55) / 0.45;
+            caseParts.shackleGroup.position.y = pop * 0.10;
+            caseParts.claspLeft.rotation.x = -pop * 1.1;
+            caseParts.claspRight.rotation.x = -pop * 1.1;
+          }
+        } else {
+          phase = "lid_opening";
+          phaseStart = now;
+        }
+      } else if (phase === "lid_opening") {
+        orbitYaw += (0.18 - orbitYaw) * Math.min(1, dt * 6);
+        orbitPitch += (0.44 - orbitPitch) * Math.min(1, dt * 6);
+        keyGroup.visible = false;
+        if (caseParts) {
+          caseParts.padlockGroup.visible = elapsed < 0.12;
+          const p = clamp(elapsed / 0.95, 0, 1);
+          // Springy lid swing open to ~108 deg (-1.88 rad)
+          const swing = p < 0.8
+            ? Math.sin((p / 0.8) * (Math.PI / 2)) * 1.96
+            : 1.96 - Math.sin(((p - 0.8) / 0.2) * Math.PI) * 0.08;
+          caseParts.lidPivot.rotation.x = -Math.min(1.96, swing);
+
+          innerGlowLight.intensity = p * 3.6;
+          innerBeamMesh.visible = p > 0.15;
+          innerBeamMat.opacity = clamp((p - 0.15) * 0.42, 0, 0.34);
+          innerBeamMesh.scale.y = 0.4 + p * 1.15;
+
+          if (!lidSoundFired) {
+            lidSoundFired = true;
+            if (typeof openStepCb === "function") openStepCb("lid");
+          }
+          if (!sparkFired && p > 0.28) {
+            sparkFired = true;
+            spawnSparkBurst(currentCaseId === "case_mirage_legend");
+          }
+        }
+        if (elapsed >= 1.15) {
+          phase = "open_idle";
+          if (openResolve) {
+            const r = openResolve;
+            openResolve = null;
+            r();
+          }
+        }
+      } else if (phase === "open_idle") {
+        innerGlowLight.intensity = 3.4 + Math.sin(now * 0.008) * 0.35;
+      }
+
+      // Update voxel particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life += dt;
+        if (pt.life >= pt.maxLife) {
+          stageScene.remove(pt.mesh);
+          particles.splice(i, 1);
+          continue;
+        }
+        pt.vy -= pt.gravity * dt;
+        pt.mesh.position.x += pt.vx * dt;
+        pt.mesh.position.y = Math.max(0.02, pt.mesh.position.y + pt.vy * dt);
+        pt.mesh.position.z += pt.vz * dt;
+        const sc = 1 - pt.life / pt.maxLife;
+        pt.mesh.scale.setScalar(Math.max(0.05, sc));
+      }
+
+      const camDist = 2.15;
+      stageCam.position.set(
+        Math.sin(orbitYaw) * Math.cos(orbitPitch) * camDist,
+        0.34 + Math.sin(orbitPitch) * camDist,
+        Math.cos(orbitYaw) * Math.cos(orbitPitch) * camDist
+      );
+      stageCam.lookAt(0, 0.32, 0);
+
+      rendererInst.render(stageScene, stageCam);
+      rafId = requestAnimationFrame(tick);
+    }
+    applyCaseRig("case_dust2_classic");
+    rafId = requestAnimationFrame(tick);
+
+    return {
+      setCase(caseId, opts = {}) {
+        if (disposed) return;
+        const changed = caseId && caseId !== currentCaseId;
+        if (changed) applyCaseRig(caseId);
+        resetVisualParts();
+        openStepCb = opts.onStep || null;
+        if (opts.drop !== false) {
+          phase = "dropping";
+          phaseStart = performance.now();
+          thudDone = false;
+        } else {
+          phase = "idle";
+        }
+      },
+      playOpenSequence(onStep) {
+        if (disposed) return Promise.resolve();
+        resetVisualParts();
+        openStepCb = onStep || null;
+        unlockSoundFired = false;
+        lidSoundFired = false;
+        sparkFired = false;
+        phase = "unlocking";
+        phaseStart = performance.now();
+        return new Promise((resolve) => {
+          openResolve = resolve;
+        });
+      },
+      resetToIdle() {
+        resetVisualParts();
+        phase = "idle";
+      },
+      setActive(isVis) {
+        active = !!isVis;
+        if (active && !disposed && rafId === null) {
+          prevNow = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      },
+      dispose() {
+        disposed = true;
+        active = false;
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        canvasEl.removeEventListener("pointerdown", onDown);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        try { rendererInst.dispose(); } catch (_) {}
+      }
+    };
+  }
+
+  updateControlsHintBar();
+
   window.openFps3dStage = openFps3dStage;
+  window.openFps3dDuelRoom = openFps3dDuelRoom;
+  window.returnToFps3dDeathmatch = returnToDeathmatchRoom;
   window.closeFps3dStage = closeFps3dStage;
   window.showFps3dArchiveModal = showFps3dArchiveModal;
   window.closeFps3dArchiveModal = closeFps3dArchiveModal;
   window.handleFps3dMessage = handleFps3dMessage;
   window.handleFps3dAuthAck = handleFps3dAuthAck;
   window.handleFps3dDisconnect = handleFps3dDisconnect;
+  window.syncFps3dEconomy = syncFps3dEconomy;
+  window.applyWeaponEquipToFps3d = applyWeaponEquipToFps3d;
+  window.createFps3dInspectViewer = createFps3dInspectViewer;
+  window.createFps3dCaseStageViewer = createFps3dCaseStageViewer;
   window.__fps3dDebug = {
     get isOpen() { return state.isOpen; },
     get joined() { return state.joined; },
+    get activeRoomId() { return state.activeRoomId; },
+    get activeMode() { return state.activeMode; },
+    get activeMapId() { return state.activeMapId; },
+    get renderedMapId() { return state.renderedMapId; },
     get adsLevel() { return state.adsLevel; },
     get activeWeaponId() { return state.activeWeaponId; },
     get skinsMap() { return { ...state.skinsMap }; },
@@ -4468,6 +7759,36 @@
     get snapshot() { return state.snapshot; },
     get inspectActive() { return state.inspectActive; },
     get inspectElapsed() { return state.inspectElapsed; },
+    get settings() {
+      return {
+        sensitivity: state.settings.sensitivity,
+        adsSensitivity: state.settings.adsSensitivity,
+        keybinds: { ...state.settings.keybinds }
+      };
+    },
+    get damageIndicatorCount() { return state.damageIndicators.length; },
+    setSensitivity(sens, adsSens) {
+      state.settings = sanitizeSettings({
+        ...state.settings,
+        sensitivity: sens ?? state.settings.sensitivity,
+        adsSensitivity: adsSens ?? state.settings.adsSensitivity
+      });
+      saveStoredSettings(state.settings);
+      if (state.settingsOpen) syncSettingsUI();
+      return state.settings;
+    },
+    setKeybind(action, code) {
+      return applyKeybindChange(action, code);
+    },
+    resetSettings() {
+      state.settings = sanitizeSettings(null);
+      saveStoredSettings(state.settings);
+      updateControlsHintBar();
+      if (state.settingsOpen) syncSettingsUI();
+      return state.settings;
+    },
+    openSettingsOverlay,
+    closeSettingsOverlay,
     getPerfStats() {
       if (!renderer) return null;
       return {
