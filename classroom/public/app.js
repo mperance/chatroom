@@ -274,6 +274,9 @@ function updateProfileUI() {
 
   const statusEl = document.getElementById("my-status-display");
   if (statusEl) statusEl.textContent = myIdentity.userId ? (normalizeLegacyStatus(myIdentity.statusText) || "在线") : "请先登录";
+  if (typeof window.AppRouter?.syncPortalUI === "function") {
+    window.AppRouter.syncPortalUI();
+  }
 }
 
 // ======================================================================
@@ -614,9 +617,15 @@ function handleIncomingMessage(data) {
     if (payload.economy && typeof window.syncEconomyFromAuthAck === "function") {
       window.syncEconomyFromAuthAck(payload.economy);
     }
+    if (payload.liveGames && typeof window.AppRouter?.setLiveGames === "function") {
+      window.AppRouter.setLiveGames(payload.liveGames);
+    }
     if (myIdentity.mustChangePassword && !sessionStorage.getItem(`chat_pw_prompted_${myIdentity.userId}`)) {
       sessionStorage.setItem(`chat_pw_prompted_${myIdentity.userId}`, "1");
       openChangePasswordModal();
+    }
+    if (typeof window.AppRouter?.onAuthenticated === "function") {
+      window.AppRouter.onAuthenticated();
     }
     return;
   }
@@ -777,6 +786,7 @@ function handleIncomingMessage(data) {
         onlineUsersMap.delete(userId);
       }
       renderDirectorySidebar();
+      if (typeof window.AppRouter?.syncPortalUI === "function") window.AppRouter.syncPortalUI();
     }
     return;
   }
@@ -785,6 +795,7 @@ function handleIncomingMessage(data) {
     const payload = data.payload || {};
     syncRosterCollections(payload.rosterUsers, payload.onlineUsers);
     renderDirectorySidebar();
+    if (typeof window.AppRouter?.syncPortalUI === "function") window.AppRouter.syncPortalUI();
     if (createGroupModal && createGroupModal.classList.contains("active")) {
       renderGroupMemberChecklist();
     }
@@ -846,17 +857,31 @@ function handleIncomingMessage(data) {
     updateSessionLastMessage(sKey, msg);
 
     const currentActiveKey = getSessionKey(activeSession.type, activeSession.targetId);
-    if (sKey === currentActiveKey) {
+    const inChatView = typeof window.AppRouter?.getRoute === "function" ? window.AppRouter.getRoute() === "chat" : true;
+    if (sKey === currentActiveKey && inChatView) {
       appendMessageToDOM(msg);
       chatBox.scrollTop = chatBox.scrollHeight;
     } else {
+      if (sKey === currentActiveKey) {
+        appendMessageToDOM(msg);
+      }
       sessionUnreadCounts[sKey] = (sessionUnreadCounts[sKey] || 0) + 1;
       updateUnreadBadge(sKey);
       sound.playChime();
     }
 
-    if (msg.sender.userId !== myIdentity.userId && sKey === currentActiveKey) {
+    if (msg.contentType === "fps3d_duel_invite" && msg.sender.userId !== myIdentity.userId && !inChatView) {
+      const peerId = msg.sender.userId;
+      if (typeof window.AppRouter?.showDuelInviteAlert === "function") {
+        window.AppRouter.showDuelInviteAlert(msg, peerId);
+      }
+    }
+
+    if (msg.sender.userId !== myIdentity.userId && sKey === currentActiveKey && inChatView) {
       sound.playChime();
+    }
+    if (typeof window.AppRouter?.syncPortalUI === "function") {
+      window.AppRouter.syncPortalUI();
     }
     return;
   }
@@ -890,16 +915,21 @@ function handleIncomingMessage(data) {
     if (!appendMessageToCache(sKey, msg)) return;
 
     const currentActiveKey = getSessionKey(activeSession.type, activeSession.targetId);
-    if (currentActiveKey === sKey) {
+    const inChatView = typeof window.AppRouter?.getRoute === "function" ? window.AppRouter.getRoute() === "chat" : true;
+    if (currentActiveKey === sKey && inChatView) {
       appendMessageToDOM(msg);
       chatBox.scrollTop = chatBox.scrollHeight;
       if (msg.sender.username !== myIdentity.username) {
         sound.playChime();
       }
     } else {
+      if (currentActiveKey === sKey) appendMessageToDOM(msg);
       sessionUnreadCounts[sKey] = (sessionUnreadCounts[sKey] || 0) + 1;
       updateUnreadBadge(sKey);
       sound.playChime();
+    }
+    if (typeof window.AppRouter?.syncPortalUI === "function") {
+      window.AppRouter.syncPortalUI();
     }
     return;
   }
@@ -918,6 +948,9 @@ function handleIncomingMessage(data) {
     if (data.onlineCount !== undefined) {
       const countEl = document.getElementById("online-count");
       if (countEl) countEl.textContent = `${data.onlineCount} 人在线`;
+      if (typeof window.AppRouter?.syncPortalUI === "function") {
+        window.AppRouter.syncPortalUI();
+      }
     }
     return;
   }
@@ -951,6 +984,9 @@ function handleIncomingMessage(data) {
     if (roomId && typeof window.openFps3dDuelRoom === "function") {
       if (typeof showToast === "function") {
         showToast("1v1 单挑决斗开始，正在进入沙城单挑场！", "info");
+      }
+      if (typeof window.AppRouter?.onDuelEnteredFromChat === "function") {
+        window.AppRouter.onDuelEnteredFromChat();
       }
       window.openFps3dDuelRoom(roomId, { invite, autoJoin: true });
     }
@@ -1115,6 +1151,9 @@ function renderDuelInviteCardContents(card, inv) {
     enterBtn.textContent = "进入 1v1 决斗";
     enterBtn.addEventListener("click", () => {
       if (typeof window.openFps3dDuelRoom === "function") {
+        if (typeof window.AppRouter?.onDuelEnteredFromChat === "function") {
+          window.AppRouter.onDuelEnteredFromChat();
+        }
         window.openFps3dDuelRoom(inv.roomId, { invite: inv, autoJoin: true });
       }
     });
@@ -1248,6 +1287,15 @@ function appendMessageToDOM(msg) {
   if (msg && msg.id) {
     row.dataset.msgId = msg.id;
   }
+  const senderKey = String(msg.sender?.userId || msg.sender?.username || "");
+  if (senderKey && msg.contentType !== "fps3d_duel_invite" && msg.contentType !== "skin_showcase") {
+    row.dataset.senderKey = senderKey;
+    const prevRow = chatBox.lastElementChild;
+    if (prevRow && prevRow.classList.contains("msg-row") && prevRow.dataset.senderKey === senderKey) {
+      prevRow.classList.add("msg-chain-prev");
+      row.classList.add("msg-chain-next");
+    }
+  }
   row.appendChild(avatar);
   row.appendChild(body);
   chatBox.appendChild(row);
@@ -1317,6 +1365,9 @@ function switchSession(type, targetId, name, avatar, desc) {
   const sKey = getSessionKey(type, targetId);
   sessionUnreadCounts[sKey] = 0;
   updateUnreadBadge(sKey);
+  if (typeof window.AppRouter?.syncPortalUI === "function") {
+    window.AppRouter.syncPortalUI();
+  }
 
   const headerTitle = document.getElementById("chat-header-title");
   if (headerTitle) {
@@ -2494,11 +2545,15 @@ function openGameStage() {
 
 function closeGameStage() {
   if (!gameStage) return;
+  const wasOpen = currentGameState.isStageOpen || gameStage.style.display !== "none";
   if (typeof window.exitGameFullscreen === "function") {
     window.exitGameFullscreen(gameStage);
   }
   gameStage.style.display = "none";
   currentGameState.isStageOpen = false;
+  if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
+    window.AppRouter.onStageClosed("draw");
+  }
 }
 
 function toggleGameStage() {
@@ -3042,6 +3097,9 @@ async function fetchServerInfo() {
       updateGlobalMuteUI();
       updateGameControlsUI();
       syncGlobalMuteUndoUI();
+      if (data.liveGames && typeof window.AppRouter?.setLiveGames === "function") {
+        window.AppRouter.setLiveGames(data.liveGames);
+      }
       return data;
     }
   } catch (_) {}
@@ -3119,20 +3177,61 @@ const sidebarOverlay = document.getElementById("sidebar-overlay");
 function openSidebar() {
   if (sidebarEl) sidebarEl.classList.add("open");
   if (sidebarOverlay) sidebarOverlay.classList.add("active");
+  document.body.classList.add("is-chat-dock-open");
 }
 
 function closeSidebar() {
   if (sidebarEl) sidebarEl.classList.remove("open");
   if (sidebarOverlay) sidebarOverlay.classList.remove("active");
+  document.body.classList.remove("is-chat-dock-open");
+  document.body.classList.remove("is-chat-dock-hover");
 }
 
 function toggleSidebar() {
-  if (sidebarEl && sidebarEl.classList.contains("open")) {
+  const isOpen = (sidebarEl && sidebarEl.classList.contains("open")) || document.body.classList.contains("is-chat-dock-open");
+  if (isOpen) {
     closeSidebar();
   } else {
     openSidebar();
   }
 }
+
+(() => {
+  const railEl = document.querySelector(".feishu-rail");
+  if (!railEl || !sidebarEl) return;
+  let closeTimer = null;
+
+  const cancelClose = () => {
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+  };
+
+  const openHoverDock = () => {
+    cancelClose();
+    if (document.body.getAttribute("data-app-route") === "chat") {
+      document.body.classList.add("is-chat-dock-hover");
+    }
+  };
+
+  const scheduleCloseDock = () => {
+    cancelClose();
+    closeTimer = setTimeout(() => {
+      const stillHovered = railEl.matches(":hover") || sidebarEl.matches(":hover");
+      const hasFocus = sidebarEl.contains(document.activeElement);
+      if (!stillHovered && !hasFocus) {
+        document.body.classList.remove("is-chat-dock-hover");
+      }
+    }, 480);
+  };
+
+  railEl.addEventListener("pointerenter", openHoverDock);
+  sidebarEl.addEventListener("pointerenter", openHoverDock);
+  railEl.addEventListener("pointerleave", scheduleCloseDock);
+  sidebarEl.addEventListener("pointerleave", scheduleCloseDock);
+  sidebarEl.addEventListener("focusout", scheduleCloseDock);
+})();
 
 if (mobileToggleBtn) mobileToggleBtn.addEventListener("click", toggleSidebar);
 if (sidebarCloseBtn) sidebarCloseBtn.addEventListener("click", closeSidebar);
@@ -3240,6 +3339,9 @@ async function performLogout() {
   resetLocalSessionState(true);
   setNetworkStatus("disconnected");
   explicitLogoutInProgress = false;
+  if (typeof window.AppRouter?.onLogout === "function") {
+    window.AppRouter.onLogout();
+  }
   openAuthGate("已退出登录，可重新输入账号或让下一位同学登录。");
 }
 
@@ -3346,6 +3448,7 @@ function openSnakeStage() {
 
 function closeSnakeStage() {
   if (!snakeStage) return;
+  const wasOpen = isSnakeStageOpen || snakeStage.style.display !== "none";
   if (typeof window.exitGameFullscreen === "function") {
     window.exitGameFullscreen(snakeStage);
   }
@@ -3358,6 +3461,9 @@ function closeSnakeStage() {
       type: "snake_unwatch",
       payload: { roomId: SNAKE_ROOM_ID }
     }));
+  }
+  if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
+    window.AppRouter.onStageClosed("snake");
   }
 }
 
@@ -4211,6 +4317,9 @@ function updateAdminUI() {
       fps3dText.textContent = "3D已关闭";
     }
   }
+  if (typeof window.AppRouter?.syncPortalUI === "function") {
+    window.AppRouter.syncPortalUI();
+  }
 }
 
 function updateGlobalMuteUI() {
@@ -4311,6 +4420,9 @@ function updateGameControlsUI() {
       else if (!gameConfig.fps3dEnabled) status.textContent = "管理员已关闭该游戏";
       else status.textContent = "红蓝死斗 · 倍镜机瞄 · 瓦式击杀";
     }
+  }
+  if (typeof window.AppRouter?.syncPortalUI === "function") {
+    window.AppRouter.syncPortalUI();
   }
 }
 
@@ -4521,6 +4633,7 @@ function setAuthGateError(msgText) {
 }
 
 function openAuthGate(errorMsg = "") {
+  document.body.setAttribute("data-auth-locked", "true");
   setAuthGateError(errorMsg);
   if (authHostQuickBar) {
     authHostQuickBar.style.display = currentServerInfo?.isHost ? "flex" : "none";
@@ -4537,6 +4650,7 @@ function openAuthGate(errorMsg = "") {
 }
 
 function closeAuthGate() {
+  document.body.setAttribute("data-auth-locked", "false");
   setAuthGateError("");
   if (authGateModal) authGateModal.classList.remove("active");
 }
@@ -5327,3 +5441,941 @@ if (adminClearHistoryBtn) {
     if (res.ok) sound.playChime();
   });
 }
+
+// ======================================================================
+// 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
+// ======================================================================
+window.AppRouter = (() => {
+  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw"]);
+  let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
+  let hasAppliedInitialRoute = false;
+  let currentRoute = "hub";
+  let currentActiveGame = "none";
+  let returnRouteAfterGame = "/games";
+  let returnRouteFromCases = "/";
+  let isRoutingTransition = false;
+  let latestEcoSnapshot = null;
+  let pendingDuelAlert = null;
+  let latestLiveGames = { fps3d: 0, arena: 0, snake: 0, drawStatus: "idle", drawPlayers: 0 };
+  let lastLiveFetchAt = 0;
+
+  async function refreshLiveGamesSummary(force = false) {
+    const now = Date.now();
+    if (!force && now - lastLiveFetchAt < 4000) return;
+    lastLiveFetchAt = now;
+    try {
+      const res = await fetch("/api/info");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status === "ok") {
+        if (data.serverIp && data.port) currentServerInfo = data;
+        if (data.liveGames) latestLiveGames = data.liveGames;
+        syncPortalUI();
+      }
+    } catch (_) {}
+  }
+
+  function renderHubAvatarStack() {
+    const stackEl = document.getElementById("hub-chat-avatar-stack");
+    const tipEl = document.getElementById("hub-presence-tip");
+    if (!stackEl) return;
+
+    const peers = Array.from(onlineUsersMap.values());
+    if (peers.length === 0 && myIdentity.userId) {
+      peers.push({
+        userId: myIdentity.userId,
+        username: myIdentity.username,
+        avatar: myIdentity.avatar,
+        avatarType: myIdentity.avatarType,
+        isAdmin: myIdentity.isAdmin
+      });
+    }
+
+    stackEl.textContent = "";
+    const maxVisible = 5;
+    peers.slice(0, maxVisible).forEach((u) => {
+      const bubble = document.createElement("span");
+      bubble.className = `hub-avatar-bubble${u.isAdmin ? " is-admin" : ""}`;
+      bubble.title = u.username || "同学";
+      if (u.avatarType === "custom" && String(u.avatar || "").startsWith("/")) {
+        const img = document.createElement("img");
+        img.src = u.avatar;
+        img.alt = u.username || "";
+        img.style.width = "100%";
+        img.style.height = "100%";
+        img.style.objectFit = "cover";
+        bubble.appendChild(img);
+      } else {
+        bubble.textContent = u.avatar || String(u.username || "同").slice(0, 1);
+      }
+      stackEl.appendChild(bubble);
+    });
+
+    if (peers.length > maxVisible) {
+      const more = document.createElement("span");
+      more.className = "hub-avatar-bubble is-more";
+      more.textContent = `+${peers.length - maxVisible}`;
+      stackEl.appendChild(more);
+    }
+
+    if (tipEl) {
+      const previewNames = peers.slice(0, 3).map((u) => u.username).filter(Boolean);
+      tipEl.textContent = previewNames.length > 0
+        ? `${previewNames.join("、")}${peers.length > 3 ? ` 等 ${peers.length} 人` : ""} 在线中`
+        : "实时在线";
+    }
+  }
+
+  function formatFeedMessageText(msg) {
+    if (!msg) return "";
+    if (msg.contentType === "sticker") return "[表情贴纸]";
+    if (msg.contentType === "image") return "[图片]";
+    if (msg.contentType === "file") return `[文件] ${msg.fileName || ""}`.trim();
+    if (msg.contentType === "fps3d_duel_invite") return "发起了 Dust2 1v1 单挑邀请";
+    return String(msg.content || "").trim() || "[消息]";
+  }
+
+  function formatShortTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+
+  function renderHubChatFeed() {
+    const feedEl = document.getElementById("hub-chat-feed");
+    if (!feedEl) return;
+    const msgs = sessionMessages["group:grp_lobby"] || [];
+    const recent = msgs.filter((m) => m && m.type !== "reaction").slice(-3);
+    feedEl.textContent = "";
+
+    if (recent.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "hub-feed-empty";
+      empty.id = "hub-chat-preview";
+      empty.textContent = document.getElementById("sidebar-last-msg")?.textContent?.trim() || "全员大厅暂无新消息，点击进入开启课堂互动";
+      feedEl.appendChild(empty);
+      return;
+    }
+
+    recent.forEach((msg) => {
+      const row = document.createElement("div");
+      row.className = "hub-feed-item";
+
+      const main = document.createElement("div");
+      main.className = "hub-feed-main";
+
+      const sender = document.createElement("span");
+      sender.className = "hub-feed-sender";
+      sender.textContent = msg.sender?.username || (msg.type === "system" ? "系统" : "同学");
+
+      const text = document.createElement("span");
+      text.className = "hub-feed-text";
+      text.textContent = formatFeedMessageText(msg);
+
+      main.append(sender, text);
+
+      const time = document.createElement("span");
+      time.className = "hub-feed-time";
+      time.textContent = formatShortTime(msg.timestamp);
+
+      row.append(main, time);
+      feedEl.appendChild(row);
+    });
+  }
+
+  function renderHubLoadoutStrip() {
+    const chipsEl = document.getElementById("hub-loadout-chips");
+    const summaryEl = document.getElementById("hub-inventory-summary");
+    if (!chipsEl) return;
+
+    const eco = latestEcoSnapshot;
+    const shared = window.CaseShared;
+    const items = eco?.inventory || [];
+    const totalCases = eco?.totalCases || 0;
+    const keys = eco?.keys || 0;
+    if (summaryEl) {
+      summaryEl.textContent = `${items.length} 件皮肤 · ${totalCases} 箱 · ${keys} 钥匙`;
+    }
+
+    chipsEl.textContent = "";
+    const equippedMap = eco?.equipped || {};
+    const invMap = new Map(items.map((it) => [it.itemId, it]));
+    const equippedItems = Object.values(equippedMap)
+      .map((itemId) => invMap.get(itemId))
+      .filter(Boolean)
+      .slice(0, 4);
+
+    if (equippedItems.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "hub-loadout-empty";
+      empty.textContent = "使用默认制式装备 · 可前往武器库解锁与涂装";
+      chipsEl.appendChild(empty);
+      return;
+    }
+
+    equippedItems.forEach((it) => {
+      const chip = document.createElement("span");
+      chip.className = "hub-loadout-chip";
+      const rarityColor = shared?.RARITIES?.[it.rarity]?.color || "#4b69ff";
+      chip.style.setProperty("--rarity-color", rarityColor);
+
+      const dot = document.createElement("span");
+      dot.className = "hub-loadout-dot";
+
+      const isKnife = shared?.isKnifeWeapon?.(it.weaponId);
+      const wName = shared?.WEAPONS?.[it.weaponId]?.shortName || it.weaponId;
+      const sName = shared?.SKINS?.[it.skinId]?.name || it.skinId;
+      const label = document.createElement("span");
+      label.textContent = `${isKnife ? "★ " : ""}${wName} | ${sName}`;
+
+      chip.append(dot, label);
+      chipsEl.appendChild(chip);
+    });
+  }
+
+  function syncHubServerUrlBadge() {
+    const badge = document.getElementById("hub-server-url-badge");
+    const ipEl = document.getElementById("hub-server-ip");
+    if (!badge || !ipEl || !currentServerInfo?.serverIp || !currentServerInfo?.port) return;
+
+    const defaultPort = (location.protocol === "https:" && Number(currentServerInfo.port) === 443) ||
+      (location.protocol === "http:" && Number(currentServerInfo.port) === 80);
+    const displayAddress = `${currentServerInfo.serverIp}${defaultPort ? "" : `:${currentServerInfo.port}`}`;
+    ipEl.textContent = displayAddress;
+    badge.style.display = myIdentity.isAdmin ? "inline-flex" : "none";
+  }
+
+  function parseRoute(pathname) {
+    const clean = String(pathname || "/").replace(/\/+$/, "") || "/";
+    if (clean === "/chat") return { route: "chat", gameId: null, isCases: false, path: "/chat" };
+    if (clean === "/games") return { route: "games", gameId: null, isCases: false, path: "/games" };
+    if (clean.startsWith("/games/")) {
+      const gId = clean.slice("/games/".length).split("/")[0];
+      if (VALID_GAMES.has(gId)) {
+        return { route: "games", gameId: gId, isCases: false, path: `/games/${gId}` };
+      }
+      return { route: "games", gameId: null, isCases: false, path: "/games" };
+    }
+    if (clean === "/cases") return { route: "cases", gameId: null, isCases: true, path: "/cases" };
+    return { route: "hub", gameId: null, isCases: false, path: clean === "/teacher" ? "/teacher" : "/" };
+  }
+
+  function isGameUnavailable(gameId) {
+    if (gameId === "fps3d") return !gameConfig.fps3dEnabled || pendingGameShutdowns.fps3d > Date.now();
+    if (gameId === "arena") return !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
+    if (gameId === "snake") return !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
+    if (gameId === "draw") return !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
+    return false;
+  }
+
+  function isGameHardClosed(gameId) {
+    if (gameId === "fps3d") return !gameConfig.fps3dEnabled && pendingGameShutdowns.fps3d <= Date.now();
+    if (gameId === "arena") return !gameConfig.arenaEnabled && pendingGameShutdowns.arena <= Date.now();
+    if (gameId === "snake") return !gameConfig.snakeEnabled && pendingGameShutdowns.snake <= Date.now();
+    if (gameId === "draw") return !gameConfig.drawEnabled && pendingGameShutdowns.draw <= Date.now();
+    return false;
+  }
+
+  function getTotalUnreadCount() {
+    return Object.values(sessionUnreadCounts).reduce((sum, v) => sum + (Number(v) || 0), 0);
+  }
+
+  function closeAllStagesSilently() {
+    isRoutingTransition = true;
+    try {
+      if (typeof closeSnakeStage === "function") closeSnakeStage();
+      if (typeof closeGameStage === "function") closeGameStage();
+      if (typeof window.closeArenaStage === "function") window.closeArenaStage();
+      if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+    } finally {
+      isRoutingTransition = false;
+    }
+  }
+
+  function openGameStageById(gameId) {
+    if (gameId === "fps3d" && typeof window.openFps3dStage === "function") {
+      window.openFps3dStage();
+    } else if (gameId === "arena" && typeof window.openArenaStage === "function") {
+      window.openArenaStage();
+    } else if (gameId === "snake" && typeof openSnakeStage === "function") {
+      openSnakeStage();
+    } else if (gameId === "draw" && typeof openGameStage === "function") {
+      if (typeof switchSession === "function") {
+        switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
+      }
+      openGameStage();
+    }
+    setTimeout(() => {
+      try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+    }, 30);
+  }
+
+  function applyBodyRouteAttrs(route, gameId) {
+    currentRoute = route;
+    currentActiveGame = gameId || "none";
+    document.body.setAttribute("data-app-route", currentRoute);
+    document.body.setAttribute("data-active-game", currentActiveGame);
+  }
+
+  function clearActiveChatUnread() {
+    const sKey = getSessionKey(activeSession.type, activeSession.targetId);
+    if (sessionUnreadCounts[sKey]) {
+      sessionUnreadCounts[sKey] = 0;
+      updateUnreadBadge(sKey);
+    }
+    if (chatBox) {
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  }
+
+  let activeViewTransition = null;
+
+  function runWithZTransition(fn, opts = {}) {
+    const prefersReduced = typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!opts.skipTransition && !prefersReduced && typeof document.startViewTransition === "function") {
+      try {
+        if (activeViewTransition && typeof activeViewTransition.skipTransition === "function") {
+          try { activeViewTransition.skipTransition(); } catch (_) {}
+        }
+        const vt = document.startViewTransition(() => { fn(); });
+        activeViewTransition = vt;
+        vt?.ready?.catch?.(() => {});
+        vt?.updateCallbackDone?.catch?.(() => {});
+        vt?.finished?.catch?.(() => {})?.finally?.(() => {
+          if (activeViewTransition === vt) activeViewTransition = null;
+        });
+        return;
+      } catch (_) {}
+    }
+    fn();
+  }
+
+  function navigateTo(targetPath, opts = {}) {
+    const parsed = parseRoute(targetPath);
+
+    if (!opts.fromPopState && window.location.pathname !== parsed.path) {
+      const fn = opts.replace ? "replaceState" : "pushState";
+      try { window.history[fn]({ path: parsed.path }, "", parsed.path); } catch (_) {}
+    }
+
+    if (parsed.isCases) {
+      if (currentRoute !== "cases") {
+        returnRouteFromCases = currentRoute === "chat" ? "/chat" : (currentRoute === "games" ? "/games" : "/");
+      }
+      runWithZTransition(() => {
+        if (currentRoute !== "chat" && currentRoute !== "games") {
+          applyBodyRouteAttrs("hub", "none");
+        }
+        isRoutingTransition = true;
+        try {
+          if (typeof window.openCasesModal === "function") {
+            window.openCasesModal();
+          }
+        } finally {
+          isRoutingTransition = false;
+        }
+        syncPortalUI();
+      }, opts);
+      return;
+    }
+
+    const closeCasesIfOpen = () => {
+      const casesModal = document.getElementById("cases-center-modal");
+      if (casesModal && casesModal.classList.contains("active") && typeof window.closeCasesModal === "function") {
+        isRoutingTransition = true;
+        try { window.closeCasesModal(); } finally { isRoutingTransition = false; }
+      }
+    };
+
+    if (parsed.route === "hub") {
+      runWithZTransition(() => {
+        closeCasesIfOpen();
+        closeAllStagesSilently();
+        applyBodyRouteAttrs("hub", "none");
+        syncPortalUI();
+      }, opts);
+      refreshLiveGamesSummary();
+      return;
+    }
+
+    if (parsed.route === "chat") {
+      runWithZTransition(() => {
+        closeCasesIfOpen();
+        if (!opts.keepStage) {
+          closeAllStagesSilently();
+        }
+        applyBodyRouteAttrs("chat", "none");
+        clearActiveChatUnread();
+        syncPortalUI();
+      }, opts);
+      return;
+    }
+
+    if (parsed.route === "games") {
+      if (!parsed.gameId) {
+        runWithZTransition(() => {
+          closeCasesIfOpen();
+          closeAllStagesSilently();
+          applyBodyRouteAttrs("games", "none");
+          syncPortalUI();
+        }, opts);
+        refreshLiveGamesSummary();
+        return;
+      }
+      if (isGameUnavailable(parsed.gameId)) {
+        if (typeof showToast === "function") {
+          showToast("管理员已暂停或正在封盘该游戏，已返回游戏中心。", "info");
+        }
+        try { window.history.replaceState({ path: "/games" }, "", "/games"); } catch (_) {}
+        runWithZTransition(() => {
+          closeCasesIfOpen();
+          closeAllStagesSilently();
+          applyBodyRouteAttrs("games", "none");
+          syncPortalUI();
+        }, opts);
+        return;
+      }
+      returnRouteAfterGame = opts.returnRoute || "/games";
+      runWithZTransition(() => {
+        closeCasesIfOpen();
+        closeAllStagesSilently();
+        applyBodyRouteAttrs("games", parsed.gameId);
+        openGameStageById(parsed.gameId);
+        syncPortalUI();
+      }, opts);
+    }
+  }
+
+  function syncPortalUI() {
+    const hubAvatar = document.getElementById("hub-avatar-content");
+    if (hubAvatar) {
+      if (myIdentity.avatarType === "custom" && myIdentity.avatar.startsWith("/")) {
+        hubAvatar.textContent = "";
+        let img = hubAvatar.querySelector("img");
+        if (!img) {
+          img = document.createElement("img");
+          img.style.width = "100%";
+          img.style.height = "100%";
+          img.style.objectFit = "cover";
+          hubAvatar.appendChild(img);
+        }
+        img.src = myIdentity.avatar;
+      } else {
+        hubAvatar.textContent = myIdentity.avatar || "同";
+      }
+    }
+    const hubName = document.getElementById("hub-user-name");
+    const hubRole = document.getElementById("hub-user-role");
+    if (hubName) hubName.textContent = myIdentity.userId ? myIdentity.username : "未登录";
+    if (hubRole) {
+      hubRole.textContent = !myIdentity.userId
+        ? "请先登录账号"
+        : (myIdentity.isSuperAdmin ? "超级管理员" : (myIdentity.isAdmin ? "教师管理员" : `学生账号 · ${myIdentity.account || ""}`));
+    }
+
+    const onlineText = document.getElementById("online-count")?.textContent || "1 人在线";
+    const hubOnlineEl = document.getElementById("hub-chat-online");
+    if (hubOnlineEl) hubOnlineEl.textContent = onlineText;
+
+    const totalUnread = getTotalUnreadCount();
+    const hubUnreadEl = document.getElementById("hub-chat-unread");
+    if (hubUnreadEl) {
+      hubUnreadEl.textContent = `${totalUnread} 条未读`;
+      hubUnreadEl.style.display = totalUnread > 0 ? "inline-flex" : "none";
+    }
+    const gamesUnreadEl = document.getElementById("games-chat-unread-badge");
+    if (gamesUnreadEl) {
+      gamesUnreadEl.textContent = totalUnread > 99 ? "99+" : String(totalUnread);
+      gamesUnreadEl.style.display = totalUnread > 0 ? "inline-flex" : "none";
+    }
+    const hubPreview = document.getElementById("hub-chat-preview");
+    const lobbyLast = document.getElementById("sidebar-last-msg")?.textContent?.trim();
+    if (hubPreview && lobbyLast) {
+      hubPreview.textContent = lobbyLast;
+    }
+    renderHubAvatarStack();
+    renderHubChatFeed();
+    renderHubLoadoutStrip();
+    syncHubServerUrlBadge();
+
+    const hubDuelBtn = document.getElementById("hub-duel-accept-btn");
+    if (hubDuelBtn) {
+      if (pendingDuelAlert) {
+        hubDuelBtn.style.display = "inline-flex";
+        hubDuelBtn.textContent = `⚔️ 应战 ${pendingDuelAlert.peerName}`;
+      } else {
+        hubDuelBtn.style.display = "none";
+      }
+    }
+
+    const focusMuted = !!(isGlobalMuted && !myIdentity.isAdmin);
+    document.body.setAttribute("data-focus-muted", focusMuted ? "true" : "false");
+    const focusBanner = document.getElementById("hub-focus-banner");
+    if (focusBanner) {
+      focusBanner.style.display = focusMuted ? "flex" : "none";
+    }
+
+    // Economy points & pending drops sync
+    const pts = latestEcoSnapshot?.unlimitedPoints ? "无限积分" : `${latestEcoSnapshot?.points || 0} 积分`;
+    const hubPts = document.getElementById("hub-points-text");
+    const gamesPts = document.getElementById("games-points-text");
+    if (hubPts) hubPts.textContent = pts;
+    if (gamesPts) gamesPts.textContent = pts;
+
+    const pendingDrops = latestEcoSnapshot?.pendingDrops?.length || 0;
+    const totalCases = latestEcoSnapshot?.totalCases || 0;
+    const hubBadge = document.getElementById("hub-cases-badge");
+    const gamesBadge = document.getElementById("games-cases-badge");
+    const dropsChip = document.getElementById("hub-games-drops-chip");
+    const dropsBanner = document.getElementById("hub-drops-banner");
+    const dropsBannerText = document.getElementById("hub-drops-banner-text");
+    if (hubBadge) {
+      hubBadge.textContent = String(pendingDrops);
+      hubBadge.style.display = pendingDrops > 0 ? "inline-flex" : "none";
+    }
+    if (gamesBadge) {
+      gamesBadge.textContent = String(pendingDrops);
+      gamesBadge.style.display = pendingDrops > 0 ? "inline-flex" : "none";
+    }
+    if (dropsChip) {
+      dropsChip.textContent = `${pendingDrops} 份待领奖励`;
+      dropsChip.style.display = pendingDrops > 0 ? "inline-flex" : "none";
+    }
+    if (dropsBanner) {
+      dropsBanner.style.display = pendingDrops > 0 ? "flex" : "none";
+      if (dropsBannerText) {
+        dropsBannerText.textContent = `老师发放了 ${pendingDrops} 份课堂空投奖励待领取`;
+      }
+    }
+    const casesMeta = document.getElementById("game-hub-meta-cases");
+    if (casesMeta) {
+      casesMeta.textContent = pendingDrops > 0
+        ? `有 ${pendingDrops} 份课后奖励待领取`
+        : `持有 ${totalCases} 个武器箱 · ${latestEcoSnapshot?.keys || 0} 把钥匙`;
+    }
+
+    // Admin bar sync on Hub
+    const hubAdminBar = document.getElementById("hub-admin-bar");
+    if (hubAdminBar) {
+      hubAdminBar.style.display = myIdentity.isAdmin ? "flex" : "none";
+    }
+    const syncAdminBtnPair = (hubBtnId, hubTxtId, srcBtnId, srcTxtId) => {
+      const hb = document.getElementById(hubBtnId);
+      const ht = document.getElementById(hubTxtId);
+      const sb = document.getElementById(srcBtnId);
+      const st = document.getElementById(srcTxtId);
+      if (hb && sb) hb.className = sb.className;
+      if (ht && st) ht.textContent = st.textContent;
+    };
+    syncAdminBtnPair("hub-admin-mute-btn", "hub-admin-mute-text", "admin-global-mute-btn", "admin-mute-text");
+    syncAdminBtnPair("hub-admin-draw-btn", "hub-admin-draw-text", "admin-toggle-draw-btn", "admin-draw-text");
+    syncAdminBtnPair("hub-admin-snake-btn", "hub-admin-snake-text", "admin-toggle-snake-btn", "admin-snake-text");
+    syncAdminBtnPair("hub-admin-fps3d-btn", "hub-admin-fps3d-text", "admin-toggle-fps3d-btn", "admin-fps3d-text");
+    syncAdminBtnPair("hub-admin-arena-btn", "hub-admin-arena-text", "admin-toggle-arena-btn", "admin-arena-text");
+
+    // Game Center cards + Hub 2x2 mini tiles state sync
+    const drawBusy = latestLiveGames.drawStatus && latestLiveGames.drawStatus !== "idle";
+    const gameMeta = [
+      [
+        "fps3d",
+        gameConfig.fps3dEnabled,
+        pendingGameShutdowns.fps3d > Date.now(),
+        latestLiveGames.fps3d > 0 ? `${latestLiveGames.fps3d} 人对战中` : "沙城红蓝对抗",
+        latestLiveGames.fps3d > 0 ? `${latestLiveGames.fps3d} 人激战中 · 红蓝 30 杀对抗` : "红蓝 30 杀对抗"
+      ],
+      [
+        "arena",
+        gameConfig.arenaEnabled,
+        pendingGameShutdowns.arena > Date.now(),
+        latestLiveGames.arena > 0 ? `${latestLiveGames.arena} 人同场竞技` : "2D 跳跃射击",
+        latestLiveGames.arena > 0 ? `${latestLiveGames.arena} 人同场竞技` : "最多 8 人同场竞技"
+      ],
+      [
+        "snake",
+        gameConfig.snakeEnabled,
+        pendingGameShutdowns.snake > Date.now(),
+        latestLiveGames.snake > 0 ? `${latestLiveGames.snake} 条蛇在线` : "实时加速抢分",
+        latestLiveGames.snake > 0 ? `${latestLiveGames.snake} 人激战中` : "实时多人积分榜"
+      ],
+      [
+        "draw",
+        gameConfig.drawEnabled,
+        pendingGameShutdowns.draw > Date.now(),
+        drawBusy ? "作画猜词中" : "画板互动猜词",
+        drawBusy ? "当前对局进行中" : "附带快速猜词频道"
+      ]
+    ];
+    let runningCount = 0;
+    gameMeta.forEach(([gId, enabled, pending, miniSubText, hubMetaText]) => {
+      const card = document.getElementById(`game-hub-card-${gId}`);
+      const badge = document.getElementById(`game-hub-state-${gId}`);
+      const metaEl = document.getElementById(`game-hub-meta-${gId}`);
+      const miniCard = document.getElementById(`hub-mini-${gId}`);
+      const miniBadge = document.getElementById(`hub-mini-state-${gId}`);
+      const miniSub = document.getElementById(`hub-mini-sub-${gId}`);
+      const unavailable = !enabled || pending;
+      if (!unavailable) runningCount += 1;
+      if (card) {
+        card.disabled = unavailable;
+        card.classList.toggle("is-disabled", unavailable);
+      }
+      if (badge) {
+        badge.className = `game-hub-state ${unavailable ? "is-paused" : "is-running"}`;
+        badge.textContent = pending ? "封盘倒计时中" : (enabled ? "运行中" : "老师已暂停");
+      }
+      if (metaEl) metaEl.textContent = hubMetaText;
+      if (miniCard) {
+        miniCard.disabled = unavailable;
+        miniCard.classList.toggle("is-disabled", unavailable);
+      }
+      if (miniBadge) {
+        miniBadge.className = `hub-mini-pill ${unavailable ? "is-paused" : "is-running"}`;
+        miniBadge.textContent = pending ? "封盘中" : (enabled ? "运行中" : "已暂停");
+      }
+      if (miniSub) miniSub.textContent = miniSubText;
+    });
+    const quickFpsBtn = document.getElementById("hub-quick-fps3d-btn");
+    if (quickFpsBtn) {
+      quickFpsBtn.disabled = isGameUnavailable("fps3d");
+    }
+    const hubGamesCount = document.getElementById("hub-games-active-count");
+    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/4 运行中`;
+
+    // Asymmetric KPI telemetry + Holographic Dock badges
+    const kpiOnline = document.getElementById("hub-kpi-online");
+    const kpiGames = document.getElementById("hub-kpi-games");
+    const kpiPoints = document.getElementById("hub-kpi-points");
+    if (kpiOnline) {
+      const cnt = Math.max(1, onlineUsersMap.size || 1);
+      kpiOnline.textContent = String(cnt).padStart(2, "0");
+    }
+    if (kpiGames) kpiGames.textContent = `${runningCount}/4`;
+    if (kpiPoints) {
+      kpiPoints.textContent = latestEcoSnapshot?.unlimitedPoints ? "∞" : String(latestEcoSnapshot?.points || 0);
+    }
+
+    const casesModalOpen = !!document.getElementById("cases-center-modal")?.classList.contains("active");
+    document.getElementById("dock-nav-hub")?.classList.toggle("is-active", !casesModalOpen && currentRoute === "hub");
+    document.getElementById("dock-nav-chat")?.classList.toggle("is-active", !casesModalOpen && currentRoute === "chat");
+    document.getElementById("dock-nav-games")?.classList.toggle("is-active", !casesModalOpen && currentRoute === "games");
+    document.getElementById("dock-nav-cases")?.classList.toggle("is-active", casesModalOpen || currentRoute === "cases");
+
+    const dockChatBadge = document.getElementById("dock-chat-badge");
+    if (dockChatBadge) {
+      dockChatBadge.textContent = totalUnread > 99 ? "99+" : String(totalUnread);
+      dockChatBadge.style.display = totalUnread > 0 ? "inline-flex" : "none";
+    }
+    const dockCasesBadge = document.getElementById("dock-cases-badge");
+    if (dockCasesBadge) {
+      dockCasesBadge.textContent = String(pendingDrops);
+      dockCasesBadge.style.display = pendingDrops > 0 ? "inline-flex" : "none";
+    }
+
+    const focusTip = document.getElementById("games-hub-focus-tip");
+    if (focusTip) {
+      focusTip.textContent = isGlobalMuted && !myIdentity.isAdmin
+        ? "老师已开启专注模式（聊天禁言中）"
+        : "选择一款课堂联机游戏开始专注对战";
+    }
+
+    // If user is currently inside a game stage whose game got hard-stopped by teacher, return to /games
+    if (currentRoute === "games" && VALID_GAMES.has(currentActiveGame) && isGameHardClosed(currentActiveGame)) {
+      if (typeof showToast === "function") {
+        showToast("老师已暂停当前游戏，已退回游戏中心。", "info", 3200);
+      }
+      navigateTo("/games", { replace: true });
+    }
+  }
+
+  function showDuelInviteAlert(msg, peerId) {
+    pendingDuelAlert = {
+      peerId,
+      peerName: msg.sender?.username || "同学",
+      peerAvatar: msg.sender?.avatar || "同"
+    };
+    const bar = document.getElementById("games-duel-alert-bar");
+    const txt = document.getElementById("games-duel-alert-text");
+    if (txt) txt.textContent = `⚔️ ${pendingDuelAlert.peerName} 向你发起了 Dust2 1v1 单挑邀请`;
+    if (bar) bar.style.display = "flex";
+    if (typeof showToast === "function") {
+      showToast(`⚔️ ${pendingDuelAlert.peerName} 向你发起了 Dust2 1v1 单挑邀请`, "info", 3600);
+    }
+    syncPortalUI();
+  }
+
+  function bindEvents() {
+    document.getElementById("hub-enter-chat-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigateTo("/chat");
+    });
+    document.getElementById("hub-chat-card")?.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      navigateTo("/chat");
+    });
+    document.getElementById("hub-enter-games-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigateTo("/games");
+    });
+    document.getElementById("hub-games-card")?.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      navigateTo("/games");
+    });
+    document.getElementById("hub-quick-fps3d-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigateTo("/games/fps3d", { returnRoute: "/" });
+    });
+    document.querySelectorAll("#hub-game-mini-grid .hub-game-mini").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const gId = btn.getAttribute("data-launch-game");
+        if (gId) navigateTo(`/games/${gId}`, { returnRoute: "/" });
+      });
+    });
+    document.getElementById("hub-drops-banner")?.addEventListener("click", () => navigateTo("/cases"));
+    document.getElementById("hub-loadout-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
+    document.getElementById("hub-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
+    document.getElementById("hub-profile-btn")?.addEventListener("click", () => openProfileModal());
+    document.getElementById("hub-profile-chip")?.addEventListener("click", () => openProfileModal());
+    document.getElementById("hub-logout-btn")?.addEventListener("click", () => performLogout());
+
+    document.getElementById("hub-copy-url-btn")?.addEventListener("click", () => {
+      if (!currentServerInfo?.serverIp || !currentServerInfo?.port) return;
+      const defaultPort = (location.protocol === "https:" && Number(currentServerInfo.port) === 443) ||
+        (location.protocol === "http:" && Number(currentServerInfo.port) === 80);
+      const displayAddress = `${currentServerInfo.serverIp}${defaultPort ? "" : `:${currentServerInfo.port}`}`;
+      const fullUrl = `${location.protocol}//${displayAddress}`;
+      const btn = document.getElementById("hub-copy-url-btn");
+      const txt = document.getElementById("hub-copy-url-text");
+      copyTextToClipboard(fullUrl, () => {
+        if (typeof sound?.playPop === "function") sound.playPop();
+        if (btn) btn.classList.add("is-copied");
+        if (txt) txt.textContent = "已复制";
+        setTimeout(() => {
+          if (btn) btn.classList.remove("is-copied");
+          if (txt) txt.textContent = "复制地址";
+        }, 1500);
+      });
+    });
+
+    const acceptPendingDuel = (e) => {
+      if (e) e.stopPropagation();
+      const bar = document.getElementById("games-duel-alert-bar");
+      if (bar) bar.style.display = "none";
+      const alertInfo = pendingDuelAlert;
+      pendingDuelAlert = null;
+      navigateTo("/chat");
+      if (alertInfo?.peerId && typeof switchSession === "function") {
+        switchSession("direct", alertInfo.peerId, alertInfo.peerName, alertInfo.peerAvatar, "");
+      }
+      syncPortalUI();
+    };
+    document.getElementById("hub-duel-accept-btn")?.addEventListener("click", acceptPendingDuel);
+
+    const bindProxyClick = (srcId, targetId) => {
+      document.getElementById(srcId)?.addEventListener("click", () => {
+        document.getElementById(targetId)?.click();
+      });
+    };
+    bindProxyClick("hub-admin-mute-btn", "admin-global-mute-btn");
+    bindProxyClick("hub-admin-draw-btn", "admin-toggle-draw-btn");
+    bindProxyClick("hub-admin-snake-btn", "admin-toggle-snake-btn");
+    bindProxyClick("hub-admin-fps3d-btn", "admin-toggle-fps3d-btn");
+    bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
+    bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");
+
+    document.getElementById("games-back-hub-btn")?.addEventListener("click", () => navigateTo("/"));
+    document.getElementById("games-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
+    document.getElementById("games-open-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
+    document.getElementById("games-logout-btn")?.addEventListener("click", () => performLogout());
+
+    document.getElementById("rail-hub-btn")?.addEventListener("click", () => navigateTo("/"));
+    document.getElementById("rail-games-btn")?.addEventListener("click", () => navigateTo("/games"));
+    document.getElementById("draw-back-games-btn")?.addEventListener("click", () => navigateTo("/games"));
+    document.getElementById("draw-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
+
+    document.querySelectorAll("#games-hub-grid .game-hub-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const gRoute = card.getAttribute("data-game-route");
+        if (!gRoute) return;
+        if (gRoute === "cases") navigateTo("/cases");
+        else navigateTo(`/games/${gRoute}`);
+      });
+    });
+
+    document.getElementById("games-duel-accept-btn")?.addEventListener("click", acceptPendingDuel);
+    document.getElementById("games-duel-dismiss-btn")?.addEventListener("click", () => {
+      pendingDuelAlert = null;
+      const bar = document.getElementById("games-duel-alert-bar");
+      if (bar) bar.style.display = "none";
+    });
+
+    window.addEventListener("popstate", () => {
+      if (!myIdentity.userId) return;
+      navigateTo(window.location.pathname, { fromPopState: true });
+    });
+
+    window.addEventListener("chatroom:economy-updated", (e) => {
+      latestEcoSnapshot = e?.detail || null;
+      syncPortalUI();
+    });
+
+    // Holographic Dock navigation + Alt+D toggle
+    document.querySelectorAll("#spatial-dock .dock-nav-btn[data-dock-route]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-dock-route");
+        if (target) navigateTo(target);
+      });
+    });
+
+    const dockEl = document.getElementById("spatial-dock");
+    const dockToggleBtn = document.getElementById("spatial-dock-toggle-btn");
+    const toggleDockExpand = () => {
+      if (!dockEl) return;
+      const expanded = dockEl.classList.toggle("is-expanded");
+      if (dockToggleBtn) dockToggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    };
+    dockToggleBtn?.addEventListener("click", toggleDockExpand);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.altKey && (e.key === "d" || e.key === "D")) {
+        e.preventDefault();
+        if (currentRoute === "chat") {
+          if (typeof toggleSidebar === "function") toggleSidebar();
+        } else {
+          toggleDockExpand();
+        }
+      }
+    });
+
+    initSpatialMotion();
+  }
+
+  function initSpatialMotion() {
+    const prefersReduced = typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const canHover = typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: hover)").matches;
+    if (prefersReduced || !canHover) return;
+
+    // 1. Lerped holographic pointer ambient halo
+    let targetX = window.innerWidth * 0.5;
+    let targetY = window.innerHeight * 0.42;
+    let curX = targetX;
+    let curY = targetY;
+    let rafActive = false;
+
+    const stepAmbient = () => {
+      curX += (targetX - curX) * 0.14;
+      curY += (targetY - curY) * 0.14;
+      document.documentElement.style.setProperty("--mx", `${curX.toFixed(1)}px`);
+      document.documentElement.style.setProperty("--my", `${curY.toFixed(1)}px`);
+      if (Math.abs(targetX - curX) > 0.6 || Math.abs(targetY - curY) > 0.6) {
+        requestAnimationFrame(stepAmbient);
+      } else {
+        rafActive = false;
+      }
+    };
+
+    window.addEventListener("pointermove", (e) => {
+      targetX = e.clientX;
+      targetY = e.clientY;
+      if (!rafActive) {
+        rafActive = true;
+        requestAnimationFrame(stepAmbient);
+      }
+    }, { passive: true });
+
+    // 2. 3D Magnetic Parallax Tilt on Bento & Digital Cartridge cards
+    document.querySelectorAll('.spatial-tilt-card[data-tilt="true"]').forEach((card) => {
+      let cardRaf = null;
+      card.addEventListener("pointermove", (e) => {
+        if (card.disabled || card.classList.contains("is-disabled")) return;
+        const rect = card.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+        const shineX = (((e.clientX - rect.left) / rect.width) * 100).toFixed(1);
+        const shineY = (((e.clientY - rect.top) / rect.height) * 100).toFixed(1);
+        if (cardRaf) cancelAnimationFrame(cardRaf);
+        cardRaf = requestAnimationFrame(() => {
+          card.style.setProperty("--tilt-x", `${(-ny * 3.5).toFixed(2)}deg`);
+          card.style.setProperty("--tilt-y", `${(nx * 4.2).toFixed(2)}deg`);
+          card.style.setProperty("--px", `${(nx * 5).toFixed(1)}px`);
+          card.style.setProperty("--py", `${(ny * 5).toFixed(1)}px`);
+          card.style.setProperty("--shine-x", `${shineX}%`);
+          card.style.setProperty("--shine-y", `${shineY}%`);
+        });
+      }, { passive: true });
+
+      card.addEventListener("pointerleave", () => {
+        if (cardRaf) cancelAnimationFrame(cardRaf);
+        card.style.removeProperty("--tilt-x");
+        card.style.removeProperty("--tilt-y");
+        card.style.removeProperty("--px");
+        card.style.removeProperty("--py");
+      });
+    });
+  }
+
+  bindEvents();
+
+  return {
+    getRoute: () => currentRoute,
+    getActiveGame: () => currentActiveGame,
+    navigateTo,
+    syncPortalUI,
+    showDuelInviteAlert,
+    setLiveGames(snap) {
+      if (snap && typeof snap === "object") {
+        latestLiveGames = { ...latestLiveGames, ...snap };
+        syncPortalUI();
+      }
+    },
+    onAuthenticated() {
+      const target = hasAppliedInitialRoute ? window.location.pathname : intendedPath;
+      hasAppliedInitialRoute = true;
+      navigateTo(target, { replace: true });
+    },
+    onLogout() {
+      closeAllStagesSilently();
+      const casesModal = document.getElementById("cases-center-modal");
+      if (casesModal && casesModal.classList.contains("active") && typeof window.closeCasesModal === "function") {
+        isRoutingTransition = true;
+        try { window.closeCasesModal(); } finally { isRoutingTransition = false; }
+      }
+      intendedPath = "/";
+      hasAppliedInitialRoute = false;
+      applyBodyRouteAttrs("hub", "none");
+      document.body.setAttribute("data-auth-locked", "true");
+      try { window.history.replaceState({ path: "/" }, "", "/"); } catch (_) {}
+      syncPortalUI();
+    },
+    onStageClosed(gameId) {
+      if (isRoutingTransition) return;
+      if (currentRoute === "games" && currentActiveGame === gameId) {
+        navigateTo(returnRouteAfterGame || "/games");
+      }
+    },
+    onCasesOpened() {
+      if (isRoutingTransition) return;
+      if (!window.location.pathname.startsWith("/cases")) {
+        returnRouteFromCases = currentRoute === "chat" ? "/chat" : (currentRoute === "games" ? "/games" : "/");
+        try { window.history.pushState({ path: "/cases" }, "", "/cases"); } catch (_) {}
+      }
+    },
+    onCasesClosed() {
+      if (isRoutingTransition) return;
+      if (window.location.pathname.startsWith("/cases")) {
+        navigateTo(returnRouteFromCases || "/games", { replace: true });
+      }
+    },
+    onDuelEnteredFromChat() {
+      returnRouteAfterGame = "/chat";
+      try { window.history.pushState({ path: "/games/fps3d" }, "", "/games/fps3d"); } catch (_) {}
+      applyBodyRouteAttrs("games", "fps3d");
+    }
+  };
+})();

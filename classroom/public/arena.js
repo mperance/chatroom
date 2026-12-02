@@ -392,6 +392,9 @@
         focusTarget.focus();
       }
     }
+    if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
+      window.AppRouter.onStageClosed("arena");
+    }
   }
 
   function toggleArenaStage() {

@@ -6574,6 +6574,9 @@
     state.activeMode = "deathmatch";
     state.activeMapId = "dust2";
     state.duelMeta = null;
+    if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
+      window.AppRouter.onStageClosed("fps3d");
+    }
   }
 
   function toggleFps3dStage() {

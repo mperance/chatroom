@@ -69,12 +69,17 @@ async function closeSocket(ws) {
 
   const rootChat = await fetch(base + "/");
   assert.equal(rootChat.status, 200);
-  assert((await rootChat.text()).includes("比特老师"), "网站根入口必须直接进入聊天室");
-  const chat = await fetch(base + "/chat");
-  assert.equal(chat.status, 200);
-  const chatHtml = await chat.text();
-  assert(chatHtml.includes("比特老师"), "聊天室页面应正常加载");
-  assert(!chatHtml.includes("legacy-games.js"), "经典游戏入口必须移除");
+  const rootHtml = await rootChat.text();
+  assert(rootHtml.includes("比特老师"), "网站根入口必须正常返回云课堂页面");
+  assert(rootHtml.includes('id="hub-view"'), "根入口必须包含前置路由大厅视图");
+  assert(rootHtml.includes('id="games-hub-view"'), "根入口必须包含游戏中心视图");
+  for (const spaPath of ["/chat", "/games", "/games/fps3d", "/games/arena", "/games/snake", "/games/draw", "/cases"]) {
+    const r = await fetch(base + spaPath);
+    assert.equal(r.status, 200, `${spaPath} 路由应返回 200`);
+    const html = await r.text();
+    assert(html.includes("比特老师"), `${spaPath} 页面应正常加载`);
+    assert(!html.includes("legacy-games.js"), "经典游戏入口必须移除");
+  }
   assert.equal((await fetch(base + "/legacy/chat")).status, 404, "旧版聊天室路由必须移除");
   assert.equal((await fetch(base + "/home.html")).status, 404, "个人主页不得混入聊天室仓库");
 

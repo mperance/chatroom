@@ -3283,9 +3283,12 @@ const app = express();
 
 app.use(express.json({ limit: "2mb" }));
 app.get("/favicon.ico", (req, res) => res.status(204).end());
-app.get(["/chat", "/chat/", "/teacher", "/teacher/"], (req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, "index.html"));
-});
+app.get(
+  ["/chat", "/chat/", "/teacher", "/teacher/", "/games", "/games/", "/games/:gameId", "/cases", "/cases/"],
+  (req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, "index.html"));
+  }
+);
 app.use(express.static(PUBLIC_DIR));
 
 function extractSessionToken(req) {
@@ -3388,6 +3391,40 @@ function broadcastRosterSync() {
   });
 }
 
+function getLiveGameCounts() {
+  let fps3dPlayers = 0;
+  try {
+    const rooms = fps3dEngine?._getRooms?.();
+    if (rooms && typeof rooms.forEach === "function") {
+      rooms.forEach((room) => {
+        fps3dPlayers += room?.players?.size || 0;
+      });
+    }
+  } catch (_) {}
+
+  let arenaPlayers = 0;
+  arenaRooms.forEach((room) => {
+    arenaPlayers += room?.players?.size || 0;
+  });
+
+  let snakePlayers = 0;
+  snakeRooms.forEach((room) => {
+    snakePlayers += room?.snakes?.size || 0;
+  });
+
+  const lobbyDraw = drawGames.get("grp_lobby");
+  const drawStatus = lobbyDraw ? lobbyDraw.status : "idle";
+  const drawPlayers = lobbyDraw?.scores?.size || 0;
+
+  return {
+    fps3d: fps3dPlayers,
+    arena: arenaPlayers,
+    snake: snakePlayers,
+    drawStatus,
+    drawPlayers
+  };
+}
+
 app.get("/api/info", async (req, res) => {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
   const rawHost = String(req.headers.host || "");
@@ -3415,7 +3452,8 @@ app.get("/api/info", async (req, res) => {
     isGlobalMuted,
     globalMuteUndoUntil,
     gameConfig: { ...gameConfig },
-    gameShutdowns: getGameShutdownSnapshot()
+    gameShutdowns: getGameShutdownSnapshot(),
+    liveGames: getLiveGameCounts()
   });
 });
 
@@ -4866,6 +4904,7 @@ function startServer(port, remainingAttempts) {
             globalMuteUndoUntil,
             gameConfig: { ...gameConfig },
             gameShutdowns: getGameShutdownSnapshot(),
+            liveGames: getLiveGameCounts(),
             mutedUsers: Array.from(mutedUsers),
             handRaises: isAdmin ? getHandRaiseSnapshot() : [],
             economy: economyStore.getUserSnapshot(userId)

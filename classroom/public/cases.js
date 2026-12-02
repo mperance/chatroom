@@ -197,6 +197,9 @@
       window.syncFps3dEconomy(ecoState);
     }
     updateTopBadges();
+    try {
+      window.dispatchEvent(new CustomEvent("chatroom:economy-updated", { detail: ecoState }));
+    } catch (_) {}
     const modal = getEl("cases-center-modal");
     if (modal && modal.classList.contains("active")) {
       renderHeaderStats();
@@ -1237,6 +1240,9 @@
   async function openCasesModal(initialTab = "") {
     const modal = getEl("cases-center-modal");
     if (!modal) return;
+    if (typeof window.AppRouter?.onCasesOpened === "function") {
+      window.AppRouter.onCasesOpened();
+    }
     setFeedback("");
     if (initialTab) activeTab = initialTab;
     else if ((ecoState?.pendingDrops?.length || 0) > 0) activeTab = "drops";
@@ -1251,6 +1257,9 @@
     const modal = getEl("cases-center-modal");
     if (modal) modal.classList.remove("active");
     if (caseStageViewer) caseStageViewer.setActive(false);
+    if (typeof window.AppRouter?.onCasesClosed === "function") {
+      window.AppRouter.onCasesClosed();
+    }
   }
 
   async function openClassmateShowcase(userId) {

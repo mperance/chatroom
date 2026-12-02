@@ -3,14 +3,438 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#eef1f0">
+  <meta name="theme-color" content="#060c0b">
+  <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <!-- 桌面背景微光 -->
-  <div class="feishu-backdrop" aria-hidden="true"></div>
+<body data-app-route="hub" data-active-game="none" data-auth-locked="true">
+  <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
+  <div class="spatial-ambient feishu-backdrop" aria-hidden="true">
+    <div class="spatial-mesh-orb orb-emerald"></div>
+    <div class="spatial-mesh-orb orb-indigo"></div>
+    <div class="spatial-mesh-orb orb-cyan"></div>
+    <div class="spatial-pointer-glow" id="spatial-pointer-glow"></div>
+    <div class="spatial-noise-layer"></div>
+  </div>
+
+  <!-- 全局全息悬浮灵动岛 Dock (大厅 / 游戏中心全局控制坞，Alt+D 或悬停展开) -->
+  <aside id="spatial-dock" class="spatial-dock" aria-label="全息悬浮操控坞">
+    <div id="spatial-dock-drawer" class="spatial-dock-drawer">
+      <div class="dock-drawer-top">
+        <div class="portal-user-chip" id="hub-profile-chip" role="button" tabindex="0" title="点击修改个人资料与密码">
+          <span class="portal-user-avatar" id="hub-avatar-content">同</span>
+          <div class="portal-user-meta">
+            <strong id="hub-user-name">未登录</strong>
+            <span id="hub-user-role">请先登录账号</span>
+          </div>
+        </div>
+        <div class="dock-drawer-actions">
+          <div class="portal-stat-pill" id="hub-points-pill" title="当前武器库积分余额">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span id="hub-points-text">0 积分</span>
+          </div>
+          <button type="button" class="portal-action-btn" id="hub-cases-btn" title="打开 CS 武器库与开箱中心">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span>武器库</span>
+            <span class="portal-pill-badge" id="hub-cases-badge" style="display:none;">0</span>
+          </button>
+          <button type="button" class="portal-action-btn" id="hub-profile-btn" title="修改个人资料与密码">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-user-round-pen"></use></svg>
+            <span>资料</span>
+          </button>
+          <button type="button" class="portal-action-btn portal-btn-logout" id="hub-logout-btn" title="退出登录 / 切换账号">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-log-out"></use></svg>
+            <span>退出</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 管理员课堂管控快捷条 (仅教师/超管可见，集成于全息 Dock 内) -->
+      <div id="hub-admin-bar" class="portal-admin-bar" style="display:none;">
+        <div class="portal-admin-left">
+          <div class="portal-admin-label">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+            <span id="hub-admin-title">课堂管控台</span>
+          </div>
+          <div class="hub-server-url-chip" id="hub-server-url-badge" style="display:none;" title="复制局域网访问链接发送给学生">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-link"></use></svg>
+            <span id="hub-server-ip">-</span>
+            <button type="button" class="hub-copy-url-btn" id="hub-copy-url-btn">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-copy"></use></svg>
+              <span id="hub-copy-url-text">复制地址</span>
+            </button>
+          </div>
+        </div>
+        <div class="portal-admin-actions">
+          <button type="button" class="admin-pill-btn" id="hub-admin-mute-btn" title="切换讲师专注模式">
+            <span class="pill-label" id="hub-admin-mute-text">专注已关闭</span>
+          </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-draw-btn">
+            <span class="pill-label" id="hub-admin-draw-text">画画运行中</span>
+          </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-snake-btn">
+            <span class="pill-label" id="hub-admin-snake-text">贪吃蛇运行中</span>
+          </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-fps3d-btn">
+            <span class="pill-label" id="hub-admin-fps3d-text">3D枪战运行中</span>
+          </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-arena-btn">
+            <span class="pill-label" id="hub-admin-arena-text">枪战运行中</span>
+          </button>
+          <button type="button" class="admin-pill-btn" id="hub-admin-accounts-btn" title="账号管理与发放课后积分奖励">
+            <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
+            <span class="pill-label">账号与奖励</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="spatial-dock-bar">
+      <button type="button" class="dock-nav-btn" id="dock-nav-hub" data-dock-route="/" title="空间大厅 (/)">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-house"></use></svg>
+        <span class="dock-label">大厅</span>
+      </button>
+      <button type="button" class="dock-nav-btn" id="dock-nav-chat" data-dock-route="/chat" title="沉浸聊天剧场 (/chat)">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>
+        <span class="dock-label">聊天</span>
+        <span class="dock-dot-badge" id="dock-chat-badge" style="display:none;">0</span>
+      </button>
+      <button type="button" class="dock-nav-btn" id="dock-nav-games" data-dock-route="/games" title="数字卡带库 (/games)">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+        <span class="dock-label">卡带库</span>
+      </button>
+      <button type="button" class="dock-nav-btn" id="dock-nav-cases" data-dock-route="/cases" title="CS 武器库 (/cases)">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+        <span class="dock-label">武器库</span>
+        <span class="dock-dot-badge warn" id="dock-cases-badge" style="display:none;">0</span>
+      </button>
+      <span class="dock-divider" aria-hidden="true"></span>
+      <button type="button" class="dock-nav-btn dock-expand-btn" id="spatial-dock-toggle-btn" title="展开/收起全息控制面板 (Alt+D)" aria-expanded="false">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+        <span class="dock-label">控制台</span>
+        <kbd class="dock-kbd">Alt+D</kbd>
+      </button>
+    </div>
+  </aside>
+
+  <!-- 0A. 前置路由大厅页 (/) -->
+  <section id="hub-view" class="portal-shell" aria-label="云课堂路由大厅">
+    <div class="portal-container">
+      <!-- 极简非对称空间页眉 (控制操作已收纳至底部全息悬浮 Dock) -->
+      <header class="spatial-hero-header bento-stagger-1">
+        <div class="spatial-brand-block">
+          <span class="spatial-eyebrow">FLUID SPATIALISM · CLASSROOM PORTAL</span>
+          <h1 class="spatial-display-title">比特老师 · 云课堂空间</h1>
+        </div>
+        <div class="spatial-kpi-strip" aria-label="实时空间遥测">
+          <div class="spatial-kpi-item">
+            <span class="spatial-kpi-num" id="hub-kpi-online">01</span>
+            <span class="spatial-kpi-unit">ONLINE · 在线</span>
+          </div>
+          <div class="spatial-kpi-sep" aria-hidden="true"></div>
+          <div class="spatial-kpi-item">
+            <span class="spatial-kpi-num" id="hub-kpi-games">4/4</span>
+            <span class="spatial-kpi-unit">NODES · 引擎运行</span>
+          </div>
+          <div class="spatial-kpi-sep" aria-hidden="true"></div>
+          <div class="spatial-kpi-item">
+            <span class="spatial-kpi-num accent" id="hub-kpi-points">0</span>
+            <span class="spatial-kpi-unit">CREDITS · 武器积分</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 学生提醒条：待领空投奖励 / 专注模式指引 -->
+      <div class="hub-alert-row" id="hub-alert-row">
+        <button type="button" class="hub-drops-banner" id="hub-drops-banner" style="display:none;">
+          <span class="hub-banner-badge">空投奖励</span>
+          <span class="hub-banner-text" id="hub-drops-banner-text">老师发放了课堂奖励待领取</span>
+          <span class="hub-banner-cta">立即前往领取 →</span>
+        </button>
+        <div class="hub-focus-banner" id="hub-focus-banner" style="display:none;">
+          <span class="hub-banner-badge warn">专注听讲中</span>
+          <span class="hub-banner-text">老师已开启讲师专注模式，建议先进入聊天大厅查看课堂消息</span>
+        </div>
+      </div>
+
+      <!-- 主 Bento 双联门户区 (3D 磁吸视差面板) -->
+      <div class="portal-hero-grid portal-bento-grid">
+        <div class="portal-hero-card portal-hero-chat bento-stagger-2 spatial-tilt-card" id="hub-chat-card" data-tilt="true" role="region" aria-label="云课堂聊天入口">
+          <div class="portal-hero-head">
+            <div class="portal-hero-head-left">
+              <span class="portal-hero-icon chat-tone">
+                <img class="portal-feature-img" src="assets/portal-icons/chat-hub.jpg" alt="云课堂聊天图标">
+              </span>
+              <div>
+                <h2 class="portal-hero-title">进入云课堂聊天</h2>
+                <p class="portal-hero-sub">全员大厅 · 私聊 · 文件传图 · 1v1 约战</p>
+              </div>
+            </div>
+            <div class="portal-hero-badges">
+              <span class="portal-status-chip is-live">
+                <span class="bento-pulse-dot" aria-hidden="true"></span>
+                <span id="hub-chat-online">1 人在线</span>
+              </span>
+              <span class="portal-unread-chip" id="hub-chat-unread" style="display:none;">0 条未读</span>
+            </div>
+          </div>
+
+          <div class="hub-presence-row">
+            <div class="hub-avatar-stack" id="hub-chat-avatar-stack" aria-label="当前在线同学"></div>
+            <span class="hub-presence-tip" id="hub-presence-tip">实时在线</span>
+          </div>
+
+          <div class="hub-chat-feed" id="hub-chat-feed" aria-label="全员大厅最新消息预览">
+            <div class="hub-feed-empty" id="hub-chat-preview">点击进入实时聊天界面</div>
+          </div>
+
+          <div class="portal-hero-foot">
+            <button type="button" class="hub-duel-quick-btn" id="hub-duel-accept-btn" style="display:none;">⚔️ 一键应战</button>
+            <button type="button" class="portal-hero-cta-btn primary" id="hub-enter-chat-btn">
+              <span>进入全员聊天</span>
+              <span class="cta-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="portal-hero-card portal-hero-games bento-stagger-3 spatial-tilt-card" id="hub-games-card" data-tilt="true" role="region" aria-label="游戏中心入口">
+          <div class="portal-hero-head">
+            <div class="portal-hero-head-left">
+              <span class="portal-hero-icon games-tone">
+                <img class="portal-feature-img" src="assets/portal-icons/games-hub.jpg" alt="游戏中心图标">
+              </span>
+              <div>
+                <h2 class="portal-hero-title">进入游戏中心</h2>
+                <p class="portal-hero-sub" id="hub-games-summary">全屏专注游玩 · 战绩与皮肤实时同步</p>
+              </div>
+            </div>
+            <div class="portal-hero-badges">
+              <span class="portal-status-chip is-game">
+                <span class="bento-pulse-dot game" aria-hidden="true"></span>
+                <span id="hub-games-active-count">4/4 运行中</span>
+              </span>
+              <span class="portal-unread-chip warn" id="hub-games-drops-chip" style="display:none;">待领奖励</span>
+            </div>
+          </div>
+
+          <div class="hub-game-mini-grid" id="hub-game-mini-grid">
+            <button type="button" class="hub-game-mini tone-fps3d" id="hub-mini-fps3d" data-launch-game="fps3d">
+              <div class="hub-game-mini-top">
+                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/fps3d.jpg" alt="3D 团队死斗图标"></span>
+                <span class="hub-mini-pill is-running" id="hub-mini-state-fps3d">运行中</span>
+              </div>
+              <strong>3D 团队死斗 (Dust2)</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-fps3d">沙城红蓝对抗</span>
+            </button>
+
+            <button type="button" class="hub-game-mini tone-arena" id="hub-mini-arena" data-launch-game="arena">
+              <div class="hub-game-mini-top">
+                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/arena.svg" alt="平台枪战图标"></span>
+                <span class="hub-mini-pill is-running" id="hub-mini-state-arena">运行中</span>
+              </div>
+              <strong>平台枪战</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-arena">2D 跳跃射击</span>
+            </button>
+
+            <button type="button" class="hub-game-mini tone-snake" id="hub-mini-snake" data-launch-game="snake">
+              <div class="hub-game-mini-top">
+                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/snake.svg" alt="贪吃蛇大作战图标"></span>
+                <span class="hub-mini-pill is-running" id="hub-mini-state-snake">运行中</span>
+              </div>
+              <strong>贪吃蛇大作战</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-snake">实时加速抢分</span>
+            </button>
+
+            <button type="button" class="hub-game-mini tone-draw" id="hub-mini-draw" data-launch-game="draw">
+              <div class="hub-game-mini-top">
+                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/draw.svg" alt="你画我猜图标"></span>
+                <span class="hub-mini-pill is-running" id="hub-mini-state-draw">运行中</span>
+              </div>
+              <strong>你画我猜</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-draw">画板互动猜词</span>
+            </button>
+          </div>
+
+          <div class="portal-hero-foot">
+            <button type="button" class="portal-hero-cta-btn subtle" id="hub-quick-fps3d-btn" title="跳过选择页直接进入 Dust2 战场">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-zap"></use></svg>
+              <span>直进 Dust2</span>
+            </button>
+            <button type="button" class="portal-hero-cta-btn accent" id="hub-enter-games-btn">
+              <span>进入游戏中心</span>
+              <span class="cta-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部个人主战配装与武器库摘要条 -->
+      <div class="hub-loadout-strip bento-stagger-4" id="hub-loadout-strip">
+        <div class="hub-loadout-left">
+          <span class="hub-loadout-label">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+            当前配装
+          </span>
+          <div class="hub-loadout-chips" id="hub-loadout-chips">
+            <span class="hub-loadout-empty">使用默认制式装备 · 可前往武器库解锁与涂装</span>
+          </div>
+        </div>
+        <div class="hub-loadout-right">
+          <span class="hub-inventory-summary" id="hub-inventory-summary">0 件皮肤 · 0 箱 · 0 钥匙</span>
+          <button type="button" class="portal-action-btn portal-btn-cases-cta" id="hub-loadout-cases-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span>开箱 / 配装 →</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 0B. 游戏中心视图 (/games) -->
+  <section id="games-hub-view" class="portal-shell games-hub-shell" aria-label="云课堂游戏中心">
+    <div class="portal-container">
+      <header class="portal-topbar">
+        <div class="games-hub-nav-left">
+          <button type="button" class="portal-action-btn" id="games-back-hub-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-house"></use></svg>
+            <span>返回大厅</span>
+          </button>
+          <button type="button" class="portal-action-btn portal-btn-chat" id="games-go-chat-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>
+            <span>切去聊天</span>
+            <span class="portal-pill-badge" id="games-chat-unread-badge" style="display:none;">0</span>
+          </button>
+          <div class="games-hub-heading">
+            <h1>游戏中心</h1>
+            <span id="games-hub-focus-tip">选择一款课堂联机游戏开始专注对战</span>
+          </div>
+        </div>
+
+        <div class="portal-user-bar">
+          <div class="portal-stat-pill" id="games-points-pill">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span id="games-points-text">0 积分</span>
+          </div>
+          <button type="button" class="portal-action-btn" id="games-open-cases-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span>武器库 / 开箱</span>
+            <span class="portal-pill-badge" id="games-cases-badge" style="display:none;">0</span>
+          </button>
+          <button type="button" class="portal-action-btn portal-btn-logout" id="games-logout-btn" title="退出登录">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-log-out"></use></svg>
+            <span>退出</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="games-duel-alert-bar" class="games-duel-alert-bar" style="display:none;">
+        <span id="games-duel-alert-text">收到来自同学的 Dust2 1v1 单挑邀请</span>
+        <div class="games-duel-alert-actions">
+          <button type="button" class="portal-action-btn portal-btn-chat" id="games-duel-accept-btn">去聊天应战</button>
+          <button type="button" class="portal-action-btn" id="games-duel-dismiss-btn">忽略</button>
+        </div>
+      </div>
+
+      <div class="games-hub-grid" id="games-hub-grid">
+        <button type="button" class="game-hub-card tone-fps3d spatial-tilt-card" id="game-hub-card-fps3d" data-game-route="fps3d" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true">
+            <img class="cartridge-gif" src="assets/previews/fps3d.gif" alt="">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/fps3d.jpg" alt="3D 团队死斗图标"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-fps3d">运行中</span>
+            </div>
+            <h3>3D 团队死斗 (Dust2)</h3>
+            <p>第一人称 3D 沙城对战 · 皮肤涂装 · 倍镜机瞄与 1v1 单挑</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-fps3d">红蓝 30 杀对抗</span>
+              <span class="game-hub-play">开始游戏 →</span>
+            </div>
+          </div>
+        </button>
+
+        <button type="button" class="game-hub-card tone-arena spatial-tilt-card" id="game-hub-card-arena" data-game-route="arena" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true">
+            <img class="cartridge-gif" src="assets/previews/arena.gif" alt="">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/arena.svg" alt="平台枪战图标"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-arena">运行中</span>
+            </div>
+            <h3>平台枪战</h3>
+            <p>2D 平台跳跃射击竞技 · 多种武器拾取与实时击杀榜</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-arena">最多 8 人同场竞技</span>
+              <span class="game-hub-play">开始游戏 →</span>
+            </div>
+          </div>
+        </button>
+
+        <button type="button" class="game-hub-card tone-snake spatial-tilt-card" id="game-hub-card-snake" data-game-route="snake" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true">
+            <img class="cartridge-gif" src="assets/previews/snake.gif" alt="">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/snake.svg" alt="贪吃蛇大作战图标"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-snake">运行中</span>
+            </div>
+            <h3>贪吃蛇大作战</h3>
+            <p>多人实时走位争霸 · 加速截击 · 吞噬光点冲刺高分</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-snake">实时多人积分榜</span>
+              <span class="game-hub-play">开始游戏 →</span>
+            </div>
+          </div>
+        </button>
+
+        <button type="button" class="game-hub-card tone-draw spatial-tilt-card" id="game-hub-card-draw" data-game-route="draw" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true">
+            <img class="cartridge-gif" src="assets/previews/draw.gif" alt="">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/draw.svg" alt="你画我猜图标"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-draw">运行中</span>
+            </div>
+            <h3>你画我猜</h3>
+            <p>轮流执笔作画 · 实时笔迹同步 · 抢答词库赢积分</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-draw">附带快速猜词频道</span>
+              <span class="game-hub-play">开始游戏 →</span>
+            </div>
+          </div>
+        </button>
+
+        <button type="button" class="game-hub-card tone-cases spatial-tilt-card" id="game-hub-card-cases" data-game-route="cases" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true">
+            <img class="cartridge-gif" src="assets/previews/cases.gif" alt="">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/cases.svg" alt="CS 武器库与开箱中心图标"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-cases">随时可用</span>
+            </div>
+            <h3>CS 武器库与开箱中心</h3>
+            <p>积分购箱开箱、5 合 1 皮肤融合、3D 皮肤检视与局内装备</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-cases">查看库存与待领奖励</span>
+              <span class="game-hub-play">打开武器库 →</span>
+            </div>
+          </div>
+        </button>
+      </div>
+    </div>
+  </section>
 
   <!-- 聊天室主窗口 -->
   <div class="chat-app feishu-window">
@@ -25,19 +449,27 @@
       </div>
 
       <nav class="rail-nav">
-        <button type="button" class="rail-item" id="rail-snake-btn" title="多人贪吃蛇大作战" aria-label="贪吃蛇">
+        <button type="button" class="rail-item" id="rail-hub-btn" title="返回云课堂路由大厅 (/)" aria-label="大厅">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-house"></use></svg>
+          <span class="rail-label">大厅</span>
+        </button>
+        <button type="button" class="rail-item" id="rail-games-btn" title="切换到游戏中心 (/games)" aria-label="游戏">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+          <span class="rail-label">游戏</span>
+        </button>
+        <button type="button" class="rail-item rail-game-shortcut" id="rail-snake-btn" title="多人贪吃蛇大作战" aria-label="贪吃蛇">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
           <span class="rail-label">贪吃蛇</span>
         </button>
-        <button type="button" class="rail-item" id="rail-toggle-game-btn" title="展开/收起你画我猜画板" aria-label="游戏">
+        <button type="button" class="rail-item rail-game-shortcut" id="rail-toggle-game-btn" title="展开/收起你画我猜画板" aria-label="游戏">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
           <span class="rail-label">画板</span>
         </button>
-        <button type="button" class="rail-item" id="rail-arena-btn" title="打开平台枪战" aria-label="平台枪战">
+        <button type="button" class="rail-item rail-game-shortcut" id="rail-arena-btn" title="打开平台枪战" aria-label="平台枪战">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
           <span class="rail-label">枪战</span>
         </button>
-        <button type="button" class="rail-item" id="rail-fps3d-btn" title="打开 3D 团队死斗 (Dust2)" aria-label="3D枪战">
+        <button type="button" class="rail-item rail-game-shortcut" id="rail-fps3d-btn" title="打开 3D 团队死斗 (Dust2)" aria-label="3D枪战">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
           <span class="rail-label">3D枪战</span>
         </button>
@@ -131,7 +563,7 @@
         </div>
 
         <!-- 🎮 游戏大厅 -->
-        <div class="channel-group-header">
+        <div class="channel-group-header" id="sidebar-games-header">
           <span class="channel-group-title" style="padding:0;">
             <svg class="ui-icon section-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
             游戏
@@ -882,7 +1314,7 @@
               <div class="fps3d-round-footer">
                 <span class="arena-restart-tip" id="fps3d-restart-tip">8 秒后自动开始下一局</span>
                 <div class="fps3d-round-actions">
-                  <button type="button" class="fps3d-round-btn" id="fps3d-round-leave-btn">收起并返回聊天</button>
+                  <button type="button" class="fps3d-round-btn" id="fps3d-round-leave-btn">收起并退出</button>
                 </div>
               </div>
             </div>
@@ -902,6 +1334,19 @@
           </div>
         </div>
       </section>
+
+      <!-- 🎨 你画我猜独立模式顶部返回条 -->
+      <div id="draw-route-bar" class="draw-route-bar" style="display:none;">
+        <button type="button" class="portal-action-btn" id="draw-back-games-btn">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+          <span>返回游戏中心</span>
+        </button>
+        <span class="draw-route-title">你画我猜 · 下方频道可直接输入猜词</span>
+        <button type="button" class="portal-action-btn portal-btn-chat" id="draw-go-chat-btn">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>
+          <span>切去聊天</span>
+        </button>
+      </div>
 
       <!-- 🎨 你画我猜互动游戏舞台 (Draw & Guess Stage) -->
       <section id="draw-game-stage" class="draw-game-stage" style="display:none;" aria-label="你画我猜画板">
