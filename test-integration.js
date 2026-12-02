@@ -10,8 +10,6 @@ const WebSocket = require("ws");
 const root = __dirname;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cloud-classroom-integration-"));
 const port = 3400 + (process.pid % 200);
-const classroomPort = port + 100;
-const legacyPort = port + 101;
 const base = `http://127.0.0.1:${port}`;
 let child;
 
@@ -28,26 +26,22 @@ async function request(pathname, method = "GET", body, token) {
   return { status: res.status, data: await res.json().catch(() => ({})), text: await res.text().catch(() => "") };
 }
 async function waitForServer() {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 80; i += 1) {
     try { if ((await fetch(base + "/api/info")).ok) return; } catch (_) {}
     await wait(100);
   }
-  throw new Error("整合服务启动超时");
+  throw new Error("聊天室服务启动超时");
 }
-function openSocket(pathname, packet, acceptedType) {
+function openSocket(packet, acceptedType) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${pathname}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     const messages = [];
-    const timer = setTimeout(() => { ws.terminate(); reject(new Error(`${pathname} 等待 ${acceptedType} 超时`)); }, 6000);
+    const timer = setTimeout(() => { ws.terminate(); reject(new Error(`等待 ${acceptedType} 超时`)); }, 6000);
     ws.on("open", () => ws.send(JSON.stringify(packet)));
     ws.on("message", raw => {
       const msg = JSON.parse(raw);
       messages.push(msg);
-      if (msg.type === acceptedType) {
-        clearTimeout(timer);
-        resolve({ ws, messages, msg });
-      }
-      if (msg.type === "join-error" || msg.type === "auth_error") {
+      if (msg.type === acceptedType || msg.type === "auth_error") {
         clearTimeout(timer);
         resolve({ ws, messages, msg });
       }
@@ -67,10 +61,7 @@ async function closeSocket(ws) {
     env: {
       ...process.env,
       CHAT_DATA_DIR: path.join(dataDir, "classroom"),
-      DATA_DIR: path.join(dataDir, "legacy"),
-      CLASSROOM_INTERNAL_PORT: String(classroomPort),
-      LEGACY_INTERNAL_PORT: String(legacyPort),
-      LEGACY_BRIDGE_SECRET: "integration-only-bridge-secret-0123456789abcdef"
+      CHAT_TEST_MODE: "1"
     },
     stdio: "ignore"
   });
@@ -82,7 +73,10 @@ async function closeSocket(ws) {
   const chat = await fetch(base + "/chat");
   assert.equal(chat.status, 200);
   const chatHtml = await chat.text();
-  assert(chatHtml.includes("比特老师") && chatHtml.includes("legacy-games.js"));
+  assert(chatHtml.includes("比特老师"), "聊天室页面应正常加载");
+  assert(!chatHtml.includes("legacy-games.js"), "经典游戏入口必须移除");
+  assert.equal((await fetch(base + "/legacy/chat")).status, 404, "旧版聊天室路由必须移除");
+  assert.equal((await fetch(base + "/home.html")).status, 404, "个人主页不得混入聊天室仓库");
 
   const info = await request("/api/info");
   assert.equal(info.status, 200);
@@ -108,51 +102,23 @@ async function closeSocket(ws) {
   const student = await request("/api/auth/login", "POST", { account: "s01", password: "123456" });
   assert.equal(student.status, 200);
   const studentToken = student.data.sessionToken;
-  const newWs = await openSocket("/ws", { type: "auth", payload: { sessionToken: studentToken } }, "auth_ack");
+  const newWs = await openSocket({ type: "auth", payload: { sessionToken: studentToken } }, "auth_ack");
   assert.equal(newWs.msg.payload.self.username, "测试学生");
   const secondStudent = await request("/api/auth/login", "POST", { account: "s02", password: "123456" });
   assert.equal(secondStudent.status, 200, "云端同 IP 不能阻止另一名学生登录");
-  const secondWs = await openSocket("/ws", { type: "auth", payload: { sessionToken: secondStudent.data.sessionToken } }, "auth_ack");
+  const secondWs = await openSocket({ type: "auth", payload: { sessionToken: secondStudent.data.sessionToken } }, "auth_ack");
   assert.equal(secondWs.msg.type, "auth_ack", "云端同 IP 两名学生应能同时在线");
   assert.equal(secondWs.msg.payload.self.username, "同网学生");
   await closeSocket(secondWs.ws);
 
-  assert.equal((await request("/api/legacy/ticket", "POST", {})).status, 401);
-  const ticketResult = await request("/api/legacy/ticket", "POST", {}, studentToken);
-  assert.equal(ticketResult.status, 200);
-  const ticket = ticketResult.data.ticket;
-
-  const ball = await openSocket("/legacy-ws", { type: "legacy-ticket", ticket }, "welcome");
-  assert.equal(ball.msg.me.name, "测试学生");
-  assert.equal(ball.msg.me.role, "student");
-  assert(ball.msg.legacySession, "经典游戏应签发重连会话");
-  const legacySession = ball.msg.legacySession;
-  ball.ws.send(JSON.stringify({ type: "game-join" }));
-  await wait(150);
-  assert(ball.messages.some(m => m.type === "game-joined"), "球球大作战应能进入");
-  await closeSocket(ball.ws);
-
-  const reused = await openSocket("/legacy-ws", { type: "legacy-ticket", ticket }, "welcome");
-  assert.equal(reused.msg.type, "join-error", "一次性票据不能重复使用");
-  await closeSocket(reused.ws);
-
-  const gun = await openSocket("/legacy-ws", { type: "legacy-resume", token: legacySession }, "welcome");
-  assert.equal(gun.msg.me.name, "测试学生");
-  gun.ws.send(JSON.stringify({ type: "gun-join" }));
-  await wait(150);
-  assert(gun.messages.some(m => m.type === "gun-joined"), "混乱大枪战应能通过重连会话进入");
-  await closeSocket(gun.ws);
-
-  const passwordBypass = await openSocket("/legacy-ws", { type: "join", username: "yezi", password: "123456" }, "welcome");
-  assert.equal(passwordBypass.msg.type, "join-error", "经典游戏不能绕过新版账号系统");
-  await closeSocket(passwordBypass.ws);
+  assert.equal((await request("/api/legacy/ticket", "POST", {}, studentToken)).status, 404, "经典游戏票据接口必须移除");
   await closeSocket(newWs.ws);
 
   const accountsFile = fs.readFileSync(path.join(dataDir, "classroom", "accounts.json"), "utf8");
   assert(!accountsFile.includes('"password": "123456"'), "密码不得以明文保存");
-  console.log("✓ 聊天室根入口、新版聊天室与经典游戏路由正常");
+  console.log("✓ 聊天室根入口、独立路由与经典游戏移除正常");
   console.log("✓ 比特老师超管、学生导入、云端禁免密与密码加密正常");
-  console.log("✓ 新版 WebSocket、一次性票据、经典双游戏与断线会话正常");
+  console.log("✓ 新版 WebSocket 与同 IP 多账号登录正常");
   console.log("整合验收全部通过 ✅");
 })().catch(err => {
   console.error(err);

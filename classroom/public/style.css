@@ -9994,3 +9994,12 @@ html.has-game-presentation body {
   font-size: 11.5px;
   color: #94a3b8;
 }
+
+
+/* 游戏较多时保持侧栏独立滚动。 */
+#sidebar-games-list {
+  max-height: 330px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 2px;
+}

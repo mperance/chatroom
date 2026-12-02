@@ -2,7 +2,7 @@
   "name": "bit-teacher-cloud-classroom",
   "version": "2.0.0",
   "private": true,
-  "description": "比特老师云课堂：新版聊天室、四款新游戏与两款经典游戏",
+  "description": "比特老师云课堂：新版聊天室与四款课堂游戏",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "express": "^4.19.2",
-    "http-proxy": "^1.18.1",
     "ws": "^8.18.0"
   }
 }

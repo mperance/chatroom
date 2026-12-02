@@ -3347,48 +3347,6 @@ function requireSuperAdminSession(req, res) {
   return admin;
 }
 
-// 经典游戏使用一次性票据继承新版登录身份，不接触或传输用户密码。
-const legacyTickets = new Map();
-function validLegacyBridgeSecret(provided) {
-  const expected = Buffer.from(String(process.env.LEGACY_BRIDGE_SECRET || ""));
-  const actual = Buffer.from(String(provided || ""));
-  return expected.length >= 32 && expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
-}
-app.post("/api/legacy/ticket", (req, res) => {
-  const auth = requireAuthSession(req, res);
-  if (!auth) return;
-  const ticket = crypto.randomBytes(32).toString("hex");
-  legacyTickets.set(ticket, { userId: auth.account.userId, expiresAt: Date.now() + 60 * 1000 });
-  for (const [key, value] of legacyTickets) {
-    if (value.expiresAt < Date.now() || legacyTickets.size > 500) legacyTickets.delete(key);
-  }
-  res.set("Cache-Control", "no-store");
-  res.json({ status: "ok", ticket, expiresIn: 60 });
-});
-app.post("/api/legacy/verify", (req, res) => {
-  res.set("Cache-Control", "no-store");
-  if (!validLegacyBridgeSecret(req.headers["x-legacy-bridge-secret"])) {
-    return res.status(403).json({ status: "error", message: "桥接凭据无效" });
-  }
-  const ticket = String(req.body?.ticket || "");
-  const saved = legacyTickets.get(ticket);
-  legacyTickets.delete(ticket);
-  if (!saved || saved.expiresAt < Date.now()) {
-    return res.status(401).json({ status: "error", message: "登录票据已失效，请重新打开游戏" });
-  }
-  const account = authStore.getAccountByUserId(saved.userId);
-  if (!account || account.disabled) {
-    return res.status(403).json({ status: "error", message: "账号不可用" });
-  }
-  res.json({
-    status: "ok",
-    account: {
-      userId: account.userId, account: account.account,
-      username: account.username, role: account.role
-    }
-  });
-});
-
 function forceDisconnectUserSockets(userId, payload, closeCode = 4008, exceptWs = null) {
   const socks = userSockets.get(String(userId));
   if (!socks) return;
