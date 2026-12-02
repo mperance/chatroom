@@ -1,6 +1,6 @@
 "use strict";
 
-/** 统一入口：个人主页与经典游戏走 legacy，新版聊天室与四款新游戏走 classroom。 */
+/** 统一入口：经典游戏走 legacy，新版聊天室与四款新游戏走 classroom。 */
 const http = require("http");
 const path = require("path");
 const crypto = require("crypto");
@@ -49,8 +49,7 @@ function requestPath(req) {
   return String(req.url || "/").split("?")[0];
 }
 function isLegacyRequest(pathname) {
-  return pathname === "/" || pathname === "/home.html" || pathname === "/home.css" ||
-    pathname === "/legacy" || pathname.startsWith("/legacy/");
+  return pathname === "/legacy" || pathname.startsWith("/legacy/");
 }
 function httpTarget(req) {
   return `http://127.0.0.1:${isLegacyRequest(requestPath(req)) ? LEGACY_PORT : CLASSROOM_PORT}`;
@@ -70,7 +69,6 @@ gateway.on("upgrade", (req, socket, head) => {
 
 gateway.listen(PUBLIC_PORT, "0.0.0.0", () => {
   console.log(`比特老师云课堂已启动：http://localhost:${PUBLIC_PORT}/chat`);
-  console.log(`个人主页：http://localhost:${PUBLIC_PORT}/`);
   console.log("新版游戏：贪吃蛇、平台枪战、3D团队死斗、你画我猜；经典游戏：球球大作战、混乱大枪战");
 });
 

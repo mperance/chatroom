@@ -66,7 +66,7 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
-  if (urlPath === '/') urlPath = '/home.html';
+  if (urlPath === '/') urlPath = '/index.html';
   if (urlPath === '/legacy' || urlPath === '/legacy/' || urlPath === '/legacy/chat' || urlPath === '/legacy/chat/') urlPath = '/index.html';
   else if (urlPath.startsWith('/legacy/')) urlPath = urlPath.slice('/legacy'.length);
   if (urlPath === '/chat' || urlPath === '/chat/' || urlPath === '/teacher' || urlPath === '/teacher/') urlPath = '/index.html';

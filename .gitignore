@@ -11,5 +11,6 @@ data/
 .env.*
 !.env.example
 bit-teacher-devkit/
+personal-homepage/
 *.zip
 github-collaborator.png

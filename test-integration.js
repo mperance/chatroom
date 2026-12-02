@@ -76,9 +76,9 @@ async function closeSocket(ws) {
   });
   await waitForServer();
 
-  const home = await fetch(base + "/");
-  assert.equal(home.status, 200);
-  assert((await home.text()).includes("椰子老师"), "个人主页必须保留");
+  const rootChat = await fetch(base + "/");
+  assert.equal(rootChat.status, 200);
+  assert((await rootChat.text()).includes("比特老师"), "网站根入口必须直接进入聊天室");
   const chat = await fetch(base + "/chat");
   assert.equal(chat.status, 200);
   const chatHtml = await chat.text();
@@ -150,7 +150,7 @@ async function closeSocket(ws) {
 
   const accountsFile = fs.readFileSync(path.join(dataDir, "classroom", "accounts.json"), "utf8");
   assert(!accountsFile.includes('"password": "123456"'), "密码不得以明文保存");
-  console.log("✓ 个人主页、新版聊天室与经典游戏路由正常");
+  console.log("✓ 聊天室根入口、新版聊天室与经典游戏路由正常");
   console.log("✓ 比特老师超管、学生导入、云端禁免密与密码加密正常");
   console.log("✓ 新版 WebSocket、一次性票据、经典双游戏与断线会话正常");
   console.log("整合验收全部通过 ✅");
