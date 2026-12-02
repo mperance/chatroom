@@ -1,6 +1,6 @@
 {
   "name": "bit-teacher-cloud-classroom",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "比特老师云课堂：新版聊天室与四款课堂游戏",
   "main": "server.js",
