@@ -5,10 +5,10 @@ const URL = 'ws://localhost:3199';
 const log = [];
 let done = false;
 
-function client(name) {
+function client(username) {
   const ws = new WebSocket(URL);
-  const state = { ws, name, welcomed: null, chats: [], systems: [], effects: [], usersEvents: [] };
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', name })));
+  const state = { ws, username, welcomed: null, chats: [], systems: [], effects: [], usersEvents: [] };
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', username, password: 'test123' })));
   ws.on('message', (raw) => {
     const d = JSON.parse(raw);
     if (d.type === 'welcome') state.welcomed = d;
@@ -20,7 +20,7 @@ function client(name) {
   return state;
 }
 
-const a = client('测试甲');
+const a = client('testa');
 
 setTimeout(() => {
   assert(a.welcomed, 'A 应收到 welcome');
@@ -28,7 +28,7 @@ setTimeout(() => {
   assert(Array.isArray(a.welcomed.rooms) && a.welcomed.rooms.length === 2, '应有 2 个房间');
   log.push('✓ A 加入成功，地址=' + a.welcomed.address);
 
-  const b = client('测试乙');
+  const b = client('testb');
   setTimeout(() => {
     assert(b.welcomed, 'B 应收到 welcome');
     assert(b.welcomed.users.length === 2, 'B 应看到 2 人在线');

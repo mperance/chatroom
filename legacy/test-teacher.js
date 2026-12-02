@@ -4,14 +4,14 @@ const assert = require('assert');
 const URL = 'ws://localhost:3199';
 const log = [];
 
-function client(name, password) {
+function client(username, password) {
   const ws = new WebSocket(URL);
   const state = {
-    ws, name, welcomed: null, joinError: null, chats: [], systems: [],
+    ws, username, welcomed: null, joinError: null, chats: [], systems: [],
     effects: [], usersEvents: [], notices: [], mutedEvents: [],
     gamesState: [], gameInvites: [], kicked: false, closed: false
   };
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', name, password: password || '' })));
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', username, password: password || '' })));
   ws.on('message', (raw) => {
     const d = JSON.parse(raw);
     if (d.type === 'welcome') state.welcomed = d;
@@ -32,24 +32,24 @@ function client(name, password) {
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  // 1. 错误口令
-  const bad = client('假老师', 'wrong-pwd');
+  // 1. 错误密码
+  const bad = client('teacher', 'wrong-pwd');
   await wait(400);
-  assert(bad.joinError === '老师口令不正确', '错误口令应被拒绝');
-  log.push('✓ 错误老师口令被拒绝');
+  assert(bad.joinError === '账号或密码不正确', '错误密码应被拒绝');
+  log.push('✓ 错误账号密码被拒绝');
 
   // 2. 老师加入
-  const t = client('王老师', 'teacher666');
+  const t = client('yezi', 'teacher666');
   await wait(400);
-  assert(t.welcomed && t.welcomed.me.role === 'teacher', '口令正确应为老师');
+  assert(t.welcomed && t.welcomed.me.role === 'teacher', '教师账号应获得老师角色');
   assert(t.welcomed.gamesEnabled === true, '默认游戏开启');
-  log.push('✓ 老师凭口令登录成功');
+  log.push('✓ 老师凭账号密码登录成功');
 
   // 3. 学生加入
-  const s = client('小明');
+  const s = client('student01', 'test123');
   await wait(400);
-  assert(s.welcomed && s.welcomed.me.role === 'student', '无口令应为学生');
-  log.push('✓ 学生正常加入');
+  assert(s.welcomed && s.welcomed.me.role === 'student', '学生账号应获得学生角色');
+  log.push('✓ 学生凭账号密码正常加入');
 
   // 4. 学生尝试管理操作 → 拒绝
   s.ws.send(JSON.stringify({ type: 'mute', userId: t.welcomed.me.id, muted: true }));
@@ -88,7 +88,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   t.ws.send(JSON.stringify({ type: 'games', enabled: false }));
   await wait(300);
   assert(s.gamesState.includes(false), '学生应收到游戏关闭广播');
-  s.ws.send(JSON.stringify({ type: 'game', game: '平台枪战', room: 'hall' }));
+  s.ws.send(JSON.stringify({ type: 'game', game: '混乱大枪战', room: 'hall' }));
   await wait(300);
   assert(s.notices.some(n => n.includes('已关闭游戏')), '学生发起游戏应被拒绝');
   assert(!t.gameInvites.length, '游戏邀请不应广播');

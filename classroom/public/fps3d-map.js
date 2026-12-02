@@ -1,0 +1,899 @@
+/**
+ * Shared Dust2-inspired 3D map geometry, spawn points, weapon specs, and skin specs.
+ * Works in both Node.js (require) and Browser (window.FPS3D_SHARED).
+ */
+(function (root, factory) {
+  const exported = factory();
+  if (typeof module === "object" && module.exports) {
+    module.exports = exported;
+  } else {
+    root.FPS3D_SHARED = exported;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : window, function () {
+  "use strict";
+
+  const FPS3D_WEAPONS = {
+    ak47: {
+      id: "ak47",
+      slot: 1,
+      name: "AK-47 · 狂徒",
+      shortName: "AK-47",
+      type: "rifle",
+      auto: true,
+      fireIntervalMs: 105,
+      magSize: 25,
+      reloadMs: 1750,
+      bodyDamage: 36,
+      headDamage: 140,
+      hipSpread: 0.022,
+      adsSpread: 0.0045,
+      moveSpreadPenalty: 0.018,
+      recoilPitch: 0.024,
+      recoilYaw: 0.011,
+      adsType: "iron",
+      adsFovs: [56],
+      range: 120
+    },
+    m4a1: {
+      id: "m4a1",
+      slot: 1,
+      name: "M4A1-S · 幻影",
+      shortName: "M4A1-S",
+      type: "rifle",
+      auto: true,
+      fireIntervalMs: 90,
+      magSize: 25,
+      reloadMs: 1600,
+      bodyDamage: 30,
+      headDamage: 112,
+      hipSpread: 0.015,
+      adsSpread: 0.0032,
+      moveSpreadPenalty: 0.013,
+      recoilPitch: 0.016,
+      recoilYaw: 0.007,
+      adsType: "iron",
+      adsFovs: [56],
+      range: 120
+    },
+    awp: {
+      id: "awp",
+      slot: 1,
+      name: "AWP · 冥驹",
+      shortName: "AWP",
+      type: "sniper",
+      auto: false,
+      fireIntervalMs: 1150,
+      magSize: 5,
+      reloadMs: 2300,
+      bodyDamage: 105,
+      headDamage: 260,
+      hipSpread: 0.09,
+      adsSpread: 0.0004,
+      moveSpreadPenalty: 0.045,
+      recoilPitch: 0.045,
+      recoilYaw: 0.012,
+      adsType: "scope",
+      adsFovs: [32, 16],
+      range: 150
+    },
+    mp9: {
+      id: "mp9",
+      slot: 1,
+      name: "MP9 · 蜂刺",
+      shortName: "MP9",
+      type: "smg",
+      auto: true,
+      fireIntervalMs: 66,
+      magSize: 30,
+      reloadMs: 1450,
+      bodyDamage: 22,
+      headDamage: 72,
+      hipSpread: 0.018,
+      adsSpread: 0.0055,
+      moveSpreadPenalty: 0.008,
+      recoilPitch: 0.012,
+      recoilYaw: 0.009,
+      adsType: "iron",
+      adsFovs: [60],
+      speedMult: 1.07,
+      range: 85
+    },
+    nova: {
+      id: "nova",
+      slot: 1,
+      name: "Nova · 新星",
+      shortName: "Nova",
+      type: "shotgun",
+      auto: false,
+      pellets: 8,
+      fireIntervalMs: 780,
+      magSize: 6,
+      reloadMs: 1900,
+      bodyDamage: 20,
+      headDamage: 44,
+      hipSpread: 0.068,
+      adsSpread: 0.044,
+      moveSpreadPenalty: 0.014,
+      recoilPitch: 0.048,
+      recoilYaw: 0.015,
+      adsType: "iron",
+      adsFovs: [62],
+      range: 42
+    },
+    deagle: {
+      id: "deagle",
+      slot: 2,
+      name: "沙鹰 · 正义",
+      shortName: "沙鹰",
+      type: "pistol",
+      auto: false,
+      fireIntervalMs: 260,
+      magSize: 7,
+      reloadMs: 1400,
+      bodyDamage: 46,
+      headDamage: 150,
+      hipSpread: 0.016,
+      adsSpread: 0.0028,
+      moveSpreadPenalty: 0.012,
+      recoilPitch: 0.032,
+      recoilYaw: 0.01,
+      adsType: "iron",
+      adsFovs: [60],
+      range: 100
+    },
+    usp: {
+      id: "usp",
+      slot: 2,
+      name: "USP-S · 幽灵",
+      shortName: "USP-S",
+      type: "pistol",
+      auto: false,
+      fireIntervalMs: 165,
+      magSize: 12,
+      reloadMs: 1300,
+      bodyDamage: 32,
+      headDamage: 108,
+      hipSpread: 0.011,
+      adsSpread: 0.002,
+      moveSpreadPenalty: 0.008,
+      recoilPitch: 0.017,
+      recoilYaw: 0.005,
+      adsType: "iron",
+      adsFovs: [62],
+      range: 95
+    },
+    knife: {
+      id: "knife",
+      slot: 3,
+      name: "爪子刀 · 掠夺者",
+      shortName: "爪子刀",
+      type: "melee",
+      auto: false,
+      fireIntervalMs: 400,
+      heavyIntervalMs: 740,
+      magSize: 0,
+      reloadMs: 0,
+      bodyDamage: 55,
+      headDamage: 110,
+      heavyBodyDamage: 85,
+      heavyHeadDamage: 165,
+      hipSpread: 0,
+      adsSpread: 0,
+      moveSpreadPenalty: 0,
+      recoilPitch: 0,
+      recoilYaw: 0,
+      adsType: "melee",
+      adsFovs: [75],
+      speedMult: 1.18,
+      range: 2.65
+    },
+    butterfly: {
+      id: "butterfly",
+      slot: 3,
+      name: "蝴蝶刀 · 蝶舞",
+      shortName: "蝴蝶刀",
+      type: "melee",
+      auto: false,
+      fireIntervalMs: 370,
+      heavyIntervalMs: 700,
+      magSize: 0,
+      reloadMs: 0,
+      bodyDamage: 52,
+      headDamage: 105,
+      heavyBodyDamage: 82,
+      heavyHeadDamage: 160,
+      hipSpread: 0,
+      adsSpread: 0,
+      moveSpreadPenalty: 0,
+      recoilPitch: 0,
+      recoilYaw: 0,
+      adsType: "melee",
+      adsFovs: [75],
+      speedMult: 1.2,
+      range: 2.6
+    },
+    m9: {
+      id: "m9",
+      slot: 3,
+      name: "M9 刺刀 · 破晓",
+      shortName: "M9刺刀",
+      type: "melee",
+      auto: false,
+      fireIntervalMs: 450,
+      heavyIntervalMs: 800,
+      magSize: 0,
+      reloadMs: 0,
+      bodyDamage: 60,
+      headDamage: 120,
+      heavyBodyDamage: 92,
+      heavyHeadDamage: 175,
+      hipSpread: 0,
+      adsSpread: 0,
+      moveSpreadPenalty: 0,
+      recoilPitch: 0,
+      recoilYaw: 0,
+      adsType: "melee",
+      adsFovs: [75],
+      speedMult: 1.16,
+      range: 2.8
+    },
+    hegrenade: {
+      id: "hegrenade",
+      slot: 4,
+      name: "高爆手雷 · HE",
+      shortName: "高爆手雷",
+      type: "grenade",
+      auto: false,
+      fireIntervalMs: 600,
+      magSize: 1,
+      reloadMs: 0,
+      fuseMs: 1650,
+      radius: 7.2,
+      maxDamage: 98,
+      throwSpeed: 17.5,
+      lobSpeed: 9.5,
+      adsType: "grenade",
+      adsFovs: [75],
+      speedMult: 1.12,
+      range: 30
+    },
+    smokegrenade: {
+      id: "smokegrenade",
+      slot: 4,
+      name: "烟雾弹 · Smoke",
+      shortName: "烟雾弹",
+      type: "grenade",
+      auto: false,
+      fireIntervalMs: 600,
+      magSize: 1,
+      reloadMs: 0,
+      fuseMs: 1400,
+      smokeDurationMs: 12000,
+      smokeRadius: 4.8,
+      throwSpeed: 16.5,
+      lobSpeed: 9.0,
+      adsType: "grenade",
+      adsFovs: [75],
+      speedMult: 1.12,
+      range: 30
+    },
+    flashbang: {
+      id: "flashbang",
+      slot: 4,
+      name: "闪光弹 · Flash",
+      shortName: "闪光弹",
+      type: "grenade",
+      auto: false,
+      fireIntervalMs: 600,
+      magSize: 1,
+      reloadMs: 0,
+      fuseMs: 1350,
+      flashRadius: 24.0,
+      maxFlashMs: 3200,
+      throwSpeed: 17.2,
+      lobSpeed: 9.4,
+      adsType: "grenade",
+      adsFovs: [75],
+      speedMult: 1.12,
+      range: 30
+    }
+  };
+
+  const FPS3D_RARITIES = {
+    milspec: {
+      id: "milspec",
+      order: 1,
+      name: "军规级",
+      shortName: "军规",
+      color: "#4b69ff",
+      glow: "rgba(75, 105, 255, 0.35)",
+      classroomWeight: 55,
+      officialWeight: 79.92,
+      recyclePoints: 25
+    },
+    restricted: {
+      id: "restricted",
+      order: 2,
+      name: "受限",
+      shortName: "受限",
+      color: "#8847ff",
+      glow: "rgba(136, 71, 255, 0.4)",
+      classroomWeight: 26,
+      officialWeight: 15.98,
+      recyclePoints: 50
+    },
+    classified: {
+      id: "classified",
+      order: 3,
+      name: "保密",
+      shortName: "保密",
+      color: "#d32ce6",
+      glow: "rgba(211, 44, 230, 0.45)",
+      classroomWeight: 12,
+      officialWeight: 3.2,
+      recyclePoints: 110
+    },
+    covert: {
+      id: "covert",
+      order: 4,
+      name: "隐秘",
+      shortName: "隐秘",
+      color: "#eb4b4b",
+      glow: "rgba(235, 75, 75, 0.55)",
+      classroomWeight: 5,
+      officialWeight: 0.64,
+      recyclePoints: 260
+    },
+    exceedingly_rare: {
+      id: "exceedingly_rare",
+      order: 5,
+      name: "罕见特殊物品",
+      shortName: "罕见金",
+      color: "#ffd700",
+      glow: "rgba(255, 215, 0, 0.65)",
+      classroomWeight: 2,
+      officialWeight: 0.26,
+      recyclePoints: 600
+    }
+  };
+
+  const FPS3D_WEARS = [
+    { id: "FN", name: "崭新出厂", shortName: "崭新", min: 0.0, max: 0.07, weight: 14, recycleBonus: 0.2 },
+    { id: "MW", name: "略有磨损", shortName: "略磨", min: 0.07, max: 0.15, weight: 24, recycleBonus: 0.1 },
+    { id: "FT", name: "久经沙场", shortName: "久经", min: 0.15, max: 0.38, weight: 38, recycleBonus: 0 },
+    { id: "WW", name: "破损不堪", shortName: "破损", min: 0.38, max: 0.45, weight: 14, recycleBonus: 0 },
+    { id: "BS", name: "战痕累累", shortName: "战痕", min: 0.45, max: 1.0, weight: 10, recycleBonus: 0 }
+  ];
+
+  const FPS3D_SKINS = {
+    default: { id: "default", name: "原版经典", rarity: "milspec", swatch: "#64748b" },
+    sand_dune: { id: "sand_dune", name: "沙丘之黄", rarity: "milspec", swatch: "linear-gradient(135deg, #d6bc8b, #a68b5b)" },
+    urban_ddpat: { id: "urban_ddpat", name: "都市 DDPAT", rarity: "milspec", swatch: "linear-gradient(135deg, #475569, #94a3b8, #1e293b)" },
+    safari_mesh: { id: "safari_mesh", name: "狩猎网格", rarity: "milspec", swatch: "linear-gradient(135deg, #6b724e, #a3a375, #4d5139)" },
+    cobalt: { id: "cobalt", name: "钴蓝涂装", rarity: "milspec", swatch: "linear-gradient(135deg, #1d4ed8, #38bdf8, #0f172a)" },
+    redline: { id: "redline", name: "红线", rarity: "restricted", swatch: "linear-gradient(135deg, #18181b 60%, #ef4444 75%, #18181b 90%)" },
+    cortex: { id: "cortex", name: "脑洞大开", rarity: "restricted", swatch: "linear-gradient(135deg, #18181b 40%, #f472b6 70%, #38bdf8 100%)" },
+    blue_steel: { id: "blue_steel", name: "蓝钢", rarity: "restricted", swatch: "linear-gradient(135deg, #334155, #60a5fa, #1e293b)" },
+    neon_rider: { id: "neon_rider", name: "霓虹骑士", rarity: "restricted", swatch: "linear-gradient(135deg, #ec4899, #8b5cf6, #06b6d4)" },
+    asiimov: { id: "asiimov", name: "二西莫夫", rarity: "classified", swatch: "linear-gradient(135deg, #f8fafc 45%, #f97316 45%, #1e293b 85%)" },
+    printstream: { id: "printstream", name: "印花集", rarity: "classified", swatch: "linear-gradient(135deg, #f8fafc 60%, #cbd5e1 75%, #0f172a 90%)" },
+    hyper_beast: { id: "hyper_beast", name: "暴怒野兽", rarity: "classified", swatch: "linear-gradient(135deg, #f43f5e, #f59e0b, #06b6d4)" },
+    dragon: { id: "dragon", name: "烈焰金龙", rarity: "covert", swatch: "linear-gradient(135deg, #991b1b 50%, #f59e0b 100%)" },
+    neo_noir: { id: "neo_noir", name: "黑色魅影", rarity: "covert", swatch: "linear-gradient(135deg, #09090b 35%, #ec4899 70%, #38bdf8 100%)" },
+    case_hardened: { id: "case_hardened", name: "表面淬火", rarity: "covert", swatch: "linear-gradient(135deg, #2563eb, #eab308, #7c3aed, #60a5fa)" },
+    fade: { id: "fade", name: "渐变之色", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #7c3aed, #ec4899, #facc15)" },
+    emerald: { id: "emerald", name: "翡翠多普勒", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #064e3b, #10b981, #6ee7b7)" },
+    tiger_tooth: { id: "tiger_tooth", name: "虎牙", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #f59e0b, #fef08a, #78350f)" },
+    marble_fade: { id: "marble_fade", name: "大理石渐变", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #ef4444, #eab308, #2563eb)" },
+    crimson_web: { id: "crimson_web", name: "深红之网", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #7f1d1d 55%, #dc2626 80%, #111827 100%)" }
+  };
+
+  const FPS3D_CASES = {
+    case_dust2_classic: {
+      id: "case_dust2_classic",
+      name: "Dust2 经典武器箱",
+      subtitle: "沙城历战经典收藏 · 含爪子刀 / M9 刺刀出金池",
+      accentColor: "#f59e0b",
+      badgeText: "DUST2",
+      pricePoints: 60,
+      pools: {
+        milspec: [
+          { weaponId: "mp9", skinId: "sand_dune" },
+          { weaponId: "nova", skinId: "safari_mesh" },
+          { weaponId: "usp", skinId: "urban_ddpat" },
+          { weaponId: "deagle", skinId: "cobalt" }
+        ],
+        restricted: [
+          { weaponId: "ak47", skinId: "redline" },
+          { weaponId: "m4a1", skinId: "blue_steel" },
+          { weaponId: "usp", skinId: "cortex" }
+        ],
+        classified: [
+          { weaponId: "awp", skinId: "asiimov" },
+          { weaponId: "m4a1", skinId: "hyper_beast" }
+        ],
+        covert: [
+          { weaponId: "ak47", skinId: "case_hardened" },
+          { weaponId: "awp", skinId: "dragon" }
+        ],
+        exceedingly_rare: [
+          { weaponId: "knife", skinId: "fade" },
+          { weaponId: "knife", skinId: "emerald" },
+          { weaponId: "knife", skinId: "tiger_tooth" },
+          { weaponId: "m9", skinId: "crimson_web" },
+          { weaponId: "m9", skinId: "marble_fade" },
+          { weaponId: "m9", skinId: "emerald" }
+        ]
+      }
+    },
+    case_mirage_legend: {
+      id: "case_mirage_legend",
+      name: "沙城传奇珍藏箱",
+      subtitle: "潮汐潮流涂装系列 · 含蝴蝶刀 / 爪子刀出金池",
+      accentColor: "#38bdf8",
+      badgeText: "LEGEND",
+      pricePoints: 80,
+      pools: {
+        milspec: [
+          { weaponId: "ak47", skinId: "safari_mesh" },
+          { weaponId: "m4a1", skinId: "urban_ddpat" },
+          { weaponId: "mp9", skinId: "cobalt" },
+          { weaponId: "nova", skinId: "sand_dune" }
+        ],
+        restricted: [
+          { weaponId: "mp9", skinId: "neon_rider" },
+          { weaponId: "deagle", skinId: "blue_steel" },
+          { weaponId: "awp", skinId: "redline" }
+        ],
+        classified: [
+          { weaponId: "deagle", skinId: "printstream" },
+          { weaponId: "m4a1", skinId: "printstream" },
+          { weaponId: "ak47", skinId: "asiimov" }
+        ],
+        covert: [
+          { weaponId: "m4a1", skinId: "neo_noir" },
+          { weaponId: "ak47", skinId: "dragon" }
+        ],
+        exceedingly_rare: [
+          { weaponId: "butterfly", skinId: "fade" },
+          { weaponId: "butterfly", skinId: "emerald" },
+          { weaponId: "butterfly", skinId: "tiger_tooth" },
+          { weaponId: "butterfly", skinId: "marble_fade" },
+          { weaponId: "knife", skinId: "crimson_web" },
+          { weaponId: "m9", skinId: "case_hardened" }
+        ]
+      }
+    }
+  };
+
+  function getWearByFloat(floatValue) {
+    const f = Number(floatValue);
+    if (!Number.isFinite(f)) return FPS3D_WEARS[2];
+    for (let i = 0; i < FPS3D_WEARS.length; i++) {
+      const w = FPS3D_WEARS[i];
+      if (f >= w.min && (f < w.max || i === FPS3D_WEARS.length - 1)) {
+        return w;
+      }
+    }
+    return FPS3D_WEARS[FPS3D_WEARS.length - 1];
+  }
+
+  function isKnifeWeapon(weaponId) {
+    return weaponId === "knife" || weaponId === "butterfly" || weaponId === "m9";
+  }
+
+  const FUSION_NEXT_RARITY = {
+    milspec: "restricted",
+    restricted: "classified",
+    classified: "covert"
+  };
+
+  function getNextFusionRarity(rarityId) {
+    return FUSION_NEXT_RARITY[rarityId] || null;
+  }
+
+  function canUseInFusion(item) {
+    if (!item || typeof item !== "object") return false;
+    if (isKnifeWeapon(item.weaponId)) return false;
+    return Boolean(getNextFusionRarity(item.rarity));
+  }
+
+  function isWeaponFreeToUse(weaponId) {
+    return Boolean(FPS3D_WEAPONS[weaponId]) && weaponId !== "butterfly" && weaponId !== "m9";
+  }
+
+  function getRecycleValue(rarityId, wearId, statTrak = false) {
+    const base = FPS3D_RARITIES[rarityId]?.recyclePoints || 20;
+    const wearDef = FPS3D_WEARS.find((w) => w.id === wearId);
+    const wearBonus = wearDef ? wearDef.recycleBonus : 0;
+    const stBonus = statTrak ? 0.4 : 0;
+    return Math.max(10, Math.round(base * (1 + wearBonus + stBonus)));
+  }
+
+  const GRENADE_ORDER = ["hegrenade", "smokegrenade", "flashbang"];
+
+  const DUST2_BLOCKS = [
+    // --- Outer Perimeter Walls (Height 8m) ---
+    { id: "wall_n", x: -37, y: 0, z: -37, w: 74, h: 8, d: 1.5, mat: "sandstone", kind: "solid" },
+    { id: "wall_s", x: -37, y: 0, z: 35.5, w: 74, h: 8, d: 1.5, mat: "sandstone", kind: "solid" },
+    { id: "wall_w", x: -37, y: 0, z: -35.5, w: 1.5, h: 8, d: 71, mat: "sandstone", kind: "solid" },
+    { id: "wall_e", x: 35.5, y: 0, z: -35.5, w: 1.5, h: 8, d: 71, mat: "sandstone", kind: "solid" },
+
+    // --- T Spawn High Platform & Ramps (South: z +24..+35.5) ---
+    { id: "t_plat", x: -16, y: 0, z: 24, w: 32, h: 1.2, d: 11.5, mat: "sandstone_floor", kind: "solid" },
+    { id: "t_ramp_mid", x: -4, y: 0, z: 20, w: 8, h: 1.2, d: 4, mat: "sandstone_floor", kind: "ramp", rampAxis: "z", rampDir: 1 },
+    { id: "t_ramp_long", x: 16, y: 0, z: 24, w: 4, h: 1.2, d: 6, mat: "sandstone_floor", kind: "ramp", rampAxis: "x", rampDir: -1 },
+    { id: "t_ramp_b", x: -20, y: 0, z: 24, w: 4, h: 1.2, d: 6, mat: "sandstone_floor", kind: "ramp", rampAxis: "x", rampDir: 1 },
+    { id: "t_cover_c", x: -2, y: 1.2, z: 27, w: 4, h: 1.5, d: 1.8, mat: "crate", kind: "solid" },
+    { id: "t_pillar_l", x: -12, y: 1.2, z: 25, w: 2.5, h: 4.5, d: 2.5, mat: "sandstone", kind: "solid" },
+    { id: "t_pillar_r", x: 9.5, y: 1.2, z: 25, w: 2.5, h: 4.5, d: 2.5, mat: "sandstone", kind: "solid" },
+
+    // --- Mid Lane & Double Doors (Center: x -9..+9, z -24..+20) ---
+    { id: "mid_wall_w1", x: -10.5, y: 0, z: 6, w: 2, h: 6, d: 16, mat: "sandstone", kind: "solid" },
+    { id: "mid_wall_w2", x: -10.5, y: 0, z: -22, w: 2, h: 6, d: 20, mat: "sandstone", kind: "solid" },
+    { id: "mid_lintel_w", x: -10.5, y: 3.4, z: -2, w: 2, h: 2.6, d: 8, mat: "sandstone", kind: "solid" },
+    { id: "mid_wall_e1", x: 10.5, y: 0, z: 6, w: 2.5, h: 6, d: 16, mat: "sandstone", kind: "solid" },
+    { id: "mid_wall_e2", x: 13, y: 0, z: -10, w: 2.5, h: 6, d: 16, mat: "sandstone", kind: "solid" },
+
+    // Iconic Mid Double Doors (z = -12) with sniper gap
+    { id: "mid_door_frame_l", x: -8.5, y: 0, z: -13, w: 5.5, h: 5.5, d: 1.2, mat: "sandstone", kind: "solid" },
+    { id: "mid_door_frame_r", x: 3.5, y: 0, z: -13, w: 5.5, h: 5.5, d: 1.2, mat: "sandstone", kind: "solid" },
+    { id: "mid_door_l", x: -3, y: 0, z: -13, w: 2.2, h: 3.8, d: 0.4, mat: "metal_door", kind: "solid" },
+    { id: "mid_door_r", x: 1.3, y: 0, z: -13, w: 2.2, h: 3.8, d: 0.4, mat: "metal_door", kind: "solid" },
+    { id: "mid_door_top", x: -3, y: 3.8, z: -13, w: 6.5, h: 1.7, d: 1.2, mat: "sandstone", kind: "solid" },
+
+    // Mid X-Box + jump step crate
+    { id: "mid_xbox", x: -2.6, y: 0, z: -4, w: 2.5, h: 1.45, d: 3.2, mat: "crate", kind: "solid" },
+    { id: "mid_xbox_step", x: -2.6, y: 0, z: -0.8, w: 1.8, h: 0.76, d: 1.4, mat: "crate", kind: "solid" },
+    { id: "mid_palm_crate", x: 4.5, y: 0, z: 9, w: 2.4, h: 1.3, d: 2.4, mat: "crate", kind: "solid" },
+
+    // --- A Short / Catwalk ---
+    { id: "catwalk_deck", x: 6, y: 0, z: -14, w: 7, h: 1.5, d: 16, mat: "sandstone_floor", kind: "solid" },
+    { id: "catwalk_ramp_mid", x: 6, y: 0, z: 2, w: 4.5, h: 1.5, d: 4.5, mat: "sandstone_floor", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "catwalk_parapet", x: 5.5, y: 1.5, z: -11, w: 0.6, h: 1.0, d: 12, mat: "sandstone", kind: "solid" },
+    { id: "a_short_turn", x: 13, y: 0, z: -22, w: 6, h: 1.5, d: 12, mat: "sandstone_floor", kind: "solid" },
+    { id: "a_short_crate", x: 11, y: 1.5, z: -15.5, w: 1.8, h: 1.2, d: 1.8, mat: "crate", kind: "solid" },
+
+    // --- A Long & Long Doors ---
+    { id: "long_doors_w", x: 15.5, y: 0, z: 12, w: 3.5, h: 5.5, d: 1.4, mat: "sandstone", kind: "solid" },
+    { id: "long_doors_c", x: 22.5, y: 0, z: 12, w: 4.5, h: 5.5, d: 1.4, mat: "sandstone", kind: "solid" },
+    { id: "long_doors_e", x: 30.5, y: 0, z: 12, w: 5.0, h: 5.5, d: 1.4, mat: "sandstone", kind: "solid" },
+    { id: "long_doors_roof", x: 15.5, y: 3.8, z: 11.5, w: 20, h: 1.7, d: 4.5, mat: "sandstone", kind: "solid" },
+    { id: "long_blue_box", x: 26, y: 0, z: 3, w: 2.8, h: 1.6, d: 2.8, mat: "blue_crate", kind: "solid" },
+    { id: "long_pit_wall", x: 31.5, y: 0, z: -4, w: 4, h: 1.3, d: 7, mat: "sandstone", kind: "solid" },
+    { id: "long_car_crate", x: 20, y: 0, z: -7, w: 3.2, h: 1.4, d: 2.2, mat: "blue_crate", kind: "solid" },
+
+    // --- A Site ---
+    { id: "a_site_plat", x: 19, y: 0, z: -34, w: 16.5, h: 1.5, d: 18, mat: "sandstone_floor", kind: "solid" },
+    { id: "a_ramp_long", x: 25, y: 0, z: -16, w: 7, h: 1.5, d: 5, mat: "sandstone_floor", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "a_ramp_ct", x: 14, y: 0, z: -31, w: 5, h: 1.5, d: 6, mat: "sandstone_floor", kind: "ramp", rampAxis: "x", rampDir: 1 },
+    { id: "a_site_box1", x: 23, y: 1.5, z: -26, w: 2.6, h: 1.4, d: 2.6, mat: "crate", kind: "solid" },
+    { id: "a_site_box2", x: 23.4, y: 2.9, z: -25.6, w: 1.8, h: 1.3, d: 1.8, mat: "crate", kind: "solid" },
+    { id: "a_site_box3", x: 29, y: 1.5, z: -22, w: 2.4, h: 1.4, d: 3.2, mat: "crate", kind: "solid" },
+    { id: "a_goose_cover", x: 30, y: 1.5, z: -32, w: 3, h: 1.6, d: 1.5, mat: "sandstone", kind: "solid" },
+
+    // --- B Tunnels ---
+    { id: "btun_wall_s", x: -35.5, y: 0, z: 18, w: 13, h: 5.5, d: 2, mat: "sandstone", kind: "solid" },
+    { id: "btun_pillar1", x: -24, y: 0, z: 6, w: 3, h: 5.0, d: 3, mat: "sandstone", kind: "solid" },
+    { id: "btun_crate1", x: -31, y: 0, z: 10, w: 2.4, h: 1.5, d: 2.4, mat: "crate", kind: "solid" },
+    { id: "btun_exit_w", x: -35.5, y: 0, z: -8, w: 6, h: 5.5, d: 1.8, mat: "sandstone", kind: "solid" },
+    { id: "btun_exit_e", x: -23, y: 0, z: -8, w: 12.5, h: 5.5, d: 1.8, mat: "sandstone", kind: "solid" },
+    { id: "btun_roof_1", x: -35.5, y: 4.2, z: -6.2, w: 25, h: 0.9, d: 18, mat: "sandstone_dark", kind: "solid" },
+
+    // --- B Site ---
+    { id: "b_plat_back", x: -35.5, y: 0, z: -35.5, w: 10, h: 1.1, d: 11, mat: "sandstone_floor", kind: "solid" },
+    { id: "b_plat_ramp", x: -25.5, y: 0, z: -33, w: 4, h: 1.1, d: 5, mat: "sandstone_floor", kind: "ramp", rampAxis: "x", rampDir: -1 },
+    { id: "b_site_box1", x: -26, y: 0, z: -22, w: 2.8, h: 1.5, d: 2.8, mat: "crate", kind: "solid" },
+    { id: "b_site_box2", x: -25.5, y: 1.5, z: -21.5, w: 1.8, h: 1.2, d: 1.8, mat: "crate", kind: "solid" },
+    { id: "b_site_car", x: -32, y: 0, z: -15, w: 2.8, h: 1.4, d: 3.4, mat: "blue_crate", kind: "solid" },
+    { id: "b_big_box", x: -20, y: 0, z: -17, w: 3.0, h: 2.2, d: 3.0, mat: "crate", kind: "solid" },
+    { id: "b_east_wall1", x: -12, y: 0, z: -35.5, w: 1.8, h: 5.5, d: 8, mat: "sandstone", kind: "solid" },
+    { id: "b_window_sill", x: -12, y: 0, z: -27.5, w: 1.8, h: 1.15, d: 5, mat: "sandstone", kind: "solid" },
+    { id: "b_window_top", x: -12, y: 3.5, z: -27.5, w: 1.8, h: 2.0, d: 5, mat: "sandstone", kind: "solid" },
+    { id: "b_window_step", x: -14.2, y: 0, z: -26.8, w: 2.2, h: 0.65, d: 3.2, mat: "crate", kind: "solid" },
+    { id: "b_east_wall2", x: -12, y: 0, z: -22.5, w: 1.8, h: 5.5, d: 4.5, mat: "sandstone", kind: "solid" },
+    { id: "b_door_top", x: -12, y: 3.6, z: -18, w: 1.8, h: 1.9, d: 5, mat: "sandstone", kind: "solid" },
+    { id: "b_east_wall3", x: -12, y: 0, z: -13, w: 1.8, h: 5.5, d: 5, mat: "sandstone", kind: "solid" },
+
+    // --- CT Spawn & CT Mid Cover ---
+    { id: "ct_crate_1", x: 1, y: 0, z: -29, w: 2.6, h: 1.5, d: 2.6, mat: "blue_crate", kind: "solid" },
+    { id: "ct_crate_2", x: -7, y: 0, z: -25, w: 2.4, h: 1.4, d: 2.4, mat: "crate", kind: "solid" },
+    { id: "ct_mid_wall", x: 8, y: 0, z: -24, w: 3.5, h: 3.2, d: 1.8, mat: "sandstone", kind: "solid" }
+  ];
+
+  const DUST2_SPAWNS = {
+    red: [
+      { x: -7, y: 1.25, z: 31, yaw: 0 },
+      { x: 0, y: 1.25, z: 31.5, yaw: 0 },
+      { x: 7, y: 1.25, z: 31, yaw: 0 },
+      { x: 22, y: 0.05, z: 22, yaw: 0.2 },
+      { x: -27, y: 0.05, z: 14, yaw: 0 }
+    ],
+    blue: [
+      { x: -4, y: 0.05, z: -31, yaw: Math.PI },
+      { x: 4, y: 0.05, z: -31, yaw: Math.PI },
+      { x: 27, y: 1.55, z: -29, yaw: Math.PI - 0.3 },
+      { x: -29, y: 1.15, z: -30, yaw: Math.PI + 0.3 },
+      { x: -16, y: 0.05, z: -28, yaw: Math.PI }
+    ]
+  };
+
+  const MAP_BOUNDS = { minX: -35.5, maxX: 35.5, minZ: -35.5, maxZ: 35.5 };
+  const PLAYER_RADIUS = 0.42;
+  const PLAYER_HEIGHT = 1.75;
+  const PLAYER_CROUCH_HEIGHT = 1.22;
+
+  for (const b of DUST2_BLOCKS) {
+    b.x2 = b.x + b.w;
+    b.y2 = b.y + b.h;
+    b.z2 = b.z + b.d;
+  }
+  const SOLID_BLOCKS = DUST2_BLOCKS.filter((b) => b.kind !== "ramp");
+  const RAMP_BLOCKS = DUST2_BLOCKS.filter((b) => b.kind === "ramp");
+
+  // 1v1 Duel Arena Map: exact 1/4 area of standard Dust2 (35.5m x 35.5m vs 71m x 71m)
+  const DUEL_MAP_BOUNDS = { minX: -17.75, maxX: 17.75, minZ: -17.75, maxZ: 17.75 };
+  const DUEL_BLOCKS = [
+    // Perimeter walls (Height 7m)
+    { id: "duel_wall_n", x: -18.75, y: 0, z: -18.75, w: 37.5, h: 7, d: 1.0, mat: "sandstone", kind: "solid" },
+    { id: "duel_wall_s", x: -18.75, y: 0, z: 17.75, w: 37.5, h: 7, d: 1.0, mat: "sandstone", kind: "solid" },
+    { id: "duel_wall_w", x: -18.75, y: 0, z: -17.75, w: 1.0, h: 7, d: 35.5, mat: "sandstone", kind: "solid" },
+    { id: "duel_wall_e", x: 17.75, y: 0, z: -17.75, w: 1.0, h: 7, d: 35.5, mat: "sandstone", kind: "solid" },
+
+    // Red (South) spawn platform, ramp & front cover
+    { id: "duel_t_plat", x: -8, y: 0, z: 11.5, w: 16, h: 0.9, d: 6.25, mat: "sandstone_floor", kind: "solid" },
+    { id: "duel_t_ramp", x: -2.5, y: 0, z: 8.5, w: 5, h: 0.9, d: 3.0, mat: "sandstone_floor", kind: "ramp", rampAxis: "z", rampDir: 1 },
+    { id: "duel_t_crate", x: -1.4, y: 0.9, z: 12.2, w: 2.8, h: 1.25, d: 1.2, mat: "crate", kind: "solid" },
+
+    // Blue (North) spawn platform, ramp & front cover
+    { id: "duel_ct_plat", x: -8, y: 0, z: -17.75, w: 16, h: 0.9, d: 6.25, mat: "sandstone_floor", kind: "solid" },
+    { id: "duel_ct_ramp", x: -2.5, y: 0, z: -11.5, w: 5, h: 0.9, d: 3.0, mat: "sandstone_floor", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "duel_ct_crate", x: -1.4, y: 0.9, z: -13.4, w: 2.8, h: 1.25, d: 1.2, mat: "crate", kind: "solid" },
+
+    // Center Mid X-Box & jump steps
+    { id: "duel_mid_xbox", x: -1.6, y: 0, z: -1.2, w: 3.2, h: 1.4, d: 2.4, mat: "crate", kind: "solid" },
+    { id: "duel_mid_step_s", x: -0.9, y: 0, z: 1.2, w: 1.8, h: 0.72, d: 1.1, mat: "crate", kind: "solid" },
+    { id: "duel_mid_step_n", x: -0.9, y: 0, z: -2.3, w: 1.8, h: 0.72, d: 1.1, mat: "crate", kind: "solid" },
+
+    // Flanking sandstone mid pillars
+    { id: "duel_mid_pillar_w", x: -6.2, y: 0, z: -1.2, w: 2.0, h: 4.0, d: 2.4, mat: "sandstone", kind: "solid" },
+    { id: "duel_mid_pillar_e", x: 4.2, y: 0, z: -1.2, w: 2.0, h: 4.0, d: 2.4, mat: "sandstone", kind: "solid" },
+
+    // Side lane cover & cargo containers
+    { id: "duel_west_blue", x: -13.5, y: 0, z: -1.4, w: 2.6, h: 1.5, d: 2.8, mat: "blue_crate", kind: "solid" },
+    { id: "duel_east_blue", x: 10.9, y: 0, z: -1.4, w: 2.6, h: 1.5, d: 2.8, mat: "blue_crate", kind: "solid" },
+    { id: "duel_west_wall_s", x: -14.5, y: 0, z: 4.5, w: 3.0, h: 2.4, d: 1.4, mat: "sandstone", kind: "solid" },
+    { id: "duel_west_wall_n", x: -14.5, y: 0, z: -5.9, w: 3.0, h: 2.4, d: 1.4, mat: "sandstone", kind: "solid" },
+    { id: "duel_east_wall_s", x: 11.5, y: 0, z: 4.5, w: 3.0, h: 2.4, d: 1.4, mat: "sandstone", kind: "solid" },
+    { id: "duel_east_wall_n", x: 11.5, y: 0, z: -5.9, w: 3.0, h: 2.4, d: 1.4, mat: "sandstone", kind: "solid" },
+    { id: "duel_mid_crate_sw", x: -7.5, y: 0, z: 4.8, w: 2.0, h: 1.3, d: 2.0, mat: "crate", kind: "solid" },
+    { id: "duel_mid_crate_ne", x: 5.5, y: 0, z: -6.8, w: 2.0, h: 1.3, d: 2.0, mat: "crate", kind: "solid" }
+  ];
+
+  for (const b of DUEL_BLOCKS) {
+    b.x2 = b.x + b.w;
+    b.y2 = b.y + b.h;
+    b.z2 = b.z + b.d;
+  }
+  const DUEL_SOLID_BLOCKS = DUEL_BLOCKS.filter((b) => b.kind !== "ramp");
+  const DUEL_RAMP_BLOCKS = DUEL_BLOCKS.filter((b) => b.kind === "ramp");
+
+  const DUEL_SPAWNS = {
+    red: [
+      { x: 0, y: 0.95, z: 15.2, yaw: 0 },
+      { x: -5.2, y: 0.95, z: 14.8, yaw: -0.15 },
+      { x: 5.2, y: 0.95, z: 14.8, yaw: 0.15 }
+    ],
+    blue: [
+      { x: 0, y: 0.95, z: -15.2, yaw: Math.PI },
+      { x: -5.2, y: 0.95, z: -14.8, yaw: Math.PI + 0.15 },
+      { x: 5.2, y: 0.95, z: -14.8, yaw: Math.PI - 0.15 }
+    ]
+  };
+
+  const MAPS = {
+    dust2: {
+      id: "dust2",
+      name: "沙城死斗 (Dust2)",
+      bounds: MAP_BOUNDS,
+      blocks: DUST2_BLOCKS,
+      solidBlocks: SOLID_BLOCKS,
+      rampBlocks: RAMP_BLOCKS,
+      spawns: DUST2_SPAWNS,
+      floorSize: 80
+    },
+    duel: {
+      id: "duel",
+      name: "沙城单挑场 (1v1)",
+      bounds: DUEL_MAP_BOUNDS,
+      blocks: DUEL_BLOCKS,
+      solidBlocks: DUEL_SOLID_BLOCKS,
+      rampBlocks: DUEL_RAMP_BLOCKS,
+      spawns: DUEL_SPAWNS,
+      floorSize: 40
+    }
+  };
+
+  function getMapConfig(mapId = "dust2") {
+    return MAPS[mapId] || MAPS.dust2;
+  }
+
+  function clamp(v, min, max) {
+    return v < min ? min : (v > max ? max : v);
+  }
+
+  function getRampSurfaceY(block, x, z) {
+    let t = block.rampAxis === "x"
+      ? (x - block.x) / block.w
+      : (z - block.z) / block.d;
+    if (block.rampDir < 0) t = 1 - t;
+    return block.y + clamp(t, 0, 1) * block.h;
+  }
+
+  function getSupportingGroundY(x, footY, z, radius = PLAYER_RADIUS, mapId = "dust2") {
+    const mapCfg = getMapConfig(mapId);
+    const solids = mapCfg.solidBlocks;
+    const ramps = mapCfg.rampBlocks;
+    let groundY = 0;
+    const r = radius * 0.72;
+    const minX = x - r;
+    const maxX = x + r;
+    const minZ = z - r;
+    const maxZ = z + r;
+
+    for (let i = 0; i < solids.length; i++) {
+      const b = solids[i];
+      if (maxX <= b.x || minX >= b.x2 || maxZ <= b.z || minZ >= b.z2) continue;
+      if (b.y2 <= footY + 0.48 && b.y2 > groundY) {
+        groundY = b.y2;
+      }
+    }
+    for (let i = 0; i < ramps.length; i++) {
+      const b = ramps[i];
+      if (maxX <= b.x || minX >= b.x2 || maxZ <= b.z || minZ >= b.z2) continue;
+      const sy = getRampSurfaceY(b, clamp(x, b.x, b.x2), clamp(z, b.z, b.z2));
+      if (sy <= footY + 0.56 && sy > groundY) {
+        groundY = sy;
+      }
+    }
+    return groundY;
+  }
+
+  function resolveHorizontalCollisions(x, footY, z, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT, mapId = "dust2") {
+    const mapCfg = getMapConfig(mapId);
+    const solids = mapCfg.solidBlocks;
+    const bounds = mapCfg.bounds;
+    let nx = x;
+    let nz = z;
+    const rSq = radius * radius;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < solids.length; i++) {
+        const b = solids[i];
+        if (footY >= b.y2 - 0.48 || footY + height <= b.y + 0.05) {
+          continue;
+        }
+        const closestX = clamp(nx, b.x, b.x2);
+        const closestZ = clamp(nz, b.z, b.z2);
+        const dx = nx - closestX;
+        const dz = nz - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq >= rSq) continue;
+
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          nx += (dx / dist) * push;
+          nz += (dz / dist) * push;
+        } else {
+          const leftPen = nx - b.x;
+          const rightPen = b.x2 - nx;
+          const frontPen = nz - b.z;
+          const backPen = b.z2 - nz;
+          const minPen = Math.min(leftPen, rightPen, frontPen, backPen);
+          if (minPen === leftPen) nx = b.x - radius;
+          else if (minPen === rightPen) nx = b.x2 + radius;
+          else if (minPen === frontPen) nz = b.z - radius;
+          else nz = b.z2 + radius;
+        }
+      }
+      nx = clamp(nx, bounds.minX + radius, bounds.maxX - radius);
+      nz = clamp(nz, bounds.minZ + radius, bounds.maxZ - radius);
+    }
+    return { x: nx, z: nz };
+  }
+
+  // Pure typed-array box geometry merger for zero-overhead static map batching (24 verts, 36 indices per box)
+  const BOX_FACES = [
+    { n: [1, 0, 0], corners: [[1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0]] },
+    { n: [-1, 0, 0], corners: [[0, 1, 0], [0, 1, 1], [0, 0, 0], [0, 0, 1]] },
+    { n: [0, 1, 0], corners: [[0, 1, 0], [1, 1, 0], [0, 1, 1], [1, 1, 1]] },
+    { n: [0, -1, 0], corners: [[0, 0, 1], [1, 0, 1], [0, 0, 0], [1, 0, 0]] },
+    { n: [0, 0, 1], corners: [[0, 1, 1], [1, 1, 1], [0, 0, 1], [1, 0, 1]] },
+    { n: [0, 0, -1], corners: [[1, 1, 0], [0, 1, 0], [1, 0, 0], [0, 0, 0]] }
+  ];
+  const FACE_UVS = [0, 1, 1, 1, 0, 0, 1, 0];
+
+  function buildMergedBoxGeometryData(boxes) {
+    const count = boxes.length;
+    const positions = new Float32Array(count * 24 * 3);
+    const normals = new Float32Array(count * 24 * 3);
+    const uvs = new Float32Array(count * 24 * 2);
+    const IndexArray = count * 24 > 65535 ? Uint32Array : Uint16Array;
+    const indices = new IndexArray(count * 36);
+
+    let vOff = 0;
+    let iOff = 0;
+    for (let bi = 0; bi < count; bi++) {
+      const b = boxes[bi];
+      const bx = b.x;
+      const by = b.y;
+      const bz = b.z;
+      const bw = b.w;
+      const bh = b.h;
+      const bd = b.d;
+      for (let fi = 0; fi < 6; fi++) {
+        const face = BOX_FACES[fi];
+        const baseVertex = vOff;
+        for (let ci = 0; ci < 4; ci++) {
+          const c = face.corners[ci];
+          const pIdx = vOff * 3;
+          positions[pIdx] = bx + c[0] * bw;
+          positions[pIdx + 1] = by + c[1] * bh;
+          positions[pIdx + 2] = bz + c[2] * bd;
+          normals[pIdx] = face.n[0];
+          normals[pIdx + 1] = face.n[1];
+          normals[pIdx + 2] = face.n[2];
+          const uIdx = vOff * 2;
+          uvs[uIdx] = FACE_UVS[ci * 2];
+          uvs[uIdx + 1] = FACE_UVS[ci * 2 + 1];
+          vOff++;
+        }
+        indices[iOff++] = baseVertex;
+        indices[iOff++] = baseVertex + 2;
+        indices[iOff++] = baseVertex + 1;
+        indices[iOff++] = baseVertex + 2;
+        indices[iOff++] = baseVertex + 3;
+        indices[iOff++] = baseVertex + 1;
+      }
+    }
+    return { positions, normals, uvs, indices };
+  }
+
+  return {
+    MAP_BOUNDS,
+    DUEL_MAP_BOUNDS,
+    PLAYER_RADIUS,
+    PLAYER_HEIGHT,
+    PLAYER_CROUCH_HEIGHT,
+    EYE_HEIGHT: 1.52,
+    CROUCH_EYE_HEIGHT: 1.02,
+    HEAD_RADIUS: 0.21,
+    WEAPONS: FPS3D_WEAPONS,
+    SKINS: FPS3D_SKINS,
+    RARITIES: FPS3D_RARITIES,
+    WEARS: FPS3D_WEARS,
+    CASES: FPS3D_CASES,
+    GRENADE_ORDER,
+    BLOCKS: DUST2_BLOCKS,
+    SOLID_BLOCKS,
+    RAMP_BLOCKS,
+    SPAWNS: DUST2_SPAWNS,
+    DUEL_BLOCKS,
+    DUEL_SOLID_BLOCKS,
+    DUEL_RAMP_BLOCKS,
+    DUEL_SPAWNS,
+    MAPS,
+    getMapConfig,
+    getRampSurfaceY,
+    getSupportingGroundY,
+    resolveHorizontalCollisions,
+    buildMergedBoxGeometryData,
+    getWearByFloat,
+    isKnifeWeapon,
+    FUSION_NEXT_RARITY,
+    getNextFusionRarity,
+    canUseInFusion,
+    isWeaponFreeToUse,
+    getRecycleValue
+  };
+});

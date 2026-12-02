@@ -200,17 +200,25 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .join-card h1 { font-size: 19px; }
 .join-card p { font-size: 12px; color: var(--muted); }
 .join-card input {
-  width: 100%; margin-top: 8px; background: var(--panel); border: 1px solid var(--border);
+  width: 100%; min-height: 44px; margin-top: 8px; background: var(--panel); border: 1px solid var(--border);
   border-radius: 10px; padding: 11px 14px; color: var(--text); font-size: 14px; outline: none;
   text-align: center;
 }
 .join-card input:focus { border-color: var(--accent); }
 .join-card button {
-  width: 100%; background: var(--accent); color: #fff; font-size: 15px; font-weight: 600;
-  border-radius: 10px; padding: 11px 0; margin-top: 4px;
+  width: 100%; min-height: 44px; background: var(--accent); color: #fff; font-size: 15px; font-weight: 600;
+  border-radius: 10px; padding: 11px 0; margin-top: 4px; cursor: pointer;
 }
 .join-card button:hover { background: var(--accent-2); }
+.join-card button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.join-card button:disabled { opacity: 0.65; cursor: wait; }
 .join-status { font-size: 12px; color: var(--danger); min-height: 16px; }
+.entry-link {
+  min-height: 44px; display: flex; align-items: center; justify-content: center;
+  color: var(--accent); font-size: 13px; text-decoration: none; cursor: pointer;
+}
+.entry-link:hover { text-decoration: underline; }
+.entry-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 
 /* ---------- Toast ---------- */
 .toast {
@@ -345,6 +353,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .board-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .board-row { display: flex; justify-content: space-between; gap: 14px; padding: 2px 0; }
 .board-row.me { color: #7fd1a4; }
+.board-row.out { opacity: .45; }
 .board-row b { color: #e0b13d; }
 
 .game-tip {
@@ -378,4 +387,100 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .inv-item i {
   font-style: normal; font-size: 10px; color: var(--muted);
   border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 2px;
+}
+
+/* ---------- 混乱大枪战 ---------- */
+#gunCanvas { position: absolute; inset: 0; }
+.gun-hud { gap: 8px; }
+.gun-current { font-size: 13px; color: var(--text); }
+.gun-current b { color: #7df3ff; }
+.gun-ammo {
+  margin-left: 8px; padding: 1px 8px; font-size: 12px; color: #ffd66b;
+  background: rgba(255,214,107,0.1); border: 1px solid rgba(255,214,107,0.35);
+  border-radius: 8px;
+}
+.gun-crate-tip { font-size: 11px; color: var(--muted); }
+.gun-touch { display: none; }
+@media (pointer: coarse) {
+  .gun-touch {
+    display: flex; justify-content: space-between;
+    position: absolute; left: 18px; right: 18px; bottom: 64px;
+    pointer-events: none;
+  }
+  .gun-touch-left, .gun-touch-right { display: flex; gap: 14px; pointer-events: auto; }
+  .gun-touch button {
+    width: 66px; height: 66px; border-radius: 50%;
+    background: rgba(255,255,255,0.1); border: 1px solid var(--border);
+    color: #fff; font-size: 20px; touch-action: none; user-select: none;
+  }
+  .gun-touch button.fire { background: rgba(255,99,132,0.3); border-color: #ff6b81; font-size: 16px; }
+  #gunMask .game-tip { display: none; }
+}
+@media (max-width: 720px) {
+  .gun-hud { padding: 8px 10px; }
+  .gun-crate-tip { display: none; }
+}
+
+
+/* ---------- 账号登录 / 首次改密 / 学生管理 ---------- */
+.modal-mask {
+  position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center;
+  padding: 20px; background: rgba(7, 10, 13, 0.82); backdrop-filter: blur(5px);
+}
+.modal-mask[hidden] { display: none; }
+.modal-card {
+  width: min(420px, 100%); max-height: calc(100vh - 40px); overflow: auto;
+  padding: 26px; border: 1px solid var(--border); border-radius: 18px;
+  background: var(--side-bg); box-shadow: 0 24px 70px rgba(0,0,0,.45);
+}
+.modal-card h2 { font-size: 19px; }
+.modal-card p { margin-top: 7px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.modal-icon { font-size: 34px; text-align: center; margin-bottom: 10px; }
+.pwd-card { text-align: center; }
+.modal-card input {
+  width: 100%; min-height: 42px; margin-top: 14px; padding: 10px 12px; outline: none;
+  color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+}
+.modal-card input:focus { border-color: var(--accent); }
+.primary-btn {
+  min-height: 40px; padding: 9px 16px; border-radius: 10px; background: var(--accent);
+  color: #fff; font-weight: 600; white-space: nowrap;
+}
+.primary-btn:hover { background: var(--accent-2); }
+.primary-btn:disabled { opacity: .55; cursor: wait; }
+.pwd-card .primary-btn, .edit-card .primary-btn { width: 100%; margin-top: 16px; }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.modal-close { width: 34px; height: 34px; border-radius: 9px; color: var(--muted); background: var(--panel); flex-shrink: 0; }
+.modal-close:hover { color: var(--text); background: var(--panel-2); }
+.student-modal { width: min(760px, 100%); }
+.student-add-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; margin: 18px 0; }
+.student-add-row input { margin: 0; }
+.student-list-head, .student-row {
+  display: grid; grid-template-columns: minmax(180px, 1fr) 100px 230px; gap: 12px; align-items: center;
+}
+.student-list-head { padding: 7px 12px; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--border); }
+.student-list { max-height: min(440px, 52vh); overflow-y: auto; }
+.student-row { padding: 11px 12px; border-bottom: 1px solid rgba(255,255,255,.05); }
+.student-row:last-child { border-bottom: 0; }
+.student-row:hover { background: rgba(255,255,255,.025); }
+.student-identity { min-width: 0; }
+.student-identity b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.student-identity span { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.student-state { font-size: 12px; color: var(--muted); }
+.student-state.online { color: #7fd1a4; }
+.student-state.pending { color: #e0b13d; }
+.student-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.student-action { padding: 5px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); font-size: 12px; }
+.student-action:hover { background: var(--panel-2); }
+.student-action.danger:hover { background: var(--danger); border-color: var(--danger); }
+.student-empty { padding: 40px 12px; text-align: center; color: var(--muted); }
+.field-label { display: block; margin: 14px 0 -8px; color: var(--muted); font-size: 12px; }
+@media (max-width: 680px) {
+  .modal-mask { padding: 12px; }
+  .modal-card { padding: 20px; max-height: calc(100vh - 24px); }
+  .student-add-row { grid-template-columns: 1fr; }
+  .student-list-head { display: none; }
+  .student-row { grid-template-columns: 1fr auto; gap: 8px; }
+  .student-state { text-align: right; }
+  .student-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }

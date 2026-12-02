@@ -1,0 +1,14 @@
+{
+  "name": "lan-chat",
+  "version": "1.0.0",
+  "description": "局域网多媒体聊天室 - 小学五年级 Vibe Coding 全流程开发特供版",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "ws": "^8.18.0"
+  }
+}

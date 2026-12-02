@@ -3,3 +3,13 @@ chatroom.tar.gz
 remote.py
 *.log
 .DS_Store
+data/
+.test-data/
+.test-auth-data/
+.tmp-*/
+.env
+.env.*
+!.env.example
+bit-teacher-devkit/
+*.zip
+github-collaborator.png

@@ -1,0 +1,1697 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#eef1f0">
+  <title>比特老师 · 云课堂聊天室</title>
+  <link rel="stylesheet" href="/legacy-games.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 桌面背景微光 -->
+  <div class="feishu-backdrop" aria-hidden="true"></div>
+
+  <!-- 聊天室主窗口 -->
+  <div class="chat-app feishu-window">
+
+    <!-- 1. 最左侧导航图标栏 -->
+    <aside class="feishu-rail" aria-label="应用导航栏">
+      <div class="rail-top">
+        <div class="rail-avatar-box" id="my-avatar-display" title="点击编辑个人资料卡" role="button" tabindex="0">
+          <span class="rail-avatar-emoji" id="rail-avatar-content">同</span>
+          <span class="rail-avatar-dot" title="当前身份在线"></span>
+        </div>
+      </div>
+
+      <nav class="rail-nav">
+        <button type="button" class="rail-item" id="rail-snake-btn" title="多人贪吃蛇大作战" aria-label="贪吃蛇">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+          <span class="rail-label">贪吃蛇</span>
+        </button>
+        <button type="button" class="rail-item" id="rail-toggle-game-btn" title="展开/收起你画我猜画板" aria-label="游戏">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
+          <span class="rail-label">画板</span>
+        </button>
+        <button type="button" class="rail-item" id="rail-arena-btn" title="打开平台枪战" aria-label="平台枪战">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+          <span class="rail-label">枪战</span>
+        </button>
+        <button type="button" class="rail-item" id="rail-fps3d-btn" title="打开 3D 团队死斗 (Dust2)" aria-label="3D枪战">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
+          <span class="rail-label">3D枪战</span>
+        </button>
+        <button type="button" class="rail-item rail-cases-item" id="rail-cases-btn" title="CS 武器库与 1:1 开箱中心" aria-label="武器库">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+          <span class="rail-label">武器库</span>
+          <span class="rail-badge-dot" id="rail-cases-badge" style="display:none;">0</span>
+        </button>
+        <button type="button" class="rail-item" onclick="sendReaction('🫨', 'shake')" title="全班震屏提醒" aria-label="震屏">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-bell-ring"></use></svg>
+          <span class="rail-label">震屏</span>
+        </button>
+        <button type="button" class="rail-item" onclick="sendReaction('🎊', 'confetti')" title="全屏彩屑庆祝" aria-label="彩屑">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-party-popper"></use></svg>
+          <span class="rail-label">彩屑</span>
+        </button>
+      </nav>
+
+      <div class="rail-bottom">
+        <button type="button" class="rail-item" id="audio-toggle-btn" title="提示声音效开关" aria-label="音效">
+          <svg class="ui-icon rail-icon" id="audio-icon" aria-hidden="true"><use href="assets/icons.svg#icon-volume-2"></use></svg>
+          <span class="rail-label">音效</span>
+        </button>
+        <button type="button" class="rail-item" id="rename-btn" title="修改个人资料与密码" aria-label="资料">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-user-round-pen"></use></svg>
+          <span class="rail-label">资料</span>
+        </button>
+        <button type="button" class="rail-item" id="rail-logout-btn" title="退出登录 / 切换账号" aria-label="退出">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-log-out"></use></svg>
+          <span class="rail-label">退出</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 2. 左侧聊天列表与群聊信息栏 -->
+    <section class="feishu-sidebar" id="feishu-sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-brand">
+          <span class="sidebar-brand-mark" aria-hidden="true">聊</span>
+          <div class="sidebar-brand-copy">
+            <span class="brand-title">云课堂聊天室</span>
+            <span class="brand-subtitle" style="display:none;"></span>
+          </div>
+        </div>
+        <button type="button" class="sidebar-close-btn" id="sidebar-close-btn" title="收起侧边栏" aria-label="收起侧边栏">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-channel-list">
+        <!-- 👑 教师/管理员控制台 (仅本机管理员展示) -->
+        <div id="sidebar-admin-panel" class="admin-panel compact-accordion" style="display:none;">
+          <div class="admin-panel-header" id="admin-panel-toggle" role="button" tabindex="0" aria-expanded="true" title="点击折叠/展开课堂管控台">
+            <div class="admin-header-left">
+              <svg class="ui-icon admin-crown-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+              <span class="admin-panel-title" id="admin-panel-title-text">课堂管控台</span>
+              <span class="admin-indicator-dot active" title="运行中"></span>
+            </div>
+            <button type="button" class="admin-collapse-btn" id="admin-collapse-arrow" aria-label="折叠课堂管控台">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-chevron-down"></use></svg>
+            </button>
+          </div>
+          <div class="admin-controls-collapsible" id="admin-controls-body">
+            <div class="admin-quick-switches">
+              <button type="button" class="admin-pill-btn" id="admin-global-mute-btn" title="点击切换讲师专注模式">
+                <svg class="ui-icon pill-icon" id="admin-mute-icon" aria-hidden="true"><use href="assets/icons.svg#icon-radio"></use></svg>
+                <span class="pill-label" id="admin-mute-text">专注已关闭</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-draw-btn" title="点击开关你画我猜服务">
+                <svg class="ui-icon pill-icon" id="admin-draw-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
+                <span class="pill-label" id="admin-draw-text">画画运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-snake-btn" title="点击开关贪吃蛇服务">
+                <svg class="ui-icon pill-icon" id="admin-snake-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+                <span class="pill-label" id="admin-snake-text">贪吃蛇运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-fps3d-btn" title="点击开关 3D 团队死斗服务">
+                <svg class="ui-icon pill-icon" id="admin-fps3d-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
+                <span class="pill-label" id="admin-fps3d-text">3D枪战运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-arena-btn" title="点击开关平台枪战服务">
+                <svg class="ui-icon pill-icon" id="admin-arena-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+                <span class="pill-label" id="admin-arena-text">枪战运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn" id="admin-accounts-btn" title="学生账号管理、批量导入与密码重置">
+                <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
+                <span class="pill-label">账号管理</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 🎮 游戏大厅 -->
+        <div class="channel-group-header">
+          <span class="channel-group-title" style="padding:0;">
+            <svg class="ui-icon section-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+            游戏
+          </span>
+          <span class="channel-tag" style="background:rgba(16, 185, 129, 0.2);color:#34d399;">多人联机</span>
+        </div>
+        <div id="sidebar-games-list">
+          <!-- 贪吃蛇大作战卡片 -->
+          <div class="channel-card game-card" id="channel-card-snake" data-session-type="game_snake" data-target-id="snake_lobby">
+            <div class="channel-avatar game-avatar snake-glow-icon" aria-hidden="true">
+              <svg class="ui-icon"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+            </div>
+            <div class="channel-meta">
+              <div class="channel-title-row">
+                <span class="channel-name">贪吃蛇大作战</span>
+                <span class="channel-tag" style="background:#10b981;color:#fff;">实时对战</span>
+              </div>
+              <div class="channel-preview" id="sidebar-snake-status" style="display:none;"></div>
+            </div>
+            <span class="channel-unread-badge" id="badge-snake-count" style="display:none;background:#10b981;">0条</span>
+          </div>
+
+          <!-- 平台枪战卡片 -->
+          <div
+            class="channel-card game-card"
+            id="channel-card-arena"
+            data-session-type="game_arena"
+            data-target-id="arena_lobby"
+            role="button"
+            tabindex="0"
+          >
+            <div class="channel-avatar game-avatar arena-card-icon" aria-hidden="true">
+              <svg class="ui-icon"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+            </div>
+            <div class="channel-meta">
+              <div class="channel-title-row">
+                <span class="channel-name">平台枪战</span>
+                <span class="channel-tag arena-card-tag">跳跃竞技</span>
+              </div>
+              <div class="channel-preview" id="sidebar-arena-status" style="display:none;"></div>
+            </div>
+          </div>
+
+          <!-- 3D 团队死斗 (Dust2) 卡片 -->
+          <div
+            class="channel-card game-card"
+            id="channel-card-fps3d"
+            data-session-type="game_fps3d"
+            data-target-id="fps3d_lobby"
+            role="button"
+            tabindex="0"
+          >
+            <div class="channel-avatar game-avatar fps3d-card-icon" aria-hidden="true">
+              <svg class="ui-icon"><use href="assets/icons.svg#icon-rocket"></use></svg>
+            </div>
+            <div class="channel-meta">
+              <div class="channel-title-row">
+                <span class="channel-name">3D 团队死斗</span>
+                <span class="channel-tag fps3d-card-tag">Dust2</span>
+              </div>
+              <div class="channel-preview" id="sidebar-fps3d-status" style="display:none;"></div>
+            </div>
+          </div>
+
+          <!-- 你画我猜卡片 -->
+          <div class="channel-card game-card" id="channel-card-draw" data-session-type="game_draw" data-target-id="draw_lobby">
+            <div class="channel-avatar game-avatar" aria-hidden="true">
+              <svg class="ui-icon"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
+            </div>
+            <div class="channel-meta">
+              <div class="channel-title-row">
+                <span class="channel-name">你画我猜</span>
+                <span class="channel-tag" style="background:#8b5cf6;color:#fff;">休闲猜词</span>
+              </div>
+              <div class="channel-preview" id="sidebar-draw-status" style="display:none;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 全员聊天室 -->
+        <div class="channel-group-title">公共群聊</div>
+        <div class="channel-card active" id="channel-card-lobby" data-session-type="group" data-target-id="grp_lobby">
+          <div class="channel-avatar" aria-hidden="true">
+            <svg class="ui-icon"><use href="assets/icons.svg#icon-hash"></use></svg>
+          </div>
+          <div class="channel-meta">
+            <div class="channel-title-row">
+              <span class="channel-name">云课堂全员大厅</span>
+              <span class="channel-tag">全员群</span>
+            </div>
+            <div class="channel-preview" id="sidebar-last-msg"></div>
+          </div>
+          <span class="channel-unread-badge" id="unread-badge-lobby" style="display:none;">0</span>
+        </div>
+
+        <!-- 学习小组分栏 -->
+        <div class="channel-group-header">
+          <span class="channel-group-title" style="padding:0;">学习小组</span>
+          <button type="button" class="channel-add-btn" id="create-group-btn" title="创建新的小组">+ 新建小组</button>
+        </div>
+        <div id="sidebar-groups-list">
+          <!-- 动态加载群聊 -->
+        </div>
+
+        <!-- 在线同学 / 私聊分栏 -->
+        <div class="channel-group-header">
+          <span class="channel-group-title" style="padding:0;">班级成员 / 私聊</span>
+          <span class="channel-tag" id="sidebar-online-count-badge">0人在线</span>
+        </div>
+        <div id="sidebar-direct-list" class="online-users-section">
+          <!-- 动态加载在线同学列表 -->
+        </div>
+      </div>
+
+      <!-- 聊天室访问地址 -->
+      <div class="sidebar-widget">
+        <div class="widget-header">
+          <svg class="ui-icon widget-icon" aria-hidden="true"><use href="assets/icons.svg#icon-link"></use></svg>
+          <span class="widget-title">访问地址</span>
+        </div>
+        <div class="widget-body">
+          <div class="widget-ip" id="sidebar-server-ip">正在获取访问地址...</div>
+          <p class="widget-tip" style="display:none;"></p>
+          <button type="button" class="widget-copy-btn" id="sidebar-copy-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-copy"></use></svg>
+            复制
+          </button>
+        </div>
+      </div>
+
+      <!-- 用户信息卡片 (个人资料底栏) -->
+      <div class="sidebar-user-footer" id="sidebar-user-footer" style="cursor:pointer;" title="点击修改个人资料">
+        <div class="user-footer-meta">
+          <div class="user-footer-name" id="my-name-display">加载中...</div>
+          <div class="user-footer-role" id="my-status-display">在线</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 移动端侧边栏抽屉遮罩 -->
+    <div class="sidebar-overlay" id="sidebar-overlay" aria-hidden="true"></div>
+
+    <!-- 3. 右侧主聊天面板 (Main Chat Viewport) -->
+    <main class="feishu-main" style="position:relative;">
+      <!-- 飞书风格顶部标题栏 (Chat Header) -->
+      <header class="chat-header feishu-header">
+        <div class="header-left">
+          <button type="button" class="mobile-toggle-btn" id="mobile-toggle-btn" title="切换聊天列表" aria-label="切换聊天列表">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-menu"></use></svg>
+          </button>
+          <div class="chat-title-group">
+            <div class="chat-header-eyebrow" style="display:none;">
+              <span>当前群聊</span>
+              <span class="eyebrow-live-dot"></span>
+              <span>实时消息</span>
+            </div>
+            <div class="chat-title-row">
+              <h1 class="chat-title" id="chat-header-title"># 云课堂全员大厅</h1>
+              <span class="chat-pill" id="chat-session-pill">全员在线</span>
+              <button type="button" class="header-duel-btn" id="btn-invite-fps3d-duel" style="display:none;" title="在私聊中发起 Dust2 1v1 单挑决斗">⚔️ 发起1v1单挑</button>
+              <span id="online-count" class="online-pill">1 人在线</span>
+            </div>
+            <div class="chat-topic" style="display:none;">
+              <span class="topic-dot"></span>
+              <span class="topic-text" id="chat-topic-desc">云课堂实时聊天 · 消息按顺序显示 · 连接稳定</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <!-- 顶部游戏快捷展开按钮 -->
+          <button type="button" class="header-game-btn header-game-btn-snake" id="header-toggle-snake-btn" title="打开/收起多人贪吃蛇大作战">
+            <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+            <span class="header-game-label">贪吃蛇</span>
+          </button>
+          <button type="button" class="header-game-btn header-game-btn-arena" id="header-toggle-arena-btn" title="打开/收起平台枪战">
+            <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+            <span class="header-game-label">平台枪战</span>
+          </button>
+          <button type="button" class="header-game-btn header-game-btn-fps3d" id="header-toggle-fps3d-btn" title="打开/收起 3D 团队死斗 (Dust2)">
+            <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
+            <span class="header-game-label">3D枪战</span>
+          </button>
+          <button type="button" class="header-game-btn header-game-btn-draw" id="header-toggle-game-btn" title="打开/收起你画我猜画板">
+            <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
+            <span class="header-game-label">你画我猜</span>
+          </button>
+          <!-- 聊天室访问地址 -->
+          <div id="server-room-badge" class="server-room-badge"></div>
+          <!-- 网络状态指示徽章 -->
+          <div class="network-indicators">
+            <span id="network-status" class="status-tag offline">连接中...</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 📢 全员禁言状态提示条 -->
+      <div id="global-mute-banner" class="global-mute-banner" style="display:none;">
+        <svg class="ui-icon mute-banner-icon" aria-hidden="true"><use href="assets/icons.svg#icon-radio"></use></svg>
+        <span class="mute-banner-text" id="global-mute-banner-text">教师/管理员已开启全员禁言模式（仅管理员可发言）</span>
+      </div>
+
+      <!-- 🐍 多人贪吃蛇大作战舞台 (Multiplayer Snake Battle Stage) -->
+      <section id="snake-game-stage" class="snake-game-stage" style="display:none;" aria-label="贪吃蛇大作战舞台">
+        <div class="game-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+              贪吃蛇
+            </span>
+            <span class="game-badge-timer" id="snake-alive-pill">0</span>
+            <span class="game-category-tag" id="snake-my-score-tag">0</span>
+          </div>
+
+          <div class="game-info-center">
+            <div class="game-word-prompt">
+              <span class="prompt-role">实时对战</span>
+              <span class="prompt-text" id="snake-prompt-tip" style="display:none;"></span>
+            </div>
+          </div>
+
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-action" id="snake-join-btn">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+              加入游戏
+            </button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="snake-fullscreen-btn" title="全屏游戏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="snake-close-stage-btn" title="收起贪吃蛇舞台">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+
+        <div class="snake-canvas-wrapper">
+          <canvas id="snake-canvas" width="600" height="380" class="snake-canvas" style="cursor:crosshair;"></canvas>
+
+          <!-- 贪吃蛇排行榜挂件 -->
+          <div class="game-scores-widget snake-leaderboard" id="snake-leaderboard-widget">
+            <div class="scores-header">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+              本局排行
+            </div>
+            <div class="scores-list" id="snake-leaderboard-list">
+              <div class="scores-empty">-</div>
+            </div>
+          </div>
+
+          <!-- 阵亡复活弹层 -->
+          <div class="snake-death-overlay" id="snake-death-overlay" style="display:none;">
+            <div class="death-dialog">
+              <div class="death-title">本局结束</div>
+              <div class="death-stats" id="snake-death-stats">最终得分: 0 · 长度: 4</div>
+              <p class="death-tip" style="display:none;"></p>
+              <button type="button" class="game-btn game-btn-action" id="snake-respawn-btn">
+                <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-refresh-cw"></use></svg>
+                重新加入
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 鼠标全向操作与加速冲刺控制条 -->
+        <div class="snake-controls-bar">
+          <div class="snake-keyboard-hint">
+            <kbd>鼠标</kbd> <kbd>左键</kbd> / <kbd>Space</kbd>
+          </div>
+          <div class="snake-action-controls">
+            <button type="button" class="snake-boost-btn" id="snake-boost-btn" title="按住冲刺加速">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-zap"></use></svg>
+              按住加速
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 🎯 平台枪战舞台 (Platform Arena Shooter Stage) -->
+      <section id="arena-game-stage" class="arena-game-stage" style="display:none;" aria-label="平台枪战">
+        <div class="game-stage-header arena-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round arena-game-badge">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+              平台枪战
+            </span>
+            <span class="game-badge-timer" id="arena-alive-pill">0 人训练</span>
+            <span class="game-category-tag" id="arena-score-pill">得分 0 · 返场 0</span>
+            <span class="arena-time-pill" id="arena-time-pill">02:30</span>
+          </div>
+
+          <div class="game-info-center">
+            <div class="game-word-prompt arena-prompt">
+              <span class="prompt-role" id="arena-prompt-role">训练准备</span>
+              <span class="prompt-text" id="arena-prompt-tip" style="display:none;"></span>
+            </div>
+          </div>
+
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-action arena-join-btn" id="arena-join-btn">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+              加入训练
+            </button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="arena-fullscreen-btn" title="全屏游戏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="arena-close-stage-btn" title="收起并退出平台枪战">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+
+        <div class="arena-playfield">
+          <canvas
+            id="arena-canvas"
+            class="arena-canvas"
+            width="1280"
+            height="720"
+            tabindex="0"
+            aria-label="平台枪战游戏画面"
+            aria-describedby="arena-control-help arena-weapon-hud"
+          ></canvas>
+
+          <p class="arena-sr-only" id="arena-control-help">
+            A 和 D 或左右方向键移动，W、上方向键或空格跳跃，鼠标瞄准并按住左键射击，也可以使用 J 键射击。触屏设备使用方向、跳跃和射击按钮。
+          </p>
+
+          <div class="arena-top-strip">
+            <span class="arena-strip-dot"></span>
+            <span id="arena-round-label">训练场待命</span>
+            <span id="arena-compact-score">0分 · 返场 0</span>
+          </div>
+
+          <aside class="arena-scoreboard" aria-label="平台枪战排行榜">
+            <div class="arena-scoreboard-header">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+              本局排行
+              <span id="arena-rank-goal">先到 10</span>
+            </div>
+            <div class="arena-scoreboard-list" id="arena-leaderboard-list">
+              <div class="arena-scoreboard-empty">-</div>
+            </div>
+          </aside>
+
+          <div class="arena-weapon-hud" id="arena-weapon-hud" aria-label="当前武器">
+            <div class="arena-weapon-heading">
+              <span class="arena-weapon-kicker" style="display:none;"></span>
+              <strong id="arena-weapon-name">基础枪</strong>
+            </div>
+            <span class="arena-weapon-ammo" id="arena-weapon-ammo">无限弹药</span>
+            <div
+              class="arena-weapon-timer"
+              role="progressbar"
+              aria-label="临时武器剩余时间"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <span id="arena-weapon-timer-fill"></span>
+            </div>
+          </div>
+
+          <div
+            class="arena-loot-toast"
+            id="arena-loot-toast"
+            role="status"
+            aria-live="polite"
+          ></div>
+          <div
+            class="arena-loot-feed"
+            id="arena-loot-feed"
+            aria-live="polite"
+          ></div>
+
+          <div class="arena-kill-feed" id="arena-kill-feed" aria-live="polite"></div>
+          <div class="arena-orientation-hint" id="arena-orientation-hint" style="display:none;">
+            建议横屏，视野更清楚
+          </div>
+
+          <div class="arena-status-overlay" id="arena-respawn-overlay" role="status" style="display:none;">
+            <div class="arena-status-card arena-status-card-small">
+              <span class="arena-status-kicker">返回补给点</span>
+              <strong id="arena-respawn-title">正在重新整备</strong>
+              <span id="arena-respawn-countdown" aria-hidden="true">2.5 秒后重新加入</span>
+            </div>
+          </div>
+
+          <div class="arena-status-overlay" id="arena-round-overlay" role="status" style="display:none;">
+            <div class="arena-status-card">
+              <span class="arena-status-kicker" id="arena-round-kicker">本局结束</span>
+              <strong id="arena-round-title">训练结算</strong>
+              <div class="arena-round-scoreboard" id="arena-round-scoreboard"></div>
+              <span class="arena-restart-tip" id="arena-restart-tip" aria-hidden="true">8 秒后自动开始下一局</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="arena-controls-bar">
+          <div class="arena-control-hint">
+            <span><kbd>A</kbd><kbd>D</kbd></span>
+            <span><kbd>W</kbd>/<kbd>Space</kbd></span>
+            <span><kbd>LMB</kbd>/<kbd>J</kbd></span>
+          </div>
+          <div class="arena-touch-controls" aria-label="触屏操作">
+            <div class="arena-touch-move">
+              <button type="button" class="arena-touch-btn" id="arena-touch-left" aria-label="向左移动">←</button>
+              <button type="button" class="arena-touch-btn" id="arena-touch-right" aria-label="向右移动">→</button>
+            </div>
+            <button type="button" class="arena-touch-btn arena-touch-jump" id="arena-touch-jump" aria-label="跳跃">跳</button>
+            <button type="button" class="arena-touch-btn arena-touch-fire" id="arena-touch-fire" aria-label="按住射击">射击</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 🔫 3D 团队死斗 (Dust2) 舞台 -->
+      <section id="fps3d-game-stage" class="fps3d-game-stage" style="display:none;" aria-label="3D 团队死斗 Dust2">
+        <div class="game-stage-header fps3d-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round" id="fps3d-mode-badge">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
+              Dust2 死斗
+            </span>
+            <span class="game-badge-timer" id="fps3d-time-pill">05:00</span>
+            <span class="game-category-tag fps3d-score-pill" id="fps3d-score-pill">红 0 : 0 蓝</span>
+          </div>
+
+          <div class="game-info-center">
+            <div class="game-word-prompt">
+              <span class="prompt-role" id="fps3d-prompt-role">观战</span>
+              <span class="prompt-text" id="fps3d-prompt-tip" style="display:none;"></span>
+            </div>
+          </div>
+
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary" id="fps3d-back-dm-btn" style="display:none;" title="退出 1v1 决斗并返回常规 Dust2 团队死斗">
+              返回死斗
+            </button>
+            <button type="button" class="game-btn game-btn-secondary" id="fps3d-settings-btn" title="灵敏度与键位设置">
+              设置
+            </button>
+            <button type="button" class="game-btn game-btn-secondary" id="fps3d-weapon-btn" title="配装 (B)">
+              配装 (B)
+            </button>
+            <button type="button" class="game-btn game-btn-action" id="fps3d-join-btn">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
+              加入死斗
+            </button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="fps3d-fullscreen-btn" title="全屏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="fps3d-close-stage-btn" title="收起">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+
+        <div class="fps3d-playfield" id="fps3d-playfield">
+          <canvas id="fps3d-canvas" class="fps3d-canvas" width="1280" height="720" tabindex="0" aria-label="Dust2 3D 团队死斗画面"></canvas>
+
+          <!-- 狙击倍镜全屏遮罩 -->
+          <div id="fps3d-scope-overlay" class="fps3d-scope-overlay" style="display:none;" aria-hidden="true">
+            <div class="fps3d-scope-ring">
+              <div class="fps3d-scope-cross-h"></div>
+              <div class="fps3d-scope-cross-v"></div>
+              <div class="fps3d-scope-dot"></div>
+              <span class="fps3d-scope-zoom" id="fps3d-scope-zoom">2.5x</span>
+            </div>
+          </div>
+
+          <!-- 闪光弹致盲全屏白屏遮罩 -->
+          <div id="fps3d-flash-overlay" class="fps3d-flash-overlay" style="opacity:0;" aria-hidden="true"></div>
+
+          <!-- 受击红屏暗角与方向指示、浮动掉血数字 -->
+          <div id="fps3d-hurt-vignette" class="fps3d-hurt-vignette" style="opacity:0;" aria-hidden="true"></div>
+          <div id="fps3d-damage-indicators" class="fps3d-damage-indicators" aria-hidden="true"></div>
+          <div id="fps3d-damage-floats" class="fps3d-damage-floats" aria-hidden="true"></div>
+
+          <!-- 动态准星与命中 Hitmarker -->
+          <div id="fps3d-crosshair" class="fps3d-crosshair" aria-hidden="true">
+            <span class="ch-line ch-top"></span>
+            <span class="ch-line ch-bottom"></span>
+            <span class="ch-line ch-left"></span>
+            <span class="ch-line ch-right"></span>
+            <span class="ch-dot"></span>
+          </div>
+          <div id="fps3d-hitmarker" class="fps3d-hitmarker" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+
+          <!-- 左上角阵营与状态条 -->
+          <div class="fps3d-top-hud">
+            <span class="fps3d-team-badge" id="fps3d-my-team-badge">观战</span>
+            <span id="fps3d-kd-pill">0 / 0 · 0</span>
+          </div>
+
+          <!-- 右上角击杀播报 -->
+          <div class="fps3d-kill-feed" id="fps3d-kill-feed" aria-live="polite"></div>
+
+          <!-- 底部瓦洛兰特风格击杀徽章 -->
+          <div id="fps3d-kill-banner" class="fps3d-kill-banner" aria-live="polite">
+            <div class="val-banner-wings"></div>
+            <div class="val-banner-emblem">
+              <span class="val-banner-skull" id="val-banner-skull">☠</span>
+            </div>
+            <div class="val-banner-pips" id="val-banner-pips">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <div class="val-banner-title" id="val-banner-title">击杀</div>
+            <div class="val-banner-sub" id="val-banner-sub">AK-47</div>
+          </div>
+
+          <!-- 左下角血量与护甲 -->
+          <div class="fps3d-vitals-hud" id="fps3d-vitals-hud">
+            <div class="fps3d-vital-item fps3d-vital-hp">
+              <span class="vital-label">HP</span>
+              <div class="fps3d-hp-row">
+                <strong id="fps3d-hp-val">100</strong>
+                <span class="fps3d-hp-delta" id="fps3d-hp-delta" aria-hidden="true"></span>
+              </div>
+            </div>
+            <div class="fps3d-vital-item">
+              <span class="vital-label">AP</span>
+              <strong id="fps3d-armor-val">50</strong>
+            </div>
+          </div>
+
+          <!-- 右下角武器剪影、弹药与投掷物 -->
+          <div class="fps3d-weapon-hud" id="fps3d-weapon-hud">
+            <div class="fps3d-utility-strip" id="fps3d-utility-strip">
+              <span class="util-chip" id="util-he">4×1</span>
+              <span class="util-chip" id="util-smoke">烟×1</span>
+              <span class="util-chip" id="util-flash">闪×1</span>
+            </div>
+            <div class="fps3d-weapon-silhouette" id="fps3d-weapon-silhouette" aria-hidden="true"></div>
+            <div class="fps3d-weapon-name" id="fps3d-weapon-name">AK-47 · 狂徒</div>
+            <div class="fps3d-weapon-ammo-row">
+              <strong id="fps3d-ammo-val">25</strong>
+              <span id="fps3d-mag-val">/ 25</span>
+            </div>
+            <div class="fps3d-ads-tag" id="fps3d-ads-tag" style="display:none;"></div>
+            <div class="fps3d-reload-bar" id="fps3d-reload-bar" style="display:none;"><span id="fps3d-reload-fill"></span></div>
+          </div>
+
+          <!-- 指针锁定徽标（纯图标与按键，无说明文） -->
+          <div class="fps3d-lock-prompt" id="fps3d-lock-prompt" style="display:none;">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+            <kbd>ESC</kbd>
+          </div>
+
+          <!-- 全新左右双栏选阵营 + 3D 人物预览 + 武器挑选界面 -->
+          <div class="fps3d-buy-overlay" id="fps3d-buy-overlay" style="display:none;">
+            <div class="fps3d-buy-card fps3d-deploy-card">
+              <div class="fps3d-buy-head">
+                <strong id="fps3d-buy-title">Dust2 · 阵营与配装</strong>
+                <button type="button" class="im-modal-close" id="fps3d-buy-close" aria-label="关闭">×</button>
+              </div>
+
+              <div class="fps3d-deploy-split">
+                <!-- 左栏：阵营切换 + 3D 像素人物模型实时预览 + 部署按钮 -->
+                <div class="fps3d-deploy-left">
+                  <div class="fps3d-deploy-team-row" id="fps3d-deploy-team-row">
+                    <button type="button" class="fps3d-team-pick red active" data-team="red" id="fps3d-pick-red">
+                      <strong>T · 红队</strong>
+                      <span class="team-count-pill" id="fps3d-red-count-tip">0</span>
+                    </button>
+                    <button type="button" class="fps3d-team-pick blue" data-team="blue" id="fps3d-pick-blue">
+                      <strong>CT · 蓝队</strong>
+                      <span class="team-count-pill" id="fps3d-blue-count-tip">0</span>
+                    </button>
+                  </div>
+
+                  <div class="fps3d-preview-stage" id="fps3d-preview-stage">
+                    <canvas id="fps3d-preview-canvas" width="320" height="360"></canvas>
+                    <div class="fps3d-preview-badge">
+                      <span id="fps3d-skin-target-name">AK-47 · 狂徒</span>
+                    </div>
+                  </div>
+
+                  <button type="button" class="game-btn game-btn-action fps3d-deploy-btn" id="fps3d-deploy-confirm-btn">部署进入</button>
+                </div>
+
+                <!-- 右栏：单枪皮肤调色板 + 剪影化武器挑选网格 -->
+                <div class="fps3d-deploy-right">
+                  <div class="fps3d-skin-row" id="fps3d-skin-row">
+                    <button type="button" class="fps3d-skin-chip active" data-skin="default"><span class="skin-dot" style="background:#64748b;"></span>原版</button>
+                    <button type="button" class="fps3d-skin-chip" data-skin="asiimov"><span class="skin-dot" style="background:linear-gradient(135deg,#f8fafc 45%,#f97316 45%,#1e293b 85%);"></span>二西莫夫</button>
+                    <button type="button" class="fps3d-skin-chip" data-skin="fade"><span class="skin-dot" style="background:linear-gradient(135deg,#7c3aed,#ec4899,#facc15);"></span>渐变</button>
+                    <button type="button" class="fps3d-skin-chip" data-skin="dragon"><span class="skin-dot" style="background:linear-gradient(135deg,#991b1b 50%,#f59e0b 100%);"></span>金龙</button>
+                    <button type="button" class="fps3d-skin-chip" data-skin="emerald"><span class="skin-dot" style="background:linear-gradient(135deg,#064e3b,#10b981,#6ee7b7);"></span>翡翠</button>
+                  </div>
+
+                  <div class="fps3d-buy-grid">
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="ak47">
+                      <div class="wpn-card-top"><kbd>1</kbd><em class="wpn-skin-tag" data-skin-badge="ak47">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="ak47"></div>
+                      <strong>AK-47 · 狂徒</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="m4a1">
+                      <div class="wpn-card-top"><kbd>1</kbd><em class="wpn-skin-tag" data-skin-badge="m4a1">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="m4a1"></div>
+                      <strong>M4A1-S · 幻影</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="awp">
+                      <div class="wpn-card-top"><kbd>1 · 2.5x/5x</kbd><em class="wpn-skin-tag" data-skin-badge="awp">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="awp"></div>
+                      <strong>AWP · 冥驹</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="mp9">
+                      <div class="wpn-card-top"><kbd>1</kbd><em class="wpn-skin-tag" data-skin-badge="mp9">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="mp9"></div>
+                      <strong>MP9 · 蜂刺</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="nova">
+                      <div class="wpn-card-top"><kbd>1 · ×8</kbd><em class="wpn-skin-tag" data-skin-badge="nova">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="nova"></div>
+                      <strong>Nova · 新星</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="deagle">
+                      <div class="wpn-card-top"><kbd>2</kbd><em class="wpn-skin-tag" data-skin-badge="deagle">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="deagle"></div>
+                      <strong>沙鹰 · 正义</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="usp">
+                      <div class="wpn-card-top"><kbd>2</kbd><em class="wpn-skin-tag" data-skin-badge="usp">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="usp"></div>
+                      <strong>USP-S · 幽灵</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="knife">
+                      <div class="wpn-card-top"><kbd>3</kbd><em class="wpn-skin-tag" data-skin-badge="knife">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="knife"></div>
+                      <strong>爪子刀</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="butterfly">
+                      <div class="wpn-card-top"><kbd>3</kbd><em class="wpn-skin-tag" data-skin-badge="butterfly">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="butterfly"></div>
+                      <strong>蝴蝶刀</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="m9">
+                      <div class="wpn-card-top"><kbd>3</kbd><em class="wpn-skin-tag" data-skin-badge="m9">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="m9"></div>
+                      <strong>M9 刺刀</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="hegrenade">
+                      <div class="wpn-card-top"><kbd>4</kbd></div>
+                      <div class="fps3d-card-sil" data-sil="hegrenade"></div>
+                      <strong>高爆手雷</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="smokegrenade">
+                      <div class="wpn-card-top"><kbd>4</kbd></div>
+                      <div class="fps3d-card-sil" data-sil="smokegrenade"></div>
+                      <strong>烟雾弹</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="flashbang">
+                      <div class="wpn-card-top"><kbd>4</kbd></div>
+                      <div class="fps3d-card-sil" data-sil="flashbang"></div>
+                      <strong>闪光弹</strong>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 灵敏度与键位设置面板 -->
+          <div class="fps3d-buy-overlay fps3d-settings-overlay" id="fps3d-settings-overlay" style="display:none;">
+            <div class="fps3d-buy-card fps3d-settings-card" role="dialog" aria-modal="true" aria-label="Dust2 灵敏度与键位设置">
+              <div class="fps3d-buy-head">
+                <strong>Dust2 · 灵敏度与键位设置</strong>
+                <button type="button" class="im-modal-close" id="fps3d-settings-close" aria-label="关闭设置">×</button>
+              </div>
+
+              <div class="fps3d-settings-section">
+                <div class="fps3d-settings-section-title">鼠标灵敏度</div>
+                <label class="fps3d-slider-row" for="fps3d-sens-range">
+                  <span class="fps3d-slider-label">基础视角灵敏度</span>
+                  <input type="range" id="fps3d-sens-range" min="0.2" max="3.0" step="0.05" value="1.0" />
+                  <strong class="fps3d-slider-val" id="fps3d-sens-val">1.00x</strong>
+                </label>
+                <label class="fps3d-slider-row" for="fps3d-ads-sens-range">
+                  <span class="fps3d-slider-label">开镜灵敏度倍率</span>
+                  <input type="range" id="fps3d-ads-sens-range" min="0.2" max="1.5" step="0.05" value="0.65" />
+                  <strong class="fps3d-slider-val" id="fps3d-ads-sens-val">0.65x</strong>
+                </label>
+              </div>
+
+              <div class="fps3d-settings-section">
+                <div class="fps3d-settings-head-row">
+                  <span class="fps3d-settings-section-title">自定义键位</span>
+                  <span class="fps3d-settings-tip" id="fps3d-keybind-tip">点击右侧按键框后按下新键（按 ESC 取消）</span>
+                </div>
+                <div class="fps3d-keybinds-grid" id="fps3d-keybinds-grid"></div>
+              </div>
+
+              <div class="fps3d-settings-footer">
+                <button type="button" class="game-btn game-btn-secondary" id="fps3d-settings-reset-btn">恢复默认</button>
+                <button type="button" class="game-btn game-btn-action" id="fps3d-settings-done-btn">保存并关闭</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 实时战绩榜 -->
+          <div class="fps3d-scoreboard-overlay" id="fps3d-scoreboard-overlay" style="display:none;">
+            <div class="fps3d-scoreboard-card">
+              <div class="fps3d-sb-header">Dust2 · 30 杀制</div>
+              <div class="fps3d-sb-cols">
+                <div>
+                  <div class="fps3d-sb-team red">红队 · <span id="fps3d-sb-red-score">0</span></div>
+                  <div id="fps3d-sb-red-list"></div>
+                </div>
+                <div>
+                  <div class="fps3d-sb-team blue">蓝队 · <span id="fps3d-sb-blue-score">0</span></div>
+                  <div id="fps3d-sb-blue-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 阵亡复活倒计时 -->
+          <div class="arena-status-overlay" id="fps3d-respawn-overlay" style="display:none;">
+            <div class="arena-status-card arena-status-card-small">
+              <strong id="fps3d-respawn-killer">阵亡</strong>
+              <span id="fps3d-respawn-countdown">3.0s</span>
+            </div>
+          </div>
+
+          <!-- 回合结算遮罩 -->
+          <div class="arena-status-overlay fps3d-round-overlay" id="fps3d-round-overlay" style="display:none;">
+            <div class="arena-status-card fps3d-round-card">
+              <div class="fps3d-round-head">
+                <div class="fps3d-round-title-wrap">
+                  <div class="fps3d-round-kicker" id="fps3d-round-kicker">ROUND 01 · 对局结算</div>
+                  <strong class="fps3d-round-title" id="fps3d-round-title">红队获胜！</strong>
+                </div>
+                <div class="fps3d-round-scorebox">
+                  <span class="fps3d-score-chip red" id="fps3d-round-red-score">红队 0</span>
+                  <span class="fps3d-score-sep">:</span>
+                  <span class="fps3d-score-chip blue" id="fps3d-round-blue-score">0 蓝队</span>
+                  <span class="fps3d-round-duration" id="fps3d-round-duration">00:00</span>
+                </div>
+              </div>
+              <div class="fps3d-round-highlights" id="fps3d-round-highlights"></div>
+              <div class="fps3d-round-scoreboard" id="fps3d-round-scoreboard"></div>
+              <div class="fps3d-round-footer">
+                <span class="arena-restart-tip" id="fps3d-restart-tip">8 秒后自动开始下一局</span>
+                <div class="fps3d-round-actions">
+                  <button type="button" class="fps3d-round-btn" id="fps3d-round-leave-btn">收起并返回聊天</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="arena-controls-bar fps3d-controls-bar">
+          <div class="arena-control-hint" id="fps3d-controls-hint">
+            <span><kbd>WASD</kbd></span>
+            <span><kbd>Space</kbd> <kbd>Shift</kbd></span>
+            <span><kbd>LMB</kbd>/<kbd>J</kbd></span>
+            <span><kbd>RMB</kbd></span>
+            <span><kbd>R</kbd></span>
+            <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></span>
+            <span><kbd>F</kbd></span>
+            <span><kbd>B</kbd></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 🎨 你画我猜互动游戏舞台 (Draw & Guess Stage) -->
+      <section id="draw-game-stage" class="draw-game-stage" style="display:none;" aria-label="你画我猜画板">
+        <div class="game-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round" id="game-round-pill">第 1/5 轮</span>
+            <span class="game-badge-timer" id="game-timer-pill">60s</span>
+            <span class="game-category-tag" id="game-category-tag">准备就绪</span>
+          </div>
+
+          <div class="game-info-center">
+            <div class="game-word-prompt" id="game-word-prompt">
+              <span class="prompt-role" id="game-prompt-role">等待开始</span>
+              <span class="prompt-text" id="game-prompt-text" style="display:none;"></span>
+            </div>
+          </div>
+
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-skip" id="game-skip-btn" style="display:none;" title="画师换一个词">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-refresh-cw"></use></svg>
+              换词
+            </button>
+            <button type="button" class="game-btn game-btn-action" id="game-main-action-btn">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-play"></use></svg>
+              开始游戏
+            </button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="draw-fullscreen-btn" title="全屏游戏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="game-close-stage-btn" title="收起游戏舞台">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+
+        <div class="game-canvas-wrapper">
+          <canvas id="game-canvas" width="600" height="320" class="game-canvas"></canvas>
+
+          <div class="game-scores-widget" id="game-scores-widget">
+            <div class="scores-header">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+              积分榜
+            </div>
+            <div class="scores-list" id="game-scores-list">
+              <div class="scores-empty">-</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="game-canvas-toolbar" id="game-canvas-toolbar" style="display:none;">
+          <div class="toolbar-group">
+            <span class="tool-label">画笔:</span>
+            <div class="color-picker-row" id="color-picker-row">
+              <button type="button" class="color-btn active" data-color="#000000" style="background:#000000;" title="黑色"></button>
+              <button type="button" class="color-btn" data-color="#ef4444" style="background:#ef4444;" title="红色"></button>
+              <button type="button" class="color-btn" data-color="#3b82f6" style="background:#3b82f6;" title="蓝色"></button>
+              <button type="button" class="color-btn" data-color="#10b981" style="background:#10b981;" title="绿色"></button>
+              <button type="button" class="color-btn" data-color="#f59e0b" style="background:#f59e0b;" title="黄色"></button>
+              <button type="button" class="color-btn" data-color="#8b5cf6" style="background:#8b5cf6;" title="紫色"></button>
+              <button type="button" class="color-btn" data-color="#ec4899" style="background:#ec4899;" title="粉色"></button>
+              <button type="button" class="color-btn" data-color="#ffffff" style="background:#ffffff; border:1px solid #cbd5e1;" title="橡皮擦"></button>
+            </div>
+          </div>
+
+          <div class="toolbar-group">
+            <span class="tool-label">粗细:</span>
+            <button type="button" class="size-btn active" data-size="3">细</button>
+            <button type="button" class="size-btn" data-size="6">中</button>
+            <button type="button" class="size-btn" data-size="12">粗</button>
+          </div>
+
+          <div class="toolbar-group toolbar-actions">
+            <button type="button" class="game-btn game-btn-secondary" id="game-clear-canvas-btn">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              清空画板
+            </button>
+          </div>
+        </div>
+
+        <div class="game-guesser-hintbar" id="game-guesser-hintbar" style="display:none;">
+        <div class="game-guesser-hintbar" id="game-guesser-hintbar" style="display:none;"><span id="game-guesser-tip-text"></span></div>
+        </div>
+      </section>
+
+      <!-- 消息列表视口 (Messages Stream) -->
+      <div id="chat-messages" class="messages-container feishu-messages">
+        <!-- 欢迎空状态 -->
+        <div id="empty-state" class="empty-state feishu-empty">
+          <div class="empty-illustration">
+            <svg class="ui-icon empty-emoji" id="empty-state-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>
+          </div>
+          <h2 class="empty-title" id="empty-state-title">暂无消息</h2>
+          <p class="empty-desc" id="empty-state-desc" style="display:none;"></p>
+          <div class="empty-tags">
+            <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>你画我猜</span>
+            <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>私聊</span>
+            <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>学习小组</span>
+            <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-smile"></use></svg>表情贴纸</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 表情与贴纸弹出选择面板 (Popover) -->
+      <div id="emoji-sticker-popover" class="popover-panel">
+        <div class="popover-tabs">
+          <button type="button" class="popover-tab-btn active" id="tab-btn-emoji">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-smile"></use></svg>
+            表情
+          </button>
+          <button type="button" class="popover-tab-btn" id="tab-btn-stickers">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-image"></use></svg>
+            贴纸
+          </button>
+        </div>
+        <div class="popover-content">
+          <div id="popover-emoji-view" class="popover-emoji-grid"></div>
+          <div id="popover-sticker-view" class="popover-sticker-grid" style="display:none;"></div>
+        </div>
+      </div>
+
+      <!-- 快捷工具栏与输入框组成连续输入坞 -->
+      <div class="composer-shell">
+        <div class="reaction-bar feishu-toolbar" aria-label="快捷互动工具栏">
+          <div class="toolbar-tools">
+            <button type="button" class="toolbar-btn" id="btn-toggle-snake" title="展开/收起多人贪吃蛇大作战">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg><span class="btn-label">贪吃蛇</span>
+            </button>
+            <button type="button" class="toolbar-btn" id="btn-toggle-arena" title="展开/收起平台枪战">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg><span class="btn-label">平台枪战</span>
+            </button>
+            <button type="button" class="toolbar-btn" id="btn-toggle-fps3d" title="展开/收起 3D 团队死斗 (Dust2)">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg><span class="btn-label">3D枪战</span>
+            </button>
+            <button type="button" class="toolbar-btn toolbar-cases-btn" id="btn-open-cases" title="打开 CS 武器库与开箱中心">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg><span class="btn-label">武器库</span>
+              <span class="toolbar-cases-badge" id="toolbar-cases-badge" style="display:none;">0</span>
+            </button>
+            <button type="button" class="toolbar-btn" id="btn-toggle-game" title="展开/收起你画我猜画板">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg><span class="btn-label">你画我猜</span>
+            </button>
+            <button type="button" class="toolbar-btn" id="btn-toggle-emoji" title="选择表情与贴纸">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-smile"></use></svg><span class="btn-label">表情贴纸</span>
+            </button>
+            <button type="button" class="toolbar-btn" onclick="sendReaction('🫨', 'shake')" title="全班震屏提醒">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-bell-ring"></use></svg><span class="btn-label">震屏</span>
+            </button>
+            <button type="button" class="toolbar-btn" onclick="sendReaction('🎊', 'confetti')" title="全屏彩屑庆祝">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-party-popper"></use></svg><span class="btn-label">彩屑</span>
+            </button>
+            <button type="button" class="toolbar-btn" onclick="sendReaction('🌈', 'rainbow')" title="聊天动效：窗口彩虹流光">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-wind"></use></svg><span class="btn-label">彩虹</span>
+            </button>
+            <button type="button" class="toolbar-btn" onclick="sendReaction('👍', null)" title="点赞回应">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-thumbs-up"></use></svg><span class="btn-label">点赞</span>
+            </button>
+            <button type="button" class="toolbar-btn" onclick="sendReaction('🚀', null)" title="发送火箭表情">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg><span class="btn-label">火箭</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 富文本输入面板 (Input Panel) -->
+        <footer class="input-panel feishu-input-panel">
+          <div class="input-editor-wrapper">
+            <input
+              type="text"
+              id="msg-input"
+              class="feishu-input"
+              placeholder="消息..."
+              maxlength="500"
+              autocomplete="off"
+              spellcheck="false"
+            >
+          </div>
+          <div class="input-footer">
+            <div class="input-tips">
+              <kbd>↵</kbd>
+              <span class="guard-hint" style="display:none;"></span>
+                <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+              </span>
+              <span id="char-counter" class="char-counter">0/500</span>
+            </div>
+            <button id="send-btn" class="send-btn feishu-send-btn" type="button">
+              <svg class="ui-icon send-btn-icon" aria-hidden="true"><use href="assets/icons.svg#icon-arrow-up"></use></svg>
+              <span class="send-btn-text">发送</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+    <!-- 🏆 3D 枪战管理员封盘战报弹窗 -->
+    <div id="fps3d-archive-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="fps3d-archive-title">
+      <div class="arena-status-card fps3d-round-card fps3d-archive-card">
+        <div class="fps3d-round-head">
+          <div class="fps3d-round-title-wrap">
+            <div class="fps3d-round-kicker" id="fps3d-archive-kicker">Dust2 · 管理员结算封盘</div>
+            <strong class="fps3d-round-title" id="fps3d-archive-title">对局战报结算</strong>
+          </div>
+          <div class="fps3d-round-scorebox">
+            <span class="fps3d-score-chip red" id="fps3d-archive-red-score">红队 0</span>
+            <span class="fps3d-score-sep">:</span>
+            <span class="fps3d-score-chip blue" id="fps3d-archive-blue-score">0 蓝队</span>
+            <span class="fps3d-round-duration" id="fps3d-archive-duration">00:00</span>
+          </div>
+        </div>
+        <div class="fps3d-round-highlights" id="fps3d-archive-highlights"></div>
+        <div class="fps3d-round-scoreboard" id="fps3d-archive-scoreboard"></div>
+        <div class="fps3d-round-footer">
+          <span class="arena-restart-tip" id="fps3d-archive-tip">本局已由老师关闭并完成数据结算</span>
+          <div class="fps3d-round-actions">
+            <button type="button" class="fps3d-round-btn" id="fps3d-archive-close-btn">关闭战报</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🏁 游戏阶段性封盘提示 -->
+    <div id="game-shutdown-overlay" class="game-shutdown-overlay" role="status" aria-live="polite">
+      <div class="game-shutdown-card">
+        <div class="game-shutdown-icon" id="game-shutdown-icon">暂停</div>
+        <div class="game-shutdown-title" id="game-shutdown-title">游戏进入平稳封盘</div>
+        <div class="game-shutdown-desc" id="game-shutdown-desc">挑战即将结束，请完成眼前这一步。</div>
+      </div>
+    </div>
+
+    <!-- 🔔 温和提示消息栈 -->
+    <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- ↩️ 全员专注 5 秒撤销浮条 -->
+    <div id="admin-undo-toast" class="admin-undo-toast" role="status" aria-live="polite">
+      <span class="undo-toast-text">已开启讲师专注模式</span>
+      <button type="button" class="undo-toast-btn" id="admin-undo-btn">撤销 (5s)</button>
+    </div>
+
+  <!-- 4. 个人资料卡设置弹窗 (Profile Settings Modal) -->
+  <div id="profile-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="im-modal-dialog">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="profile-modal-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-user-round-pen"></use></svg>
+          编辑个人资料
+        </h3>
+        <button type="button" class="im-modal-close" id="profile-modal-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body">
+        <div class="form-group">
+          <label class="form-label">当前账号</label>
+          <div class="auth-account-readonly">
+            <span id="profile-account-display">未登录</span>
+            <span id="profile-name-lock-badge" class="acct-badge acct-badge-locked" style="display:none;">实名已核验</span>
+          </div>
+          <div id="profile-name-lock-hint" class="auth-lock-note" style="display:none;">姓名已由老师核验锁定，如需修改请联系老师。</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">头像</label>
+          <div class="avatar-upload-row">
+            <div class="avatar-preview-box" id="modal-avatar-preview">同</div>
+            <div>
+              <label class="upload-btn-label" for="avatar-file-input">
+                <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-image"></use></svg>
+                上传图片
+              </label>
+              <input type="file" id="avatar-file-input" accept="image/*" style="display:none;">
+              <p style="display:none;"></p>
+            </div>
+          </div>
+          <div style="margin-top:6px;"></div>
+          <div class="avatar-preset-grid" id="modal-avatar-presets"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="profile-nickname-input">昵称</label>
+          <input type="text" id="profile-nickname-input" class="form-input" maxlength="16" placeholder="08-小明">
+          <div id="profile-modal-error" class="profile-modal-error" style="display:none;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="profile-status-input">状态</label>
+          <input type="text" id="profile-status-input" class="form-input" maxlength="30" placeholder="在线">
+        </div>
+        <div class="form-group profile-security-box">
+          <label class="form-label">修改个人登录密码</label>
+          <div class="profile-pw-row">
+            <input type="password" id="profile-old-pw" class="form-input" maxlength="64" placeholder="原密码" autocomplete="current-password">
+            <input type="password" id="profile-new-pw" class="form-input" maxlength="64" placeholder="新密码（至少4位）" autocomplete="new-password">
+            <button type="button" class="im-btn im-btn-secondary" id="profile-pw-save-btn">改密</button>
+          </div>
+          <div id="profile-pw-feedback" class="auth-lock-note" style="display:none;"></div>
+        </div>
+      </div>
+      <div class="im-modal-footer" style="justify-content:space-between;">
+        <button type="button" class="im-btn admin-btn-danger" id="profile-logout-btn">退出登录</button>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="im-btn im-btn-secondary" id="profile-modal-cancel">取消</button>
+          <button type="button" class="im-btn im-btn-primary" id="profile-modal-save">保存资料</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 创建协作小组弹窗 (Create Group Modal) -->
+  <div id="create-group-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="group-modal-title">
+    <div class="im-modal-dialog">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="group-modal-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
+          创建新的学习小组
+        </h3>
+        <button type="button" class="im-modal-close" id="group-modal-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body">
+        <div class="form-group">
+          <label class="form-label" for="group-name-input">小组名称</label>
+          <input type="text" id="group-name-input" class="form-input" maxlength="20" placeholder="小组名">
+        </div>
+        <div class="form-group">
+          <label class="form-label">成员</label>
+          <div class="member-checklist" id="group-member-checklist"></div>
+        </div>
+      </div>
+      <div class="im-modal-footer">
+        <button type="button" class="im-btn im-btn-secondary" id="group-modal-cancel">取消</button>
+        <button type="button" class="im-btn im-btn-primary" id="group-modal-submit">确认创建</button>
+      </div>
+    </div>
+  </div>
+
+    <!-- ✏️ 管理员修改他人昵称弹窗 -->
+    <div id="admin-rename-modal" class="im-modal-overlay">
+      <div class="im-modal-dialog" style="max-width:360px;">
+        <div class="im-modal-header">
+          <h3 class="im-modal-title">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-monitor-cog"></use></svg>
+            管理员修改学生昵称
+          </h3>
+          <button type="button" class="im-modal-close" id="admin-rename-close" aria-label="关闭">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+          </button>
+        </div>
+        <div class="im-modal-body" style="padding:16px;">
+          <div style="font-size:13px;color:#94a3b8;margin-bottom:8px;" id="admin-rename-target-tip">目标学生</div>
+          <input type="text" id="admin-rename-input" class="im-input" maxlength="16" placeholder="05-机位" style="width:100%;box-sizing:border-box;">
+          <div class="quick-desk-tags" aria-label="常用机位快捷选择">
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('01-机位')">01机位</button>
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('02-机位')">02机位</button>
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('03-机位')">03机位</button>
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('04-机位')">04机位</button>
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('05-机位')">05机位</button>
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('06-机位')">06机位</button>
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('08-机位')">08机位</button>
+            <button type="button" class="desk-tag-btn" onclick="fillDeskName('10-机位')">10机位</button>
+          </div>
+        </div>
+        <div class="im-modal-footer">
+          <button type="button" class="im-btn im-btn-secondary" id="admin-rename-cancel">取消</button>
+          <button type="button" class="im-btn im-btn-primary" id="admin-rename-submit">确认修改</button>
+        </div>
+      </div>
+    </div>
+
+  <!-- 6. 账号登录门禁弹窗 (Login Gate Modal) -->
+  <div id="auth-gate-modal" class="im-modal-overlay auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="im-modal-dialog auth-gate-dialog">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="auth-gate-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+          云课堂聊天室 · 账号登录
+        </h3>
+      </div>
+      <form id="auth-login-form">
+        <div class="im-modal-body">
+          <p class="auth-gate-subtitle">请使用老师分配的学生账号（学号）与密码登录。关闭浏览器后需重新登录，防止公用电脑串号。</p>
+          <div id="auth-host-quick-bar" class="auth-gate-host-bar" style="display:none;">
+            <span>检测到本机为教师服务端主机</span>
+            <button type="button" class="im-btn im-btn-primary" id="auth-host-quick-btn">本机教师免密进入</button>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="auth-account-input">账号 / 学号</label>
+            <input type="text" id="auth-account-input" class="form-input" maxlength="32" placeholder="例如：202501" autocomplete="username" required>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="auth-password-input">登录密码</label>
+            <input type="password" id="auth-password-input" class="form-input" maxlength="64" placeholder="初始默认密码可向老师询问" autocomplete="current-password" required>
+          </div>
+          <div id="auth-gate-error" class="profile-modal-error" style="display:none;"></div>
+        </div>
+        <div class="im-modal-footer">
+          <button type="submit" class="im-btn im-btn-primary" id="auth-login-submit" style="width:100%;">登录进入聊天室</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7. 首次登录 / 重置后改密引导弹窗 (Change Initial Password Modal) -->
+  <div id="change-password-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="change-pw-title">
+    <div class="im-modal-dialog" style="max-width:410px;">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="change-pw-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+          建议立即修改初始密码
+        </h3>
+        <button type="button" class="im-modal-close" id="change-pw-close" aria-label="稍后再说">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <form id="change-password-form">
+        <div class="im-modal-body">
+          <p class="auth-gate-subtitle">你正在使用老师设置的初始或重置密码登录。为了避免被其他同学猜中账号，请设置只有自己知道的新密码（至少 4 位）。</p>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="change-pw-old">当前密码</label>
+            <input type="password" id="change-pw-old" class="form-input" maxlength="64" required>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="change-pw-new">新密码（至少 4 位）</label>
+            <input type="password" id="change-pw-new" class="form-input" maxlength="64" required>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="change-pw-confirm">确认新密码</label>
+            <input type="password" id="change-pw-confirm" class="form-input" maxlength="64" required>
+          </div>
+          <div id="change-pw-error" class="profile-modal-error" style="display:none;"></div>
+        </div>
+        <div class="im-modal-footer">
+          <button type="button" class="im-btn im-btn-secondary" id="change-pw-skip">稍后再改</button>
+          <button type="submit" class="im-btn im-btn-primary" id="change-pw-submit">确认修改密码</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8. 教师账号管理与批量导入后台弹窗 (Teacher Account Admin Modal) -->
+  <div id="admin-accounts-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="admin-accounts-title">
+    <div class="im-modal-dialog admin-accounts-dialog">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="admin-accounts-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
+          学生账号管理与课堂安全后台
+        </h3>
+        <button type="button" class="im-modal-close" id="admin-accounts-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="admin-tabs-bar">
+        <button type="button" class="admin-tab-btn active" data-admin-tab="roster">班级名录与操作</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="import">批量导入学生</button>
+        <button type="button" class="admin-tab-btn" id="admin-settings-tab-btn" data-admin-tab="settings">安全与历史设置</button>
+      </div>
+      <div class="im-modal-body" style="max-height:74vh;">
+        <!-- Tab 1: 班级名录与管理 -->
+        <div id="admin-tab-roster" class="admin-tab-panel" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="admin-acct-toolbar" style="flex-wrap:wrap;gap:8px;">
+            <input type="text" id="admin-acct-search" class="form-input" style="flex:1;min-width:180px;" placeholder="搜索账号、姓名或班级/学科备注...">
+            <span id="admin-acct-summary" style="font-size:12px;color:#64748b;">共 0 人</span>
+          </div>
+          <div class="admin-drops-bar">
+            <label class="admin-select-all-label">
+              <input type="checkbox" id="admin-select-all-students">
+              <span>全选当前学生</span>
+            </label>
+            <input type="text" id="admin-drop-reason-input" class="form-input" style="flex:1;min-width:150px;" maxlength="48" placeholder="完课奖励说明（默认：课堂完课奖励）">
+            <button type="button" class="im-btn im-btn-primary" id="admin-grant-drop-selected-btn">给选中发积分</button>
+            <button type="button" class="im-btn admin-btn-gold" id="admin-grant-drop-all-btn">🎓 全班下课发积分</button>
+          </div>
+          <div id="admin-quick-create-grid" class="admin-quick-create-grid">
+            <select id="admin-new-role" class="form-input" style="display:none;" aria-label="账号类型">
+              <option value="student">学生账号</option>
+              <option value="teacher">教师管理员</option>
+            </select>
+            <input type="text" id="admin-new-account" class="form-input" maxlength="32" placeholder="学号/账号 *">
+            <input type="text" id="admin-new-username" class="form-input" maxlength="16" placeholder="学生姓名 *">
+            <input type="text" id="admin-new-password" class="form-input" maxlength="64" placeholder="初始密码(留空用默认)">
+            <input type="text" id="admin-new-note" class="form-input" maxlength="32" placeholder="班级/备注(可选)">
+            <button type="button" class="im-btn im-btn-primary" id="admin-new-create-btn">新增学生</button>
+          </div>
+          <div id="admin-roster-feedback" class="auth-lock-note" style="display:none;"></div>
+          <div id="admin-accounts-list" class="admin-acct-table-wrap"></div>
+        </div>
+
+        <!-- Tab 2: 批量导入 -->
+        <div id="admin-tab-import" class="admin-tab-panel" style="display:none;flex-direction:column;gap:12px;">
+          <p class="auth-gate-subtitle">支持直接从 Excel 复制粘贴，或选择 `.csv` 文件。每行支持 2~4 列：<code>账号/学号  姓名  [初始密码]  [班级备注]</code>（不填密码自动使用统一默认密码）。</p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <label class="upload-btn-label" for="admin-import-file-input">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-plus"></use></svg>
+              选择 CSV/TXT 文件
+            </label>
+            <input type="file" id="admin-import-file-input" accept=".csv,.txt" style="display:none;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#475569;cursor:pointer;">
+              <input type="checkbox" id="admin-import-update-conflict">
+              已存在账号自动更新姓名与备注
+            </label>
+          </div>
+          <textarea id="admin-import-textarea" class="admin-import-textarea" placeholder="示例（可直接从 Excel 粘贴）：&#10;202501&#9;张三&#10;202502&#9;李四&#9;8888&#9;五(1)班"></textarea>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" class="im-btn im-btn-secondary" id="admin-import-preview-btn">解析预览</button>
+            <button type="button" class="im-btn im-btn-primary" id="admin-import-commit-btn">确认批量导入</button>
+          </div>
+          <div id="admin-import-feedback" class="auth-lock-note" style="display:none;"></div>
+          <div id="admin-import-preview-box" class="admin-import-preview-box" style="display:none;"></div>
+        </div>
+
+        <!-- Tab 3: 安全与记录设置 -->
+        <div id="admin-tab-settings" class="admin-tab-panel" style="display:none;flex-direction:column;gap:14px;">
+          <div id="admin-teacher-init-box" class="admin-teacher-secret-box" style="display:none;">
+            教师账号（<code>teacher</code>）首次生成的随机远程登录密码：<strong id="admin-teacher-init-plain"></strong>（改密后即从后台隐藏）
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="admin-teacher-new-pw">设置/修改教师远程登录密码（至少 6 位）</label>
+            <div style="display:flex;gap:8px;">
+              <input type="password" id="admin-teacher-new-pw" class="form-input" style="flex:1;" maxlength="64" placeholder="输入新的教师远程密码（6位以上）">
+              <button type="button" class="im-btn im-btn-primary" id="admin-save-teacher-pw-btn">保存教师密码</button>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="admin-default-pw-input">全班统一默认初始密码（用于批量导入缺省与“重置密码”，至少 4 位）</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="admin-default-pw-input" class="form-input" style="flex:1;" maxlength="64" placeholder="123456">
+              <button type="button" class="im-btn im-btn-secondary" id="admin-save-default-pw-btn">保存默认密码</button>
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--v4-ink);cursor:pointer;">
+            <input type="checkbox" id="admin-persist-history-checkbox">
+            <span>持久化保存全班聊天记录到服务端本地 JSON（每会话最多保留 300 条）</span>
+          </label>
+          <div class="form-group" style="margin-bottom:0;border-top:1px solid #e2e8f0;padding-top:12px;">
+            <label class="form-label" for="admin-drop-rate-select">CS 开箱爆率模式</label>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <select id="admin-drop-rate-select" class="form-input" style="flex:1;min-width:220px;">
+                <option value="classroom">课堂爽快版（蓝55% / 紫26% / 粉12% / 红5% / 金2%，25箱小保底）</option>
+                <option value="official">CS 官方原版（蓝79.92% / 紫15.98% / 粉3.2% / 红0.64% / 金0.26%）</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#334155;cursor:pointer;">
+                <input type="checkbox" id="admin-broadcast-rare-checkbox" checked>
+                <span>出红/出金自动全员大厅播报</span>
+              </label>
+            </div>
+          </div>
+          <div id="admin-settings-feedback" class="auth-lock-note" style="display:none;"></div>
+          <div class="admin-danger-zone">
+            <div>
+              <strong style="font-size:13px;color:#991b1b;">清空全部聊天记录</strong>
+              <div style="font-size:11.5px;color:#b91c1c;">会清空大厅、小组和所有私聊缓存与磁盘记录，学生账号与密码不受影响。</div>
+            </div>
+            <button type="button" class="im-btn admin-btn-danger" id="admin-clear-history-btn">一键清空历史</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="assets/audio/builtin-sfx.js"></script>
+  <script src="fps3d-map.js"></script>
+  <script src="game-fullscreen.js"></script>
+  <script src="app.js"></script>
+  <script src="arena.js"></script>
+  <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
+  <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
+    <div class="im-modal-card cases-center-card">
+      <div class="im-modal-header cases-center-header">
+        <div class="cases-header-left">
+          <h3 class="im-modal-title" id="cases-center-title">CS 武器库 &amp; 开箱中心</h3>
+          <div class="cases-balance-pills">
+            <span class="cases-bal-pill is-points">积分 <strong id="cases-header-points">0</strong></span>
+            <span class="cases-bal-pill is-keys">钥匙 <strong id="cases-header-keys">0</strong></span>
+            <span class="cases-bal-pill is-cases">箱子 <strong id="cases-header-cases">0</strong></span>
+          </div>
+        </div>
+        <button type="button" class="im-modal-close" id="cases-center-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+
+      <div class="cases-tabs-bar">
+        <button type="button" class="cases-tab-btn active" data-cases-tab="cases">开启武器箱</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="inventory">我的仓库</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="fusion">皮肤融合</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="shop">积分商店</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="drops">
+          课后积分
+          <span class="cases-tab-badge" id="cases-drops-tab-badge" style="display:none;">0</span>
+        </button>
+      </div>
+
+      <div id="cases-center-feedback" class="cases-feedback-bar" style="display:none;"></div>
+
+      <div class="cases-modal-body">
+        <div id="cases-panel-cases" class="cases-tab-panel" style="display:flex;">
+          <div class="cases-teacher-bar" id="cases-teacher-bar" style="display:none;">
+            <div class="cases-teacher-head">
+              <strong>👑 教师特权</strong>
+              <span>积分无限 · 可直接修改自己的武器箱库存数量</span>
+            </div>
+            <div class="cases-teacher-inputs" id="cases-teacher-inputs"></div>
+          </div>
+
+          <div class="cases-selector-strip" id="cases-selector-strip"></div>
+
+          <div class="cases-stage-shell cases-3d-stage-shell" id="cases-3d-stage-shell">
+            <div class="cases-3d-viewport">
+              <canvas id="cases-3d-stage-canvas" width="760" height="320"></canvas>
+              <div class="cases-3d-hud-top">
+                <div class="cases-box-title-row">
+                  <strong id="cases-active-title">Dust2 经典武器箱</strong>
+                  <span class="cases-owned-chip" id="cases-active-owned">持有 0 个</span>
+                </div>
+                <span class="cases-3d-orbit-tip">拖拽旋转预览 3D 体素箱体</span>
+              </div>
+              <div class="cases-3d-hud-bottom" id="cases-idle-stage">
+                <div class="cases-3d-meta-col">
+                  <p id="cases-active-sub" class="cases-box-sub"></p>
+                  <div id="cases-pity-tip" class="cases-pity-tip"></div>
+                </div>
+                <div class="cases-open-controls">
+                  <label class="cases-autobuy-label">
+                    <input type="checkbox" id="cases-autobuy-checkbox" checked>
+                    <span>无钥匙时自动花费 100 积分买钥匙并开启</span>
+                  </label>
+                  <button type="button" class="cases-unlock-btn" id="cases-open-btn">开启武器箱</button>
+                </div>
+              </div>
+
+              <div class="cases-roulette-stage cases-roulette-overlay" id="cases-roulette-stage" style="display:none;">
+                <div class="cases-reel-viewport">
+                  <div class="cases-reel-track" id="cases-reel-track"></div>
+                  <div class="cases-reel-marker" aria-hidden="true"></div>
+                  <div class="cases-reel-vignette" aria-hidden="true"></div>
+                </div>
+                <div class="cases-rolling-tip">武器箱已开启 · 正在抽取战利品...</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="cases-contents-head">箱内可开出物品（★ 罕见金可解锁专属刀具与涂装）</div>
+          <div class="cases-contents-grid" id="cases-contents-grid"></div>
+        </div>
+
+        <div id="cases-panel-inventory" class="cases-tab-panel" style="display:none;">
+          <div class="cases-inv-toolbar">
+            <select id="cases-inv-rarity-filter" class="cases-select">
+              <option value="all">全部品质</option>
+              <option value="exceedingly_rare">★ 罕见金</option>
+              <option value="covert">隐秘红</option>
+              <option value="classified">保密粉</option>
+              <option value="restricted">受限紫</option>
+              <option value="milspec">军规蓝</option>
+            </select>
+            <select id="cases-inv-type-filter" class="cases-select">
+              <option value="all">全部武器</option>
+              <option value="knife">近战刀具</option>
+              <option value="rifle">步枪 / 狙击枪</option>
+              <option value="pistol">手枪</option>
+              <option value="smg">冲锋枪 / 霰弹枪</option>
+            </select>
+            <label class="cases-st-filter-label">
+              <input type="checkbox" id="cases-inv-st-filter">
+              <span>仅看 StatTrak™</span>
+            </label>
+            <button type="button" class="cases-recycle-batch-btn" id="cases-recycle-selected-btn" disabled>批量回收选中皮肤</button>
+          </div>
+          <div class="cases-inventory-grid" id="cases-inventory-grid"></div>
+        </div>
+
+        <div id="cases-panel-fusion" class="cases-tab-panel" style="display:none;">
+          <div class="cases-fusion-banner">
+            <div>
+              <strong>⚗️ 皮肤 5 合 1 融合系统</strong>
+              <p>选择 <b>5 件相同品质的非刀具皮肤</b> 融合成高一品质皮肤（军规→受限→保密→隐秘）。隐秘级与刀皮无法参与合成，<b>刀皮无法由合成得到</b>。</p>
+            </div>
+            <select id="cases-fusion-tier-filter" class="cases-select">
+              <option value="all">全部可合成品质</option>
+              <option value="milspec">军规级 → 受限</option>
+              <option value="restricted">受限 → 保密</option>
+              <option value="classified">保密 → 隐秘</option>
+            </select>
+          </div>
+          <div class="cases-fusion-contract">
+            <div class="cases-fusion-slots" id="cases-fusion-slots"></div>
+            <div class="cases-fusion-summary">
+              <div id="cases-fusion-preview" class="cases-fusion-preview">请从下方选择 5 件同品质非刀皮肤</div>
+              <div class="cases-fusion-btns">
+                <button type="button" class="im-btn im-btn-secondary" id="cases-fusion-clear-btn" disabled>清空已选</button>
+                <button type="button" class="cases-unlock-btn" id="cases-fusion-submit-btn" disabled>执行 5合1 融合</button>
+              </div>
+            </div>
+          </div>
+          <div class="cases-inventory-grid" id="cases-fusion-grid"></div>
+        </div>
+
+        <div id="cases-panel-shop" class="cases-tab-panel" style="display:none;">
+          <div class="cases-shop-card">
+            <div class="cases-shop-key-icon">🔑</div>
+            <div class="cases-shop-info">
+              <strong>课堂通用武器箱钥匙</strong>
+              <p>可用于开启仓库内任意主题武器箱（Dust2 经典武器箱 / 沙城传奇珍藏箱）。</p>
+              <div class="cases-shop-price-row">
+                <span>单价：<strong id="cases-shop-key-price">100 积分 / 把</strong></span>
+                <span>当前可用：<strong id="cases-shop-points-avail">0 积分</strong></span>
+              </div>
+            </div>
+            <div class="cases-shop-actions">
+              <button type="button" class="cases-buy-btn" data-buy-key-qty="1">购买 ×1</button>
+              <button type="button" class="cases-buy-btn" data-buy-key-qty="3">购买 ×3</button>
+              <button type="button" class="cases-buy-btn" data-buy-key-qty="5">购买 ×5</button>
+            </div>
+          </div>
+          <div class="cases-contents-head" style="margin-top:4px;">武器箱商店（使用积分购买武器箱，可前往“开启武器箱”打开）</div>
+          <div class="cases-shop-cases-grid" id="cases-shop-cases-grid"></div>
+        </div>
+
+        <div id="cases-panel-drops" class="cases-tab-panel" style="display:none;">
+          <div class="cases-drops-toolbar">
+            <span>老师每标记你上完一节课，即可在此领取「课后积分奖励」（不掉落武器箱，积分可在积分商店购买钥匙和箱子）。</span>
+            <button type="button" class="cases-claim-all-btn" id="cases-claim-all-btn">一键全部领取</button>
+          </div>
+          <div class="cases-drops-list" id="cases-drops-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🔍 CS 3D 检视与开箱出货弹窗 -->
+  <div id="cases-inspect-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="inspect-item-title">
+    <div class="im-modal-card cases-inspect-card" id="cases-inspect-card">
+      <div class="cases-inspect-header">
+        <div>
+          <div class="cases-inspect-kicker" id="inspect-rarity-kicker">隐秘</div>
+          <h3 class="cases-inspect-title" id="inspect-item-title">AK-47 | 表面淬火</h3>
+        </div>
+        <div class="cases-inspect-badges">
+          <span class="cases-st-pill is-large" id="inspect-stattrak-badge" style="display:none;">StatTrak™ 已记录击杀：0</span>
+          <button type="button" class="im-modal-close" id="inspect-modal-x" aria-label="关闭">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+          </button>
+        </div>
+      </div>
+      <div class="cases-inspect-viewport">
+        <canvas id="cases-inspect-canvas" width="560" height="290"></canvas>
+        <div class="cases-inspect-hint">拖拽 360° 旋转检视 · 滚轮缩放</div>
+      </div>
+      <div class="cases-float-panel">
+        <div class="cases-wear-label" id="inspect-wear-label">崭新出厂 (FN) · Float: 0.032145678</div>
+        <div class="cases-float-bar">
+          <span class="float-seg fn"></span>
+          <span class="float-seg mw"></span>
+          <span class="float-seg ft"></span>
+          <span class="float-seg ww"></span>
+          <span class="float-seg bs"></span>
+          <i class="cases-float-marker" id="inspect-float-marker" style="left:3%;"></i>
+        </div>
+      </div>
+      <div class="cases-inspect-actions">
+        <button type="button" class="cases-unlock-btn" id="inspect-equip-btn">立即装备到 Dust2</button>
+        <button type="button" class="cases-buy-btn" id="inspect-share-btn">分享到聊天室</button>
+        <button type="button" class="cases-recycle-btn" id="inspect-recycle-btn">回收换积分</button>
+        <button type="button" class="im-btn im-btn-secondary" id="inspect-close-btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🏆 同学武器库展柜弹窗 -->
+  <div id="cases-showcase-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="showcase-modal-title">
+    <div class="im-modal-card cases-showcase-card">
+      <div class="im-modal-header">
+        <div>
+          <h3 class="im-modal-title" id="showcase-modal-title">同学武器库展柜</h3>
+          <div id="showcase-modal-sub" style="font-size:12px;color:#64748b;margin-top:2px;"></div>
+        </div>
+        <button type="button" class="im-modal-close" id="showcase-modal-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body" style="max-height:70vh;">
+        <div class="cases-inventory-grid" id="showcase-items-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="fps3d.js"></script>
+  <script src="cases.js"></script>
+  <script src="legacy-games.js"></script>
+</body>
+</html>

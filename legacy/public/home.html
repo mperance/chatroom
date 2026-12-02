@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>椰子老师 · 图形化编程与 AI 课堂</title>
+<meta name="description" content="椰子老师的个人主页，专注图形化编程、AI 通识与项目式课堂实践。">
+<link rel="stylesheet" href="/home.css">
+</head>
+<body id="top">
+<div class="bg-grid" aria-hidden="true"></div>
+
+<header class="topbar">
+  <a class="brand" href="/" aria-label="椰子老师首页">
+    <span class="brand-mark">椰</span>
+    <span><b>椰子老师</b><small>编程与 AI 课堂</small></span>
+  </a>
+  <nav class="nav" aria-label="主导航">
+    <a href="#courses">课程体系</a>
+    <a href="#features">教学特色</a>
+    <a href="#classroom">课堂互动</a>
+    <a class="nav-chat" href="/chat">学生入口</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="heroTitle">
+    <span class="spark spark-1" aria-hidden="true"></span>
+    <span class="spark spark-2" aria-hidden="true"></span>
+    <span class="spark spark-3" aria-hidden="true"></span>
+    <div class="hero-copy">
+      <p class="hero-kicker">图形化编程 · AI 课程 · 项目实践</p>
+      <h1 id="heroTitle"><span>椰子老师</span><br><span class="hero-title-line">陪孩子做出</span><span class="hero-title-line">会思考的作品</span></h1>
+      <p class="hero-lead">从 Scratch 积木到 AI 项目，把抽象的逻辑变成看得见、玩得到、讲得清的作品，让孩子真正理解编程与人工智能。</p>
+      <div class="hero-actions">
+        <a class="primary-action" href="/chat">进入课堂聊天室</a>
+        <a class="secondary-action" href="#courses">查看课程方向</a>
+      </div>
+      <div class="hero-points" aria-label="课堂关键词">
+        <span><i></i>项目式学习</span>
+        <span><i></i>游戏化互动</span>
+        <span><i></i>AI 思维启蒙</span>
+      </div>
+    </div>
+
+    <div class="hero-art" aria-label="编程与人工智能课堂插画">
+      <div class="orbit orbit-a"></div>
+      <div class="orbit orbit-b"></div>
+      <svg class="rocket-svg" viewBox="0 0 420 420" role="img" aria-labelledby="rocketTitle">
+        <title id="rocketTitle">火箭穿越编程星球</title>
+        <defs>
+          <radialGradient id="planetGlow" cx="50%" cy="48%" r="58%">
+            <stop offset="0%" stop-color="#243d70"/>
+            <stop offset="72%" stop-color="#12203c"/>
+            <stop offset="100%" stop-color="#101827"/>
+          </radialGradient>
+          <linearGradient id="rocketBody" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0%" stop-color="#eff9ff"/>
+            <stop offset="100%" stop-color="#79d9e8"/>
+          </linearGradient>
+          <linearGradient id="flame" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stop-color="#ffd66b"/>
+            <stop offset="100%" stop-color="#ff4f9a"/>
+          </linearGradient>
+        </defs>
+        <circle cx="210" cy="210" r="158" fill="url(#planetGlow)"/>
+        <g fill="none" stroke="#6c7ba0" stroke-width="1.5" opacity=".45">
+          <path d="M91 177c32-64 86-98 150-98 44 0 82 20 108 52"/>
+          <path d="M91 248c30 59 84 93 149 93 49 0 91-24 116-61" stroke-dasharray="5 8"/>
+          <path d="M103 210h214M210 55v310" opacity=".28"/>
+        </g>
+        <g class="code-node" fill="none" stroke="#76e0ef" stroke-width="4" stroke-linecap="round">
+          <rect x="94" y="103" width="54" height="38" rx="9" fill="#13263f"/>
+          <path d="M108 117h24M108 129h16"/>
+        </g>
+        <g class="code-node" fill="none" stroke="#ff69ad" stroke-width="4" stroke-linecap="round">
+          <rect x="277" y="88" width="52" height="52" rx="12" fill="#221d39"/>
+          <path d="M294 102l-9 12 9 12M308 100l-7 28M315 102l9 12-9 12"/>
+        </g>
+        <g class="code-node">
+          <rect x="101" y="275" width="56" height="42" rx="10" fill="#152f31" stroke="#68e0a6" stroke-width="3"/>
+          <circle cx="121" cy="296" r="7" fill="#68e0a6"/>
+          <path d="M136 290h10M136 300h14" stroke="#68e0a6" stroke-width="3" stroke-linecap="round"/>
+        </g>
+        <g class="rocket">
+          <path d="M238 92c41 33 56 88 39 145l-49 49c-57-17-95-61-104-119 15-39 60-73 114-75Z" fill="url(#rocketBody)" stroke="#c8f6ff" stroke-width="4"/>
+          <circle cx="226" cy="154" r="24" fill="#101827" stroke="#93edf8" stroke-width="6"/>
+          <circle cx="226" cy="154" r="10" fill="#57cfe3"/>
+          <path d="M145 205l-49 43 61 3 26-25Z" fill="#ff6fae" stroke="#ffd2e6" stroke-width="3"/>
+          <path d="M251 273l-3 61-43-49 25-26Z" fill="#ff6fae" stroke="#ffd2e6" stroke-width="3"/>
+          <path class="rocket-flame" d="M169 276c-18 11-31 32-37 58 26-6 47-19 58-37Z" fill="url(#flame)"/>
+        </g>
+        <g fill="#ffcf67">
+          <path d="M71 83l5 12 12 5-12 5-5 12-5-12-12-5 12-5Z"/>
+          <path d="M345 245l4 10 10 4-10 4-4 10-4-10-10-4 10-4Z"/>
+        </g>
+        <g fill="#ff4f9a">
+          <circle cx="76" cy="221" r="5"/>
+          <circle cx="341" cy="172" r="5"/>
+          <path d="M294 307l5 13 13 5-13 5-5 13-5-13-13-5 13-5Z"/>
+        </g>
+      </svg>
+      <div class="art-badge badge-top">Scratch 创作</div>
+      <div class="art-badge badge-bottom">AI 项目实践</div>
+    </div>
+  </section>
+
+  <section class="section" id="courses" aria-labelledby="coursesTitle">
+    <div class="section-head">
+      <p>课程体系</p>
+      <h2 id="coursesTitle">从图形化编程到 AI 应用</h2>
+      <span>不堆砌概念，以完整作品驱动学习，让孩子既能动手，也能讲出自己的思路。</span>
+    </div>
+    <div class="course-grid">
+      <article class="course-card">
+        <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v4h-7zM13 13h7v6h-7zM4 15h7v4H4z"/></svg></div>
+        <h3>图形化编程启蒙</h3>
+        <p>通过 Scratch 积木理解顺序、循环、条件与事件，建立清晰的计算思维。</p>
+        <div class="tags"><span>Scratch</span><span>逻辑基础</span><span>互动故事</span></div>
+      </article>
+      <article class="course-card">
+        <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 17 4 12l3-5h4l-2 4h4l2-4h4l-3 5 3 5h-4l-2-4h-4l2 4z"/></svg></div>
+        <h3>游戏与动画创作</h3>
+        <p>从角色、关卡到计分规则，完成可玩、可分享的小游戏与动画作品。</p>
+        <div class="tags"><span>角色设计</span><span>关卡规则</span><span>作品表达</span></div>
+      </article>
+      <article class="course-card">
+        <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4a7 7 0 0 1 7 7c0 2-1 4-2 5l-1 4h-8l-1-4c-1-1-2-3-2-5a7 7 0 0 1 7-7Zm-3 14h6M10 9l-2 2 2 2m4-4 2 2-2 2"/></svg></div>
+        <h3>AI 通识启蒙</h3>
+        <p>用生活案例理解识别、分类、生成与判断，学会正确看待人工智能。</p>
+        <div class="tags"><span>AI 认知</span><span>提示词</span><span>科技伦理</span></div>
+      </article>
+      <article class="course-card">
+        <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM5 16l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 14l1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/></svg></div>
+        <h3>AI 项目实践</h3>
+        <p>把 AI 工具与图形化作品结合，完成智能问答、创意生成与综合展示。</p>
+        <div class="tags"><span>AI 工具</span><span>综合项目</span><span>成果展示</span></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section feature-section" id="features" aria-labelledby="featuresTitle">
+    <div class="feature-panel">
+      <div class="section-head align-left">
+        <p>教学特色</p>
+        <h2 id="featuresTitle">让每节课都有可见成果</h2>
+      </div>
+      <div class="feature-list">
+        <div class="feature-item">
+          <span>01</span>
+          <div><h3>从一个问题开始</h3><p>用故事、游戏或生活场景引出问题，先激发兴趣，再进入知识。</p></div>
+        </div>
+        <div class="feature-item">
+          <span>02</span>
+          <div><h3>用积木搭建逻辑</h3><p>把复杂程序拆成看得见的模块，边做边调试，逐步建立信心。</p></div>
+        </div>
+        <div class="feature-item">
+          <span>03</span>
+          <div><h3>用作品完成表达</h3><p>每次创作都包含展示与复盘，让孩子学会说明思路和改进方法。</p></div>
+        </div>
+      </div>
+    </div>
+    <div class="flow-card" aria-label="课堂流程">
+      <h3>课堂流程</h3>
+      <ol>
+        <li><div><b>情境导入</b><span>发现问题，明确目标</span></div></li>
+        <li><div><b>动手搭建</b><span>拆解任务，实现功能</span></div></li>
+        <li><div><b>测试迭代</b><span>发现 Bug，优化体验</span></div></li>
+        <li><div><b>分享复盘</b><span>展示作品，表达思路</span></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="closing" id="classroom" aria-labelledby="closingTitle">
+    <p class="section-label">课堂互动</p>
+    <h2 id="closingTitle">让每个孩子都能做出自己的作品</h2>
+    <p>从第一块积木开始，到一个完整的小游戏、动画或 AI 项目，学习会在创作中自然发生。</p>
+    <div class="closing-actions">
+      <a class="primary-action" href="/chat">学生进入课堂聊天室</a>
+      <a class="secondary-action" href="/teacher">教师管理端</a>
+    </div>
+    <p class="closing-note">课堂聊天室支持群聊、私聊与球球大作战互动；教师端可禁言、管理学生与游戏开关。</p>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>© 2026 椰子老师 · 图形化编程与 AI 课程</span>
+  <a href="#top">回到顶部</a>
+</footer>
+<script>
+(() => {
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const headerOffset = 88;
+  function scrollToHash(hash, immediate) {
+    const target = hash && document.getElementById(hash.slice(1));
+    if (!target) return;
+    const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - headerOffset);
+    window.scrollTo({ top, behavior: immediate || reduceMotion ? 'auto' : 'smooth' });
+  }
+  document.querySelectorAll('a[href^="#"]').forEach(link => {
+    link.addEventListener('click', event => {
+      const hash = link.getAttribute('href');
+      if (!hash || hash.length < 2 || !document.getElementById(hash.slice(1))) return;
+      event.preventDefault();
+      history.pushState(null, '', hash);
+      scrollToHash(hash, false);
+    });
+  });
+  window.addEventListener('load', () => {
+    if (location.hash) requestAnimationFrame(() => scrollToHash(location.hash, true));
+  });
+})();
+</script>
+</body>
+</html>

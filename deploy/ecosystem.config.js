@@ -11,11 +11,15 @@ module.exports = {
     instances: 1,                         // WebSocket 游戏状态在内存中，必须单实例
     exec_mode: 'fork',
     autorestart: true,
-    max_memory_restart: '300M',
+    max_memory_restart: '500M',
     env: {
       NODE_ENV: 'production',
       PORT: 3001,                         // 内部端口，由 Nginx 反代到 80/443
-      TEACHER_PASSWORD: 'Qlz@2026'        // 老师口令（修改后重新发布生效）
+      CHAT_CLOUD_MODE: '1',               // 公网必须账号登录，关闭本机免密超管
+      CHAT_TEACHER_ACCOUNT: 'bitelaoshi',
+      CHAT_TEACHER_DISPLAY_NAME: '比特老师',
+      CHAT_TEACHER_INITIAL_PASSWORD: '123456',
+      CHAT_TEACHER_MUST_CHANGE: '1'
     }
   }]
 };

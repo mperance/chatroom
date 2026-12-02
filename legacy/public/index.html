@@ -3,21 +3,36 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>穹狼 · 局域网聊天室</title>
+<title>椰子老师 · 课堂聊天室</title>
+<base href="/legacy/">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<!-- 加入聊天室弹窗 -->
+<!-- 账号登录：/chat 为学生入口，/teacher 为教师入口 -->
 <div class="join-mask" id="joinMask">
   <div class="join-card">
-    <div class="join-logo">聊</div>
-    <h1>穹狼 · 局域网聊天室</h1>
-    <p>输入昵称，加入课堂群聊</p>
-    <input id="joinName" maxlength="20" placeholder="例如：24-同桌" autocomplete="off">
-    <input id="joinPwd" type="password" maxlength="40" placeholder="老师口令（学生留空即可）" autocomplete="off">
-    <button id="joinBtn">进入聊天室</button>
-    <div class="join-status" id="joinStatus"></div>
+    <div class="join-logo">椰</div>
+    <h1 id="joinTitle">椰子老师 · 学生端登录</h1>
+    <p id="joinHint">使用教师分配的学生账号登录</p>
+    <input id="joinName" maxlength="24" placeholder="请输入账号" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <input id="joinPwd" type="password" maxlength="64" placeholder="请输入密码（初始为 123456）" autocomplete="current-password">
+    <button id="joinBtn">登录并进入聊天室</button>
+    <div class="join-status" id="joinStatus" role="status" aria-live="polite"></div>
+    <a class="entry-link" id="entryLink" href="/teacher">教师端登录</a>
+  </div>
+</div>
+
+<!-- 首次登录强制修改初始密码 -->
+<div class="modal-mask" id="pwdMask" hidden>
+  <div class="modal-card pwd-card">
+    <div class="modal-icon">🔐</div>
+    <h2>首次登录，请修改密码</h2>
+    <p>初始密码 123456 不能继续使用，请设置 6～64 位新密码。</p>
+    <input id="newPwd" type="password" maxlength="64" placeholder="请输入新密码" autocomplete="new-password">
+    <input id="newPwdConfirm" type="password" maxlength="64" placeholder="请再次输入新密码" autocomplete="new-password">
+    <button class="primary-btn" id="changePwdBtn">保存新密码并进入</button>
+    <div class="join-status" id="pwdChangeStatus" role="status" aria-live="polite"></div>
   </div>
 </div>
 
@@ -25,7 +40,7 @@
 
   <!-- 最左侧图标栏 -->
   <nav class="rail">
-    <div class="rail-logo">聊</div>
+    <div class="rail-logo">椰</div>
     <button class="rail-btn active" data-tip="消息">💬<span>消息</span></button>
     <button class="rail-btn" data-tip="语音" data-soon>🎙️<span>语音</span></button>
     <button class="rail-btn" data-tip="图片" data-soon>🖼️<span>图片</span></button>
@@ -37,10 +52,10 @@
   <!-- 侧栏 -->
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-logo">聊</div>
+      <div class="brand-logo">椰</div>
       <div>
-        <div class="brand-name">局域网聊天室</div>
-        <div class="brand-sub">在线课堂 · 实时群聊</div>
+        <div class="brand-name">椰子老师课堂</div>
+        <div class="brand-sub">图形化编程 · AI课程</div>
       </div>
     </div>
 
@@ -48,7 +63,7 @@
       <div class="side-section">
         <div class="side-title">游戏互动</div>
         <button class="side-item game" data-game="球球大作战"><i>🔮</i><div class="side-item-text"><b>球球大作战</b><span>大球吃小球 · 道具对战</span></div><em>多人联机</em></button>
-        <button class="side-item game" data-game="平台枪战"><i>🔫</i><div class="side-item-text"><b>平台枪战</b><span>课间对战</span></div><em>跳跃竞技</em></button>
+        <button class="side-item game" data-game="混乱大枪战"><i>🔫</i><div class="side-item-text"><b>混乱大枪战</b><span>课间对战</span></div><em>跳跃竞技</em></button>
         <button class="side-item game" data-game="你画我猜"><i>🎨</i><div class="side-item-text"><b>你画我猜</b><span>脑洞画板 · 你画我猜</span></div><em>休闲猜词</em></button>
       </div>
 
@@ -65,7 +80,7 @@
       <div class="addr-card">
         <div class="addr-title">🔗 聊天室访问地址</div>
         <div class="addr-url" id="addrUrl">--</div>
-        <div class="addr-desc">同学在同一局域网打开此网址即可加入聊天</div>
+        <div class="addr-desc">同学打开此地址即可加入课堂互动</div>
         <button class="addr-copy" id="copyAddr">📋 复制访问地址</button>
       </div>
     </div>
@@ -87,8 +102,9 @@
         <div class="chat-sub" id="chatSub">全员在线 · 欢迎在这里聊天</div>
       </div>
       <div class="chat-actions">
+        <button class="game-toggle" id="studentMgrBtn" hidden>👥 学生管理</button>
         <button class="chip" data-game="球球大作战">🔮 球球大作战</button>
-        <button class="chip" data-game="平台枪战">🔫 平台枪战</button>
+        <button class="chip" data-game="混乱大枪战">🔫 混乱大枪战</button>
         <button class="chip" data-game="你画我猜">🎨 你画我猜</button>
         <span class="addr-pill">访问地址 <b id="addrUrlTop">--</b><button class="mini-copy" id="copyAddrTop">复制</button></span>
         <span class="conn-pill" id="connPill"><i class="dot"></i>在线</span>
@@ -101,7 +117,7 @@
       <div class="muted-tip" id="mutedTip">🔇 你已被老师禁言，暂时不能发言</div>
       <div class="toolbar">
         <button class="tool" data-game="球球大作战">🔮 球球大作战</button>
-        <button class="tool" data-game="平台枪战">🔫 平台枪战</button>
+        <button class="tool" data-game="混乱大枪战">🔫 混乱大枪战</button>
         <button class="tool" data-game="你画我猜">🎨 你画我猜</button>
         <span class="tool-sep"></span>
         <button class="tool" id="emojiBtn">😀 表情贴纸</button>
@@ -143,10 +159,65 @@
   <div class="game-msg" id="gameMsg"></div>
 </div>
 
+<!-- 混乱大枪战 全屏游戏层 -->
+<div class="game-mask" id="gunMask">
+  <canvas id="gunCanvas"></canvas>
+  <div class="game-hud gun-hud">
+    <div>击落 <b id="gunKills">0</b> · 命数 <b id="gunLives">❤×3</b> · 生命 <b id="gunHp">100</b></div>
+    <div class="gun-current">当前武器 <b id="gunWeaponName">手枪</b><span class="gun-ammo" id="gunAmmo">∞</span></div>
+    <div class="gun-crate-tip">📦 捡武器箱可开出步枪 / 加特林 / 霰弹枪 / 光剑 / 手榴弹</div>
+  </div>
+  <div class="game-board" id="gunBoard"></div>
+  <div class="game-tip">A/D 移动 · W/空格 跳跃（可二段跳）· 鼠标瞄准 · 左键/J 开火 · 捡武器箱换武器 · Esc 退出</div>
+  <button class="game-exit" id="gunExit">✕ 退出游戏</button>
+  <div class="game-msg" id="gunMsg"></div>
+  <div class="gun-touch">
+    <div class="gun-touch-left">
+      <button data-tk="l">◀</button>
+      <button data-tk="r">▶</button>
+    </div>
+    <div class="gun-touch-right">
+      <button data-tk="jump">跳</button>
+      <button data-tk="fire" class="fire">开火</button>
+    </div>
+  </div>
+</div>
+
+<!-- 教师端：学生账号管理 -->
+<div class="modal-mask" id="studentMgrMask" hidden>
+  <div class="modal-card student-modal">
+    <div class="modal-head">
+      <div><h2>学生账号管理</h2><p>新增学生的初始密码均为 123456，首次登录必须修改。</p></div>
+      <button class="modal-close" id="closeStudentMgr" aria-label="关闭">✕</button>
+    </div>
+    <div class="student-add-row">
+      <input id="addStudentUsername" maxlength="24" placeholder="登录账号，如 s01" autocapitalize="off" spellcheck="false">
+      <input id="addStudentName" maxlength="20" placeholder="学生姓名，如 小明">
+      <button class="primary-btn" id="addStudentBtn">＋ 添加学生</button>
+    </div>
+    <div class="student-list-head"><span>学生</span><span>状态</span><span>操作</span></div>
+    <div class="student-list" id="studentList"></div>
+  </div>
+</div>
+
+<!-- 编辑学生账号与姓名 -->
+<div class="modal-mask" id="studentEditMask" hidden>
+  <div class="modal-card edit-card">
+    <div class="modal-head"><h2>编辑学生资料</h2><button class="modal-close" id="closeStudentEdit" aria-label="关闭">✕</button></div>
+    <input type="hidden" id="editStudentId">
+    <label class="field-label" for="editStudentUsername">登录账号</label>
+    <input id="editStudentUsername" maxlength="24" autocapitalize="off" spellcheck="false">
+    <label class="field-label" for="editStudentName">学生姓名</label>
+    <input id="editStudentName" maxlength="20">
+    <button class="primary-btn" id="saveStudentBtn">保存修改</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="fx-layer" id="fxLayer"></div>
 
 <script src="ballgame.js"></script>
+<script src="gungame.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

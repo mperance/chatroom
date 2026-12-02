@@ -4,13 +4,13 @@ const assert = require('assert');
 const URL = 'ws://localhost:3199';
 const log = [];
 
-function client(name, password) {
+function client(username, password) {
   const ws = new WebSocket(URL);
   const state = {
-    ws, name, welcomed: null, snapshots: [], gameJoined: null,
+    ws, username, welcomed: null, snapshots: [], gameJoined: null,
     gameEnd: false, gameEvents: [], systems: [], notices: []
   };
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', name, password: password || '' })));
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', username, password: password || '' })));
   ws.on('message', (raw) => {
     const d = JSON.parse(raw);
     if (d.type === 'welcome') state.welcomed = d;
@@ -27,8 +27,8 @@ function client(name, password) {
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  const t = client('王老师', 'teacher666');
-  const s = client('小明');
+  const t = client('yezi', 'teacher666');
+  const s = client('balluser', 'test123');
   await wait(400);
   assert(t.welcomed && s.welcomed, '老师与学生应加入聊天室');
 

@@ -1,13 +1,17 @@
 {
-  "name": "qionglang-chatroom",
-  "version": "1.0.0",
-  "description": "穹狼上课聊天室 —— 基于 Node.js + WebSocket 的局域网聊天室",
+  "name": "bit-teacher-cloud-classroom",
+  "version": "2.0.0",
+  "private": true,
+  "description": "比特老师云课堂：个人主页、新版聊天室、四款新游戏与两款经典游戏",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "test": "npm --prefix classroom test && node test-integration.js"
   },
   "dependencies": {
+    "express": "^4.19.2",
+    "http-proxy": "^1.18.1",
     "ws": "^8.18.0"
   }
 }
