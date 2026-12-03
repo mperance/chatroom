@@ -2194,15 +2194,16 @@
       </div>
     </div>
 
-    <!-- 奶块风夜晚世界 Boss 大血条 -->
+    <!-- 奶块风夜晚世界 Boss 大血条 + 输出贡献榜 -->
     <div id="voxel-boss-bar" class="voxel-boss-bar" style="display:none;">
       <div class="voxel-boss-bar-head">
         <span id="voxel-boss-name">👑 世界 Boss</span>
-        <span id="voxel-boss-hp-text">260 / 260</span>
+        <span id="voxel-boss-hp-text">320 / 320</span>
       </div>
       <div class="voxel-boss-bar-track">
         <div id="voxel-boss-hp-fill" class="voxel-boss-bar-fill"></div>
       </div>
+      <div id="voxel-boss-lb" class="voxel-boss-lb"></div>
     </div>
 
     <!-- 实时事件播报流 -->
@@ -2212,8 +2213,9 @@
     <div id="voxel-lock-hint" class="voxel-lock-hint" style="display:none;">
       <div class="voxel-lock-card">
         <h3>点击画面进入第一人称视角</h3>
-        <p>WASD 移动 · 空格跳跃 · 左键挖矿/打怪/PVP · 右键放置/交互/进食</p>
-        <p>数字键 1-9 / 滚轮切栏 · E 背包与防具 · C 合成/熔炼/二阶神装</p>
+        <p>WASD 移动 · Ctrl/双击W 疾跑 · 空格跳跃 · F 副手举盾 · Q 丢弃物品</p>
+        <p>左键挖矿/近战/PVP · 右键放置/射箭/进食/交互工作台·熔炉·附魔台·祭坛</p>
+        <p>E 背包与2×2合成 · C 3×3工作台与绿色配方书 · 1-9/滚轮切栏</p>
       </div>
     </div>
 
@@ -2242,6 +2244,10 @@
           <div class="voxel-bar-track"><div id="voxel-hunger-fill" class="voxel-bar-fill hunger"></div></div>
         </div>
       </div>
+      <div class="voxel-xp-row">
+        <span id="voxel-xp-lv" class="voxel-xp-lv">Lv.0</span>
+        <div class="voxel-xp-track"><div id="voxel-xp-fill" class="voxel-xp-fill"></div></div>
+      </div>
       <div id="voxel-hotbar" class="voxel-hotbar"></div>
     </div>
 
@@ -2259,6 +2265,8 @@
 
   <script src="fps3d.js"></script>
   <script src="voxel-shared.js"></script>
+  <script src="voxel-audio.js"></script>
+  <script src="voxel-ui.js"></script>
   <script src="voxel.js"></script>
   <script src="cases.js"></script>
 </body>

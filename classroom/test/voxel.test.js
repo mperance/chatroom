@@ -10,159 +10,205 @@ const SHARED = require("../public/voxel-shared");
 const { createVoxelEngine } = require("../voxel_server");
 
 function makeTempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "voxel-test-"));
+  return fs.mkdtempSync(path.join(os.tmpdir(), "voxel-v2-test-"));
 }
 
 function makeFakeSocket() {
-  const sent = [];
-  return {
-    sent,
-    bufferedAmount: 0,
-    readyState: 1
-  };
+  return { sent: [], bufferedAmount: 0, readyState: 1 };
 }
 
-test("voxel-shared RLE codec, mining tiers, and tier-2 twilight armor stats", () => {
-  const sample = new Uint8Array([0, 0, 0, 1, 1, 3, 14, 14, 14, 14, 5]);
-  const rle = SHARED.encodeBlocksRLE(sample);
-  const decoded = SHARED.decodeBlocksRLE(rle, sample.length);
-  assert.deepEqual(Array.from(decoded), Array.from(sample));
+test("voxel-shared MC 2x2/3x3 shaped recipe matching, recipe book layout, and tier-3 armor stats", () => {
+  // 2x2 边界归一化：木棍摆左列或右列都应匹配
+  const stickLeft = SHARED.matchCraftingGrid(["planks", null, "planks", null], 2);
+  const stickRight = SHARED.matchCraftingGrid([null, "planks", null, "planks"], 2);
+  assert.equal(stickLeft?.id, "stick");
+  assert.equal(stickRight?.id, "stick");
 
-  // 钻石矿需要铁镐(tier 3)及以上
-  assert.equal(SHARED.canHarvestBlock(SHARED.BLOCK_IDS.DIAMOND_ORE, null), false);
-  assert.equal(SHARED.canHarvestBlock(SHARED.BLOCK_IDS.DIAMOND_ORE, "wood_pickaxe"), false);
-  assert.equal(SHARED.canHarvestBlock(SHARED.BLOCK_IDS.DIAMOND_ORE, "stone_pickaxe"), false);
-  assert.equal(SHARED.canHarvestBlock(SHARED.BLOCK_IDS.DIAMOND_ORE, "iron_pickaxe"), true);
-  assert.equal(SHARED.canHarvestBlock(SHARED.BLOCK_IDS.DIAMOND_ORE, "titan_pickaxe"), true);
+  // 3x3 钻石镐形状匹配 + 绿色配方书自动填入
+  const dPickRecipe = SHARED.CRAFTING_RECIPES.find((r) => r.id === "diamond_pickaxe");
+  const layout = SHARED.recipeToGridLayout(dPickRecipe, 3);
+  assert.equal(SHARED.matchCraftingGrid(layout, 3)?.id, "diamond_pickaxe");
 
-  // 满套二阶暮色神甲：+16 额外生命（总计 36 HP），最高减伤 75%
-  const stats = SHARED.computePlayerStats({
-    helmet: { item: "twilight_helmet" },
-    chestplate: { item: "twilight_chestplate" },
-    leggings: { item: "twilight_leggings" },
-    boots: { item: "twilight_boots" }
+  // 三阶创世神甲满套：20 + 6 + 10 + 7 + 5 = 48 最大生命 + 80% 减伤 + 移速加成
+  const t3 = SHARED.computePlayerStats({
+    helmet: { item: "starfall_helmet" },
+    chestplate: { item: "starfall_chestplate" },
+    leggings: { item: "starfall_leggings" },
+    boots: { item: "starfall_boots" },
+    offhand: { item: "aegis_shield" }
   });
-  assert.equal(stats.maxHp, 36);
-  assert(stats.damageReduction >= 0.7 && stats.damageReduction <= 0.75);
+  assert.equal(t3.maxHp, 52); // 48 + 圣光壁垒 4
+  assert.equal(t3.damageReduction, 0.8);
+  assert(t3.speedMult > 1.2);
+  assert.equal(t3.blockRatio, 0.82);
 });
 
-test("voxel shared overworld persists blocks, chests, and player inventories across reloads", () => {
+test("voxel 2048x64x2048 streaming world persists only modified chunk deltas across reloads", () => {
   const dir = makeTempDir();
   try {
     const gameConfig = { voxelEnabled: true };
     const ws1 = makeFakeSocket();
     const engine1 = createVoxelEngine({
-      dataDir: dir,
-      gameConfig,
-      disableTimers: true,
+      dataDir: dir, gameConfig, disableTimers: true,
       safeSend: (ws, msg) => ws.sent.push(msg)
     });
 
-    const u1 = { userId: "u_alice", username: "爱丽丝" };
+    const u1 = { userId: "u_explorer", username: "探险家" };
     engine1.handleMessage(ws1, { type: "voxel_join", payload: {} }, u1);
-    const initMsg = ws1.sent.find((m) => m.type === "voxel_init");
-    assert(initMsg, "应收到 voxel_init");
+    assert(ws1.sent.some((m) => m.type === "voxel_chunks_data"), "进服应流式下发周围区块");
 
-    // 放置一块木板（新手包第 5 格是 planks×12）
-    engine1.handleMessage(ws1, { type: "voxel_select_slot", payload: { slot: 4 } }, u1);
-    const px = Math.floor(initMsg.payload.self.x) + 2;
-    const py = Math.floor(initMsg.payload.self.y);
-    const pz = Math.floor(initMsg.payload.self.z);
-    engine1._setBlock(px, py, pz, SHARED.BLOCK_IDS.AIR);
-    engine1.handleMessage(ws1, { type: "voxel_place", payload: { x: px, y: py, z: pz } }, u1);
-    assert.equal(engine1._getBlock(px, py, pz), SHARED.BLOCK_IDS.PLANKS);
-
+    // 在 2048x2048 超大世界的远方两处修改方块
+    engine1._setBlock(-900, 30, 850, SHARED.BLOCK_IDS.OBSIDIAN);
+    engine1._setBlock(920, 31, -880, SHARED.BLOCK_IDS.GOLD_ORE);
     engine1.saveWorldToDisk(true);
-    engine1.detachController(ws1);
 
-    // 重新启动引擎读取持久化存档
+    const savedJson = JSON.parse(fs.readFileSync(path.join(dir, "voxel-world.json"), "utf8"));
+    assert.equal(savedJson.version, 2);
+    assert.equal(Object.keys(savedJson.chunkDeltas).length, 2, "仅应持久化被修改过的 2 个区块 Delta");
+
     const engine2 = createVoxelEngine({
-      dataDir: dir,
-      gameConfig,
-      disableTimers: true,
+      dataDir: dir, gameConfig, disableTimers: true,
       safeSend: (ws, msg) => ws.sent.push(msg)
     });
-    assert.equal(engine2._getBlock(px, py, pz), SHARED.BLOCK_IDS.PLANKS, "重启后建筑方块必须持久保留");
-
-    const ws2 = makeFakeSocket();
-    engine2.handleMessage(ws2, { type: "voxel_join", payload: {} }, u1);
-    const init2 = ws2.sent.find((m) => m.type === "voxel_init");
-    assert.equal(init2.payload.self.inventory[4].count, 11, "重启后玩家背包消耗必须持久保留");
+    assert.equal(engine2._getBlock(-900, 30, 850), SHARED.BLOCK_IDS.OBSIDIAN);
+    assert.equal(engine2._getBlock(920, 31, -880), SHARED.BLOCK_IDS.GOLD_ORE);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("voxel night boss grants tier-2 materials to all participants and enables tier-2 crafting", () => {
+test("voxel MC inventory move/split/shift/drop, real furnace smelting, and enchanting table", () => {
+  const dir = makeTempDir();
+  try {
+    const gameConfig = { voxelEnabled: true };
+    const ws = makeFakeSocket();
+    const engine = createVoxelEngine({
+      dataDir: dir, gameConfig, disableTimers: true,
+      safeSend: (wsObj, msg) => wsObj.sent.push(msg)
+    });
+
+    const u = { userId: "u_crafter", username: "工匠" };
+    engine.handleMessage(ws, { type: "voxel_join", payload: {} }, u);
+    const state = engine._getState();
+    const p = state.activePlayers.get("u_crafter");
+
+    // 1. 背包拆半与交换（slot 4 有 planks x16）
+    engine.handleMessage(ws, { type: "voxel_inv_move", payload: { action: "split", from: 4, to: 10 } }, u);
+    assert.equal(p.inventory[4].count, 8);
+    assert.equal(p.inventory[10].count, 8);
+
+    // 2. Q 丢弃生成地面掉落物 + 靠近自动磁吸拾取
+    engine.handleMessage(ws, { type: "voxel_drop_item", payload: { slotIndex: 4, all: false } }, u);
+    assert.equal(p.inventory[4].count, 7);
+    assert.equal(state.droppedItems.size, 1);
+    const drop = Array.from(state.droppedItems.values())[0];
+    drop.pickupDelayUntil = 0;
+    drop.x = p.x; drop.y = p.y; drop.z = p.z;
+    engine.stepSimulation(Date.now() + 200);
+    assert.equal(state.droppedItems.size, 0, "靠近掉落物应自动磁吸拾取");
+
+    // 3. 真实后台熔炉：放入粗铁 + 煤炭并推进模拟烧出铁锭
+    p.inventory[12] = { item: "raw_iron", count: 2 };
+    p.inventory[13] = { item: "coal", count: 1 };
+    const fKey = "-2,27,-3";
+    engine.handleMessage(ws, { type: "voxel_furnace_op", payload: { key: fKey, action: "put_input", slotIndex: 12 } }, u);
+    engine.handleMessage(ws, { type: "voxel_furnace_op", payload: { key: fKey, action: "put_fuel", slotIndex: 13 } }, u);
+    let now = Date.now();
+    for (let i = 0; i < 6; i++) { now += 900; engine.stepSimulation(now); }
+    const furn = state.furnaces.get(fKey);
+    assert(furn.output && furn.output.item === "iron_ingot" && furn.output.count >= 1, "熔炉应烧制出铁锭");
+    engine.handleMessage(ws, { type: "voxel_furnace_op", payload: { key: fKey, action: "take_output" } }, u);
+
+    // 4. 附魔台：给钻石剑附魔锋利 I（消耗 Lv.1 + 青金石×1）
+    p.level = 5;
+    p.inventory[15] = { item: "diamond_sword", count: 1, durability: 800 };
+    p.inventory[16] = { item: "lapis", count: 4 };
+    engine.handleMessage(ws, { type: "voxel_enchant", payload: { slotIndex: 15, enchantId: "sharpness" } }, u);
+    assert.equal(p.inventory[15].enchants?.sharpness, 1);
+    assert.equal(p.level, 4);
+    assert.equal(p.inventory[16].count, 3);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("voxel 4 bosses phase-2 enrage, telegraph, scroll summon, all-participant rewards, and tier-3 crafting", () => {
   const dir = makeTempDir();
   try {
     const gameConfig = { voxelEnabled: true };
     const ws1 = makeFakeSocket();
     const ws2 = makeFakeSocket();
     const engine = createVoxelEngine({
-      dataDir: dir,
-      gameConfig,
-      disableTimers: true,
-      safeSend: (ws, msg) => ws.sent.push(msg)
+      dataDir: dir, gameConfig, disableTimers: true,
+      safeSend: (wsObj, msg) => wsObj.sent.push(msg)
     });
 
-    const u1 = { userId: "u_p1", username: "勇者甲" };
-    const u2 = { userId: "u_p2", username: "勇者乙" };
+    const u1 = { userId: "u_b1", username: "勇者甲" };
+    const u2 = { userId: "u_b2", username: "勇者乙" };
     engine.handleMessage(ws1, { type: "voxel_join", payload: {} }, u1);
     engine.handleMessage(ws2, { type: "voxel_join", payload: {} }, u2);
 
     const state = engine._getState();
-    const p1 = state.activePlayers.get("u_p1");
-    const p2 = state.activePlayers.get("u_p2");
-    // 两人装备钻石剑
-    p1.inventory[0] = { item: "diamond_sword", count: 1, durability: 800 };
+    const p1 = state.activePlayers.get("u_b1");
+    const p2 = state.activePlayers.get("u_b2");
+    p1.inventory[0] = { item: "scroll_desert_pharaoh", count: 1 };
     p2.inventory[0] = { item: "diamond_sword", count: 1, durability: 800 };
 
-    const boss = engine.spawnNightBoss({ x: p1.x, z: p1.z });
-    assert(boss && boss.isBoss, "应成功刷新夜晚世界 Boss");
+    // 手持沙漠法老召唤卷轴右键暗夜祭坛，白天也可直接召唤沙漠法老！
+    const altar = state.altarPos;
+    p1.x = altar.x - 1; p1.y = altar.y; p1.z = altar.z;
+    engine.handleMessage(ws1, { type: "voxel_interact", payload: { x: altar.x, y: altar.y, z: altar.z } }, u1);
+    const boss = Array.from(state.mobs.values()).find((m) => m.isBoss);
+    assert.equal(boss?.type, "boss_desert_pharaoh", "卷轴应在祭坛召唤沙漠法老");
 
-    // 将两人移动到 Boss 攻击范围内
-    p1.x = boss.x + 1.5; p1.y = boss.y; p1.z = boss.z;
-    p2.x = boss.x - 1.5; p2.y = boss.y; p2.z = boss.z;
+    // 换上暗夜圣剑输出，验证 50% 二阶段狂暴触发
+    p1.inventory[0] = { item: "night_blade", count: 1, durability: 1800 };
+    p1.x = boss.x + 1.4; p1.y = boss.y; p1.z = boss.z;
+    p2.x = boss.x - 1.4; p2.y = boss.y; p2.z = boss.z;
 
-    // 勇者乙打 2 刀（18 点伤害 >= 10 参与阈值），勇者甲完成剩余输出并击杀
     for (let i = 0; i < 2; i++) {
       p2.lastAttackAt = 0;
       engine.handleMessage(ws2, { type: "voxel_attack", payload: { targetType: "mob", targetId: boss.id } }, u2);
     }
+    boss.hp = boss.maxHp * 0.45;
+    engine.stepSimulation(Date.now() + 300);
+    assert.equal(boss.phase, 2, "Boss 血量低于 50% 应进入二阶段狂暴");
+
     let guard = 0;
-    while (state.mobs.has(boss.id) && guard++ < 60) {
+    while (state.mobs.has(boss.id) && guard++ < 50) {
       p1.lastAttackAt = 0;
       engine.handleMessage(ws1, { type: "voxel_attack", payload: { targetType: "mob", targetId: boss.id } }, u1);
     }
-    assert.equal(state.mobs.has(boss.id), false, "Boss 应已被击杀");
+    assert.equal(state.mobs.has(boss.id), false);
 
-    // 验证两人都拿到了二阶材料（暗夜结晶 & 深渊精华）
-    const hasItem = (inv, id) => inv.reduce((s, x) => s + (x && x.item === id ? x.count : 0), 0);
-    assert(hasItem(p1.inventory, "night_crystal") >= 3, "MVP 勇者甲应获得基础 2 + MVP 额外 1 暗夜结晶");
-    assert(hasItem(p2.inventory, "night_crystal") >= 2, "参与输出的勇者乙也应获得暗夜结晶");
-    assert(hasItem(p1.inventory, "abyss_essence") >= 3, "应获得深渊精华");
+    const has = (inv, id) => inv.reduce((s, x) => s + (x && x.item === id ? x.count : 0), 0);
+    assert(has(p1.inventory, "solar_core") >= 3, "MVP 应获得基础 2 + MVP 额外 1 炎阳圣核");
+    assert(has(p2.inventory, "solar_core") >= 2, "参与者也应获得保底 2 炎阳圣核");
 
-    // 使用钻石剑 + Boss 二阶材料锻造【二阶】暗夜圣剑
-    engine.handleMessage(ws1, { type: "voxel_craft", payload: { recipeId: "night_blade" } }, u1);
-    assert.equal(hasItem(p1.inventory, "night_blade"), 1, "应成功锻造二阶暗夜圣剑");
+    // 使用四大 Boss 材料通过 3x3 网格锻造【三阶】星陨圣剑
+    p1.inventory[10] = { item: "night_crystal", count: 4 };
+    p1.inventory[11] = { item: "titan_core", count: 4 };
+    p1.inventory[12] = { item: "frost_heart", count: 4 };
+    p1.inventory[13] = { item: "solar_core", count: 4 };
+    const t3Rec = SHARED.CRAFTING_RECIPES.find((r) => r.id === "starfall_blade");
+    const grid = SHARED.recipeToGridLayout(t3Rec, 3);
+    engine.handleMessage(ws1, { type: "voxel_craft_grid", payload: { gridSize: 3, grid, times: 1 } }, u1);
+    assert.equal(has(p1.inventory, "starfall_blade"), 1, "3x3 网格应成功锻造三阶星陨圣剑");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("voxel PVP combat preserves victim inventory on death and enforces teacher-only admin controls", () => {
+test("voxel bow shooting, offhand shield block, PVP keep-inventory, and teacher-only admin controls", () => {
   const dir = makeTempDir();
   try {
     const gameConfig = { voxelEnabled: true };
     const ws1 = makeFakeSocket();
     const ws2 = makeFakeSocket();
     const engine = createVoxelEngine({
-      dataDir: dir,
-      gameConfig,
-      disableTimers: true,
+      dataDir: dir, gameConfig, disableTimers: true,
       isAdminUser: (uid) => uid === "u_teacher",
-      safeSend: (ws, msg) => ws.sent.push(msg)
+      safeSend: (wsObj, msg) => wsObj.sent.push(msg)
     });
 
     const u1 = { userId: "u_pvp1", username: "决斗者A" };
@@ -173,32 +219,44 @@ test("voxel PVP combat preserves victim inventory on death and enforces teacher-
     const state = engine._getState();
     const p1 = state.activePlayers.get("u_pvp1");
     const p2 = state.activePlayers.get("u_pvp2");
-    p1.inventory[0] = { item: "night_blade", count: 1, durability: 1800 };
-    p2.inventory[5] = { item: "diamond", count: 10 };
+
+    // 远程射箭测试
+    p1.inventory[0] = { item: "wind_bow", count: 1, durability: 1500 };
+    p1.inventory[1] = { item: "arrow", count: 5 };
+    engine.handleMessage(ws1, { type: "voxel_shoot", payload: { yaw: 0, pitch: 0, charge: 1 } }, u1);
+    assert.equal(p1.inventory[1].count, 4, "射箭应消耗 1 支箭矢");
+    assert.equal(state.arrows.size, 1, "应生成飞行箭矢实体");
+
+    // 副手盾牌格挡减伤测试 + PVP 死亡保留物品栏
+    p1.inventory[0] = { item: "starfall_blade", count: 1, durability: 3600 };
+    p2.armor.offhand = { item: "aegis_shield", count: 1, durability: 1600 };
+    p2.inventory[5] = { item: "diamond", count: 12 };
     p2.spawnProtectionUntil = 0;
+    p2.blocking = true;
     p1.x = p2.x + 1.2; p1.y = p2.y; p1.z = p2.z;
 
-    // 连续攻击直到击败 p2
-    for (let i = 0; i < 5 && !p2.dead; i++) {
+    engine.handleMessage(ws1, { type: "voxel_attack", payload: { targetType: "player", targetId: "u_pvp2" } }, u1);
+    assert(p2.hp > 15, "副手圣光壁垒格挡应大幅减少 20 点星陨剑伤害");
+
+    p2.blocking = false;
+    for (let i = 0; i < 4 && !p2.dead; i++) {
       p1.lastAttackAt = 0;
       engine.handleMessage(ws1, { type: "voxel_attack", payload: { targetType: "player", targetId: "u_pvp2" } }, u1);
     }
-    assert.equal(p2.dead, true, "PVP 应能击败对手");
-    assert.equal(p1.pvpKills, 1, "击杀者 PVP 计数应加一");
-    assert.equal(p2.inventory[5]?.item, "diamond", "死亡后必须保留物品栏（Keep Inventory）");
-    assert.equal(p2.inventory[5]?.count, 10);
+    assert.equal(p2.dead, true);
+    assert.equal(p1.pvpKills, 1);
+    assert.equal(p2.inventory[5]?.count, 12, "死亡后必须完整保留物品栏");
 
-    // 普通学生不能越权触发世界重置
+    // 普通学生不得重置世界，教师关闭游戏后拒绝加入
     const seedBefore = state.seed;
     engine.handleMessage(ws1, { type: "voxel_admin_reset", payload: {} }, u1);
-    assert.equal(engine._getState().seed, seedBefore, "普通学生不得重置共享主世界");
+    assert.equal(engine._getState().seed, seedBefore);
 
-    // 教师关闭游戏后，新玩家不能加入
     gameConfig.voxelEnabled = false;
     engine.shutdown();
     const ws3 = makeFakeSocket();
     engine.handleMessage(ws3, { type: "voxel_join", payload: {} }, { userId: "u_p3", username: "后来者" });
-    assert(ws3.sent.some((m) => m.type === "voxel_error"), "教师关闭后应拒绝加入");
+    assert(ws3.sent.some((m) => m.type === "voxel_error"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

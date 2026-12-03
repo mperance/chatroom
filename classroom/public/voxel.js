@@ -1,8 +1,11 @@
 /**
  * ============================================================================
- * 🧱 方块世界 · 共享主世界 3D 客户端 (voxel.js)
- * 基于本地 Three.js：程序化像素图集 + Chunk 面剔除网格 + 第一人称体素物理 +
- * 挖矿/建造/合成/熔炼/二阶神装/夜晚 Boss/PVP 完整交互
+ * 🧱 方块世界 · 2048×64×2048 流式区块 3D 客户端 (voxel.js)
+ * 特性：
+ *   - 动态流式 Chunk 加载/卸载、程序化像素图集、火把局部暖光照
+ *   - 第一人称 3D 手持武器/方块与副手盾牌动画、方块破坏裂纹、WebAudio 音效
+ *   - 3D 旋转掉落物、飞行箭矢、Boss 地面红圈预警特效与二阶段狂暴表现
+ *   - 疾跑 (Ctrl/双击W)、摔落伤害、右键射箭、F 举盾格挡、Q 丢弃物品
  * ============================================================================
  */
 (function () {
@@ -12,10 +15,13 @@
   if (!S) return;
 
   const {
-    WORLD_SIZE_X,
+    WORLD_MIN_X,
+    WORLD_MAX_X,
+    WORLD_MIN_Z,
+    WORLD_MAX_Z,
     WORLD_SIZE_Y,
-    WORLD_SIZE_Z,
     CHUNK_SIZE,
+    CHUNK_VOLUME,
     PLAYER_RADIUS,
     PLAYER_HEIGHT,
     PLAYER_EYE_HEIGHT,
@@ -24,9 +30,9 @@
     BLOCK_IDS,
     BLOCKS,
     ITEMS,
-    RECIPES,
     MOB_TYPES,
-    blockIndex,
+    worldToChunkCoord,
+    chunkLocalIndex,
     inBounds,
     isSolidBlock,
     isTransparentBlock,
@@ -34,10 +40,12 @@
     decodeBlocksRLE
   } = S;
 
-  const CHUNKS_X = Math.ceil(WORLD_SIZE_X / CHUNK_SIZE);
-  const CHUNKS_Z = Math.ceil(WORLD_SIZE_Z / CHUNK_SIZE);
+  const playSfx = (name) => {
+    if (window.VoxelAudio && typeof window.VoxelAudio.play === "function") {
+      window.VoxelAudio.play(name);
+    }
+  };
 
-  // 全局状态
   let isOpen = false;
   let stageEl = null;
   let mountEl = null;
@@ -47,43 +55,61 @@
   let rafId = null;
   let lastFrameAt = 0;
 
-  let blocks = new Uint8Array(WORLD_SIZE_X * WORLD_SIZE_Y * WORLD_SIZE_Z);
-  let chunkMeshes = new Map(); // "cx,cz" -> { opaque, trans }
+  // 流式区块存储
+  const chunkDataMap = new Map(); // "cx,cz" -> Uint8Array(CHUNK_VOLUME)
+  const chunkMeshes = new Map(); // "cx,cz" -> { opaque, trans }
   let atlasTexture = null;
   let opaqueMat = null;
   let transMat = null;
   let highlightMesh = null;
+  let crackMesh = null;
+  let crackTextures = [];
   let sunLight = null;
   let hemiLight = null;
 
-  // 本地玩家物理与状态
+  // 第一人称手持模型与副手盾牌
+  let handGroup = null;
+  let handMesh = null;
+  let shieldGroup = null;
+  let swingAnim = 0;
+  let lastHandItemKey = "";
+
+  // 本地玩家状态
   const local = {
     userId: null,
     username: "",
     isAdmin: false,
-    x: 48.5,
-    y: 23,
-    z: 48.5,
+    x: 0.5,
+    y: 28,
+    z: 0.5,
     vx: 0,
     vy: 0,
     vz: 0,
     yaw: 0,
     pitch: 0,
     onGround: false,
+    fallPeakY: 28,
+    sprinting: false,
+    blocking: false,
     hp: 20,
     maxHp: 20,
     armorPoints: 0,
+    speedMult: 1,
+    blockRatio: 0,
     hunger: 20,
+    xp: 0,
+    level: 0,
+    xpNext: 20,
     dead: false,
     respawnAt: 0,
     selectedSlot: 0,
     inventory: new Array(36).fill(null),
-    armor: { helmet: null, chestplate: null, leggings: null, boots: null },
+    armor: { helmet: null, chestplate: null, leggings: null, boots: null, offhand: null },
     bossKills: 0,
     pvpKills: 0
   };
 
-  let worldState = {
+  const worldState = {
     dayCount: 1,
     timeFrac: 0.1,
     isNight: false,
@@ -91,22 +117,22 @@
   };
 
   const keys = Object.create(null);
+  let lastWPressAt = 0;
+  let doubleTapSprint = false;
   let pointerLocked = false;
   let leftMouseDown = false;
   let lastAttackClickAt = 0;
+  let lastMineTickSfxAt = 0;
   let lastMoveSendAt = 0;
-  let miningState = null; // { x, y, z, startedAt, durationMs }
-  let activePanel = null; // null | 'craft' | 'inventory' | 'chest'
-  let activeCraftTab = "basic";
-  let activeChest = null; // { key, slots }
+  let miningState = null;
 
-  const remotePlayers = new Map(); // userId -> { data, group, label }
-  const mobVisuals = new Map(); // mobId -> { data, group, hpBar }
-  const fxList = []; // 临时特效
+  const remotePlayers = new Map();
+  const mobVisuals = new Map();
+  const dropVisuals = new Map();
+  const arrowVisuals = new Map();
+  const fxList = [];
+  const telegraphVisuals = [];
 
-  // ==========================================================================
-  // WS 发送桥接（复用 app.js 全局 socket）
-  // ==========================================================================
   function sendVoxel(type, payload = {}) {
     if (typeof window.sendAppWsMessage === "function") {
       window.sendAppWsMessage({ type, payload });
@@ -118,15 +144,14 @@
   }
 
   // ==========================================================================
-  // 程序化 16x16 像素纹理图集（无外部图片依赖）
-  // 布局：32 列 × 3 行（每行 16x16：row 0=top, row 1=side, row 2=bottom）
+  // 程序化像素图集（32 列 × 3 行）与 6 阶段破坏裂纹贴图
   // ==========================================================================
   const ATLAS_COLS = 32;
   const ATLAS_ROWS = 3;
   const TILE_PX = 16;
 
   function seededRand(n) {
-    let x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+    const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
     return x - Math.floor(x);
   }
 
@@ -136,7 +161,7 @@
     canvas.height = ATLAS_ROWS * TILE_PX;
     const ctx = canvas.getContext("2d");
 
-    function fillNoiseTile(col, row, baseHex, variance = 16) {
+    function fillNoiseTile(col, row, baseHex, variance = 15) {
       const ox = col * TILE_PX;
       const oy = row * TILE_PX;
       const r0 = parseInt(baseHex.slice(1, 3), 16);
@@ -145,10 +170,7 @@
       for (let py = 0; py < TILE_PX; py++) {
         for (let px = 0; px < TILE_PX; px++) {
           const d = Math.round((seededRand(col * 997 + row * 131 + py * 17 + px) - 0.5) * variance * 2);
-          const r = Math.max(0, Math.min(255, r0 + d));
-          const g = Math.max(0, Math.min(255, g0 + d));
-          const b = Math.max(0, Math.min(255, b0 + d));
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, r0 + d))},${Math.max(0, Math.min(255, g0 + d))},${Math.max(0, Math.min(255, b0 + d))})`;
           ctx.fillRect(ox + px, oy + py, 1, 1);
         }
       }
@@ -158,39 +180,26 @@
       if (!def || def.id === 0 || !def.colors) continue;
       const col = def.id;
       const c = def.colors;
-      const topCol = c.top || c.all || "#888888";
-      const sideCol = c.side || c.all || "#888888";
-      const botCol = c.bottom || c.all || "#888888";
-
-      fillNoiseTile(col, 0, topCol, 15);
-      fillNoiseTile(col, 1, sideCol, 15);
-      fillNoiseTile(col, 2, botCol, 15);
-
+      fillNoiseTile(col, 0, c.top || c.all || "#888888", 15);
+      fillNoiseTile(col, 1, c.side || c.all || "#888888", 15);
+      fillNoiseTile(col, 2, c.bottom || c.all || "#888888", 15);
       const ox = col * TILE_PX;
 
-      // 草方块侧面顶部绿草边
       if (c.grassSide) {
         ctx.fillStyle = "#5ca641";
         ctx.fillRect(ox, TILE_PX, TILE_PX, 4);
         ctx.fillStyle = "#488931";
-        for (let i = 0; i < TILE_PX; i += 2) {
-          ctx.fillRect(ox + i, TILE_PX + 4, 1, (i % 4 === 0) ? 2 : 1);
-        }
+        for (let i = 0; i < TILE_PX; i += 2) ctx.fillRect(ox + i, TILE_PX + 4, 1, (i % 4 === 0) ? 2 : 1);
       }
-
-      // 矿石斑点
       if (c.ore) {
         for (let row = 0; row < 3; row++) {
           const oy = row * TILE_PX;
           ctx.fillStyle = c.ore;
-          const spots = [[3, 3], [10, 4], [6, 8], [12, 10], [4, 12], [9, 13]];
-          for (const [sx, sy] of spots) {
+          for (const [sx, sy] of [[3, 3], [10, 4], [6, 8], [12, 10], [4, 12], [9, 13]]) {
             ctx.fillRect(ox + sx, oy + sy, 2, 2);
           }
         }
       }
-
-      // 特殊图案
       if (c.pattern === "planks") {
         for (let row = 0; row < 3; row++) {
           ctx.fillStyle = "rgba(70,42,16,0.35)";
@@ -213,11 +222,8 @@
         }
       } else if (c.pattern === "table") {
         ctx.fillStyle = "#523217";
-        ctx.fillRect(ox + 2, 2, 12, 1);
-        ctx.fillRect(ox + 2, 7, 12, 1);
-        ctx.fillRect(ox + 2, 12, 12, 1);
-        ctx.fillRect(ox + 5, 2, 1, 11);
-        ctx.fillRect(ox + 10, 2, 1, 11);
+        ctx.fillRect(ox + 2, 2, 12, 1); ctx.fillRect(ox + 2, 7, 12, 1); ctx.fillRect(ox + 2, 12, 12, 1);
+        ctx.fillRect(ox + 5, 2, 1, 11); ctx.fillRect(ox + 10, 2, 1, 11);
       } else if (c.pattern === "furnace") {
         ctx.fillStyle = "#1c1c20";
         ctx.fillRect(ox + 4, TILE_PX + 7, 8, 7);
@@ -235,21 +241,20 @@
           ctx.fillStyle = "rgba(210,245,255,0.28)";
           ctx.fillRect(ox + 2, oy + 2, 12, 12);
           ctx.fillStyle = "#eefaff";
-          ctx.fillRect(ox + 4, oy + 4, 2, 2);
-          ctx.fillRect(ox + 6, oy + 6, 2, 2);
+          ctx.fillRect(ox + 4, oy + 4, 2, 2); ctx.fillRect(ox + 6, oy + 6, 2, 2);
         }
       } else if (c.pattern === "bed") {
         ctx.fillStyle = "#f4f4f6";
         ctx.fillRect(ox + 1, 1, 14, 5);
       } else if (c.pattern === "altar") {
-        ctx.fillStyle = "#c084fc";
-        ctx.fillRect(ox + 3, 3, 10, 10);
-        ctx.fillStyle = "#3b0764";
-        ctx.fillRect(ox + 5, 5, 6, 6);
-        ctx.fillStyle = "#f0abfc";
-        ctx.fillRect(ox + 7, 7, 2, 2);
-        ctx.fillStyle = "#a855f7";
-        ctx.fillRect(ox + 6, TILE_PX + 4, 4, 8);
+        ctx.fillStyle = "#c084fc"; ctx.fillRect(ox + 3, 3, 10, 10);
+        ctx.fillStyle = "#3b0764"; ctx.fillRect(ox + 5, 5, 6, 6);
+        ctx.fillStyle = "#f0abfc"; ctx.fillRect(ox + 7, 7, 2, 2);
+        ctx.fillStyle = "#a855f7"; ctx.fillRect(ox + 6, TILE_PX + 4, 4, 8);
+      } else if (c.pattern === "enchant") {
+        ctx.fillStyle = "#dc2626"; ctx.fillRect(ox + 2, 2, 12, 12);
+        ctx.fillStyle = "#fde047"; ctx.fillRect(ox + 5, 4, 6, 8);
+        ctx.fillStyle = "#38bdf8"; ctx.fillRect(ox + 2, TILE_PX + 2, 3, 3); ctx.fillRect(ox + 11, TILE_PX + 2, 3, 3);
       }
     }
 
@@ -260,52 +265,96 @@
     return tex;
   }
 
+  function buildCrackTextures() {
+    const list = [];
+    for (let stage = 0; stage < 6; stage++) {
+      const c = document.createElement("canvas");
+      c.width = 32; c.height = 32;
+      const ctx = c.getContext("2d");
+      ctx.strokeStyle = "rgba(10,10,12,0.88)";
+      ctx.lineWidth = 2;
+      const lines = 3 + stage * 3;
+      for (let i = 0; i < lines; i++) {
+        const ang = (i / lines) * Math.PI * 2 + stage * 0.25;
+        const r = 4 + stage * 2.5 + (i % 3) * 2;
+        ctx.beginPath();
+        ctx.moveTo(16, 16);
+        ctx.lineTo(16 + Math.cos(ang) * r, 16 + Math.sin(ang) * r);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      list.push(tex);
+    }
+    return list;
+  }
+
   // ==========================================================================
-  // Chunk 分块网格构建（面剔除 + 方向明暗）
+  // 流式区块访问与局部火把光照网格重建
   // ==========================================================================
   const FACES = [
-    { dir: [0, 1, 0], row: 0, shade: 1.0, corners: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]] }, // +Y top
-    { dir: [0, -1, 0], row: 2, shade: 0.62, corners: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] }, // -Y bottom
-    { dir: [1, 0, 0], row: 1, shade: 0.85, corners: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]] }, // +X
-    { dir: [-1, 0, 0], row: 1, shade: 0.80, corners: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]] }, // -X
-    { dir: [0, 0, 1], row: 1, shade: 0.88, corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] }, // +Z
-    { dir: [0, 0, -1], row: 1, shade: 0.76, corners: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] } // -Z
+    { dir: [0, 1, 0], row: 0, shade: 1.0, corners: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]] },
+    { dir: [0, -1, 0], row: 2, shade: 0.62, corners: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
+    { dir: [1, 0, 0], row: 1, shade: 0.85, corners: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]] },
+    { dir: [-1, 0, 0], row: 1, shade: 0.80, corners: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]] },
+    { dir: [0, 0, 1], row: 1, shade: 0.88, corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
+    { dir: [0, 0, -1], row: 1, shade: 0.76, corners: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] }
   ];
 
-  function getBlockAt(x, y, z) {
-    if (!inBounds(x, y, z)) return BLOCK_IDS.AIR;
-    return blocks[blockIndex(x, y, z)];
+  function getBlockAt(wx, wy, wz) {
+    if (!inBounds(wx, wy, wz)) return BLOCK_IDS.AIR;
+    const cx = worldToChunkCoord(wx);
+    const cz = worldToChunkCoord(wz);
+    const data = chunkDataMap.get(`${cx},${cz}`);
+    if (!data) return BLOCK_IDS.AIR;
+    const lx = wx - cx * CHUNK_SIZE;
+    const lz = wz - cz * CHUNK_SIZE;
+    return data[chunkLocalIndex(lx, wy, lz)];
   }
 
   function rebuildChunk(cx, cz) {
-    if (!scene || cx < 0 || cx >= CHUNKS_X || cz < 0 || cz >= CHUNKS_Z) return;
+    if (!scene) return;
     const key = `${cx},${cz}`;
+    const data = chunkDataMap.get(key);
     const old = chunkMeshes.get(key);
     if (old) {
       if (old.opaque) { scene.remove(old.opaque); old.opaque.geometry.dispose(); }
       if (old.trans) { scene.remove(old.trans); old.trans.geometry.dispose(); }
       chunkMeshes.delete(key);
     }
+    if (!data) return;
+
+    const baseX = cx * CHUNK_SIZE;
+    const baseZ = cz * CHUNK_SIZE;
+
+    // 收集本区块内的发光方块（火把、暗夜祭坛、附魔台）用于局部暖光照
+    const lights = [];
+    for (let y = 0; y < WORLD_SIZE_Y; y++) {
+      for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+        for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+          const bid = data[chunkLocalIndex(lx, y, lz)];
+          if (bid === BLOCK_IDS.TORCH || bid === BLOCK_IDS.BOSS_ALTAR || bid === BLOCK_IDS.ENCHANT_TABLE) {
+            lights.push({ x: baseX + lx, y, z: baseZ + lz, r: bid === BLOCK_IDS.TORCH ? 7 : 5 });
+          }
+        }
+      }
+    }
 
     const opPos = [], opNorm = [], opUv = [], opCol = [], opIdx = [];
     const trPos = [], trNorm = [], trUv = [], trCol = [], trIdx = [];
-
-    const x0 = cx * CHUNK_SIZE;
-    const z0 = cz * CHUNK_SIZE;
-    const x1 = Math.min(WORLD_SIZE_X, x0 + CHUNK_SIZE);
-    const z1 = Math.min(WORLD_SIZE_Z, z0 + CHUNK_SIZE);
-
     const du = 1 / ATLAS_COLS;
     const dv = 1 / ATLAS_ROWS;
     const padU = 0.0008;
     const padV = 0.002;
 
     for (let y = 0; y < WORLD_SIZE_Y; y++) {
-      for (let z = z0; z < z1; z++) {
-        for (let x = x0; x < x1; x++) {
-          const id = blocks[blockIndex(x, y, z)];
+      for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+        for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+          const id = data[chunkLocalIndex(lx, y, lz)];
           if (id === BLOCK_IDS.AIR) continue;
 
+          const wx = baseX + lx;
+          const wz = baseZ + lz;
           const trans = isTransparentBlock(id);
           const posArr = trans ? trPos : opPos;
           const normArr = trans ? trNorm : opNorm;
@@ -313,16 +362,28 @@
           const colArr = trans ? trCol : opCol;
           const idxArr = trans ? trIdx : opIdx;
 
-          // 火把画成细柱子
           const isTorch = id === BLOCK_IDS.TORCH;
           const minOff = isTorch ? 0.38 : 0;
           const maxOff = isTorch ? 0.62 : 1;
-          const maxY = isTorch ? 0.72 : (id === BLOCK_IDS.WATER ? 0.88 : (id === BLOCK_IDS.BED ? 0.56 : 1));
+          const maxY = isTorch ? 0.72 : (id === BLOCK_IDS.WATER ? 0.88 : (id === BLOCK_IDS.BED ? 0.56 : (id === BLOCK_IDS.ENCHANT_TABLE ? 0.78 : 1)));
+
+          // 局部火把暖光加权
+          let warmBoost = 0;
+          if (lights.length > 0) {
+            for (let i = 0; i < lights.length; i++) {
+              const L = lights[i];
+              const d = Math.abs(wx - L.x) + Math.abs(y - L.y) + Math.abs(wz - L.z);
+              if (d < L.r) {
+                const b = (1 - d / L.r) * 0.45;
+                if (b > warmBoost) warmBoost = b;
+              }
+            }
+          }
 
           for (const f of FACES) {
-            const nx = x + f.dir[0];
+            const nx = wx + f.dir[0];
             const ny = y + f.dir[1];
-            const nz = z + f.dir[2];
+            const nz = wz + f.dir[2];
             const neighbor = getBlockAt(nx, ny, nz);
             if (!isTorch) {
               if (!trans && !isTransparentBlock(neighbor)) continue;
@@ -335,18 +396,18 @@
             const u1 = (id + 1) * du - padU;
             const vTop = 1 - f.row * dv - padV;
             const vBot = 1 - (f.row + 1) * dv + padV;
-
             const uvs = [[u0, vBot], [u1, vBot], [u1, vTop], [u0, vTop]];
+
+            const rCol = Math.min(1.25, f.shade + warmBoost * 1.15);
+            const gCol = Math.min(1.18, f.shade + warmBoost * 0.85);
+            const bCol = Math.min(1.05, f.shade + warmBoost * 0.42);
+
             for (let i = 0; i < 4; i++) {
               const c = f.corners[i];
-              const vx = x + (c[0] ? maxOff : minOff);
-              const vy = y + (c[1] ? maxY : 0);
-              const vz = z + (c[2] ? maxOff : minOff);
-              posArr.push(vx, vy, vz);
+              posArr.push(wx + (c[0] ? maxOff : minOff), y + (c[1] ? maxY : 0), wz + (c[2] ? maxOff : minOff));
               normArr.push(f.dir[0], f.dir[1], f.dir[2]);
               uvArr.push(uvs[i][0], uvs[i][1]);
-              const s = f.shade;
-              colArr.push(s, s, s);
+              colArr.push(rCol, gCol, bCol);
             }
             idxArr.push(baseV, baseV + 1, baseV + 2, baseV, baseV + 2, baseV + 3);
           }
@@ -362,9 +423,8 @@
       geo.setAttribute("uv", new THREE.Float32BufferAttribute(opUv, 2));
       geo.setAttribute("color", new THREE.Float32BufferAttribute(opCol, 3));
       geo.setIndex(opIdx);
-      const mesh = new THREE.Mesh(geo, opaqueMat);
-      scene.add(mesh);
-      entry.opaque = mesh;
+      entry.opaque = new THREE.Mesh(geo, opaqueMat);
+      scene.add(entry.opaque);
     }
     if (trPos.length > 0) {
       const geo = new THREE.BufferGeometry();
@@ -373,63 +433,94 @@
       geo.setAttribute("uv", new THREE.Float32BufferAttribute(trUv, 2));
       geo.setAttribute("color", new THREE.Float32BufferAttribute(trCol, 3));
       geo.setIndex(trIdx);
-      const mesh = new THREE.Mesh(geo, transMat);
-      scene.add(mesh);
-      entry.trans = mesh;
+      entry.trans = new THREE.Mesh(geo, transMat);
+      scene.add(entry.trans);
     }
     chunkMeshes.set(key, entry);
   }
 
-  function rebuildAllChunks() {
-    for (let cz = 0; cz < CHUNKS_Z; cz++) {
-      for (let cx = 0; cx < CHUNKS_X; cx++) {
-        rebuildChunk(cx, cz);
-      }
+  function rebuildChunksAroundBlock(wx, wz) {
+    const cx = worldToChunkCoord(wx);
+    const cz = worldToChunkCoord(wz);
+    rebuildChunk(cx, cz);
+    const lx = wx - cx * CHUNK_SIZE;
+    const lz = wz - cz * CHUNK_SIZE;
+    if (lx === 0) rebuildChunk(cx - 1, cz);
+    if (lx === CHUNK_SIZE - 1) rebuildChunk(cx + 1, cz);
+    if (lz === 0) rebuildChunk(cx, cz - 1);
+    if (lz === CHUNK_SIZE - 1) rebuildChunk(cx, cz + 1);
+  }
+
+  function unloadChunk(key) {
+    chunkDataMap.delete(key);
+    const old = chunkMeshes.get(key);
+    if (old) {
+      if (old.opaque) { scene.remove(old.opaque); old.opaque.geometry.dispose(); }
+      if (old.trans) { scene.remove(old.trans); old.trans.geometry.dispose(); }
+      chunkMeshes.delete(key);
     }
   }
 
-  function rebuildChunksAroundBlock(x, z) {
-    const cx = Math.floor(x / CHUNK_SIZE);
-    const cz = Math.floor(z / CHUNK_SIZE);
-    rebuildChunk(cx, cz);
-    if (x % CHUNK_SIZE === 0) rebuildChunk(cx - 1, cz);
-    if (x % CHUNK_SIZE === CHUNK_SIZE - 1) rebuildChunk(cx + 1, cz);
-    if (z % CHUNK_SIZE === 0) rebuildChunk(cx, cz - 1);
-    if (z % CHUNK_SIZE === CHUNK_SIZE - 1) rebuildChunk(cx, cz + 1);
+  // ==========================================================================
+  // 第一人称 3D 手持模型与副手盾牌
+  // ==========================================================================
+  function updateFirstPersonHand() {
+    if (!handGroup || !shieldGroup) return;
+    const held = local.inventory[local.selectedSlot];
+    const key = held ? `${held.item}:${held.enchants ? 1 : 0}` : "empty";
+    if (key !== lastHandItemKey) {
+      lastHandItemKey = key;
+      if (handMesh) { handGroup.remove(handMesh); handMesh.geometry.dispose(); handMesh.material.dispose(); handMesh = null; }
+      const def = held ? ITEMS[held.item] : null;
+      let color = 0xf1c29b;
+      let geo = new THREE.BoxGeometry(0.14, 0.14, 0.38);
+      if (def) {
+        if (def.placeBlock) {
+          geo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+          color = BLOCKS[def.placeBlock]?.colors?.top || BLOCKS[def.placeBlock]?.colors?.all || "#cbd5e1";
+        } else if (def.toolType === "sword") {
+          geo = new THREE.BoxGeometry(0.06, 0.56, 0.10);
+          color = def.tier3 ? 0xfacc15 : (def.tier2 ? 0xc084fc : (def.tier === 4 ? 0x38bdf8 : (def.tier === 3 ? 0xe2e8f0 : 0x94a3b8)));
+        } else if (def.toolType === "pickaxe" || def.toolType === "axe") {
+          geo = new THREE.BoxGeometry(0.08, 0.46, 0.20);
+          color = def.tier2 ? 0x38bdf8 : (def.tier === 4 ? 0x22d3ee : 0x94a3b8);
+        } else if (def.toolType === "bow") {
+          geo = new THREE.BoxGeometry(0.06, 0.52, 0.16);
+          color = def.tier3 ? 0xfde047 : (def.tier2 ? 0x34d399 : 0x92400e);
+        }
+      }
+      const mat = new THREE.MeshLambertMaterial({ color });
+      handMesh = new THREE.Mesh(geo, mat);
+      handGroup.add(handMesh);
+    }
+
+    const hasShield = Boolean(local.armor.offhand && ITEMS[local.armor.offhand.item]?.category === "shield");
+    shieldGroup.visible = hasShield;
+    if (hasShield) {
+      shieldGroup.position.set(local.blocking ? -0.26 : -0.44, local.blocking ? -0.18 : -0.34, -0.52);
+      shieldGroup.rotation.y = local.blocking ? 0.35 : 0.08;
+    }
   }
 
   // ==========================================================================
-  // 体素射线检测与碰撞物理
+  // 体素射线、实体瞄准与疾跑/摔落物理
   // ==========================================================================
   function getLookDir() {
     const cp = Math.cos(local.pitch);
-    return {
-      x: -Math.sin(local.yaw) * cp,
-      y: Math.sin(local.pitch),
-      z: -Math.cos(local.yaw) * cp
-    };
+    return { x: -Math.sin(local.yaw) * cp, y: Math.sin(local.pitch), z: -Math.cos(local.yaw) * cp };
   }
 
   function raycastBlock(maxDist = INTERACT_RANGE) {
     const dir = getLookDir();
-    const ox = local.x;
-    const oy = local.y + PLAYER_EYE_HEIGHT;
-    const oz = local.z;
-    const step = 0.08;
-    let prevX = Math.floor(ox);
-    let prevY = Math.floor(oy);
-    let prevZ = Math.floor(oz);
-
-    for (let d = 0.12; d <= maxDist; d += step) {
-      const px = ox + dir.x * d;
-      const py = oy + dir.y * d;
-      const pz = oz + dir.z * d;
-      const bx = Math.floor(px);
-      const by = Math.floor(py);
-      const bz = Math.floor(pz);
+    const ox = local.x, oy = local.y + PLAYER_EYE_HEIGHT, oz = local.z;
+    let prevX = Math.floor(ox), prevY = Math.floor(oy), prevZ = Math.floor(oz);
+    for (let d = 0.12; d <= maxDist; d += 0.08) {
+      const bx = Math.floor(ox + dir.x * d);
+      const by = Math.floor(oy + dir.y * d);
+      const bz = Math.floor(oz + dir.z * d);
       if (bx === prevX && by === prevY && bz === prevZ) continue;
       if (!inBounds(bx, by, bz)) break;
-      const bid = blocks[blockIndex(bx, by, bz)];
+      const bid = getBlockAt(bx, by, bz);
       if (bid !== BLOCK_IDS.AIR && bid !== BLOCK_IDS.WATER) {
         return { x: bx, y: by, z: bz, blockId: bid, placeX: prevX, placeY: prevY, placeZ: prevZ };
       }
@@ -440,39 +531,29 @@
 
   function findAimedEntity() {
     const dir = getLookDir();
-    const ox = local.x;
-    const oy = local.y + PLAYER_EYE_HEIGHT;
-    const oz = local.z;
+    const ox = local.x, oy = local.y + PLAYER_EYE_HEIGHT, oz = local.z;
     let best = null;
-    let bestDist = ATTACK_RANGE + 1.2;
+    let bestDist = ATTACK_RANGE + 1.4;
 
-    // 优先检测怪物/Boss
     for (const [id, vis] of mobVisuals.entries()) {
       const m = vis.data;
-      const def = MOB_TYPES[m.type] || { width: 0.8, height: 1.6 };
-      const mx = m.x;
-      const my = m.y + def.height * 0.52;
-      const mz = m.z;
-      const dx = mx - ox, dy = my - oy, dz = mz - oz;
+      const def = MOB_TYPES[m.type] || { height: 1.6 };
+      const dx = m.x - ox, dy = (m.y + def.height * 0.52) - oy, dz = m.z - oz;
       const dist = Math.hypot(dx, dy, dz);
-      const maxR = m.isBoss ? ATTACK_RANGE + 1.3 : ATTACK_RANGE;
+      const maxR = m.isBoss ? ATTACK_RANGE + 1.4 : ATTACK_RANGE;
       if (dist > maxR || dist >= bestDist) continue;
-      const dot = (dx * dir.x + dy * dir.y + dz * dir.z) / (dist || 1);
-      if (dot > 0.86) {
+      if ((dx * dir.x + dy * dir.y + dz * dir.z) / (dist || 1) > 0.85) {
         bestDist = dist;
         best = { targetType: "mob", targetId: id, name: m.name };
       }
     }
-
-    // 检测其他在线玩家 (PVP)
     for (const [uid, vis] of remotePlayers.entries()) {
       const p = vis.data;
       if (p.dead) continue;
       const dx = p.x - ox, dy = (p.y + 1.05) - oy, dz = p.z - oz;
       const dist = Math.hypot(dx, dy, dz);
       if (dist > ATTACK_RANGE || dist >= bestDist) continue;
-      const dot = (dx * dir.x + dy * dir.y + dz * dir.z) / (dist || 1);
-      if (dot > 0.90) {
+      if ((dx * dir.x + dy * dir.y + dz * dir.z) / (dist || 1) > 0.90) {
         bestDist = dist;
         best = { targetType: "player", targetId: uid, name: p.username };
       }
@@ -482,81 +563,97 @@
 
   function collidesAt(nx, ny, nz) {
     const r = PLAYER_RADIUS;
-    const minX = Math.floor(nx - r);
-    const maxX = Math.floor(nx + r);
-    const minY = Math.floor(ny);
-    const maxY = Math.floor(ny + PLAYER_HEIGHT);
-    const minZ = Math.floor(nz - r);
-    const maxZ = Math.floor(nz + r);
+    const minX = Math.floor(nx - r), maxX = Math.floor(nx + r);
+    const minY = Math.floor(ny), maxY = Math.floor(ny + PLAYER_HEIGHT);
+    const minZ = Math.floor(nz - r), maxZ = Math.floor(nz + r);
     for (let y = minY; y <= maxY; y++) {
       for (let z = minZ; z <= maxZ; z++) {
         for (let x = minX; x <= maxX; x++) {
           if (!inBounds(x, y, z)) return true;
-          if (isSolidBlock(blocks[blockIndex(x, y, z)])) return true;
+          if (isSolidBlock(getBlockAt(x, y, z))) return true;
         }
       }
     }
     return false;
   }
 
+  function isUiOpen() {
+    return Boolean(window.VoxelUI && window.VoxelUI.isOpen());
+  }
+
   function updateLocalPhysics(dt) {
     if (local.dead) return;
-    const inWater = getBlockAt(Math.floor(local.x), Math.floor(local.y + 0.5), Math.floor(local.z)) === BLOCK_IDS.WATER;
-    const speed = keys["ShiftLeft"] || keys["ShiftRight"] ? 2.6 : (inWater ? 3.2 : 5.2);
+    // 若脚下区块尚未加载，暂停重力防止掉虚空
+    const curCk = `${worldToChunkCoord(Math.floor(local.x))},${worldToChunkCoord(Math.floor(local.z))}`;
+    if (!chunkDataMap.has(curCk)) return;
 
-    let forward = 0;
-    let strafe = 0;
-    if (pointerLocked && !activePanel) {
+    const inWater = getBlockAt(Math.floor(local.x), Math.floor(local.y + 0.5), Math.floor(local.z)) === BLOCK_IDS.WATER;
+    const sneak = Boolean(keys["ShiftLeft"] || keys["ShiftRight"]);
+    const wantSprint = Boolean((keys["ControlLeft"] || keys["ControlRight"] || doubleTapSprint) && keys["KeyW"] && !sneak && local.hunger > 4);
+    local.sprinting = pointerLocked && !isUiOpen() && wantSprint;
+    local.blocking = Boolean(pointerLocked && !isUiOpen() && keys["KeyF"] && local.blockRatio > 0);
+
+    let baseSpeed = sneak ? 2.5 : (inWater ? 3.3 : (local.sprinting ? 7.2 : 5.2));
+    if (local.blocking) baseSpeed *= 0.62;
+    const speed = baseSpeed * (local.speedMult || 1);
+
+    // 疾跑 FOV 动态拉宽
+    const targetFov = local.sprinting ? 80 : 72;
+    if (camera && Math.abs(camera.fov - targetFov) > 0.1) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10);
+      camera.updateProjectionMatrix();
+    }
+
+    let forward = 0, strafe = 0;
+    if (pointerLocked && !isUiOpen()) {
       if (keys["KeyW"]) forward += 1;
       if (keys["KeyS"]) forward -= 1;
       if (keys["KeyD"]) strafe += 1;
       if (keys["KeyA"]) strafe -= 1;
     }
-
     const len = Math.hypot(forward, strafe);
     if (len > 0) { forward /= len; strafe /= len; }
 
-    const sinY = Math.sin(local.yaw);
-    const cosY = Math.cos(local.yaw);
+    const sinY = Math.sin(local.yaw), cosY = Math.cos(local.yaw);
     const moveX = (-sinY * forward + cosY * strafe) * speed;
     const moveZ = (-cosY * forward - sinY * strafe) * speed;
 
-    // 重力与跳跃
     if (inWater) {
-      local.vy = keys["Space"] && pointerLocked && !activePanel ? 3.6 : Math.max(-2.2, local.vy - 6 * dt);
+      local.fallPeakY = local.y;
+      local.vy = keys["Space"] && pointerLocked && !isUiOpen() ? 3.8 : Math.max(-2.2, local.vy - 6 * dt);
     } else {
       local.vy -= 22 * dt;
-      if (local.onGround && keys["Space"] && pointerLocked && !activePanel) {
-        local.vy = 8.1;
+      if (local.onGround && keys["Space"] && pointerLocked && !isUiOpen()) {
+        local.vy = 8.2;
         local.onGround = false;
       }
     }
 
-    // X 轴碰撞
     const tx = local.x + moveX * dt;
-    if (!collidesAt(tx, local.y + 0.05, local.z)) {
-      local.x = tx;
-    }
-    // Z 轴碰撞
+    if (!collidesAt(tx, local.y + 0.05, local.z)) local.x = tx;
     const tz = local.z + moveZ * dt;
-    if (!collidesAt(local.x, local.y + 0.05, tz)) {
-      local.z = tz;
-    }
-    // Y 轴碰撞
+    if (!collidesAt(local.x, local.y + 0.05, tz)) local.z = tz;
+
     const ty = local.y + local.vy * dt;
     if (!collidesAt(local.x, ty, local.z)) {
       local.y = ty;
       local.onGround = false;
+      if (local.y > local.fallPeakY) local.fallPeakY = local.y;
     } else {
-      if (local.vy < 0) local.onGround = true;
+      if (local.vy < 0) {
+        if (!local.onGround && !inWater) {
+          const dropH = local.fallPeakY - local.y;
+          if (dropH > 3.6) sendVoxel("voxel_fall_damage", { distance: Number(dropH.toFixed(2)) });
+        }
+        local.onGround = true;
+        local.fallPeakY = local.y;
+      }
       local.vy = 0;
     }
 
-    local.x = Math.max(0.6, Math.min(WORLD_SIZE_X - 1.6, local.x));
-    local.z = Math.max(0.6, Math.min(WORLD_SIZE_Z - 1.6, local.z));
-    if (local.y < 1.1) local.y = 22;
+    local.x = Math.max(WORLD_MIN_X + 0.6, Math.min(WORLD_MAX_X - 0.6, local.x));
+    local.z = Math.max(WORLD_MIN_Z + 0.6, Math.min(WORLD_MAX_Z - 0.6, local.z));
 
-    // 定期同步位置到服务端
     const now = performance.now();
     if (now - lastMoveSendAt >= 75) {
       lastMoveSendAt = now;
@@ -565,18 +662,19 @@
         y: Number(local.y.toFixed(2)),
         z: Number(local.z.toFixed(2)),
         yaw: Number(local.yaw.toFixed(3)),
-        pitch: Number(local.pitch.toFixed(3))
+        pitch: Number(local.pitch.toFixed(3)),
+        sprinting: local.sprinting,
+        blocking: local.blocking
       });
     }
   }
 
   // ==========================================================================
-  // 3D 玩家、生物与 Boss 模型创建
+  // 3D 玩家、生物、掉落物、箭矢与 Boss 红圈预警模型
   // ==========================================================================
   function makeTextSprite(text, bgColor = "rgba(15,23,42,0.75)", textColor = "#ffffff") {
     const c = document.createElement("canvas");
-    c.width = 256;
-    c.height = 56;
+    c.width = 256; c.height = 56;
     const ctx = c.getContext("2d");
     ctx.fillStyle = bgColor;
     ctx.fillRect(8, 8, 240, 40);
@@ -586,15 +684,15 @@
     ctx.textBaseline = "middle";
     ctx.fillText(String(text).slice(0, 14), 128, 28);
     const tex = new THREE.CanvasTexture(c);
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-    const sp = new THREE.Sprite(mat);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
     sp.scale.set(2.0, 0.45, 1);
     return sp;
   }
 
   function createPlayerMesh(p) {
     const g = new THREE.Group();
-    const bodyMat = new THREE.MeshLambertMaterial({ color: p.tier2Armor ? 0x7e22ce : 0x2563eb });
+    const col = p.armorTier === 3 ? 0xfacc15 : (p.armorTier === 2 ? 0x9333ea : 0x2563eb);
+    const bodyMat = new THREE.MeshLambertMaterial({ color: col });
     const headMat = new THREE.MeshLambertMaterial({ color: 0xf1c29b });
     const legMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
 
@@ -606,13 +704,12 @@
     legL.position.set(-0.14, 0.3, 0);
     const legR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.6, 0.24), legMat);
     legR.position.set(0.14, 0.3, 0);
-
     const label = makeTextSprite(p.username || "玩家");
     label.position.y = 2.15;
 
     g.add(body, head, legL, legR, label);
     scene.add(g);
-    return { group: g, bodyMat, label };
+    return { group: g, bodyMat };
   }
 
   function createMobMesh(m) {
@@ -629,15 +726,15 @@
     head.position.set(0, bodyH + headSize * 0.45, def.hostile ? 0 : def.width * 0.35);
     g.add(head);
 
+    let ringMat = null;
     if (m.isBoss) {
-      // 奶块风 Boss 发光皇冠与魔力光环
-      const crownMat = new THREE.MeshBasicMaterial({ color: def.accent || "#e879f9" });
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(headSize * 1.15, 0.28, headSize * 1.15), crownMat);
-      crown.position.set(0, bodyH + headSize + 0.15, 0);
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(1.3, 1.75, 24),
-        new THREE.MeshBasicMaterial({ color: def.accent || "#e879f9", side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+      const crown = new THREE.Mesh(
+        new THREE.BoxGeometry(headSize * 1.15, 0.28, headSize * 1.15),
+        new THREE.MeshBasicMaterial({ color: def.accent || "#e879f9" })
       );
+      crown.position.set(0, bodyH + headSize + 0.15, 0);
+      ringMat = new THREE.MeshBasicMaterial({ color: def.accent || "#e879f9", side: THREE.DoubleSide, transparent: true, opacity: 0.6 });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.85, 24), ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.08;
       g.add(crown, ring);
@@ -648,21 +745,58 @@
       m.isBoss ? "rgba(88,28,135,0.88)" : "rgba(15,23,42,0.65)",
       m.isBoss ? "#f5d0fe" : "#e2e8f0"
     );
-    label.position.y = def.height + (m.isBoss ? 0.9 : 0.45);
+    label.position.y = def.height + (m.isBoss ? 0.95 : 0.45);
     if (m.isBoss) label.scale.set(3.2, 0.7, 1);
     g.add(label);
-
     scene.add(g);
-    return { group: g };
+    return { group: g, ringMat };
+  }
+
+  function createDropMesh(d) {
+    const def = ITEMS[d.item];
+    let col = 0x38bdf8;
+    if (def?.placeBlock) col = BLOCKS[def.placeBlock]?.colors?.top || BLOCKS[def.placeBlock]?.colors?.all || "#cbd5e1";
+    else if (def?.tier3) col = 0xfacc15;
+    else if (def?.tier2 || def?.category === "boss_mat") col = 0xe879f9;
+    else if (d.item === "diamond") col = 0x22d3ee;
+    else if (d.item === "gold_ingot" || d.item === "raw_gold") col = 0xfacc15;
+    else if (d.item === "coal") col = 0x1e293b;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.28, 0.28),
+      new THREE.MeshLambertMaterial({ color: col })
+    );
+    mesh.position.set(d.x, d.y, d.z);
+    scene.add(mesh);
+    return mesh;
+  }
+
+  function spawnTelegraphVisual(payload) {
+    if (!scene) return;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(0.2, payload.radius - 0.35), payload.radius, 32),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(payload.x, payload.y + 0.08, payload.z);
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(0.2, 28),
+      new THREE.MeshBasicMaterial({ color: payload.color || "#ef4444", side: THREE.DoubleSide, transparent: true, opacity: 0.32 })
+    );
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.set(payload.x, payload.y + 0.06, payload.z);
+    scene.add(ring, fill);
+    telegraphVisuals.push({
+      ring, fill, bornAt: performance.now(), durationMs: payload.durationMs || 1300, maxRadius: payload.radius || 7
+    });
   }
 
   function spawnFxVisual(payload) {
     if (!scene) return;
     if (payload.kind === "boss_skill" || payload.kind === "explode") {
-      const color = payload.kind === "explode" ? 0xf97316 : (payload.bossType === "boss_twilight_golem" ? 0x38bdf8 : 0xe879f9);
+      const color = payload.kind === "explode" ? 0xf97316 : (payload.color || 0xe879f9);
       const mesh = new THREE.Mesh(
         new THREE.RingGeometry(0.4, payload.radius || 3.5, 28),
-        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
       );
       mesh.rotation.x = -Math.PI / 2;
       mesh.position.set(payload.x, payload.y + 0.15, payload.z);
@@ -679,33 +813,21 @@
     }
   }
 
-  // ==========================================================================
-  // 天空与昼夜光照更新
-  // ==========================================================================
   function updateDayNightSky() {
     if (!scene || !sunLight || !hemiLight) return;
     const f = worldState.timeFrac || 0;
     const night = worldState.isNight;
-    let skyHex = 0x7dd3fc;
-    let sunIntensity = 0.95;
-    let hemiIntensity = 0.78;
-    if (night) {
-      skyHex = 0x0b1026;
-      sunIntensity = 0.28;
-      hemiIntensity = 0.32;
-    } else if (f > 0.54 && f < 0.62) {
-      skyHex = 0xf59e0b; // 黄昏
-      sunIntensity = 0.6;
-      hemiIntensity = 0.55;
-    }
+    let skyHex = 0x7dd3fc, sunI = 0.95, hemiI = 0.78;
+    if (night) { skyHex = 0x0b1026; sunI = 0.28; hemiI = 0.34; }
+    else if (f > 0.54 && f < 0.62) { skyHex = 0xf59e0b; sunI = 0.6; hemiI = 0.55; }
     scene.background.setHex(skyHex);
     if (scene.fog) scene.fog.color.setHex(skyHex);
-    sunLight.intensity = sunIntensity;
-    hemiLight.intensity = hemiIntensity;
+    sunLight.intensity = sunI;
+    hemiLight.intensity = hemiI;
   }
 
   // ==========================================================================
-  // HUD 与面板渲染（快捷栏、血条、Boss 血条、合成、装备、箱子）
+  // HUD 刷新（血条、护甲、饱食、XP 条、快捷栏、Boss 血条与伤害贡献榜）
   // ==========================================================================
   function pushNotice(text, tone = "info") {
     const feed = document.getElementById("voxel-notice-feed");
@@ -723,10 +845,14 @@
     const hpText = document.getElementById("voxel-hp-text");
     const hungerFill = document.getElementById("voxel-hunger-fill");
     const armorText = document.getElementById("voxel-armor-text");
+    const xpFill = document.getElementById("voxel-xp-fill");
+    const xpLv = document.getElementById("voxel-xp-lv");
     if (hpBar) hpBar.style.width = `${Math.max(0, Math.min(100, (local.hp / (local.maxHp || 20)) * 100))}%`;
     if (hpText) hpText.textContent = `${Math.ceil(local.hp)} / ${local.maxHp}`;
     if (hungerFill) hungerFill.style.width = `${Math.max(0, Math.min(100, (local.hunger / 20) * 100))}%`;
-    if (armorText) armorText.textContent = `护甲 ${local.armorPoints || 0}`;
+    if (armorText) armorText.textContent = `护甲 ${local.armorPoints || 0}${local.blocking ? " [格挡中]" : ""}`;
+    if (xpFill) xpFill.style.width = `${Math.max(0, Math.min(100, (local.xp / Math.max(1, local.xpNext || 20)) * 100))}%`;
+    if (xpLv) xpLv.textContent = `Lv.${local.level || 0}`;
 
     const hb = document.getElementById("voxel-hotbar");
     if (hb) {
@@ -734,28 +860,27 @@
       for (let i = 0; i < 9; i++) {
         const s = local.inventory[i];
         const def = s ? ITEMS[s.item] : null;
+        const hasEnc = Boolean(s?.enchants && Object.keys(s.enchants).length > 0);
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "voxel-slot" + (i === local.selectedSlot ? " is-selected" : "") + (def?.tier2 ? " is-tier2" : "");
+        btn.className = "voxel-slot" + (i === local.selectedSlot ? " is-selected" : "") + (def?.tier3 ? " is-tier3" : (def?.tier2 ? " is-tier2" : "")) + (hasEnc ? " is-enchanted" : "");
         btn.innerHTML = `<span class="voxel-slot-key">${i + 1}</span>` +
-          (def ? `<span class="voxel-slot-icon">${def.icon || "📦"}</span><span class="voxel-slot-name">${def.name.replace("【二阶】", "")}</span>` : "") +
+          (def ? `<span class="voxel-slot-icon">${def.icon || "📦"}</span><span class="voxel-slot-name">${def.name.replace(/【[二三]阶】/g, "")}</span>` : "") +
           (s && s.count > 1 ? `<span class="voxel-slot-cnt">${s.count}</span>` : "");
         btn.onclick = () => selectSlot(i);
         hb.appendChild(btn);
       }
     }
-
     const deadOverlay = document.getElementById("voxel-dead-overlay");
-    if (deadOverlay) {
-      deadOverlay.style.display = local.dead ? "flex" : "none";
-    }
+    if (deadOverlay) deadOverlay.style.display = local.dead ? "flex" : "none";
+    updateFirstPersonHand();
   }
 
   function renderTopHud() {
     const meta = document.getElementById("voxel-world-meta");
     if (meta) {
-      const phase = worldState.isNight ? "🌙 夜晚 (Boss活跃)" : "☀️ 白天";
-      meta.textContent = `第 ${worldState.dayCount} 天 · ${phase} · 坐标 (${Math.floor(local.x)}, ${Math.floor(local.y)}, ${Math.floor(local.z)}) · Boss击杀:${local.bossKills} PVP:${local.pvpKills}`;
+      const phase = worldState.isNight ? "🌙 夜晚(Boss活跃)" : "☀️ 白天";
+      meta.textContent = `第${worldState.dayCount}天 · ${phase} · 坐标(${Math.floor(local.x)},${Math.floor(local.y)},${Math.floor(local.z)}) · 区块:${chunkDataMap.size} · Boss:${local.bossKills} PVP:${local.pvpKills}`;
     }
 
     const bossBarWrap = document.getElementById("voxel-boss-bar");
@@ -763,162 +888,23 @@
       const b = worldState.boss;
       if (b && b.hp > 0) {
         bossBarWrap.style.display = "flex";
-        document.getElementById("voxel-boss-name").textContent = `👑 世界 Boss · ${b.name} (${Math.floor(b.x)}, ${Math.floor(b.z)})`;
+        document.getElementById("voxel-boss-name").textContent = `👑 ${b.name}${b.phase === 2 ? " 【🔥二阶段狂暴】" : ""} · (${Math.floor(b.x)}, ${Math.floor(b.z)})`;
         document.getElementById("voxel-boss-hp-text").textContent = `${Math.ceil(b.hp)} / ${b.maxHp}`;
         document.getElementById("voxel-boss-hp-fill").style.width = `${Math.max(0, Math.min(100, (b.hp / b.maxHp) * 100))}%`;
+        const lbEl = document.getElementById("voxel-boss-lb");
+        if (lbEl) {
+          const lb = b.leaderboard || [];
+          lbEl.textContent = lb.length > 0
+            ? "输出榜：" + lb.slice(0, 3).map((r, i) => `#${i + 1} ${r.username}(${r.damage})`).join(" · ")
+            : "输出≥10 即可全员获得二阶神装材料！";
+        }
       } else {
         bossBarWrap.style.display = "none";
       }
     }
 
     const adminTools = document.getElementById("voxel-admin-tools");
-    if (adminTools) {
-      adminTools.style.display = local.isAdmin ? "flex" : "none";
-    }
-  }
-
-  function countLocalItem(itemId) {
-    let n = 0;
-    for (const s of local.inventory) if (s && s.item === itemId) n += s.count;
-    return n;
-  }
-
-  function renderModalContent() {
-    const modal = document.getElementById("voxel-panel-modal");
-    if (!modal) return;
-    if (!activePanel) {
-      modal.style.display = "none";
-      return;
-    }
-    modal.style.display = "flex";
-    const body = document.getElementById("voxel-panel-body");
-    const title = document.getElementById("voxel-panel-title");
-    if (!body || !title) return;
-
-    if (activePanel === "craft") {
-      title.textContent = "🛠️ 工作台 / 熔炼 / 二阶神装锻造";
-      const tabs = [
-        { id: "basic", label: "基础建筑" },
-        { id: "tools", label: "工具与武器" },
-        { id: "armor", label: "一阶防具" },
-        { id: "smelt", label: "🔥 熔炼烧制" },
-        { id: "tier2", label: "👑 二阶神装" }
-      ];
-      let html = `<div class="voxel-tab-row">` +
-        tabs.map((t) => `<button type="button" class="voxel-tab-btn ${activeCraftTab === t.id ? "is-active" : ""}" data-vtab="${t.id}">${t.label}</button>`).join("") +
-        `</div><div class="voxel-recipe-grid">`;
-      const list = RECIPES.filter((r) => r.tab === activeCraftTab);
-      for (const r of list) {
-        const outDef = ITEMS[r.out.item];
-        const canCraft = r.in.every((req) => countLocalItem(req.item) >= req.count);
-        const reqHtml = r.in.map((req) => {
-          const have = countLocalItem(req.item);
-          const ok = have >= req.count;
-          return `<span class="voxel-req ${ok ? "is-ok" : "is-miss"}">${ITEMS[req.item]?.icon || ""}${ITEMS[req.item]?.name || req.item} ${have}/${req.count}</span>`;
-        }).join("");
-        html += `<div class="voxel-recipe-card ${outDef?.tier2 ? "is-tier2" : ""}">
-          <div class="voxel-recipe-head">
-            <span class="voxel-recipe-icon">${outDef?.icon || "📦"}</span>
-            <div>
-              <strong>${outDef?.name || r.out.item} ×${r.out.count}</strong>
-              ${outDef?.desc ? `<div class="voxel-recipe-desc">${outDef.desc}</div>` : ""}
-            </div>
-          </div>
-          <div class="voxel-recipe-reqs">${reqHtml}</div>
-          <button type="button" class="voxel-craft-btn" data-craft-id="${r.id}" ${canCraft ? "" : "disabled"}>${canCraft ? "立即合成" : "材料不足"}</button>
-        </div>`;
-      }
-      html += `</div>`;
-      body.innerHTML = html;
-      body.querySelectorAll("[data-vtab]").forEach((btn) => {
-        btn.onclick = () => { activeCraftTab = btn.dataset.vtab; renderModalContent(); };
-      });
-      body.querySelectorAll("[data-craft-id]").forEach((btn) => {
-        btn.onclick = () => sendVoxel("voxel_craft", { recipeId: btn.dataset.craftId });
-      });
-      return;
-    }
-
-    if (activePanel === "inventory") {
-      title.textContent = "🎒 背包与防具装备（死亡保留物品栏）";
-      const armorSlots = [
-        { key: "helmet", label: "头盔" },
-        { key: "chestplate", label: "胸甲" },
-        { key: "leggings", label: "护腿" },
-        { key: "boots", label: "靴子" }
-      ];
-      let html = `<div class="voxel-armor-strip">`;
-      for (const a of armorSlots) {
-        const piece = local.armor[a.key];
-        const def = piece ? ITEMS[piece.item] : null;
-        html += `<div class="voxel-armor-card ${def?.tier2 ? "is-tier2" : ""}">
-          <span class="voxel-armor-label">${a.label}</span>
-          <strong>${def ? `${def.icon} ${def.name}` : "未穿戴"}</strong>
-          ${def ? `<button type="button" class="voxel-mini-btn" data-unequip="${a.key}">卸下</button>` : ""}
-        </div>`;
-      }
-      html += `</div><div class="voxel-inv-grid">`;
-      for (let i = 0; i < local.inventory.length; i++) {
-        const s = local.inventory[i];
-        const def = s ? ITEMS[s.item] : null;
-        let actionBtn = "";
-        if (def?.category === "armor") actionBtn = `<button type="button" class="voxel-mini-btn" data-equip="${i}">穿戴</button>`;
-        else if (def?.category === "food") actionBtn = `<button type="button" class="voxel-mini-btn" data-eat="${i}">食用</button>`;
-        html += `<div class="voxel-inv-cell ${i < 9 ? "is-hotbar-slot" : ""} ${def?.tier2 ? "is-tier2" : ""}">
-          <span class="voxel-inv-idx">${i < 9 ? `快捷${i + 1}` : i + 1}</span>
-          ${def ? `<div class="voxel-inv-main">${def.icon} ${def.name} ${s.count > 1 ? `×${s.count}` : ""}</div>${actionBtn}` : `<span class="voxel-inv-empty">空</span>`}
-        </div>`;
-      }
-      html += `</div>`;
-      body.innerHTML = html;
-      body.querySelectorAll("[data-equip]").forEach((b) => { b.onclick = () => sendVoxel("voxel_equip", { slotIndex: Number(b.dataset.equip) }); });
-      body.querySelectorAll("[data-unequip]").forEach((b) => { b.onclick = () => sendVoxel("voxel_unequip", { armorSlot: b.dataset.unequip }); });
-      body.querySelectorAll("[data-eat]").forEach((b) => { b.onclick = () => sendVoxel("voxel_eat", { slotIndex: Number(b.dataset.eat) }); });
-      return;
-    }
-
-    if (activePanel === "chest" && activeChest) {
-      title.textContent = "🧰 共享储物箱（点击存入或取出）";
-      let html = `<div class="voxel-chest-cols">
-        <div><h4>箱子物品（点击取出）</h4><div class="voxel-inv-grid">`;
-      for (let i = 0; i < activeChest.slots.length; i++) {
-        const s = activeChest.slots[i];
-        const def = s ? ITEMS[s.item] : null;
-        html += `<button type="button" class="voxel-inv-cell" data-withdraw="${i}" ${def ? "" : "disabled"}>
-          ${def ? `${def.icon} ${def.name} ×${s.count}` : `<span class="voxel-inv-empty">空</span>`}
-        </button>`;
-      }
-      html += `</div></div><div><h4>我的背包（点击存入）</h4><div class="voxel-inv-grid">`;
-      for (let i = 0; i < local.inventory.length; i++) {
-        const s = local.inventory[i];
-        const def = s ? ITEMS[s.item] : null;
-        html += `<button type="button" class="voxel-inv-cell" data-deposit="${i}" ${def ? "" : "disabled"}>
-          ${def ? `${def.icon} ${def.name} ×${s.count}` : `<span class="voxel-inv-empty">空</span>`}
-        </button>`;
-      }
-      html += `</div></div></div>`;
-      body.innerHTML = html;
-      body.querySelectorAll("[data-withdraw]").forEach((b) => {
-        b.onclick = () => sendVoxel("voxel_chest_op", { key: activeChest.key, action: "withdraw", index: Number(b.dataset.withdraw) });
-      });
-      body.querySelectorAll("[data-deposit]").forEach((b) => {
-        b.onclick = () => sendVoxel("voxel_chest_op", { key: activeChest.key, action: "deposit", index: Number(b.dataset.deposit) });
-      });
-    }
-  }
-
-  function openPanel(panelName) {
-    activePanel = panelName;
-    if (document.pointerLockElement) {
-      try { document.exitPointerLock(); } catch (_) {}
-    }
-    renderModalContent();
-  }
-
-  function closePanel() {
-    activePanel = null;
-    activeChest = null;
-    renderModalContent();
+    if (adminTools) adminTools.style.display = local.isAdmin ? "flex" : "none";
   }
 
   function selectSlot(i) {
@@ -938,16 +924,25 @@
 
     updateLocalPhysics(dt);
 
-    // 同步摄像机
     camera.position.set(local.x, local.y + PLAYER_EYE_HEIGHT, local.z);
     camera.rotation.order = "YXZ";
     camera.rotation.y = local.yaw;
     camera.rotation.x = local.pitch;
 
-    // 瞄准高亮与挖掘进度
+    // 第一人称挥臂动画
+    if (swingAnim > 0) swingAnim = Math.max(0, swingAnim - dt * 5.5);
+    if (handGroup) {
+      const bob = (local.onGround && (keys["KeyW"] || keys["KeyS"] || keys["KeyA"] || keys["KeyD"]))
+        ? Math.sin(now * (local.sprinting ? 0.015 : 0.010)) * 0.025
+        : 0;
+      const sw = Math.sin(swingAnim * Math.PI);
+      handGroup.position.set(0.42 - sw * 0.14, -0.34 + bob - sw * 0.10, -0.58 - sw * 0.14);
+      handGroup.rotation.set(-0.2 - sw * 0.95, 0.25 + sw * 0.35, -0.15);
+    }
+
     const hit = raycastBlock(INTERACT_RANGE);
     if (highlightMesh) {
-      if (hit && pointerLocked && !activePanel) {
+      if (hit && pointerLocked && !isUiOpen()) {
         highlightMesh.visible = true;
         highlightMesh.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
       } else {
@@ -957,40 +952,55 @@
 
     const mineBarWrap = document.getElementById("voxel-mine-progress");
     const mineBarFill = document.getElementById("voxel-mine-fill");
-    if (leftMouseDown && pointerLocked && !activePanel && !local.dead) {
+    if (leftMouseDown && pointerLocked && !isUiOpen() && !local.dead) {
       const entityHit = findAimedEntity();
       if (entityHit) {
         miningState = null;
-        if (now - lastAttackClickAt >= 410) {
+        if (crackMesh) crackMesh.visible = false;
+        if (now - lastAttackClickAt >= 390) {
           lastAttackClickAt = now;
+          swingAnim = 1;
+          playSfx("hit");
           sendVoxel("voxel_attack", entityHit);
         }
       } else if (hit) {
         if (!miningState || miningState.x !== hit.x || miningState.y !== hit.y || miningState.z !== hit.z) {
-          const held = local.inventory[local.selectedSlot]?.item || null;
-          const dur = computeMiningDurationMs(hit.blockId, held);
+          const heldSlot = local.inventory[local.selectedSlot];
+          const dur = computeMiningDurationMs(hit.blockId, heldSlot);
           miningState = Number.isFinite(dur) ? { x: hit.x, y: hit.y, z: hit.z, startedAt: now, durationMs: dur } : null;
         }
         if (miningState) {
           const frac = Math.min(1, (now - miningState.startedAt) / miningState.durationMs);
+          if (swingAnim <= 0.1) swingAnim = 0.85;
+          if (now - lastMineTickSfxAt >= 180) { lastMineTickSfxAt = now; playSfx("mine_tick"); }
           if (mineBarWrap && mineBarFill) {
             mineBarWrap.style.display = "block";
             mineBarFill.style.width = `${Math.round(frac * 100)}%`;
           }
+          if (crackMesh && crackTextures.length > 0) {
+            const stageIdx = Math.min(crackTextures.length - 1, Math.floor(frac * crackTextures.length));
+            crackMesh.material.map = crackTextures[stageIdx];
+            crackMesh.position.set(miningState.x + 0.5, miningState.y + 0.5, miningState.z + 0.5);
+            crackMesh.visible = true;
+          }
           if (frac >= 1) {
+            playSfx("break");
             sendVoxel("voxel_mine", { x: miningState.x, y: miningState.y, z: miningState.z });
             miningState = null;
+            if (crackMesh) crackMesh.visible = false;
           }
         }
       } else {
         miningState = null;
+        if (crackMesh) crackMesh.visible = false;
       }
     } else {
       miningState = null;
       if (mineBarWrap) mineBarWrap.style.display = "none";
+      if (crackMesh) crackMesh.visible = false;
     }
 
-    // 平滑插值其他玩家与生物
+    // 插值玩家、生物、掉落物、箭矢
     for (const vis of remotePlayers.values()) {
       vis.group.position.lerp(new THREE.Vector3(vis.data.x, vis.data.y, vis.data.z), 0.28);
       vis.group.rotation.y = vis.data.yaw || 0;
@@ -999,16 +1009,39 @@
     for (const vis of mobVisuals.values()) {
       vis.group.position.lerp(new THREE.Vector3(vis.data.x, vis.data.y, vis.data.z), 0.25);
       vis.group.rotation.y = vis.data.yaw || 0;
+      if (vis.ringMat && vis.data.phase === 2) {
+        vis.ringMat.color.setHex(0xef4444);
+      }
+    }
+    for (const vis of dropVisuals.values()) {
+      vis.mesh.position.set(vis.data.x, vis.data.y + Math.sin(now * 0.005 + vis.phase) * 0.12, vis.data.z);
+      vis.mesh.rotation.y += dt * 2.4;
+    }
+    for (const vis of arrowVisuals.values()) {
+      vis.mesh.position.lerp(new THREE.Vector3(vis.data.x, vis.data.y, vis.data.z), 0.5);
     }
 
-    // 清理过期特效
+    // 更新 Boss 地面红圈预警动画
+    for (let i = telegraphVisuals.length - 1; i >= 0; i--) {
+      const t = telegraphVisuals[i];
+      const frac = (now - t.bornAt) / t.durationMs;
+      if (frac >= 1) {
+        scene.remove(t.ring, t.fill);
+        t.ring.geometry.dispose(); t.ring.material.dispose();
+        t.fill.geometry.dispose(); t.fill.material.dispose();
+        telegraphVisuals.splice(i, 1);
+      } else {
+        const s = Math.max(0.1, frac * t.maxRadius / 0.2);
+        t.fill.scale.set(s, s, 1);
+      }
+    }
+
+    // 清理特效
     for (let i = fxList.length - 1; i >= 0; i--) {
       const fx = fxList[i];
       const age = now - fx.bornAt;
       if (age >= fx.ttl) {
-        scene.remove(fx.mesh);
-        fx.mesh.geometry.dispose();
-        fx.mesh.material.dispose();
+        scene.remove(fx.mesh); fx.mesh.geometry.dispose(); fx.mesh.material.dispose();
         fxList.splice(i, 1);
       } else {
         fx.mesh.material.opacity = 1 - age / fx.ttl;
@@ -1021,28 +1054,43 @@
   }
 
   // ==========================================================================
-  // 输入事件绑定与解绑
+  // 输入事件处理
   // ==========================================================================
   function onKeyDown(e) {
     if (!isOpen) return;
+    if (e.code === "KeyW" && !keys["KeyW"]) {
+      const now = performance.now();
+      if (now - lastWPressAt < 280) doubleTapSprint = true;
+      lastWPressAt = now;
+    }
     keys[e.code] = true;
+
     if (e.code === "KeyE") {
       e.preventDefault();
-      if (activePanel === "inventory") closePanel();
-      else openPanel("inventory");
+      if (window.VoxelUI) {
+        if (window.VoxelUI.isOpen()) window.VoxelUI.close();
+        else window.VoxelUI.open("inventory");
+      }
       return;
     }
     if (e.code === "KeyC") {
       e.preventDefault();
-      if (activePanel === "craft") closePanel();
-      else openPanel("craft");
+      if (window.VoxelUI) {
+        if (window.VoxelUI.isOpen()) window.VoxelUI.close();
+        else window.VoxelUI.open("craft3");
+      }
       return;
     }
-    if (e.code === "Escape" && activePanel) {
-      closePanel();
+    if (e.code === "KeyQ" && !isUiOpen() && pointerLocked) {
+      e.preventDefault();
+      sendVoxel("voxel_drop_item", { slotIndex: local.selectedSlot, all: Boolean(e.ctrlKey) });
       return;
     }
-    if (e.code.startsWith("Digit") && !activePanel) {
+    if (e.code === "Escape" && isUiOpen()) {
+      window.VoxelUI.close();
+      return;
+    }
+    if (e.code.startsWith("Digit") && !isUiOpen()) {
       const d = Number(e.code.replace("Digit", ""));
       if (d >= 1 && d <= 9) selectSlot(d - 1);
     }
@@ -1050,16 +1098,17 @@
 
   function onKeyUp(e) {
     keys[e.code] = false;
+    if (e.code === "KeyW") doubleTapSprint = false;
   }
 
   function onMouseMove(e) {
-    if (!isOpen || !pointerLocked || activePanel) return;
+    if (!isOpen || !pointerLocked || isUiOpen()) return;
     local.yaw -= (e.movementX || 0) * 0.0022;
     local.pitch = Math.max(-1.52, Math.min(1.52, local.pitch - (e.movementY || 0) * 0.0022));
   }
 
   function onMouseDown(e) {
-    if (!isOpen || activePanel) return;
+    if (!isOpen || isUiOpen()) return;
     if (!pointerLocked) {
       if (renderer && renderer.domElement && e.target === renderer.domElement) {
         try { renderer.domElement.requestPointerLock(); } catch (_) {}
@@ -1068,9 +1117,11 @@
     }
     if (e.button === 0) {
       leftMouseDown = true;
+      swingAnim = 1;
       const entityHit = findAimedEntity();
       if (entityHit) {
         lastAttackClickAt = performance.now();
+        playSfx("hit");
         sendVoxel("voxel_attack", entityHit);
       }
     } else if (e.button === 2) {
@@ -1080,9 +1131,14 @@
       const heldDef = held ? ITEMS[held.item] : null;
       if (hit && BLOCKS[hit.blockId]?.interactable) {
         sendVoxel("voxel_interact", { x: hit.x, y: hit.y, z: hit.z });
+      } else if (heldDef?.toolType === "bow") {
+        swingAnim = 0.8;
+        sendVoxel("voxel_shoot", { yaw: local.yaw, pitch: local.pitch, charge: 1 });
       } else if (heldDef?.category === "food") {
         sendVoxel("voxel_eat", { slotIndex: local.selectedSlot });
       } else if (hit && heldDef?.placeBlock) {
+        swingAnim = 0.85;
+        playSfx("place");
         sendVoxel("voxel_place", { x: hit.placeX, y: hit.placeY, z: hit.placeZ });
       }
     }
@@ -1093,15 +1149,14 @@
   }
 
   function onWheel(e) {
-    if (!isOpen || activePanel) return;
-    const delta = e.deltaY > 0 ? 1 : -1;
-    selectSlot((local.selectedSlot + delta + 9) % 9);
+    if (!isOpen || isUiOpen()) return;
+    selectSlot((local.selectedSlot + (e.deltaY > 0 ? 1 : -1) + 9) % 9);
   }
 
   function onPointerLockChange() {
     pointerLocked = Boolean(renderer && document.pointerLockElement === renderer.domElement);
     const hint = document.getElementById("voxel-lock-hint");
-    if (hint) hint.style.display = (!pointerLocked && !activePanel && isOpen) ? "flex" : "none";
+    if (hint) hint.style.display = (!pointerLocked && !isUiOpen() && isOpen) ? "flex" : "none";
     if (!pointerLocked) { leftMouseDown = false; miningState = null; }
   }
 
@@ -1114,20 +1169,18 @@
     renderer.setSize(w, h);
   }
 
-  function onContextMenu(e) {
-    if (isOpen) e.preventDefault();
-  }
+  function onContextMenu(e) { if (isOpen) e.preventDefault(); }
 
   // ==========================================================================
-  // 舞台打开 / 关闭与消息接收
+  // 初始化 Three.js 与生命周期
   // ==========================================================================
   function initThree() {
     mountEl = document.getElementById("voxel-canvas-mount");
     if (!mountEl || typeof THREE === "undefined") return false;
     mountEl.innerHTML = "";
-
     const w = mountEl.clientWidth || window.innerWidth;
     const h = mountEl.clientHeight || window.innerHeight;
+
     renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h);
@@ -1135,9 +1188,23 @@
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.Fog(0x7dd3fc, 28, 72);
+    scene.fog = new THREE.Fog(0x7dd3fc, 34, 72);
 
-    camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 110);
+    camera = new THREE.PerspectiveCamera(72, w / h, 0.08, 120);
+    scene.add(camera);
+
+    // 挂在相机上的第一人称手持模型与副手盾牌
+    handGroup = new THREE.Group();
+    camera.add(handGroup);
+    shieldGroup = new THREE.Group();
+    const shieldMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.42, 0.05),
+      new THREE.MeshLambertMaterial({ color: 0x94a3b8 })
+    );
+    shieldGroup.add(shieldMesh);
+    shieldGroup.visible = false;
+    camera.add(shieldGroup);
+    lastHandItemKey = "";
 
     hemiLight = new THREE.HemisphereLight(0xffffff, 0x475569, 0.8);
     scene.add(hemiLight);
@@ -1146,54 +1213,60 @@
     scene.add(sunLight);
 
     atlasTexture = buildAtlasTexture();
+    crackTextures = buildCrackTextures();
     opaqueMat = new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true });
     transMat = new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true, transparent: true, opacity: 0.78, alphaTest: 0.1 });
 
-    const hlGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01));
-    highlightMesh = new THREE.LineSegments(hlGeo, new THREE.LineBasicMaterial({ color: 0x0f172a }));
+    highlightMesh = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)),
+      new THREE.LineBasicMaterial({ color: 0x0f172a })
+    );
     highlightMesh.visible = false;
     scene.add(highlightMesh);
+
+    crackMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.015, 1.015, 1.015),
+      new THREE.MeshBasicMaterial({ map: crackTextures[0], transparent: true, depthWrite: false })
+    );
+    crackMesh.visible = false;
+    scene.add(crackMesh);
     return true;
   }
 
   function bindUiButtons() {
     const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
-    bind("voxel-btn-inv", () => openPanel("inventory"));
-    bind("voxel-btn-craft", () => openPanel("craft"));
-    bind("voxel-btn-close-panel", () => closePanel());
+    bind("voxel-btn-inv", () => window.VoxelUI?.open("inventory"));
+    bind("voxel-btn-craft", () => window.VoxelUI?.open("craft3"));
+    bind("voxel-btn-close-panel", () => window.VoxelUI?.close());
     bind("voxel-btn-exit", () => {
       closeVoxelStage();
-      if (window.AppRouter && typeof window.AppRouter.navigateTo === "function") {
-        window.AppRouter.navigateTo("/games");
-      }
+      if (window.AppRouter?.navigateTo) window.AppRouter.navigateTo("/games");
     });
-    bind("voxel-btn-fullscreen", () => {
-      if (window.GameFullscreen && stageEl) window.GameFullscreen.toggle(stageEl);
-    });
+    bind("voxel-btn-fullscreen", () => { if (window.GameFullscreen && stageEl) window.GameFullscreen.toggle(stageEl); });
     bind("voxel-btn-admin-night", () => sendVoxel("voxel_admin_time", { mode: "night" }));
     bind("voxel-btn-admin-day", () => sendVoxel("voxel_admin_time", { mode: "day" }));
     bind("voxel-btn-admin-reset", () => {
-      if (window.confirm("确定要重置共享主世界地形吗？（玩家装备和背包将保留）")) {
+      if (window.confirm("确定要重置 2048×2048 共享主世界地形吗？（玩家装备和背包将保留）")) {
         sendVoxel("voxel_admin_reset", {});
       }
     });
     bind("voxel-lock-hint", () => {
-      if (renderer && renderer.domElement) {
-        try { renderer.domElement.requestPointerLock(); } catch (_) {}
-      }
+      if (renderer?.domElement) { try { renderer.domElement.requestPointerLock(); } catch (_) {} }
     });
   }
 
   function openVoxelStage() {
     stageEl = document.getElementById("voxel-stage");
-    if (!stageEl) return;
-    if (isOpen) return;
+    if (!stageEl || isOpen) return;
     isOpen = true;
     stageEl.style.display = "flex";
     document.body.dataset.activeGame = "voxel";
 
     initThree();
     bindUiButtons();
+    if (window.VoxelUI?.init) {
+      window.VoxelUI.init({ local, sendVoxel, onPanelToggle: onPointerLockChange });
+    }
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -1214,15 +1287,12 @@
   function closeVoxelStage() {
     if (!isOpen) return;
     isOpen = false;
-    activePanel = null;
     leftMouseDown = false;
     miningState = null;
+    if (window.VoxelUI?.close) window.VoxelUI.close(true);
 
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    if (document.pointerLockElement) {
-      try { document.exitPointerLock(); } catch (_) {}
-    }
-
+    if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (_) {} }
     sendVoxel("voxel_leave", {});
 
     window.removeEventListener("keydown", onKeyDown);
@@ -1235,144 +1305,127 @@
     window.removeEventListener("contextmenu", onContextMenu);
     document.removeEventListener("pointerlockchange", onPointerLockChange);
 
-    for (const c of chunkMeshes.values()) {
-      if (c.opaque) c.opaque.geometry.dispose();
-      if (c.trans) c.trans.geometry.dispose();
-    }
-    chunkMeshes.clear();
+    for (const k of Array.from(chunkMeshes.keys())) unloadChunk(k);
+    chunkDataMap.clear();
     remotePlayers.clear();
     mobVisuals.clear();
+    dropVisuals.clear();
+    arrowVisuals.clear();
     fxList.length = 0;
+    telegraphVisuals.length = 0;
 
     if (atlasTexture) { atlasTexture.dispose(); atlasTexture = null; }
+    for (const t of crackTextures) t.dispose();
+    crackTextures = [];
     if (opaqueMat) { opaqueMat.dispose(); opaqueMat = null; }
     if (transMat) { transMat.dispose(); transMat = null; }
     if (renderer) { renderer.dispose(); renderer = null; }
-    scene = null;
-    camera = null;
+    scene = null; camera = null; handGroup = null; handMesh = null; shieldGroup = null;
 
     if (stageEl) stageEl.style.display = "none";
-    if (document.body.dataset.activeGame === "voxel") {
-      document.body.dataset.activeGame = "none";
-    }
+    if (document.body.dataset.activeGame === "voxel") document.body.dataset.activeGame = "none";
   }
 
   function applySelfData(self) {
     if (!self) return;
-    if (self.userId) local.userId = self.userId;
-    if (self.username) local.username = self.username;
-    if (self.isAdmin !== undefined) local.isAdmin = Boolean(self.isAdmin);
-    if (self.hp !== undefined) local.hp = self.hp;
-    if (self.maxHp !== undefined) local.maxHp = self.maxHp;
-    if (self.armorPoints !== undefined) local.armorPoints = self.armorPoints;
-    if (self.hunger !== undefined) local.hunger = self.hunger;
-    if (self.dead !== undefined) local.dead = Boolean(self.dead);
-    if (self.respawnAt !== undefined) local.respawnAt = self.respawnAt;
-    if (self.selectedSlot !== undefined) local.selectedSlot = self.selectedSlot;
+    const fields = ["userId", "username", "isAdmin", "hp", "maxHp", "armorPoints", "speedMult", "blockRatio", "hunger", "xp", "level", "xpNext", "dead", "respawnAt", "selectedSlot", "bossKills", "pvpKills"];
+    for (const k of fields) if (self[k] !== undefined) local[k] = self[k];
     if (Array.isArray(self.inventory)) local.inventory = self.inventory;
     if (self.armor) local.armor = self.armor;
-    if (self.bossKills !== undefined) local.bossKills = self.bossKills;
-    if (self.pvpKills !== undefined) local.pvpKills = self.pvpKills;
-
     renderHotbarAndVitals();
     renderTopHud();
-    if (activePanel) renderModalContent();
+    if (window.VoxelUI?.refresh) window.VoxelUI.refresh();
   }
 
   function handleVoxelMessage(msg) {
     if (!msg || typeof msg.type !== "string") return;
     const { type, payload } = msg;
 
-    if (type === "voxel_error") {
-      pushNotice(payload?.message || "无法进入方块世界", "warn");
-      return;
-    }
-    if (type === "voxel_shutdown") {
-      pushNotice(payload?.message || "教师已暂停方块世界", "warn");
-      closeVoxelStage();
-      return;
-    }
+    if (type === "voxel_error") { pushNotice(payload?.message || "无法进入方块世界", "warn"); return; }
+    if (type === "voxel_shutdown") { pushNotice(payload?.message || "教师已暂停方块世界", "warn"); closeVoxelStage(); return; }
     if (!isOpen) return;
 
+    if (type === "voxel_sfx") { playSfx(payload?.sound); return; }
+
     if (type === "voxel_init") {
-      blocks = decodeBlocksRLE(payload.blocksRLE, WORLD_SIZE_X * WORLD_SIZE_Y * WORLD_SIZE_Z);
+      for (const k of Array.from(chunkMeshes.keys())) unloadChunk(k);
+      chunkDataMap.clear();
       worldState.dayCount = payload.dayCount || 1;
       worldState.timeFrac = payload.timeFrac || 0.1;
       if (payload.self) {
-        local.x = payload.self.x;
-        local.y = payload.self.y;
-        local.z = payload.self.z;
-        local.yaw = payload.self.yaw || 0;
-        local.pitch = payload.self.pitch || 0;
+        local.x = payload.self.x; local.y = payload.self.y; local.z = payload.self.z;
+        local.fallPeakY = local.y;
+        local.yaw = payload.self.yaw || 0; local.pitch = payload.self.pitch || 0;
         local.vx = 0; local.vy = 0; local.vz = 0;
         applySelfData(payload.self);
       }
-      rebuildAllChunks();
-      pushNotice("🧱 欢迎来到共享主世界！按 E 打开背包，C 打开合成与二阶神装锻造", "info");
+      pushNotice("🧱 欢迎进入 2048×2048 共享主世界！E 背包与2×2合成 · 右键工作台3×3/熔炉/附魔台 · F 举盾 · Q 丢弃", "info");
       return;
     }
 
     if (type === "voxel_world_reset") {
-      blocks = decodeBlocksRLE(payload.blocksRLE, WORLD_SIZE_X * WORLD_SIZE_Y * WORLD_SIZE_Z);
+      for (const k of Array.from(chunkMeshes.keys())) unloadChunk(k);
+      chunkDataMap.clear();
       if (payload.spawnPoint) {
-        local.x = payload.spawnPoint.x;
-        local.y = payload.spawnPoint.y;
-        local.z = payload.spawnPoint.z;
+        local.x = payload.spawnPoint.x; local.y = payload.spawnPoint.y; local.z = payload.spawnPoint.z;
+        local.fallPeakY = local.y;
       }
-      rebuildAllChunks();
+      return;
+    }
+
+    if (type === "voxel_chunks_data") {
+      const touched = new Set();
+      for (const ch of payload.chunks || []) {
+        const key = `${ch.cx},${ch.cz}`;
+        chunkDataMap.set(key, decodeBlocksRLE(ch.rle, CHUNK_VOLUME));
+        touched.add(key);
+        touched.add(`${ch.cx - 1},${ch.cz}`);
+        touched.add(`${ch.cx + 1},${ch.cz}`);
+        touched.add(`${ch.cx},${ch.cz - 1}`);
+        touched.add(`${ch.cx},${ch.cz + 1}`);
+      }
+      for (const k of touched) {
+        if (!chunkDataMap.has(k)) continue;
+        const [cx, cz] = k.split(",").map(Number);
+        rebuildChunk(cx, cz);
+      }
+      return;
+    }
+
+    if (type === "voxel_chunks_unload") {
+      for (const k of payload.keys || []) unloadChunk(k);
       return;
     }
 
     if (type === "voxel_block_update") {
       const { x, y, z, blockId } = payload;
       if (inBounds(x, y, z)) {
-        blocks[blockIndex(x, y, z)] = blockId & 0xff;
-        rebuildChunksAroundBlock(x, z);
+        const cx = worldToChunkCoord(x), cz = worldToChunkCoord(z);
+        const data = chunkDataMap.get(`${cx},${cz}`);
+        if (data) {
+          data[chunkLocalIndex(x - cx * CHUNK_SIZE, y, z - cz * CHUNK_SIZE)] = blockId & 0xff;
+          rebuildChunksAroundBlock(x, z);
+        }
       }
       return;
     }
 
-    if (type === "voxel_self") {
-      applySelfData(payload);
-      return;
-    }
-
-    if (type === "voxel_teleport") {
-      local.x = payload.x; local.y = payload.y; local.z = payload.z;
-      local.vx = 0; local.vy = 0; local.vz = 0;
-      return;
-    }
-
+    if (type === "voxel_self") { applySelfData(payload); return; }
+    if (type === "voxel_teleport") { local.x = payload.x; local.y = payload.y; local.z = payload.z; local.fallPeakY = local.y; local.vy = 0; return; }
     if (type === "voxel_damaged") {
+      playSfx("hurt");
       const flash = document.getElementById("voxel-dmg-flash");
-      if (flash) {
-        flash.classList.add("is-hit");
-        setTimeout(() => flash.classList.remove("is-hit"), 180);
-      }
+      if (flash) { flash.classList.add("is-hit"); setTimeout(() => flash.classList.remove("is-hit"), 180); }
       return;
     }
+    if (type === "voxel_notice") { pushNotice(payload?.text || "", payload?.tone || "info"); return; }
+    if (type === "voxel_telegraph") { spawnTelegraphVisual(payload); return; }
+    if (type === "voxel_fx") { spawnFxVisual(payload); return; }
 
-    if (type === "voxel_notice") {
-      pushNotice(payload?.text || "", payload?.tone || "info");
-      return;
-    }
-
-    if (type === "voxel_open_ui") {
-      activeCraftTab = payload?.tab || "tools";
-      openPanel("craft");
-      return;
-    }
-
-    if (type === "voxel_chest_open") {
-      activeChest = { key: payload.key, slots: payload.slots || [] };
-      openPanel("chest");
-      return;
-    }
-
-    if (type === "voxel_fx") {
-      spawnFxVisual(payload);
-      return;
-    }
+    if (type === "voxel_open_ui") { window.VoxelUI?.open(payload?.panel || "craft3"); return; }
+    if (type === "voxel_chest_open") { window.VoxelUI?.openChest(payload.key, payload.slots || []); return; }
+    if (type === "voxel_furnace_open") { window.VoxelUI?.openFurnace(payload.key, payload.furnace); return; }
+    if (type === "voxel_furnace_sync") { window.VoxelUI?.syncFurnace(payload.key, payload.furnace); return; }
 
     if (type === "voxel_state") {
       worldState.dayCount = payload.dayCount || 1;
@@ -1380,11 +1433,11 @@
       worldState.isNight = Boolean(payload.isNight);
       worldState.boss = payload.boss || null;
 
-      // 同步其他在线玩家
-      const seenPlayers = new Set();
+      // 同步其他玩家
+      const seenP = new Set();
       for (const p of payload.players || []) {
         if (p.userId === local.userId) continue;
-        seenPlayers.add(p.userId);
+        seenP.add(p.userId);
         let vis = remotePlayers.get(p.userId);
         if (!vis) {
           const built = createPlayerMesh(p);
@@ -1393,24 +1446,21 @@
           remotePlayers.set(p.userId, vis);
         } else {
           vis.data = p;
-          vis.bodyMat.color.setHex(p.tier2Armor ? 0x7e22ce : 0x2563eb);
+          vis.bodyMat.color.setHex(p.armorTier === 3 ? 0xfacc15 : (p.armorTier === 2 ? 0x9333ea : 0x2563eb));
         }
       }
       for (const [uid, vis] of remotePlayers.entries()) {
-        if (!seenPlayers.has(uid)) {
-          scene.remove(vis.group);
-          remotePlayers.delete(uid);
-        }
+        if (!seenP.has(uid)) { scene.remove(vis.group); remotePlayers.delete(uid); }
       }
 
-      // 同步怪物与 Boss
-      const seenMobs = new Set();
+      // 同步生物与 Boss
+      const seenM = new Set();
       for (const m of payload.mobs || []) {
-        seenMobs.add(m.id);
+        seenM.add(m.id);
         let vis = mobVisuals.get(m.id);
         if (!vis) {
           const built = createMobMesh(m);
-          vis = { data: m, group: built.group };
+          vis = { data: m, group: built.group, ringMat: built.ringMat };
           vis.group.position.set(m.x, m.y, m.z);
           mobVisuals.set(m.id, vis);
         } else {
@@ -1418,10 +1468,45 @@
         }
       }
       for (const [mid, vis] of mobVisuals.entries()) {
-        if (!seenMobs.has(mid)) {
-          scene.remove(vis.group);
-          mobVisuals.delete(mid);
+        if (!seenM.has(mid)) { scene.remove(vis.group); mobVisuals.delete(mid); }
+      }
+
+      // 同步地面旋转掉落物
+      const seenD = new Set();
+      for (const d of payload.drops || []) {
+        seenD.add(d.id);
+        let vis = dropVisuals.get(d.id);
+        if (!vis) {
+          vis = { data: d, mesh: createDropMesh(d), phase: Math.random() * 6.28 };
+          dropVisuals.set(d.id, vis);
+        } else {
+          vis.data = d;
         }
+      }
+      for (const [did, vis] of dropVisuals.entries()) {
+        if (!seenD.has(did)) { scene.remove(vis.mesh); vis.mesh.geometry.dispose(); vis.mesh.material.dispose(); dropVisuals.delete(did); }
+      }
+
+      // 同步飞行箭矢
+      const seenA = new Set();
+      for (const a of payload.arrows || []) {
+        seenA.add(a.id);
+        let vis = arrowVisuals.get(a.id);
+        if (!vis) {
+          const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.10, 0.10, 0.45),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a })
+          );
+          mesh.position.set(a.x, a.y, a.z);
+          scene.add(mesh);
+          vis = { data: a, mesh };
+          arrowVisuals.set(a.id, vis);
+        } else {
+          vis.data = a;
+        }
+      }
+      for (const [aid, vis] of arrowVisuals.entries()) {
+        if (!seenA.has(aid)) { scene.remove(vis.mesh); vis.mesh.geometry.dispose(); vis.mesh.material.dispose(); arrowVisuals.delete(aid); }
       }
     }
   }
@@ -1433,6 +1518,7 @@
   window.handleVoxelAuthAck = () => { if (isOpen) sendVoxel("voxel_join", {}); };
   window.__voxelDebug = {
     get isOpen() { return isOpen; },
-    get local() { return local; }
+    get local() { return local; },
+    get chunkCount() { return chunkDataMap.size; }
   };
 })();
