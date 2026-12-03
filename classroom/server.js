@@ -15,6 +15,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
+const { createVoxelEngine, VOXEL_ROOM_ID } = require("./voxel_server");
 const { createEconomyStore } = require("./economy_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
@@ -59,7 +60,8 @@ const gameConfig = {
   snakeEnabled: true,
   drawEnabled: true,
   arenaEnabled: true,
-  fps3dEnabled: true
+  fps3dEnabled: true,
+  voxelEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
   ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
@@ -68,37 +70,43 @@ const gameGraceTimers = {
   snake: null,
   draw: null,
   arena: null,
-  fps3d: null
+  fps3d: null,
+  voxel: null
 };
 const gameShutdownGenerations = {
   snake: 0,
   draw: 0,
   arena: 0,
-  fps3d: 0
+  fps3d: 0,
+  voxel: 0
 };
 const gameShutdownEndsAt = {
   snake: 0,
   draw: 0,
   arena: 0,
-  fps3d: 0
+  fps3d: 0,
+  voxel: 0
 };
 const gameArchives = {
   snake: null,
   draw: null,
   arena: null,
-  fps3d: null
+  fps3d: null,
+  voxel: null
 };
 const GAME_CONFIG_KEYS = {
   snake: "snakeEnabled",
   draw: "drawEnabled",
   arena: "arenaEnabled",
-  fps3d: "fps3dEnabled"
+  fps3d: "fps3dEnabled",
+  voxel: "voxelEnabled"
 };
 const GAME_DISPLAY_NAMES = {
   snake: "多人贪吃蛇大作战",
   draw: "你画我猜趣味画板",
   arena: "平台枪战",
-  fps3d: "3D团队死斗(Dust2)"
+  fps3d: "3D团队死斗(Dust2)",
+  voxel: "方块世界(共享主世界)"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
@@ -509,6 +517,10 @@ function getGameShutdownSnapshot() {
     fps3d: {
       active: !!gameGraceTimers.fps3d,
       endsAt: gameShutdownEndsAt.fps3d || 0
+    },
+    voxel: {
+      active: !!gameGraceTimers.voxel,
+      endsAt: gameShutdownEndsAt.voxel || 0
     }
   };
 }
@@ -657,6 +669,14 @@ const fps3dEngine = createFps3dEngine({
       });
     }
   }
+});
+
+const voxelEngine = createVoxelEngine({
+  safeSend: (ws, dataObj, volatile) => safeSend(ws, dataObj, volatile),
+  gameConfig,
+  isBufferedAmountHigh: (ws, limit) => !ws || ws.bufferedAmount > limit,
+  dataDir: CHAT_DATA_DIR,
+  isAdminUser: (userId) => isAdminRole(authStore.getAccountByUserId(userId)?.role)
 });
 
 const duelInvites = new Map(); // inviteId -> duel invite state
@@ -3359,6 +3379,7 @@ function forceDisconnectUserSockets(userId, payload, closeCode = 4008, exceptWs 
     safeSend(s, { type: "session_kicked", payload });
     detachArenaController(s);
     fps3dEngine.detachController(s);
+    voxelEngine.detachController(s);
     if (s.__clientIp) releaseIpAccount(s.__clientIp, s);
     try { s.close(closeCode, payload?.code || "SESSION_REVOKED"); } catch (_) {}
   }
@@ -3420,6 +3441,7 @@ function getLiveGameCounts() {
     fps3d: fps3dPlayers,
     arena: arenaPlayers,
     snake: snakePlayers,
+    voxel: voxelEngine ? voxelEngine.getOnlineCount() : 0,
     drawStatus,
     drawPlayers
   };
@@ -3546,6 +3568,7 @@ app.post("/api/auth/logout", (req, res) => {
           client.__sessionKicked = true;
           detachArenaController(client);
           fps3dEngine.detachController(client);
+          voxelEngine.detachController(client);
           if (client.__clientIp) releaseIpAccount(client.__clientIp, client);
           try { client.close(4007, "LOGGED_OUT"); } catch (_) {}
         }
@@ -4692,12 +4715,30 @@ function finalizeFps3dShutdown(wss, generation) {
   });
 }
 
+function finalizeVoxelShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.voxel || gameConfig.voxelEnabled) return;
+  gameGraceTimers.voxel = null;
+  gameShutdownEndsAt.voxel = 0;
+  gameArchives.voxel = voxelEngine.shutdown();
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "voxel",
+      phase: "locked",
+      archive: gameArchives.voxel
+    }
+  });
+}
+
 function finalizeGameShutdownByType(wss, gameType, generation) {
   const finalizers = {
     snake: finalizeSnakeShutdown,
     draw: finalizeDrawShutdown,
     fps3d: finalizeFps3dShutdown,
-    arena: finalizeArenaShutdown
+    arena: finalizeArenaShutdown,
+    voxel: finalizeVoxelShutdown
   };
   const handler = finalizers[gameType];
   if (handler) handler(wss, generation);
@@ -4787,6 +4828,7 @@ function startServer(port, remainingAttempts) {
     ws.on("error", (err) => {
       detachArenaController(ws);
       fps3dEngine.detachController(ws);
+      voxelEngine.detachController(ws);
       releaseIpAccount(clientIP, ws);
       console.warn(`[Client Warn] 来自 IP(${clientIP}) 的专线提示: ${err.message}`);
     });
@@ -5864,6 +5906,9 @@ function startServer(port, remainingAttempts) {
       if (fps3dEngine.handleMessage(ws, msg, socketUser.get(ws))) {
         return;
       }
+      if (voxelEngine.handleMessage(ws, msg, socketUser.get(ws))) {
+        return;
+      }
 
       if (msg.type === "chat_share_skin") {
         const currentProfile = socketUser.get(ws);
@@ -6293,6 +6338,7 @@ function startServer(port, remainingAttempts) {
       ws.__arenaSnapshotQueue = null;
       detachArenaController(ws);
       fps3dEngine.detachController(ws);
+      voxelEngine.detachController(ws);
       unsubscribeSnakeViewer(ws);
       unsubscribeArenaViewer(ws);
       fps3dEngine.unsubscribeViewer(ws);
@@ -6417,6 +6463,7 @@ function gracefulFlush() {
   try {
     authStore.flushSync();
     economyStore.flushSync();
+    voxelEngine.saveWorldToDisk(true);
   } catch (_) {}
 }
 
@@ -6442,5 +6489,6 @@ module.exports = {
   startServer,
   authStore,
   economyStore,
-  fps3dEngine
+  fps3dEngine,
+  voxelEngine
 };

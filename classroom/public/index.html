@@ -83,6 +83,9 @@
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-arena-btn">
             <span class="pill-label" id="hub-admin-arena-text">枪战运行中</span>
           </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-voxel-btn">
+            <span class="pill-label" id="hub-admin-voxel-text">方块世界运行中</span>
+          </button>
           <button type="button" class="admin-pill-btn" id="hub-admin-accounts-btn" title="账号管理与发放课后积分奖励">
             <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
             <span class="pill-label">账号与奖励</span>
@@ -255,6 +258,15 @@
               <strong>你画我猜</strong>
               <span class="hub-mini-sub" id="hub-mini-sub-draw">画板互动猜词</span>
             </button>
+
+            <button type="button" class="hub-game-mini tone-voxel" id="hub-mini-voxel" data-launch-game="voxel">
+              <div class="hub-game-mini-top">
+                <span class="hub-mini-icon voxel-emoji-icon">🧱</span>
+                <span class="hub-mini-pill is-running" id="hub-mini-state-voxel">运行中</span>
+              </div>
+              <strong>方块世界 (共享主世界)</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-voxel">挖矿 · 夜晚 Boss · 二阶神装</span>
+            </button>
           </div>
 
           <div class="portal-hero-foot">
@@ -410,6 +422,24 @@
             <div class="game-hub-card-foot">
               <span id="game-hub-meta-draw">附带快速猜词频道</span>
               <span class="game-hub-play">开始游戏 →</span>
+            </div>
+          </div>
+        </button>
+
+        <button type="button" class="game-hub-card tone-voxel spatial-tilt-card" id="game-hub-card-voxel" data-game-route="voxel" data-tilt="true">
+          <div class="cartridge-preview-layer voxel-card-bg" aria-hidden="true">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon voxel-emoji-icon">🧱</span>
+              <span class="game-hub-state is-running" id="game-hub-state-voxel">运行中</span>
+            </div>
+            <h3>方块世界 · 共享主世界</h3>
+            <p>3D 联机挖矿建造 · 夜晚世界 Boss 掉落二阶神装材料 · 允许 PVP · 死亡保留物品栏</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-voxel">持久共享主世界 · 随时联机</span>
+              <span class="game-hub-play">进入世界 →</span>
             </div>
           </div>
         </button>
@@ -2134,7 +2164,102 @@
     </div>
   </div>
 
+  <!-- 🧱 方块世界 · 共享主世界 3D 全屏舞台 (/games/voxel) -->
+  <section id="voxel-stage" class="voxel-stage" style="display:none;" aria-label="方块世界共享主世界">
+    <div id="voxel-canvas-mount" class="voxel-canvas-mount"></div>
+    <div id="voxel-dmg-flash" class="voxel-dmg-flash" aria-hidden="true"></div>
+
+    <!-- 中心准星与挖掘进度 -->
+    <div class="voxel-crosshair" aria-hidden="true">+</div>
+    <div id="voxel-mine-progress" class="voxel-mine-progress" style="display:none;">
+      <div id="voxel-mine-fill" class="voxel-mine-fill"></div>
+    </div>
+
+    <!-- 顶部栏：世界状态 + 快捷按钮 -->
+    <div class="voxel-topbar">
+      <div class="voxel-topbar-left">
+        <span class="voxel-brand-pill">🧱 方块世界 · 共享主世界</span>
+        <span id="voxel-world-meta" class="voxel-meta-text">加载世界中...</span>
+      </div>
+      <div class="voxel-topbar-actions">
+        <button type="button" class="voxel-hud-btn" id="voxel-btn-inv">🎒 背包 (E)</button>
+        <button type="button" class="voxel-hud-btn is-epic" id="voxel-btn-craft">🛠️ 合成/二阶神装 (C)</button>
+        <div id="voxel-admin-tools" class="voxel-admin-tools" style="display:none;">
+          <button type="button" class="voxel-hud-btn is-boss" id="voxel-btn-admin-night">🌙 召唤夜晚/Boss</button>
+          <button type="button" class="voxel-hud-btn" id="voxel-btn-admin-day">☀️ 切换白天</button>
+          <button type="button" class="voxel-hud-btn is-danger" id="voxel-btn-admin-reset">🌍 重置地形</button>
+        </div>
+        <button type="button" class="voxel-hud-btn" id="voxel-btn-fullscreen">⛶ 全屏</button>
+        <button type="button" class="voxel-hud-btn is-danger" id="voxel-btn-exit">退出</button>
+      </div>
+    </div>
+
+    <!-- 奶块风夜晚世界 Boss 大血条 -->
+    <div id="voxel-boss-bar" class="voxel-boss-bar" style="display:none;">
+      <div class="voxel-boss-bar-head">
+        <span id="voxel-boss-name">👑 世界 Boss</span>
+        <span id="voxel-boss-hp-text">260 / 260</span>
+      </div>
+      <div class="voxel-boss-bar-track">
+        <div id="voxel-boss-hp-fill" class="voxel-boss-bar-fill"></div>
+      </div>
+    </div>
+
+    <!-- 实时事件播报流 -->
+    <div id="voxel-notice-feed" class="voxel-notice-feed" aria-live="polite"></div>
+
+    <!-- 点击锁定视角提示 -->
+    <div id="voxel-lock-hint" class="voxel-lock-hint" style="display:none;">
+      <div class="voxel-lock-card">
+        <h3>点击画面进入第一人称视角</h3>
+        <p>WASD 移动 · 空格跳跃 · 左键挖矿/打怪/PVP · 右键放置/交互/进食</p>
+        <p>数字键 1-9 / 滚轮切栏 · E 背包与防具 · C 合成/熔炼/二阶神装</p>
+      </div>
+    </div>
+
+    <!-- 死亡复活提示（保留物品栏） -->
+    <div id="voxel-dead-overlay" class="voxel-dead-overlay" style="display:none;">
+      <div class="voxel-dead-card">
+        <h2>💀 你被击败了</h2>
+        <p>所有背包物品与装备已完整保留，3 秒后将在重生点复活...</p>
+      </div>
+    </div>
+
+    <!-- 底部生存状态与 9 格快捷栏 -->
+    <div class="voxel-bottom-hud">
+      <div class="voxel-vitals-row">
+        <div class="voxel-vital-pill">
+          <span>❤️ 生命</span>
+          <div class="voxel-bar-track"><div id="voxel-hp-fill" class="voxel-bar-fill hp"></div></div>
+          <span id="voxel-hp-text">20 / 20</span>
+        </div>
+        <div class="voxel-vital-pill">
+          <span>🛡️</span>
+          <span id="voxel-armor-text">护甲 0</span>
+        </div>
+        <div class="voxel-vital-pill">
+          <span>🍖 饱食</span>
+          <div class="voxel-bar-track"><div id="voxel-hunger-fill" class="voxel-bar-fill hunger"></div></div>
+        </div>
+      </div>
+      <div id="voxel-hotbar" class="voxel-hotbar"></div>
+    </div>
+
+    <!-- 背包 / 合成 / 熔炼 / 二阶神装 / 储物箱 模态面板 -->
+    <div id="voxel-panel-modal" class="voxel-panel-modal" style="display:none;">
+      <div class="voxel-panel-card">
+        <div class="voxel-panel-head">
+          <h3 id="voxel-panel-title">工作台</h3>
+          <button type="button" class="voxel-hud-btn is-danger" id="voxel-btn-close-panel">关闭 (ESC)</button>
+        </div>
+        <div id="voxel-panel-body" class="voxel-panel-body"></div>
+      </div>
+    </div>
+  </section>
+
   <script src="fps3d.js"></script>
+  <script src="voxel-shared.js"></script>
+  <script src="voxel.js"></script>
   <script src="cases.js"></script>
 </body>
 </html>

@@ -73,7 +73,7 @@ async function closeSocket(ws) {
   assert(rootHtml.includes("比特老师"), "网站根入口必须正常返回云课堂页面");
   assert(rootHtml.includes('id="hub-view"'), "根入口必须包含前置路由大厅视图");
   assert(rootHtml.includes('id="games-hub-view"'), "根入口必须包含游戏中心视图");
-  for (const spaPath of ["/chat", "/games", "/games/fps3d", "/games/arena", "/games/snake", "/games/draw", "/cases"]) {
+  for (const spaPath of ["/chat", "/games", "/games/fps3d", "/games/voxel", "/games/arena", "/games/snake", "/games/draw", "/cases"]) {
     const r = await fetch(base + spaPath);
     assert.equal(r.status, 200, `${spaPath} 路由应返回 200`);
     const html = await r.text();

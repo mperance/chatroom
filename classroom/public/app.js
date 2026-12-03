@@ -285,7 +285,7 @@ function updateProfileUI() {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true };
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, voxelEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -294,7 +294,12 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0 };
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, voxel: 0 };
+window.sendAppWsMessage = (obj) => {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(obj));
+  }
+};
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -449,6 +454,9 @@ function connect() {
     if (typeof window.handleFps3dDisconnect === "function") {
       window.handleFps3dDisconnect();
     }
+    if (typeof window.handleVoxelDisconnect === "function") {
+      window.handleVoxelDisconnect();
+    }
     const code = event?.code;
     if (code === 4003 || code === 4004 || code === 4005 || code === 4006 || code === 4007 || code === 4008) {
       setNetworkStatus("disconnected");
@@ -563,6 +571,7 @@ function handleIncomingMessage(data) {
       pendingGameShutdowns.draw = payload.gameShutdowns.draw?.active ? payload.gameShutdowns.draw.endsAt : 0;
       pendingGameShutdowns.arena = payload.gameShutdowns.arena?.active ? payload.gameShutdowns.arena.endsAt : 0;
       pendingGameShutdowns.fps3d = payload.gameShutdowns.fps3d?.active ? payload.gameShutdowns.fps3d.endsAt : 0;
+      pendingGameShutdowns.voxel = payload.gameShutdowns.voxel?.active ? payload.gameShutdowns.voxel.endsAt : 0;
     }
     if (typeof payload.globalMuteUndoUntil === "number") {
       globalMuteUndoUntil = payload.globalMuteUndoUntil;
@@ -613,6 +622,9 @@ function handleIncomingMessage(data) {
     }
     if (typeof window.handleFps3dAuthAck === "function") {
       window.handleFps3dAuthAck();
+    }
+    if (typeof window.handleVoxelAuthAck === "function") {
+      window.handleVoxelAuthAck();
     }
     if (payload.economy && typeof window.syncEconomyFromAuthAck === "function") {
       window.syncEconomyFromAuthAck(payload.economy);
@@ -996,6 +1008,13 @@ function handleIncomingMessage(data) {
   if (data.type.startsWith("fps3d_")) {
     if (typeof window.handleFps3dMessage === "function") {
       window.handleFps3dMessage(data);
+    }
+    return;
+  }
+
+  if (data.type.startsWith("voxel_")) {
+    if (typeof window.handleVoxelMessage === "function") {
+      window.handleVoxelMessage(data);
     }
     return;
   }
@@ -5446,7 +5465,7 @@ if (adminClearHistoryBtn) {
 // 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
 // ======================================================================
 window.AppRouter = (() => {
-  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw"]);
+  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "voxel"]);
   let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
   let hasAppliedInitialRoute = false;
   let currentRoute = "hub";
@@ -5456,7 +5475,7 @@ window.AppRouter = (() => {
   let isRoutingTransition = false;
   let latestEcoSnapshot = null;
   let pendingDuelAlert = null;
-  let latestLiveGames = { fps3d: 0, arena: 0, snake: 0, drawStatus: "idle", drawPlayers: 0 };
+  let latestLiveGames = { fps3d: 0, arena: 0, snake: 0, voxel: 0, drawStatus: "idle", drawPlayers: 0 };
   let lastLiveFetchAt = 0;
 
   async function refreshLiveGamesSummary(force = false) {
@@ -5667,6 +5686,7 @@ window.AppRouter = (() => {
     if (gameId === "arena") return !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
     if (gameId === "snake") return !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
+    if (gameId === "voxel") return !gameConfig.voxelEnabled || pendingGameShutdowns.voxel > Date.now();
     return false;
   }
 
@@ -5675,6 +5695,7 @@ window.AppRouter = (() => {
     if (gameId === "arena") return !gameConfig.arenaEnabled && pendingGameShutdowns.arena <= Date.now();
     if (gameId === "snake") return !gameConfig.snakeEnabled && pendingGameShutdowns.snake <= Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled && pendingGameShutdowns.draw <= Date.now();
+    if (gameId === "voxel") return !gameConfig.voxelEnabled && pendingGameShutdowns.voxel <= Date.now();
     return false;
   }
 
@@ -5689,6 +5710,7 @@ window.AppRouter = (() => {
       if (typeof closeGameStage === "function") closeGameStage();
       if (typeof window.closeArenaStage === "function") window.closeArenaStage();
       if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+      if (typeof window.closeVoxelStage === "function") window.closeVoxelStage();
     } finally {
       isRoutingTransition = false;
     }
@@ -5697,6 +5719,8 @@ window.AppRouter = (() => {
   function openGameStageById(gameId) {
     if (gameId === "fps3d" && typeof window.openFps3dStage === "function") {
       window.openFps3dStage();
+    } else if (gameId === "voxel" && typeof window.openVoxelStage === "function") {
+      window.openVoxelStage();
     } else if (gameId === "arena" && typeof window.openArenaStage === "function") {
       window.openArenaStage();
     } else if (gameId === "snake" && typeof openSnakeStage === "function") {
@@ -5975,6 +5999,13 @@ window.AppRouter = (() => {
     syncAdminBtnPair("hub-admin-snake-btn", "hub-admin-snake-text", "admin-toggle-snake-btn", "admin-snake-text");
     syncAdminBtnPair("hub-admin-fps3d-btn", "hub-admin-fps3d-text", "admin-toggle-fps3d-btn", "admin-fps3d-text");
     syncAdminBtnPair("hub-admin-arena-btn", "hub-admin-arena-text", "admin-toggle-arena-btn", "admin-arena-text");
+    const hubVoxelBtn = document.getElementById("hub-admin-voxel-btn");
+    const hubVoxelTxt = document.getElementById("hub-admin-voxel-text");
+    if (hubVoxelBtn && hubVoxelTxt) {
+      const vPend = pendingGameShutdowns.voxel > Date.now();
+      hubVoxelBtn.className = `admin-pill-btn ${(!vPend && gameConfig.voxelEnabled) ? "active-success" : "active-danger"}`;
+      hubVoxelTxt.textContent = vPend ? "方块封盘中" : (gameConfig.voxelEnabled ? "方块世界运行中" : "方块世界已关闭");
+    }
 
     // Game Center cards + Hub 2x2 mini tiles state sync
     const drawBusy = latestLiveGames.drawStatus && latestLiveGames.drawStatus !== "idle";
@@ -6006,6 +6037,13 @@ window.AppRouter = (() => {
         pendingGameShutdowns.draw > Date.now(),
         drawBusy ? "作画猜词中" : "画板互动猜词",
         drawBusy ? "当前对局进行中" : "附带快速猜词频道"
+      ],
+      [
+        "voxel",
+        gameConfig.voxelEnabled,
+        pendingGameShutdowns.voxel > Date.now(),
+        latestLiveGames.voxel > 0 ? `${latestLiveGames.voxel} 人探索主世界` : "挖矿 · 夜晚 Boss · 二阶神装",
+        latestLiveGames.voxel > 0 ? `${latestLiveGames.voxel} 人在线 · 共享主世界` : "持久共享主世界 · 随时联机"
       ]
     ];
     let runningCount = 0;
@@ -6042,7 +6080,7 @@ window.AppRouter = (() => {
       quickFpsBtn.disabled = isGameUnavailable("fps3d");
     }
     const hubGamesCount = document.getElementById("hub-games-active-count");
-    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/4 运行中`;
+    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/5 运行中`;
 
     // Asymmetric KPI telemetry + Holographic Dock badges
     const kpiOnline = document.getElementById("hub-kpi-online");
@@ -6052,7 +6090,7 @@ window.AppRouter = (() => {
       const cnt = Math.max(1, onlineUsersMap.size || 1);
       kpiOnline.textContent = String(cnt).padStart(2, "0");
     }
-    if (kpiGames) kpiGames.textContent = `${runningCount}/4`;
+    if (kpiGames) kpiGames.textContent = `${runningCount}/5`;
     if (kpiPoints) {
       kpiPoints.textContent = latestEcoSnapshot?.unlimitedPoints ? "∞" : String(latestEcoSnapshot?.points || 0);
     }
@@ -6185,6 +6223,15 @@ window.AppRouter = (() => {
     bindProxyClick("hub-admin-fps3d-btn", "admin-toggle-fps3d-btn");
     bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
     bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");
+    document.getElementById("hub-admin-voxel-btn")?.addEventListener("click", () => {
+      if (!myIdentity.isAdmin || !ws || ws.readyState !== WebSocket.OPEN) return;
+      const currentlyUnavailable = !gameConfig.voxelEnabled || pendingGameShutdowns.voxel > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: { game: "voxel", enable: currentlyUnavailable }
+      }));
+      sound.playPop();
+    });
 
     document.getElementById("games-back-hub-btn")?.addEventListener("click", () => navigateTo("/"));
     document.getElementById("games-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
