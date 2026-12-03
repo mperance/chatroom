@@ -115,6 +115,10 @@
           playNoise(0.45, 360, 0.18);
           playTone(95, 30, 0.42, "sawtooth", 0.12);
           break;
+        case "fuse":
+          playNoise(0.35, 3200, 0.08);
+          playTone(900, 1400, 0.3, "sine", 0.03);
+          break;
         case "boss_spawn":
           playTone(130, 55, 0.55, "sawtooth", 0.13, 0);
           playTone(98, 42, 0.65, "square", 0.10, 0.15);

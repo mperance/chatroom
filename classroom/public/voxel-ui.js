@@ -1,6 +1,7 @@
 /**
  * ============================================================================
- * 🎒 方块世界 · MC 原版背包 / 2×2 & 3×3 工作台 / 绿色配方书 / 真实熔炉 / 附魔台 UI (voxel-ui.js)
+ * 🎒 方块世界 · 原版 MC 鼠标浮动物品背包 / 真实 2×2 & 3×3 工作台 / 绿色配方书 /
+ *              真实熔炉 / 附魔台 / 冒险指南 & Boss 图鉴 UI (voxel-ui.js)
  * ============================================================================
  */
 (function () {
@@ -12,11 +13,9 @@
   const {
     ITEMS,
     ENCHANTS,
-    SMELT_RECIPES,
-    FUEL_BURN_MS,
+    MOB_TYPES,
     CRAFTING_RECIPES,
     matchCraftingGrid,
-    recipeToGridLayout,
     getRecipeDimensions,
     getRecipeFlatRequirements
   } = S;
@@ -25,57 +24,136 @@
   let sendVoxel = () => {};
   let onPanelToggle = () => {};
 
-  let activePanel = null; // null | 'inventory' | 'craft3' | 'furnace' | 'enchant' | 'chest'
-  let selectedInvSlot = -1; // 用于左键拿放/交换/右键单放
-  let craftGrid2 = new Array(4).fill(null);
-  let craftGrid3 = new Array(9).fill(null);
+  let activePanel = null; // null | 'inventory' | 'craft3' | 'furnace' | 'enchant' | 'chest' | 'guide'
   let recipeBookTab = "all";
   let activeChest = null;
-  let activeFurnace = null; // { key, furnace }
+  let activeFurnace = null;
   let selectedEnchantSlot = -1;
+  let mouseX = 0;
+  let mouseY = 0;
+  let globalListenersBound = false;
+
+  function ensureOverlays() {
+    let curEl = document.getElementById("voxel-floating-cursor");
+    if (!curEl) {
+      curEl = document.createElement("div");
+      curEl.id = "voxel-floating-cursor";
+      curEl.className = "mc-floating-cursor";
+      curEl.style.display = "none";
+      document.body.appendChild(curEl);
+    }
+    let tipEl = document.getElementById("voxel-mc-tooltip");
+    if (!tipEl) {
+      tipEl = document.createElement("div");
+      tipEl.id = "voxel-mc-tooltip";
+      tipEl.className = "mc-tooltip";
+      tipEl.style.display = "none";
+      document.body.appendChild(tipEl);
+    }
+    if (!globalListenersBound) {
+      globalListenersBound = true;
+      window.addEventListener("mousemove", (e) => {
+        mouseX = e.clientX;
+        mouseY = e.clientY;
+        const c = document.getElementById("voxel-floating-cursor");
+        if (c && c.style.display !== "none") {
+          c.style.left = `${mouseX + 6}px`;
+          c.style.top = `${mouseY + 6}px`;
+        }
+        const t = document.getElementById("voxel-mc-tooltip");
+        if (t && t.style.display !== "none") {
+          const left = Math.min(window.innerWidth - 260, mouseX + 18);
+          const top = Math.min(window.innerHeight - 160, mouseY + 18);
+          t.style.left = `${Math.max(8, left)}px`;
+          t.style.top = `${Math.max(8, top)}px`;
+        }
+      });
+    }
+  }
+
+  function updateFloatingCursor() {
+    ensureOverlays();
+    const curEl = document.getElementById("voxel-floating-cursor");
+    if (!curEl) return;
+    if (!activePanel || !local?.cursor) {
+      curEl.style.display = "none";
+      return;
+    }
+    const def = ITEMS[local.cursor.item];
+    curEl.style.display = "flex";
+    curEl.style.left = `${mouseX + 6}px`;
+    curEl.style.top = `${mouseY + 6}px`;
+    curEl.innerHTML = `<span class="mc-slot-ico">${def?.icon || "📦"}</span>` +
+      (local.cursor.count > 1 ? `<span class="mc-slot-cnt">${local.cursor.count}</span>` : "");
+  }
+
+  function hideTooltip() {
+    const t = document.getElementById("voxel-mc-tooltip");
+    if (t) t.style.display = "none";
+  }
+
+  function showSlotTooltip(slot) {
+    ensureOverlays();
+    const t = document.getElementById("voxel-mc-tooltip");
+    if (!t || !slot || !ITEMS[slot.item]) { hideTooltip(); return; }
+    const def = ITEMS[slot.item];
+    const rarityCls = def.tier3 ? "r-leg" : (def.tier2 ? "r-epic" : (def.rarity === "rare" ? "r-rare" : "r-com"));
+    const lines = [];
+    if (slot.enchants) {
+      for (const [eid, lv] of Object.entries(slot.enchants)) {
+        lines.push(`<div class="mc-tip-enc">✦ ${ENCHANTS[eid]?.name || eid} ${["", "I", "II", "III"][lv] || lv}</div>`);
+      }
+    }
+    if (def.damage) lines.push(`<div class="mc-tip-stat">⚔️ 近战攻击力：+${def.damage}</div>`);
+    if (def.bowDamage) lines.push(`<div class="mc-tip-stat">🏹 弓箭伤害：+${def.bowDamage}</div>`);
+    if (def.lifesteal) lines.push(`<div class="mc-tip-stat">🩸 命中吸血：+${def.lifesteal} HP</div>`);
+    if (def.mineSpeed) lines.push(`<div class="mc-tip-stat">⛏️ 挖掘效率：${def.mineSpeed}x（等级 ${def.tier}）</div>`);
+    if (def.armorPoints) lines.push(`<div class="mc-tip-stat">🛡️ 护甲值：+${def.armorPoints}</div>`);
+    if (def.bonusHp) lines.push(`<div class="mc-tip-stat">❤️ 额外生命：+${def.bonusHp} 最大HP</div>`);
+    if (def.speedBonus) lines.push(`<div class="mc-tip-stat">💨 移速加成：+${Math.round(def.speedBonus * 100)}%</div>`);
+    if (def.blockRatio) lines.push(`<div class="mc-tip-stat">🔰 举盾减伤：${Math.round(def.blockRatio * 100)}%</div>`);
+    if (def.foodHunger) lines.push(`<div class="mc-tip-stat">🍖 恢复：+${def.foodHunger} 饱食 / +${def.foodHp} 生命</div>`);
+    if (def.maxDurability) lines.push(`<div class="mc-tip-dur">耐久度：${slot.durability || def.maxDurability} / ${def.maxDurability}</div>`);
+    if (def.desc) lines.push(`<div class="mc-tip-desc">${def.desc}</div>`);
+
+    t.innerHTML = `<div class="mc-tip-name ${rarityCls}">${def.icon || ""} ${def.name}</div>${lines.join("")}`;
+    t.style.display = "block";
+    t.style.left = `${Math.max(8, Math.min(window.innerWidth - 260, mouseX + 18))}px`;
+    t.style.top = `${Math.max(8, Math.min(window.innerHeight - 160, mouseY + 18))}px`;
+  }
 
   function init(ctx) {
     local = ctx.local;
     sendVoxel = ctx.sendVoxel;
     onPanelToggle = ctx.onPanelToggle || (() => {});
+    ensureOverlays();
   }
 
-  function isOpen() {
-    return Boolean(activePanel);
-  }
+  function isOpen() { return Boolean(activePanel); }
 
   function open(panel) {
     activePanel = panel || "inventory";
-    selectedInvSlot = -1;
-    if (document.pointerLockElement) {
-      try { document.exitPointerLock(); } catch (_) {}
-    }
+    if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (_) {} }
+    if (activePanel === "inventory") sendVoxel("voxel_open_inventory", {});
     render();
     onPanelToggle();
   }
 
   function close(silent = false) {
     if (!activePanel) return;
-    if (activePanel === "furnace" && !silent) sendVoxel("voxel_close_ui", {});
+    if (!silent) sendVoxel("voxel_close_ui", {});
     activePanel = null;
-    selectedInvSlot = -1;
     activeChest = null;
     activeFurnace = null;
+    hideTooltip();
+    updateFloatingCursor();
     const modal = document.getElementById("voxel-panel-modal");
     if (modal) modal.style.display = "none";
     onPanelToggle();
   }
 
-  function openChest(key, slots) {
-    activeChest = { key, slots };
-    open("chest");
-  }
-
-  function openFurnace(key, furnace) {
-    activeFurnace = { key, furnace };
-    open("furnace");
-  }
-
+  function openChest(key, slots) { activeChest = { key, slots }; open("chest"); }
+  function openFurnace(key, furnace) { activeFurnace = { key, furnace }; open("furnace"); }
   function syncFurnace(key, furnace) {
     if (activePanel === "furnace" && activeFurnace && activeFurnace.key === key) {
       activeFurnace.furnace = furnace;
@@ -83,87 +161,76 @@
     }
   }
 
-  function countItem(itemId) {
+  function countTotalAvailable(itemId) {
     let n = 0;
-    for (const s of local.inventory) if (s && s.item === itemId) n += s.count;
+    for (const s of local.inventory || []) if (s && s.item === itemId) n += s.count;
+    for (const s of local.craftGrid || []) if (s && s.item === itemId) n += s.count;
+    if (local.cursor && local.cursor.item === itemId) n += local.cursor.count;
     return n;
   }
 
-  function formatEnchants(slot) {
-    if (!slot?.enchants) return "";
-    return Object.entries(slot.enchants)
-      .map(([eid, lv]) => `${ENCHANTS[eid]?.name || eid}${lv}`)
-      .join(" ");
-  }
-
-  function renderSlotHtml(slot, idx, extraClass = "", label = "") {
+  function renderSlotHtml(slot, zone, index, extraClass = "", label = "", containerKey = "") {
     const def = slot ? ITEMS[slot.item] : null;
-    const enc = formatEnchants(slot);
+    const hasEnc = Boolean(slot?.enchants && Object.keys(slot.enchants).length > 0);
     const tierCls = def?.tier3 ? "is-tier3" : (def?.tier2 ? "is-tier2" : "");
-    const selCls = idx === selectedInvSlot ? "is-picked" : "";
-    const encCls = enc ? "is-enchanted" : "";
+    const encCls = hasEnc ? "is-enchanted" : "";
     const durPct = (slot?.durability && def?.maxDurability)
       ? Math.max(0, Math.min(100, Math.round((slot.durability / def.maxDurability) * 100)))
       : -1;
-    return `<div class="mc-slot ${tierCls} ${selCls} ${encCls} ${extraClass}" data-inv-idx="${idx}" title="${def ? `${def.name}${enc ? ` [${enc}]` : ""}${def.desc ? `\n${def.desc}` : ""}` : "空槽位"}">
+    return `<div class="mc-slot ${tierCls} ${encCls} ${extraClass}" data-zone="${zone}" data-idx="${index}" data-ckey="${containerKey}">
       ${label ? `<span class="mc-slot-tag">${label}</span>` : ""}
       ${def ? `<span class="mc-slot-ico">${def.icon || "📦"}</span><span class="mc-slot-nm">${def.name.replace(/【[二三]阶】/g, "")}</span>` : ""}
       ${slot && slot.count > 1 ? `<span class="mc-slot-cnt">${slot.count}</span>` : ""}
-      ${enc ? `<span class="mc-slot-enc">✦</span>` : ""}
+      ${hasEnc ? `<span class="mc-slot-enc">✦</span>` : ""}
       ${durPct >= 0 && durPct < 100 ? `<div class="mc-dur-bar"><div style="width:${durPct}%"></div></div>` : ""}
     </div>`;
   }
 
-  function renderInventoryGridHtml() {
+  function lookupSlotByZone(zone, index, key) {
+    if (zone === "inv") return local.inventory[Number(index)];
+    if (zone === "armor") return local.armor[String(index)];
+    if (zone === "craft") return local.craftGrid[Number(index)];
+    if (zone === "chest" && activeChest) return activeChest.slots[Number(index)];
+    if (zone === "furnace" && activeFurnace) return activeFurnace.furnace?.[String(index)];
+    return null;
+  }
+
+  function bindAllSlotEvents(container, customClick = null) {
+    container.querySelectorAll(".mc-slot[data-zone]").forEach((el) => {
+      const zone = el.dataset.zone;
+      const idx = zone === "armor" || zone === "furnace" ? el.dataset.idx : Number(el.dataset.idx);
+      const ckey = el.dataset.ckey || "";
+
+      el.addEventListener("mouseenter", () => showSlotTooltip(lookupSlotByZone(zone, idx, ckey)));
+      el.addEventListener("mouseleave", hideTooltip);
+
+      el.addEventListener("mousedown", (e) => {
+        if (e.button !== 0 && e.button !== 2) return;
+        e.preventDefault();
+        if (customClick && customClick(zone, idx, e)) return;
+        sendVoxel("voxel_slot_click", {
+          zone,
+          index: idx,
+          button: e.button === 2 ? "right" : "left",
+          shift: Boolean(e.shiftKey),
+          key: ckey || (activeChest?.key || activeFurnace?.key || "")
+        });
+      });
+      el.addEventListener("contextmenu", (e) => e.preventDefault());
+    });
+  }
+
+  function renderInventoryGridHtml(containerKey = "") {
     let html = `<div class="mc-inv-section">
-      <div class="mc-inv-hint">操作：左键点选拿起/交换 · 右键拆半/单放 · Shift+左键快速转移/穿戴 · 选中后可点合成格摆放</div>
+      <div class="mc-inv-hint">MC 原版操作：左键拿起/放下/交换 · 右键拆半或单放 1 个 · Shift+左键快速转移/穿戴</div>
       <div class="mc-grid-9">`;
-    for (let i = 9; i < 36; i++) html += renderSlotHtml(local.inventory[i], i);
+    for (let i = 9; i < 36; i++) html += renderSlotHtml(local.inventory[i], "inv", i, "", "", containerKey);
     html += `</div><div class="mc-grid-9 mc-hotbar-row">`;
-    for (let i = 0; i < 9; i++) html += renderSlotHtml(local.inventory[i], i, "is-hb", `${i + 1}`);
+    for (let i = 0; i < 9; i++) html += renderSlotHtml(local.inventory[i], "inv", i, "is-hb", `${i + 1}`, containerKey);
     html += `</div></div>`;
     return html;
   }
 
-  function bindInventoryGridEvents(container, customClickHandler = null) {
-    container.querySelectorAll("[data-inv-idx]").forEach((el) => {
-      const idx = Number(el.dataset.invIdx);
-      el.addEventListener("click", (e) => {
-        if (customClickHandler && customClickHandler(idx, e)) return;
-        if (e.shiftKey) {
-          selectedInvSlot = -1;
-          sendVoxel("voxel_inv_move", { action: "shift", from: idx });
-          return;
-        }
-        if (selectedInvSlot === -1) {
-          if (local.inventory[idx]) {
-            selectedInvSlot = idx;
-            render();
-          }
-        } else if (selectedInvSlot === idx) {
-          selectedInvSlot = -1;
-          render();
-        } else {
-          sendVoxel("voxel_inv_move", { action: "swap", from: selectedInvSlot, to: idx });
-          selectedInvSlot = -1;
-        }
-      });
-      el.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        if (selectedInvSlot === -1) {
-          if (local.inventory[idx] && local.inventory[idx].count > 1) {
-            // 找一个空格拆半，若无则提示
-            const empty = local.inventory.findIndex((s) => !s);
-            if (empty !== -1) sendVoxel("voxel_inv_move", { action: "split", from: idx, to: empty });
-          }
-        } else if (selectedInvSlot !== idx) {
-          sendVoxel("voxel_inv_move", { action: "one", from: selectedInvSlot, to: idx });
-        }
-      });
-    });
-  }
-
-  // 绿色配方书渲染（支持一键填入 2x2 或 3x3 合成格）
   function renderRecipeBookHtml(gridSize) {
     const tabs = [
       { id: "all", label: "全部" },
@@ -181,7 +248,7 @@
     });
 
     let html = `<div class="mc-recipe-book">
-      <div class="mc-rb-head">📗 配方书（点击自动摆入网格）</div>
+      <div class="mc-rb-head">📗 配方书（点击自动搬材料入格，Shift 多份）</div>
       <div class="mc-rb-tabs">` +
       tabs.map((t) => `<button type="button" class="mc-rb-tab ${recipeBookTab === t.id ? "is-active" : ""}" data-rbtab="${t.id}">${t.label}</button>`).join("") +
       `</div><div class="mc-rb-list">`;
@@ -189,9 +256,9 @@
     for (const r of list) {
       const def = ITEMS[r.out.item];
       const reqs = getRecipeFlatRequirements(r);
-      const can = reqs.every((q) => countItem(q.item) >= q.count);
+      const can = reqs.every((q) => countTotalAvailable(q.item) >= q.count);
       const reqTip = reqs.map((q) => `${ITEMS[q.item]?.name || q.item}×${q.count}`).join(" + ");
-      html += `<button type="button" class="mc-rb-item ${can ? "can-craft" : "miss-mat"} ${def?.tier3 ? "is-tier3" : (def?.tier2 ? "is-tier2" : "")}" data-fill-recipe="${r.id}" title="${def?.name} (${reqTip})">
+      html += `<button type="button" class="mc-rb-item ${can ? "can-craft" : "miss-mat"} ${def?.tier3 ? "is-tier3" : (def?.tier2 ? "is-tier2" : "")}" data-fill-recipe="${r.id}" title="${def?.name} = ${reqTip}">
         <span class="mc-rb-ico">${def?.icon || "📦"}</span>
         <span class="mc-rb-name">${def?.name || r.out.item}</span>
       </button>`;
@@ -200,67 +267,71 @@
     return html;
   }
 
-  function renderCraftingAreaHtml(grid, gridSize) {
-    const matched = matchCraftingGrid(grid, gridSize);
+  function renderRealCraftingAreaHtml(gridSize) {
+    const grid = local.craftGrid || [];
+    const itemIds = [];
+    for (let i = 0; i < gridSize * gridSize; i++) itemIds.push(grid[i]?.item || null);
+    const matched = matchCraftingGrid(itemIds, gridSize);
     const outDef = matched ? ITEMS[matched.out.item] : null;
+
     let html = `<div class="mc-craft-area">
-      <div class="mc-craft-title">${gridSize === 2 ? "2×2 随身合成" : "3×3 工作台合成"}（点击背包物品再点网格摆放，右键清空）</div>
+      <div class="mc-craft-title">${gridSize === 2 ? "2×2 随身合成（放原木→木板→工作台，关闭自动退回材料）" : "3×3 工作台合成（支持左键整堆 / 右键放 1 个 / 镜像摆放）"}</div>
       <div class="mc-craft-row">
         <div class="mc-craft-grid size-${gridSize}">`;
     for (let i = 0; i < gridSize * gridSize; i++) {
-      const it = grid[i];
-      const def = it ? ITEMS[it] : null;
-      html += `<div class="mc-slot mc-cslot" data-cidx="${i}" title="${def ? def.name : "空"}">
-        ${def ? `<span class="mc-slot-ico">${def.icon}</span><span class="mc-slot-nm">${def.name.replace(/【[二三]阶】/g, "")}</span>` : ""}
-      </div>`;
+      html += renderSlotHtml(grid[i], "craft", i, "mc-cslot");
     }
     html += `</div><div class="mc-arrow">➜</div>
-      <button type="button" class="mc-slot mc-out-slot ${outDef ? "has-out" : ""}" id="mc-craft-out-btn" ${outDef ? "" : "disabled"} title="${outDef ? `左键合成 1 次，Shift+左键批量合成` : "未匹配配方"}">
+      <button type="button" class="mc-slot mc-out-slot ${outDef ? "has-out" : ""}" id="mc-craft-out-btn" ${outDef ? "" : "disabled"} title="${outDef ? `左键拿 1 份，Shift+左键全部合成入包` : "摆放材料以合成"}">
         ${outDef ? `<span class="mc-slot-ico">${outDef.icon}</span><span class="mc-slot-nm">${outDef.name.replace(/【[二三]阶】/g, "")}</span><span class="mc-slot-cnt">×${matched.out.count}</span>` : `<span class="mc-slot-tag">成品</span>`}
       </button>
-      <button type="button" class="voxel-mini-btn" id="mc-craft-clear-btn">清空</button>
       </div></div>`;
     return html;
   }
 
-  function bindCraftingEvents(container, grid, gridSize) {
+  function bindCraftControls(container) {
     container.querySelectorAll("[data-rbtab]").forEach((b) => {
       b.onclick = () => { recipeBookTab = b.dataset.rbtab; render(); };
     });
     container.querySelectorAll("[data-fill-recipe]").forEach((b) => {
-      b.onclick = () => {
-        const rec = CRAFTING_RECIPES.find((r) => r.id === b.dataset.fillRecipe);
-        const layout = recipeToGridLayout(rec, gridSize);
-        if (!layout) return;
-        for (let i = 0; i < gridSize * gridSize; i++) grid[i] = layout[i];
-        render();
-      };
-    });
-    container.querySelectorAll("[data-cidx]").forEach((el) => {
-      const ci = Number(el.dataset.cidx);
-      el.onclick = () => {
-        if (selectedInvSlot >= 0 && local.inventory[selectedInvSlot]) {
-          grid[ci] = local.inventory[selectedInvSlot].item;
-          render();
-        } else if (grid[ci]) {
-          grid[ci] = null;
-          render();
-        }
-      };
-      el.oncontextmenu = (e) => {
-        e.preventDefault();
-        grid[ci] = null;
-        render();
+      b.onclick = (e) => {
+        sendVoxel("voxel_recipe_fill", { recipeId: b.dataset.fillRecipe, shift: Boolean(e.shiftKey) });
       };
     });
     const outBtn = container.querySelector("#mc-craft-out-btn");
     if (outBtn) {
       outBtn.onclick = (e) => {
-        sendVoxel("voxel_craft_grid", { gridSize, grid: grid.slice(), times: e.shiftKey ? 8 : 1 });
+        sendVoxel("voxel_craft_take", { shift: Boolean(e.shiftKey) });
       };
     }
-    const clrBtn = container.querySelector("#mc-craft-clear-btn");
-    if (clrBtn) clrBtn.onclick = () => { grid.fill(null); render(); };
+  }
+
+  function renderGuideHtml() {
+    const bosses = ["boss_skeleton_king", "boss_twilight_golem", "boss_desert_pharaoh", "boss_frost_behemoth"];
+    const bossCards = bosses.map((id) => {
+      const b = MOB_TYPES[id];
+      const drops = (b.bossDrops || []).map((d) => `${ITEMS[d.item]?.icon || ""}${ITEMS[d.item]?.name}×${d.count}`).join(" · ");
+      const biomeLabel = { 0: "青翠平原 / 轮换", 1: "橡木森林 / 轮换", 2: "炽热沙漠", 3: "凛冬雪山" }[b.biome] || "主世界";
+      return `<div class="mc-guide-boss">
+        <div class="mc-gb-head"><strong style="color:${b.accent}">👑 ${b.name}</strong><span>HP ${b.maxHp} · ${biomeLabel}</span></div>
+        <div class="mc-gb-sub">招牌技能：${b.skillName}（地面红圈预警 1.3s，可走位或按 F 举盾格挡；50% 血量二阶段狂暴）</div>
+        <div class="mc-gb-drop">全员参与(伤害≥10)保底掉落：${drops}（MVP 额外 +1 核心）</div>
+      </div>`;
+    }).join("");
+
+    return `<div class="mc-guide-wrap">
+      <div class="mc-guide-steps">
+        <h4>🧭 主世界完整成长路线</h4>
+        <ol>
+          <li><strong>开荒建造</strong>：砍树收集橡木 → 按 <code>E</code> 在 2×2 合成木板、木棍、工作台 → 右键工作台（或用主城现成工作台）做石镐、熔炉。</li>
+          <li><strong>矿洞掘金与遗迹探索</strong>：顺着天然矿洞下矿，煤→铁→金/青金石→钻石（需铁镐以上）；探索 2048×2048 地图寻找<strong>沙漠金字塔、雪山冰塔、森林猎人木屋</strong>开秘宝箱！</li>
+          <li><strong>附魔强化与战斗准备</strong>：挖矿/烧矿/打怪攒经验等级，右键主城<strong>附魔台</strong>消耗青金石给剑/弓/镐/防具附魔；做副手盾牌按 <code>F</code> 格挡 Boss 技能！</li>
+          <li><strong>挑战四大世界 Boss → 锻造二阶流派套 & 三阶创世神装</strong>：夜晚降临或手持<strong>Boss 召唤卷轴</strong>右键暗夜祭坛，集结全班同学合力讨伐 4 大 Boss，锻造战士暮色套 / 游侠逐风套 / 矿工泰坦套，最终融合四核打造<strong>【三阶】星陨圣剑 & 星陨创世神甲</strong>！</li>
+        </ol>
+      </div>
+      <h4>👑 奶块风四大世界 Boss 图鉴</h4>
+      <div class="mc-guide-boss-grid">${bossCards}</div>
+    </div>`;
   }
 
   function render() {
@@ -269,10 +340,23 @@
     const title = document.getElementById("voxel-panel-title");
     if (!modal || !body || !title || !local) return;
 
-    if (!activePanel) { modal.style.display = "none"; return; }
+    if (!activePanel) { modal.style.display = "none"; hideTooltip(); updateFloatingCursor(); return; }
     modal.style.display = "flex";
+    updateFloatingCursor();
 
-    // 1. 背包 + 防具 + 副手盾牌 + 2×2 随身合成 + 绿色配方书
+    // 点击弹窗黑色外框把手中物品扔在地上
+    modal.onmousedown = (e) => {
+      if (e.target === modal && local.cursor) {
+        sendVoxel("voxel_drop_item", { fromCursor: true });
+      }
+    };
+
+    if (activePanel === "guide") {
+      title.textContent = "📖 冒险指南 & 四大世界 Boss 图鉴 (B)";
+      body.innerHTML = renderGuideHtml();
+      return;
+    }
+
     if (activePanel === "inventory") {
       title.textContent = "🎒 背包、装备与 2×2 随身合成（死亡保留物品栏）";
       const armorSlots = [
@@ -280,16 +364,11 @@
         { key: "chestplate", label: "胸甲" },
         { key: "leggings", label: "护腿" },
         { key: "boots", label: "靴子" },
-        { key: "offhand", label: "副手盾牌" }
+        { key: "offhand", label: "副手盾" }
       ];
-      let armorHtml = `<div class="mc-armor-col">`;
+      let armorHtml = `<div class="mc-armor-grid">`;
       for (const a of armorSlots) {
-        const piece = local.armor[a.key];
-        const def = piece ? ITEMS[piece.item] : null;
-        armorHtml += `<div class="mc-armor-row ${def?.tier3 ? "is-tier3" : (def?.tier2 ? "is-tier2" : "")}" data-unequip="${a.key}" title="${def ? `${def.name}（点击卸下）` : a.label}">
-          <span class="mc-slot-tag">${a.label}</span>
-          <span>${def ? `${def.icon} ${def.name}` : "空"}</span>
-        </div>`;
+        armorHtml += renderSlotHtml(local.armor[a.key], "armor", a.key, "mc-armor-slot", a.label);
       }
       armorHtml += `</div>`;
 
@@ -298,104 +377,64 @@
         <div class="mc-main-col">
           <div class="mc-top-split">
             ${armorHtml}
-            ${renderCraftingAreaHtml(craftGrid2, 2)}
+            ${renderRealCraftingAreaHtml(2)}
           </div>
           ${renderInventoryGridHtml()}
         </div>
       </div>`;
-
-      body.querySelectorAll("[data-unequip]").forEach((el) => {
-        el.onclick = () => {
-          const slotKey = el.dataset.unequip;
-          if (selectedInvSlot >= 0 && local.inventory[selectedInvSlot]) {
-            sendVoxel("voxel_equip", { slotIndex: selectedInvSlot });
-            selectedInvSlot = -1;
-          } else if (local.armor[slotKey]) {
-            sendVoxel("voxel_unequip", { armorSlot: slotKey });
-          }
-        };
-      });
-      bindCraftingEvents(body, craftGrid2, 2);
-      bindInventoryGridEvents(body);
+      bindCraftControls(body);
+      bindAllSlotEvents(body);
       return;
     }
 
-    // 2. 3×3 标准工作台 + 绿色配方书
     if (activePanel === "craft3") {
-      title.textContent = "🛠️ 3×3 工作台（支持原版手摆 & 配方书一键填入）";
+      title.textContent = "🛠️ 3×3 工作台（原版摆格合成 & 配方书一键填入）";
       body.innerHTML = `<div class="mc-layout-two">
         ${renderRecipeBookHtml(3)}
         <div class="mc-main-col">
-          ${renderCraftingAreaHtml(craftGrid3, 3)}
+          ${renderRealCraftingAreaHtml(3)}
           ${renderInventoryGridHtml()}
         </div>
       </div>`;
-      bindCraftingEvents(body, craftGrid3, 3);
-      bindInventoryGridEvents(body);
+      bindCraftControls(body);
+      bindAllSlotEvents(body);
       return;
     }
 
-    // 3. 真实燃烧进度熔炉
     if (activePanel === "furnace" && activeFurnace) {
-      title.textContent = "🔥 熔炉（后台持续烧制 · 点击背包矿石/肉/煤炭一键填入）";
+      title.textContent = "🔥 熔炉（后台持续烧制 · 拖放或 Shift+左键放入原料与煤炭）";
       const f = activeFurnace.furnace || {};
       const burnPct = f.burnMaxMs > 0 ? Math.round((f.burnMs / f.burnMaxMs) * 100) : 0;
       const cookPct = f.cookMaxMs > 0 ? Math.round((f.cookMs / f.cookMaxMs) * 100) : 0;
 
-      const slotBox = (slot, id, label) => {
-        const def = slot ? ITEMS[slot.item] : null;
-        return `<button type="button" class="mc-slot mc-fslot" id="${id}">
-          <span class="mc-slot-tag">${label}</span>
-          ${def ? `<span class="mc-slot-ico">${def.icon}</span><span class="mc-slot-nm">${def.name}</span><span class="mc-slot-cnt">${slot.count}</span>` : ""}
-        </button>`;
-      };
-
       body.innerHTML = `<div class="mc-furnace-box">
         <div class="mc-furnace-left">
-          ${slotBox(f.input, "mc-f-input", "原料")}
+          ${renderSlotHtml(f.input, "furnace", "input", "mc-fslot", "原料", activeFurnace.key)}
           <div class="mc-fire-wrap">🔥 <div class="mc-prog-track"><div class="mc-prog-fill fire" style="width:${burnPct}%"></div></div></div>
-          ${slotBox(f.fuel, "mc-f-fuel", "燃料")}
+          ${renderSlotHtml(f.fuel, "furnace", "fuel", "mc-fslot", "燃料", activeFurnace.key)}
         </div>
         <div class="mc-furnace-mid">
           <div class="mc-prog-track wide"><div class="mc-prog-fill cook" style="width:${cookPct}%"></div></div>
           <span>${cookPct}%</span>
         </div>
-        ${slotBox(f.output, "mc-f-output", "成品(点击领取)")}
-      </div>${renderInventoryGridHtml()}`;
-
-      body.querySelector("#mc-f-input").onclick = () => sendVoxel("voxel_furnace_op", { key: activeFurnace.key, action: "take_input" });
-      body.querySelector("#mc-f-fuel").onclick = () => sendVoxel("voxel_furnace_op", { key: activeFurnace.key, action: "take_fuel" });
-      body.querySelector("#mc-f-output").onclick = () => sendVoxel("voxel_furnace_op", { key: activeFurnace.key, action: "take_output" });
-
-      bindInventoryGridEvents(body, (idx) => {
-        const s = local.inventory[idx];
-        if (!s) return false;
-        if (SMELT_RECIPES[s.item]) {
-          sendVoxel("voxel_furnace_op", { key: activeFurnace.key, action: "put_input", slotIndex: idx });
-          return true;
-        }
-        if (FUEL_BURN_MS[s.item]) {
-          sendVoxel("voxel_furnace_op", { key: activeFurnace.key, action: "put_fuel", slotIndex: idx });
-          return true;
-        }
-        return false;
-      });
+        ${renderSlotHtml(f.output, "furnace", "output", "mc-fslot", "成品", activeFurnace.key)}
+      </div>${renderInventoryGridHtml(activeFurnace.key)}`;
+      bindAllSlotEvents(body);
       return;
     }
 
-    // 4. 附魔台
     if (activePanel === "enchant") {
-      title.textContent = `📖 附魔台（当前经验 Lv.${local.level || 0} · 青金石 ×${countItem("lapis")}）`;
+      title.textContent = `📖 附魔台（当前经验 Lv.${local.level || 0} · 青金石 ×${countTotalAvailable("lapis")}）`;
       const targetSlot = selectedEnchantSlot >= 0 ? local.inventory[selectedEnchantSlot] : null;
       const targetDef = targetSlot ? ITEMS[targetSlot.item] : null;
 
-      let encOptions = `<div class="mc-enc-tip">请先在下方背包中点击一件武器、工具或防具</div>`;
+      let encOptions = `<div class="mc-enc-tip">点击下方背包中一件武器、工具、弓或防具即可查看附魔选项</div>`;
       if (targetSlot && targetDef) {
         const eligible = Object.values(ENCHANTS).filter((e) => e.targets.includes(targetDef.toolType) || e.targets.includes(targetDef.category));
         if (eligible.length === 0) {
-          encOptions = `<div class="mc-enc-tip">${targetDef.name} 无法附魔，请选择剑/镐/斧/弓/防具</div>`;
+          encOptions = `<div class="mc-enc-tip">${targetDef.name} 无法附魔，请选择剑 / 镐 / 斧 / 铲 / 弓 / 防具</div>`;
         } else {
-          encOptions = `<div class="mc-enc-selected">待附魔装备：<strong>${targetDef.icon} ${targetDef.name}</strong> ${formatEnchants(targetSlot) ? `[${formatEnchants(targetSlot)}]` : ""}</div><div class="mc-enc-list">` +
+          encOptions = `<div class="mc-enc-selected">待附魔装备：<strong>${targetDef.icon} ${targetDef.name}</strong></div><div class="mc-enc-list">` +
             eligible.map((e) => {
               const cur = Number(targetSlot.enchants?.[e.id]) || 0;
               const maxed = cur >= e.maxLevel;
@@ -409,15 +448,13 @@
             }).join("") + `</div>`;
         }
       }
-
       body.innerHTML = `<div class="mc-enchant-box">${encOptions}</div>${renderInventoryGridHtml()}`;
       body.querySelectorAll("[data-enc-id]").forEach((b) => {
         b.onclick = () => sendVoxel("voxel_enchant", { slotIndex: selectedEnchantSlot, enchantId: b.dataset.encId });
       });
-      bindInventoryGridEvents(body, (idx) => {
-        if (local.inventory[idx]) {
+      bindAllSlotEvents(body, (zone, idx) => {
+        if (zone === "inv" && local.inventory[idx]) {
           selectedEnchantSlot = idx;
-          selectedInvSlot = idx;
           render();
           return true;
         }
@@ -426,30 +463,15 @@
       return;
     }
 
-    // 5. 共享储物箱
     if (activePanel === "chest" && activeChest) {
-      title.textContent = "🧰 共享储物箱（点击箱格取出 · 点击背包格存入）";
+      title.textContent = "🧰 共享储物箱（支持左键拿放 / 右键拆半 / Shift 快速存取）";
       let chestGrid = `<div class="mc-grid-9">`;
       for (let i = 0; i < activeChest.slots.length; i++) {
-        const s = activeChest.slots[i];
-        const def = s ? ITEMS[s.item] : null;
-        chestGrid += `<div class="mc-slot" data-cwithdraw="${i}">
-          ${def ? `<span class="mc-slot-ico">${def.icon}</span><span class="mc-slot-nm">${def.name.replace(/【[二三]阶】/g, "")}</span>` : ""}
-          ${s && s.count > 1 ? `<span class="mc-slot-cnt">${s.count}</span>` : ""}
-        </div>`;
+        chestGrid += renderSlotHtml(activeChest.slots[i], "chest", i, "", "", activeChest.key);
       }
       chestGrid += `</div>`;
-      body.innerHTML = `<div class="mc-chest-wrap"><h4>储物箱</h4>${chestGrid}<h4>我的背包</h4>${renderInventoryGridHtml()}</div>`;
-      body.querySelectorAll("[data-cwithdraw]").forEach((el) => {
-        el.onclick = () => sendVoxel("voxel_chest_op", { key: activeChest.key, action: "withdraw", index: Number(el.dataset.cwithdraw) });
-      });
-      bindInventoryGridEvents(body, (idx) => {
-        if (local.inventory[idx]) {
-          sendVoxel("voxel_chest_op", { key: activeChest.key, action: "deposit", index: idx });
-          return true;
-        }
-        return false;
-      });
+      body.innerHTML = `<div class="mc-chest-wrap"><h4>储物箱</h4>${chestGrid}<h4>我的背包</h4>${renderInventoryGridHtml(activeChest.key)}</div>`;
+      bindAllSlotEvents(body);
     }
   }
 
@@ -461,6 +483,6 @@
     openChest,
     openFurnace,
     syncFurnace,
-    refresh: () => { if (activePanel) render(); }
+    refresh: () => { if (activePanel) render(); else updateFloatingCursor(); }
   };
 })();

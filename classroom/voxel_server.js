@@ -1,11 +1,12 @@
 /**
  * ============================================================================
  * 🧱 方块世界 · 2048×64×2048 共享主世界权威服务端引擎 (voxel_server.js)
- * 特性：
- *   - 按需流式区块下发 + Delta 持久化（2048×64×2048 超大世界低内存秒进）
- *   - MC 原版 2×2 / 3×3 形状合成、鼠标槽位背包操作、真实燃烧进度熔炉、附魔台与 XP
- *   - 4 大生态/夜晚世界 Boss（地面红圈预警 + 50% 二阶段狂暴 + 祭坛卷轴召唤 + 伤害贡献榜）
- *   - 地面旋转掉落物磁吸拾取、真实抛物线弓箭、副手盾牌格挡、PVP 与死亡保留物品栏
+ * 核心架构：
+ *   - 按需流式区块 + Delta 持久化 + 野外三大秘宝遗迹
+ *   - 真·MC 权威鼠标槽(cursor) + 真实 2×2/3×3 工作台网格 + 绿色配方书真实搬运 + 后台熔炉 + 附魔台
+ *   - 局部地面防穿屋顶 AI + 受击击退闪红 + 骷髅真射箭 + 苦力怕1.35s蓄力可打断
+ *   - 4 大奶块风世界 Boss（地面红圈预警、50%二阶段狂暴、卷轴召唤、输出榜与全员奖励）
+ *   - 真实弓箭、副手盾牌格挡、回城主城(60s CD)、PVP 与死亡保留物品栏
  * ============================================================================
  */
 "use strict";
@@ -21,7 +22,6 @@ const {
   WORLD_MIN_Z,
   WORLD_MAX_Z,
   WORLD_SIZE_Y,
-  CHUNK_SIZE,
   VIEW_CHUNK_RADIUS,
   DAY_LENGTH_MS,
   BASE_MAX_HP,
@@ -32,6 +32,7 @@ const {
   ATTACK_RANGE,
   BLOCK_IDS,
   BLOCKS,
+  BIOME_NAMES,
   ENCHANTS,
   ITEMS,
   SMELT_RECIPES,
@@ -45,12 +46,14 @@ const {
   computePlayerStats,
   canHarvestBlock,
   matchCraftingGrid,
+  recipeToGridLayout,
   getRecipeFlatRequirements,
   isNightTime
 } = SHARED;
 
 const VOXEL_ROOM_ID = "voxel_lobby";
 const RECIPE_MAP = new Map(CRAFTING_RECIPES.map((r) => [r.id, r]));
+const HOME_COOLDOWN_MS = 60000;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -81,21 +84,18 @@ function createVoxelEngine(options = {}) {
   let bossSpawnedThisNight = false;
   let worldDirty = false;
 
-  // 持久化的箱子、熔炉、玩家档案
-  const chests = new Map(); // "x,y,z" -> Array(CHEST_SIZE)
-  const furnaces = new Map(); // "x,y,z" -> { input, fuel, output, burnMs, burnMaxMs, cookMs, cookMaxMs }
-  const savedPlayers = new Map(); // userId -> persistent profile
+  const chests = new Map();
+  const furnaces = new Map();
+  const savedPlayers = new Map();
 
-  // 在线连接与活跃玩家
-  const activePlayers = new Map(); // userId -> live player state
-  const socketToUser = new Map(); // ws -> userId
-  const userToSocket = new Map(); // userId -> ws
+  const activePlayers = new Map();
+  const socketToUser = new Map();
+  const userToSocket = new Map();
 
-  // 动态实体：生物/Boss、地面掉落物、飞行箭矢、地面技能预警圈
   const mobs = new Map();
-  const droppedItems = new Map(); // dropId -> { id, item, count, durability, enchants, x, y, z, bornAt, pickupDelayUntil }
-  const arrows = new Map(); // arrowId -> { id, ownerId, ownerName, damage, x, y, z, vx, vy, vz, bornAt }
-  const telegraphs = new Map(); // telId -> { id, mobId, name, x, y, z, radius, damage, firesAt, color }
+  const droppedItems = new Map();
+  const arrows = new Map();
+  const telegraphs = new Map();
 
   let nextMobSeq = 1;
   let nextDropSeq = 1;
@@ -136,10 +136,7 @@ function createVoxelEngine(options = {}) {
 
   function cloneSlot(slot) {
     if (!slot) return null;
-    return {
-      ...slot,
-      ...(slot.enchants ? { enchants: { ...slot.enchants } } : {})
-    };
+    return { ...slot, ...(slot.enchants ? { enchants: { ...slot.enchants } } : {}) };
   }
 
   function canStackSlots(a, b) {
@@ -154,9 +151,9 @@ function createVoxelEngine(options = {}) {
     const inv = new Array(INVENTORY_SIZE).fill(null);
     inv[0] = { item: "wood_pickaxe", count: 1, durability: ITEMS.wood_pickaxe.maxDurability };
     inv[1] = { item: "wood_sword", count: 1, durability: ITEMS.wood_sword.maxDurability };
-    inv[2] = { item: "torch", count: 12 };
+    inv[2] = { item: "torch", count: 16 };
     inv[3] = { item: "cooked_meat", count: 6 };
-    inv[4] = { item: "planks", count: 16 };
+    inv[4] = { item: "wood", count: 8 };
     return inv;
   }
 
@@ -176,15 +173,7 @@ function createVoxelEngine(options = {}) {
   }
 
   function createEmptyFurnace() {
-    return {
-      input: null,
-      fuel: null,
-      output: null,
-      burnMs: 0,
-      burnMaxMs: 0,
-      cookMs: 0,
-      cookMaxMs: 4000
-    };
+    return { input: null, fuel: null, output: null, burnMs: 0, burnMaxMs: 0, cookMs: 0, cookMaxMs: 4000 };
   }
 
   function addItemToInventory(inv, itemId, count = 1, extra = null) {
@@ -192,7 +181,6 @@ function createVoxelEngine(options = {}) {
     if (!def || count <= 0) return 0;
     let remaining = Math.floor(count);
     const maxStack = def.maxStack || 64;
-
     if (maxStack > 1 && !extra?.enchants) {
       for (let i = 0; i < inv.length && remaining > 0; i++) {
         const s = inv[i];
@@ -207,17 +195,48 @@ function createVoxelEngine(options = {}) {
       if (!inv[i]) {
         const add = Math.min(remaining, maxStack);
         const slot = { item: itemId, count: add };
-        if (def.maxDurability) {
-          slot.durability = extra?.durability != null ? extra.durability : def.maxDurability;
-        }
-        if (extra?.enchants && Object.keys(extra.enchants).length > 0) {
-          slot.enchants = { ...extra.enchants };
-        }
+        if (def.maxDurability) slot.durability = extra?.durability != null ? extra.durability : def.maxDurability;
+        if (extra?.enchants && Object.keys(extra.enchants).length > 0) slot.enchants = { ...extra.enchants };
         inv[i] = slot;
         remaining -= add;
       }
     }
     return count - remaining;
+  }
+
+  function addSlotToInventoryOrDrop(player, slot) {
+    if (!slot || !slot.item || slot.count <= 0) return;
+    const added = addItemToInventory(player.inventory, slot.item, slot.count, {
+      durability: slot.durability,
+      enchants: slot.enchants
+    });
+    const left = slot.count - added;
+    if (left > 0) {
+      spawnDroppedItem(slot.item, left, player.x, player.y + 0.6, player.z, {
+        durability: slot.durability,
+        enchants: slot.enchants
+      }, 600);
+    }
+  }
+
+  function returnCraftAndCursorToInventory(player) {
+    if (!player) return;
+    let moved = false;
+    if (player.cursor) {
+      addSlotToInventoryOrDrop(player, player.cursor);
+      player.cursor = null;
+      moved = true;
+    }
+    if (Array.isArray(player.craftGrid)) {
+      for (let i = 0; i < player.craftGrid.length; i++) {
+        if (player.craftGrid[i]) {
+          addSlotToInventoryOrDrop(player, player.craftGrid[i]);
+          player.craftGrid[i] = null;
+          moved = true;
+        }
+      }
+    }
+    if (moved) worldDirty = true;
   }
 
   function countItemInInventory(inv, itemId) {
@@ -242,6 +261,19 @@ function createVoxelEngine(options = {}) {
     return remaining === 0;
   }
 
+  function takeOneSlotFromInventory(inv, itemId) {
+    for (let i = 0; i < inv.length; i++) {
+      const s = inv[i];
+      if (s && s.item === itemId && s.count > 0) {
+        const out = { ...cloneSlot(s), count: 1 };
+        s.count -= 1;
+        if (s.count <= 0) inv[i] = null;
+        return out;
+      }
+    }
+    return null;
+  }
+
   function grantXp(player, amount) {
     if (!player || amount <= 0) return;
     player.xp = (player.xp || 0) + Math.floor(amount);
@@ -259,7 +291,7 @@ function createVoxelEngine(options = {}) {
     }
   }
 
-  function damageSlotDurability(slot, ownerPlayer, slotLabel) {
+  function damageSlotDurability(slot, ownerPlayer) {
     if (!slot) return false;
     const def = ITEMS[slot.item];
     if (!def || !def.maxDurability) return false;
@@ -272,7 +304,7 @@ function createVoxelEngine(options = {}) {
   }
 
   // ==========================================================================
-  // 持久化加载与原子保存（v2 Delta 架构）
+  // 持久化加载与原子保存（v2 Delta）
   // ==========================================================================
   function sanitizeSavedProfile(userId, raw) {
     const inv = new Array(INVENTORY_SIZE).fill(null);
@@ -340,16 +372,13 @@ function createVoxelEngine(options = {}) {
       }
       const raw = JSON.parse(fs.readFileSync(worldFilePath, "utf8"));
       if (!raw || raw.version !== 2) {
-        // 兼容升级旧版 v1 存档：保留玩家装备与背包，地形平滑升级为 2048×64×2048 超大世界
         world.reset(Number(raw?.seed) || 20261203);
         savedPlayers.clear();
         if (raw?.players && typeof raw.players === "object") {
           for (const [uid, p] of Object.entries(raw.players)) {
             if (p && typeof p === "object") {
               const prof = sanitizeSavedProfile(uid, p);
-              prof.x = world.spawnPoint.x;
-              prof.y = world.spawnPoint.y;
-              prof.z = world.spawnPoint.z;
+              prof.x = world.spawnPoint.x; prof.y = world.spawnPoint.y; prof.z = world.spawnPoint.z;
               prof.bedSpawn = null;
               savedPlayers.set(uid, prof);
             }
@@ -359,7 +388,6 @@ function createVoxelEngine(options = {}) {
         saveWorldToDisk(true);
         return;
       }
-
       world.loadDeltas(raw.seed, raw.chunkDeltas);
       worldTimeMs = Number(raw.worldTimeMs) || 35000;
       dayCount = Number(raw.dayCount) || 1;
@@ -393,7 +421,6 @@ function createVoxelEngine(options = {}) {
           }
         }
       }
-
       savedPlayers.clear();
       if (raw.players && typeof raw.players === "object") {
         for (const [uid, p] of Object.entries(raw.players)) {
@@ -471,6 +498,7 @@ function createVoxelEngine(options = {}) {
     const ws = userToSocket.get(player.userId);
     if (!ws) return;
     const stats = computePlayerStats(player.armor);
+    const biomeId = world.getBiomeAt(Math.floor(player.x), Math.floor(player.z));
     safeSend(ws, {
       type: "voxel_self",
       payload: {
@@ -489,14 +517,19 @@ function createVoxelEngine(options = {}) {
         selectedSlot: player.selectedSlot,
         inventory: player.inventory,
         armor: player.armor,
+        cursor: player.cursor,
+        craftGrid: player.craftGrid,
+        craftSize: player.craftSize,
         bedSpawn: player.bedSpawn,
+        biomeName: BIOME_NAMES[biomeId] || "主世界",
+        homeCdUntil: player.homeCdUntil || 0,
         bossKills: player.bossKills || 0,
         pvpKills: player.pvpKills || 0
       }
     });
   }
 
-  function syncPlayerChunks(player, maxBatch = 9) {
+  function syncPlayerChunks(player, maxBatch = 8) {
     const ws = userToSocket.get(player.userId);
     if (!ws) return;
     const pcx = worldToChunkCoord(Math.floor(player.x));
@@ -511,13 +544,10 @@ function createVoxelEngine(options = {}) {
         if (!world.isValidChunk(cx, cz)) continue;
         const key = world.chunkKey(cx, cz);
         wantSet.add(key);
-        if (!player.loadedChunks.has(key)) {
-          needed.push({ cx, cz, key, d2: dx * dx + dz * dz });
-        }
+        if (!player.loadedChunks.has(key)) needed.push({ cx, cz, key, d2: dx * dx + dz * dz });
       }
     }
 
-    // 卸载远离视野的区块
     const unloadKeys = [];
     for (const key of player.loadedChunks) {
       if (!wantSet.has(key)) {
@@ -528,17 +558,16 @@ function createVoxelEngine(options = {}) {
     if (unloadKeys.length > 0) {
       safeSend(ws, { type: "voxel_chunks_unload", payload: { keys: unloadKeys } });
     }
-
     if (needed.length === 0) return;
+
     needed.sort((a, b) => a.d2 - b.d2);
     const batch = [];
     const limit = Math.min(maxBatch, needed.length);
     for (let i = 0; i < limit; i++) {
-      const n = needed[i];
-      const pkt = world.encodeChunkPacket(n.cx, n.cz);
+      const pkt = world.encodeChunkPacket(needed[i].cx, needed[i].cz);
       if (pkt) {
         batch.push(pkt);
-        player.loadedChunks.add(n.key);
+        player.loadedChunks.add(needed[i].key);
       }
     }
     if (batch.length > 0) {
@@ -549,7 +578,7 @@ function createVoxelEngine(options = {}) {
   // ==========================================================================
   // 地面掉落物实体
   // ==========================================================================
-  function spawnDroppedItem(itemId, count, x, y, z, extra = null, delayMs = 400) {
+  function spawnDroppedItem(itemId, count, x, y, z, extra = null, delayMs = 320) {
     const def = ITEMS[itemId];
     if (!def || count <= 0) return null;
     if (droppedItems.size >= 120) {
@@ -575,7 +604,7 @@ function createVoxelEngine(options = {}) {
   }
 
   // ==========================================================================
-  // 生物与 4 大奶块风世界 Boss 系统（预警圈 + 二阶段狂暴 + 伤害贡献榜）
+  // 生物与 4 大奶块风世界 Boss（局部防穿顶寻路 + 击退 + 骷髅真射箭 + 苦力怕蓄力）
   // ==========================================================================
   function getActiveBoss() {
     for (const m of mobs.values()) {
@@ -614,9 +643,13 @@ function createVoxelEngine(options = {}) {
       x: pos.x,
       y: pos.y,
       z: pos.z,
+      kx: 0,
+      kz: 0,
       yaw: Math.random() * Math.PI * 2,
       hp: def.maxHp,
       maxHp: def.maxHp,
+      hitAt: 0,
+      fuseAt: 0, // 苦力怕蓄力倒计时
       lastAttackAt: 0,
       lastSkillAt: Date.now(),
       wanderAngle: Math.random() * Math.PI * 2,
@@ -634,7 +667,7 @@ function createVoxelEngine(options = {}) {
   function spawnNightBoss(nearPos = null, forcedType = null) {
     if (getActiveBoss()) return null;
     const anchor = nearPos || world.spawnPoint;
-    let bossType = forcedType;
+    let bossType = forcedType && MOB_TYPES[forcedType]?.isBoss ? forcedType : null;
     if (!bossType) {
       const biome = world.getBiomeAt(Math.floor(anchor.x), Math.floor(anchor.z));
       if (biome === 2) bossType = "boss_desert_pharaoh";
@@ -649,7 +682,7 @@ function createVoxelEngine(options = {}) {
     if (boss) {
       broadcastAll({ type: "voxel_sfx", payload: { sound: "boss_spawn" } });
       broadcastNotice(
-        `⚔️ 世界 Boss【${boss.name}】已降临 (${Math.floor(boss.x)}, ${Math.floor(boss.z)})！参与输出≥10即可人人获二阶材料！`,
+        `⚔️ 世界 Boss【${boss.name}】降临 (${Math.floor(boss.x)}, ${Math.floor(boss.z)})！参与输出≥10 全员保底获二阶神装材料！`,
         "boss"
       );
     }
@@ -661,11 +694,7 @@ function createVoxelEngine(options = {}) {
     const list = [];
     for (const [uid, dmg] of boss.damageByPlayer.entries()) {
       const p = activePlayers.get(uid);
-      list.push({
-        userId: uid,
-        username: p?.username || "勇者",
-        damage: Math.round(dmg)
-      });
+      list.push({ userId: uid, username: p?.username || "勇者", damage: Math.round(dmg) });
     }
     list.sort((a, b) => b.damage - a.damage);
     return list.slice(0, 5);
@@ -678,14 +707,12 @@ function createVoxelEngine(options = {}) {
 
     if (mob.isBoss) {
       const board = getBossLeaderboard(mob);
-      let mvpUserId = board[0]?.userId || (killerPlayer ? killerPlayer.userId : null);
+      const mvpUserId = board[0]?.userId || (killerPlayer ? killerPlayer.userId : null);
       const participants = [];
       for (const [uid, dmg] of mob.damageByPlayer.entries()) {
         if (dmg >= 10) participants.push(uid);
       }
-      if (killerPlayer && !participants.includes(killerPlayer.userId)) {
-        participants.push(killerPlayer.userId);
-      }
+      if (killerPlayer && !participants.includes(killerPlayer.userId)) participants.push(killerPlayer.userId);
 
       const mvpPlayer = mvpUserId ? activePlayers.get(mvpUserId) : null;
       for (const uid of participants) {
@@ -715,7 +742,6 @@ function createVoxelEngine(options = {}) {
       return;
     }
 
-    // 普通生物：经验给击杀者 + 掉落物掉在地上旋转磁吸拾取
     if (killerPlayer) {
       grantXp(killerPlayer, def.xp || 4);
       sendSelfSync(killerPlayer);
@@ -725,19 +751,13 @@ function createVoxelEngine(options = {}) {
         if (d.chance != null && Math.random() > d.chance) continue;
         const qty = d.min + Math.floor(Math.random() * (d.max - d.min + 1));
         if (qty > 0) {
-          spawnDroppedItem(
-            d.item, qty,
-            mob.x + (Math.random() - 0.5) * 0.8,
-            mob.y + 0.4,
-            mob.z + (Math.random() - 0.5) * 0.8,
-            null, 250
-          );
+          spawnDroppedItem(d.item, qty, mob.x + (Math.random() - 0.5) * 0.7, mob.y + 0.4, mob.z + (Math.random() - 0.5) * 0.7, null, 200);
         }
       }
     }
   }
 
-  function applyDamageToPlayer(victim, rawDamage, sourceLabel, attackerPlayer = null, ignoreShield = false) {
+  function applyDamageToPlayer(victim, rawDamage, sourceLabel, attackerPlayer = null, ignoreShield = false, kbDir = null) {
     if (!victim || victim.dead) return 0;
     const now = Date.now();
     if (now < (victim.spawnProtectionUntil || 0)) return 0;
@@ -745,8 +765,7 @@ function createVoxelEngine(options = {}) {
     let dmgAfterArmor = rawDamage * (1 - stats.damageReduction);
     if (!ignoreShield && victim.blocking && stats.blockRatio > 0 && victim.armor.offhand) {
       dmgAfterArmor *= (1 - stats.blockRatio);
-      const broke = damageSlotDurability(victim.armor.offhand, victim, "offhand");
-      if (broke) victim.armor.offhand = null;
+      if (damageSlotDurability(victim.armor.offhand, victim)) victim.armor.offhand = null;
       const ws = userToSocket.get(victim.userId);
       if (ws) safeSend(ws, { type: "voxel_sfx", payload: { sound: "shield" } });
     }
@@ -755,18 +774,19 @@ function createVoxelEngine(options = {}) {
 
     for (const slotKey of ["helmet", "chestplate", "leggings", "boots"]) {
       const piece = victim.armor[slotKey];
-      if (!piece) continue;
-      if (damageSlotDurability(piece, victim, slotKey)) {
-        victim.armor[slotKey] = null;
-      }
+      if (piece && damageSlotDurability(piece, victim)) victim.armor[slotKey] = null;
     }
 
     const ws = userToSocket.get(victim.userId);
     if (ws) {
-      safeSend(ws, { type: "voxel_damaged", payload: { damage: actual, source: sourceLabel } });
+      safeSend(ws, {
+        type: "voxel_damaged",
+        payload: { damage: actual, source: sourceLabel, kx: kbDir?.x || 0, kz: kbDir?.z || 0 }
+      });
     }
 
     if (victim.hp <= 0) {
+      returnCraftAndCursorToInventory(victim);
       victim.dead = true;
       victim.blocking = false;
       victim.respawnAt = now + 3000;
@@ -796,14 +816,9 @@ function createVoxelEngine(options = {}) {
     sendSelfSync(player);
     syncPlayerChunks(player, 16);
     const ws = userToSocket.get(player.userId);
-    if (ws) {
-      safeSend(ws, { type: "voxel_teleport", payload: { x: player.x, y: player.y, z: player.z } });
-    }
+    if (ws) safeSend(ws, { type: "voxel_teleport", payload: { x: player.x, y: player.y, z: player.z } });
   }
 
-  // ==========================================================================
-  // 真实后台熔炉模拟
-  // ==========================================================================
   function stepFurnaces(dtMs) {
     for (const [key, f] of furnaces.entries()) {
       let changed = false;
@@ -817,8 +832,6 @@ function createVoxelEngine(options = {}) {
         f.burnMs = Math.max(0, f.burnMs - dtMs);
         changed = true;
       }
-
-      // 若需要烧制且当前无火，则消耗燃料点火
       if (f.burnMs <= 0 && recipe && canOutput && f.fuel && FUEL_BURN_MS[f.fuel.item]) {
         const fuelDuration = FUEL_BURN_MS[f.fuel.item];
         f.fuel.count -= 1;
@@ -828,7 +841,6 @@ function createVoxelEngine(options = {}) {
         changed = true;
         worldDirty = true;
       }
-
       if (f.burnMs > 0 && recipe && canOutput) {
         f.cookMaxMs = recipe.cookMs || 4000;
         f.cookMs += dtMs;
@@ -837,18 +849,14 @@ function createVoxelEngine(options = {}) {
           f.cookMs = 0;
           f.input.count -= 1;
           if (f.input.count <= 0) f.input = null;
-          if (!f.output) {
-            f.output = { item: recipe.out, count: recipe.count };
-          } else {
-            f.output.count += recipe.count;
-          }
+          if (!f.output) f.output = { item: recipe.out, count: recipe.count };
+          else f.output.count += recipe.count;
           worldDirty = true;
         }
       } else if (f.cookMs > 0) {
         f.cookMs = Math.max(0, f.cookMs - dtMs * 2);
         changed = true;
       }
-
       if (changed) {
         for (const p of activePlayers.values()) {
           if (p.openFurnaceKey === key) {
@@ -861,7 +869,7 @@ function createVoxelEngine(options = {}) {
   }
 
   // ==========================================================================
-  // 主模拟 Tick（昼夜、熔炉、掉落物磁吸、箭矢飞行、Boss 预警圈与狂暴 AI）
+  // 主模拟 Tick
   // ==========================================================================
   function stepSimulation(now = Date.now()) {
     const dtMs = clamp(now - lastTickAt, 16, 1000);
@@ -871,7 +879,6 @@ function createVoxelEngine(options = {}) {
     stepFurnaces(dtMs);
     if (activePlayers.size === 0) return;
 
-    // 昼夜推进
     const prevFrac = (worldTimeMs % DAY_LENGTH_MS) / DAY_LENGTH_MS;
     worldTimeMs += dtMs;
     const curFrac = (worldTimeMs % DAY_LENGTH_MS) / DAY_LENGTH_MS;
@@ -895,14 +902,13 @@ function createVoxelEngine(options = {}) {
 
     const onlineList = Array.from(activePlayers.values());
 
-    // 玩家流式区块、复活、饥饿与自然回血
     for (const p of onlineList) {
       if (p.dead) {
         if (now >= p.respawnAt) respawnPlayer(p);
         continue;
       }
       syncPlayerChunks(p, 5);
-      const hungerDrain = p.sprinting ? 0.055 : 0.016;
+      const hungerDrain = p.sprinting ? 0.055 : 0.015;
       p.hunger = Math.max(0, p.hunger - dt * hungerDrain);
       const stats = computePlayerStats(p.armor);
       if (p.hunger >= 15 && p.hp < stats.maxHp) {
@@ -916,19 +922,15 @@ function createVoxelEngine(options = {}) {
       }
     }
 
-    // 地面掉落物磁吸拾取与超时清理
+    // 掉落物磁吸拾取
     for (const [did, drop] of droppedItems.entries()) {
-      if (now - drop.bornAt > 90000) {
-        droppedItems.delete(did);
-        continue;
-      }
+      if (now - drop.bornAt > 90000) { droppedItems.delete(did); continue; }
       if (now < drop.pickupDelayUntil) continue;
       for (const p of onlineList) {
         if (p.dead) continue;
-        if (dist3(p.x, p.y + 0.9, p.z, drop.x, drop.y, drop.z) <= 2.35) {
+        if (dist3(p.x, p.y + 0.9, p.z, drop.x, drop.y, drop.z) <= 2.4) {
           const added = addItemToInventory(p.inventory, drop.item, drop.count, {
-            durability: drop.durability,
-            enchants: drop.enchants
+            durability: drop.durability, enchants: drop.enchants
           });
           if (added > 0) {
             drop.count -= added;
@@ -936,22 +938,16 @@ function createVoxelEngine(options = {}) {
             if (ws) safeSend(ws, { type: "voxel_sfx", payload: { sound: "pickup" } });
             sendSelfSync(p);
             worldDirty = true;
-            if (drop.count <= 0) {
-              droppedItems.delete(did);
-              break;
-            }
+            if (drop.count <= 0) { droppedItems.delete(did); break; }
           }
         }
       }
     }
 
-    // 真实抛物线箭矢飞行与命中判定
+    // 真实抛物线箭矢（支持玩家射出的箭 & 骷髅射出的敌对箭！）
     for (const [aid, ar] of arrows.entries()) {
-      if (now - ar.bornAt > 5000) {
-        arrows.delete(aid);
-        continue;
-      }
-      ar.vy -= 18 * dt;
+      if (now - ar.bornAt > 4500) { arrows.delete(aid); continue; }
+      ar.vy -= 16 * dt;
       ar.x += ar.vx * dt;
       ar.y += ar.vy * dt;
       ar.z += ar.vz * dt;
@@ -962,22 +958,30 @@ function createVoxelEngine(options = {}) {
       }
 
       let hit = false;
-      const shooter = activePlayers.get(ar.ownerId);
-      for (const mob of Array.from(mobs.values())) {
-        const mdef = MOB_TYPES[mob.type] || { width: 0.8, height: 1.6 };
-        if (dist3(ar.x, ar.y, ar.z, mob.x, mob.y + mdef.height * 0.5, mob.z) <= (mob.isBoss ? 1.8 : 1.1)) {
-          applyDamageToMob(mob, ar.damage, shooter);
-          arrows.delete(aid);
-          hit = true;
-          break;
+      if (!ar.fromMob) {
+        const shooter = activePlayers.get(ar.ownerId);
+        for (const mob of Array.from(mobs.values())) {
+          const mdef = MOB_TYPES[mob.type] || { height: 1.6 };
+          if (dist3(ar.x, ar.y, ar.z, mob.x, mob.y + mdef.height * 0.5, mob.z) <= (mob.isBoss ? 1.8 : 1.1)) {
+            const hl = Math.hypot(ar.vx, ar.vz) || 1;
+            applyDamageToMob(mob, ar.damage, shooter, { x: (ar.vx / hl) * 3.5, z: (ar.vz / hl) * 3.5 });
+            arrows.delete(aid);
+            hit = true;
+            break;
+          }
         }
       }
       if (hit) continue;
 
       for (const p of onlineList) {
-        if (p.dead || p.userId === ar.ownerId) continue;
+        if (p.dead || (!ar.fromMob && p.userId === ar.ownerId)) continue;
         if (dist3(ar.x, ar.y, ar.z, p.x, p.y + 1.0, p.z) <= 0.95) {
-          applyDamageToPlayer(p, ar.damage, `${ar.ownerName}(箭矢PVP)`, shooter);
+          const shooter = ar.fromMob ? null : activePlayers.get(ar.ownerId);
+          const hl = Math.hypot(ar.vx, ar.vz) || 1;
+          applyDamageToPlayer(
+            p, ar.damage, ar.fromMob ? ar.ownerName : `${ar.ownerName}(箭矢PVP)`,
+            shooter, false, { x: (ar.vx / hl) * 4, z: (ar.vz / hl) * 4 }
+          );
           broadcastAll({ type: "voxel_fx", payload: { kind: "hit", x: p.x, y: p.y + 1.1, z: p.z, damage: ar.damage } }, true);
           arrows.delete(aid);
           break;
@@ -985,14 +989,15 @@ function createVoxelEngine(options = {}) {
       }
     }
 
-    // Boss 地面红圈预警到期引爆
+    // Boss 地面红圈预警到期结算
     for (const [tid, tel] of telegraphs.entries()) {
       if (now >= tel.firesAt) {
         telegraphs.delete(tid);
         let hitCount = 0;
         for (const p of onlineList) {
           if (!p.dead && dist3(tel.x, tel.y, tel.z, p.x, p.y, p.z) <= tel.radius) {
-            applyDamageToPlayer(p, tel.damage, tel.name);
+            const dx = p.x - tel.x, dz = p.z - tel.z, d = Math.hypot(dx, dz) || 1;
+            applyDamageToPlayer(p, tel.damage, tel.name, null, false, { x: (dx / d) * 6, z: (dz / d) * 6 });
             hitCount++;
           }
         }
@@ -1000,9 +1005,7 @@ function createVoxelEngine(options = {}) {
           type: "voxel_fx",
           payload: { kind: "boss_skill", x: tel.x, y: tel.y + 0.3, z: tel.z, radius: tel.radius, color: tel.color }
         });
-        if (hitCount > 0) {
-          broadcastAll({ type: "voxel_sfx", payload: { sound: "explode" } });
-        }
+        if (hitCount > 0) broadcastAll({ type: "voxel_sfx", payload: { sound: "explode" } });
       }
     }
 
@@ -1011,10 +1014,8 @@ function createVoxelEngine(options = {}) {
     let hostileCount = 0;
     for (const m of mobs.values()) {
       if (m.isBoss) continue;
-      if (m.hostile) hostileCount++;
-      else passiveCount++;
+      if (m.hostile) hostileCount++; else passiveCount++;
     }
-
     const anchorPlayer = onlineList[Math.floor(Math.random() * onlineList.length)];
     if (passiveCount < 10 && Math.random() < 0.08) {
       const types = ["pig", "cow", "sheep"];
@@ -1028,21 +1029,16 @@ function createVoxelEngine(options = {}) {
       spawnNightBoss({ x: anchorPlayer.x, z: anchorPlayer.z });
     }
 
-    // 生物 AI 与 Boss 两阶段狂暴 + 红圈预警技能
+    // 生物 AI 与局部地面防穿顶寻路
     for (const mob of Array.from(mobs.values())) {
       const def = MOB_TYPES[mob.type];
       if (!def) continue;
 
-      if (mob.despawnAt && now >= mob.despawnAt) {
-        mobs.delete(mob.id);
-        continue;
-      }
+      if (mob.despawnAt && now >= mob.despawnAt) { mobs.delete(mob.id); continue; }
       if (!night && mob.hostile && !mob.isBoss) {
         mob.hp -= dt * 3.5;
         if (mob.hp <= 0) { mobs.delete(mob.id); continue; }
       }
-
-      // Boss 50% 血量二阶段狂暴
       if (mob.isBoss && mob.phase === 1 && mob.hp <= mob.maxHp * 0.5) {
         mob.phase = 2;
         broadcastAll({ type: "voxel_sfx", payload: { sound: "boss_spawn" } });
@@ -1061,31 +1057,66 @@ function createVoxelEngine(options = {}) {
 
       const phaseMult = mob.phase === 2 ? 1.25 : 1.0;
       let vx = 0, vz = 0;
-      if (target) {
-        const dx = target.x - mob.x;
-        const dz = target.z - mob.z;
-        const horiz = Math.hypot(dx, dz) || 0.001;
-        mob.yaw = Math.atan2(dx, dz);
-        const stopDist = def.ranged ? 6.5 : (def.attackRange ? def.attackRange * 0.72 : 1.3);
-        if (horiz > stopDist) {
-          vx = (dx / horiz) * def.speed * phaseMult;
-          vz = (dz / horiz) * def.speed * phaseMult;
-        }
 
-        if (bestDist <= (def.attackRange || 1.8) && now - mob.lastAttackAt >= (def.attackCdMs || 1200) / phaseMult) {
-          mob.lastAttackAt = now;
-          if (def.explode) {
+      // 苦力怕 1.35 秒嘶嘶蓄力逻辑（玩家及时跑远可打断！）
+      if (def.explode) {
+        if (mob.fuseAt > 0) {
+          if (!target || bestDist > 4.6) {
+            mob.fuseAt = 0; // 拉开距离打断引爆
+          } else if (now >= mob.fuseAt) {
             for (const p of onlineList) {
-              if (!p.dead && dist3(mob.x, mob.y, mob.z, p.x, p.y, p.z) <= 4.2) {
-                applyDamageToPlayer(p, def.damage, "苦力怕爆炸");
+              if (!p.dead && dist3(mob.x, mob.y, mob.z, p.x, p.y, p.z) <= 4.3) {
+                const dx = p.x - mob.x, dz = p.z - mob.z, d = Math.hypot(dx, dz) || 1;
+                applyDamageToPlayer(p, def.damage, "苦力怕爆炸", null, false, { x: (dx / d) * 7, z: (dz / d) * 7 });
               }
             }
             broadcastAll({ type: "voxel_fx", payload: { kind: "explode", x: mob.x, y: mob.y + 0.8, z: mob.z } });
             broadcastAll({ type: "voxel_sfx", payload: { sound: "explode" } });
             mobs.delete(mob.id);
             continue;
+          }
+        } else if (target && bestDist <= 3.1) {
+          mob.fuseAt = now + 1350;
+          broadcastAll({ type: "voxel_sfx", payload: { sound: "fuse" } }, true);
+        }
+      }
+
+      if (target) {
+        const dx = target.x - mob.x;
+        const dz = target.z - mob.z;
+        const horiz = Math.hypot(dx, dz) || 0.001;
+        mob.yaw = Math.atan2(dx, dz);
+        const stopDist = def.ranged ? 7.0 : (def.explode ? 2.2 : (def.attackRange ? def.attackRange * 0.72 : 1.3));
+        if (horiz > stopDist && mob.fuseAt === 0) {
+          vx = (dx / horiz) * def.speed * phaseMult;
+          vz = (dz / horiz) * def.speed * phaseMult;
+        }
+
+        if (!def.explode && bestDist <= (def.attackRange || 1.8) && now - mob.lastAttackAt >= (def.attackCdMs || 1200) / phaseMult) {
+          mob.lastAttackAt = now;
+          if (def.ranged) {
+            // 骷髅真实发射可躲避/可格挡的敌对箭矢！
+            const dy = (target.y + 1.0) - (mob.y + 1.45);
+            const spd = 18;
+            const tFlight = horiz / spd;
+            const aid = `arr_${nextArrowSeq++}`;
+            arrows.set(aid, {
+              id: aid,
+              fromMob: true,
+              ownerId: mob.id,
+              ownerName: mob.name,
+              damage: def.damage,
+              x: mob.x + (dx / horiz) * 0.6,
+              y: mob.y + 1.45,
+              z: mob.z + (dz / horiz) * 0.6,
+              vx: (dx / horiz) * spd,
+              vy: (dy / Math.max(0.15, tFlight)) + 0.5 * 16 * tFlight * 0.85,
+              vz: (dz / horiz) * spd,
+              bornAt: now
+            });
+            broadcastAll({ type: "voxel_sfx", payload: { sound: "bow" } }, true);
           } else {
-            applyDamageToPlayer(target, def.damage * phaseMult, mob.name);
+            applyDamageToPlayer(target, def.damage * phaseMult, mob.name, null, false, { x: (dx / horiz) * 4, z: (dz / horiz) * 4 });
           }
         }
 
@@ -1127,40 +1158,52 @@ function createVoxelEngine(options = {}) {
         mob.yaw = mob.wanderAngle;
       }
 
-      const nx = clamp(mob.x + vx * dt, WORLD_MIN_X + 2, WORLD_MAX_X - 2);
-      const nz = clamp(mob.z + vz * dt, WORLD_MIN_Z + 2, WORLD_MAX_Z - 2);
-      const surfaceY = world.findSurfaceY(nx, nz);
-      if (Math.abs(surfaceY - mob.y) <= 2.4) {
+      // 叠加受击击退速度并衰减
+      const totalVx = vx + (mob.kx || 0);
+      const totalVz = vz + (mob.kz || 0);
+      mob.kx = (mob.kx || 0) * Math.max(0, 1 - dt * 8);
+      mob.kz = (mob.kz || 0) * Math.max(0, 1 - dt * 8);
+
+      const nx = clamp(mob.x + totalVx * dt, WORLD_MIN_X + 2, WORLD_MAX_X - 2);
+      const nz = clamp(mob.z + totalVz * dt, WORLD_MIN_Z + 2, WORLD_MAX_Z - 2);
+      // 局部高度探测，绝不瞬移上屋顶！
+      const localGround = world.findLocalGroundY(nx, mob.y, nz, def.height || 1.8);
+      if (localGround !== null) {
         mob.x = nx;
         mob.z = nz;
-        mob.y = surfaceY + 0.05;
+        mob.y = localGround + 0.05;
       } else {
-        mob.wanderAngle += Math.PI * 0.6;
+        mob.wanderAngle += Math.PI * 0.7;
       }
     }
   }
 
-  function applyDamageToMob(mob, damage, attackerPlayer) {
+  function applyDamageToMob(mob, damage, attackerPlayer, kbVec = null) {
     if (!mob || mob.hp <= 0) return;
     mob.hp = Math.max(0, Number((mob.hp - damage).toFixed(1)));
+    mob.hitAt = Date.now();
+    if (kbVec && !mob.isBoss) {
+      mob.kx = (mob.kx || 0) + kbVec.x;
+      mob.kz = (mob.kz || 0) + kbVec.z;
+    } else if (kbVec && mob.isBoss) {
+      mob.kx = (mob.kx || 0) + kbVec.x * 0.25;
+      mob.kz = (mob.kz || 0) + kbVec.z * 0.25;
+    }
     if (attackerPlayer) {
       mob.damageByPlayer.set(attackerPlayer.userId, (mob.damageByPlayer.get(attackerPlayer.userId) || 0) + damage);
     }
     broadcastAll({ type: "voxel_fx", payload: { kind: "hit", x: mob.x, y: mob.y + 1.1, z: mob.z, damage } }, true);
-    if (mob.hp <= 0) {
-      handleMobDeath(mob, attackerPlayer);
-    }
+    if (mob.hp <= 0) handleMobDeath(mob, attackerPlayer);
   }
 
   function broadcastStateSnapshot() {
     if (activePlayers.size === 0) return;
+    const now = Date.now();
     const playersSnap = [];
     for (const p of activePlayers.values()) {
       const held = p.inventory[p.selectedSlot]?.item || null;
       const chestItem = p.armor.chestplate?.item || "";
-      const armorTier = chestItem.startsWith("starfall_") ? 3 : (
-        (chestItem.startsWith("twilight_") || chestItem.startsWith("ranger_")) ? 2 : 1
-      );
+      const armorTier = chestItem.startsWith("starfall_") ? 3 : ((chestItem.startsWith("twilight_") || chestItem.startsWith("ranger_")) ? 2 : 1);
       playersSnap.push({
         userId: p.userId,
         username: p.username,
@@ -1192,22 +1235,21 @@ function createVoxelEngine(options = {}) {
         z: Number(m.z.toFixed(2)),
         yaw: Number(m.yaw.toFixed(2)),
         hp: Number(m.hp.toFixed(1)),
-        maxHp: m.maxHp
+        maxHp: m.maxHp,
+        hurt: now - (m.hitAt || 0) < 220,
+        fusing: Boolean(m.fuseAt > 0)
       };
       mobsSnap.push(item);
-      if (m.isBoss) {
-        bossSnap = { ...item, leaderboard: getBossLeaderboard(m) };
-      }
+      if (m.isBoss) bossSnap = { ...item, leaderboard: getBossLeaderboard(m) };
     }
 
     const dropsSnap = [];
     for (const d of droppedItems.values()) {
       dropsSnap.push({ id: d.id, item: d.item, count: d.count, x: Number(d.x.toFixed(2)), y: Number(d.y.toFixed(2)), z: Number(d.z.toFixed(2)) });
     }
-
     const arrowsSnap = [];
     for (const a of arrows.values()) {
-      arrowsSnap.push({ id: a.id, x: Number(a.x.toFixed(2)), y: Number(a.y.toFixed(2)), z: Number(a.z.toFixed(2)) });
+      arrowsSnap.push({ id: a.id, fromMob: Boolean(a.fromMob), x: Number(a.x.toFixed(2)), y: Number(a.y.toFixed(2)), z: Number(a.z.toFixed(2)) });
     }
 
     const timeFrac = (worldTimeMs % DAY_LENGTH_MS) / DAY_LENGTH_MS;
@@ -1241,7 +1283,305 @@ function createVoxelEngine(options = {}) {
   }
 
   // ==========================================================================
-  // 玩家加入、离开与全量交互处理器
+  // 真·MC 权威槽位点击与真实工作台网格状态机
+  // ==========================================================================
+  function getZoneSlotRef(player, zone, index, key) {
+    if (zone === "inv") {
+      if (index < 0 || index >= INVENTORY_SIZE) return null;
+      return {
+        get: () => player.inventory[index],
+        set: (v) => { player.inventory[index] = v; },
+        accepts: () => true
+      };
+    }
+    if (zone === "armor") {
+      const slotName = String(index);
+      if (!["helmet", "chestplate", "leggings", "boots", "offhand"].includes(slotName)) return null;
+      return {
+        get: () => player.armor[slotName],
+        set: (v) => {
+          player.armor[slotName] = v;
+          const st = computePlayerStats(player.armor);
+          if (player.hp > st.maxHp) player.hp = st.maxHp;
+        },
+        accepts: (s) => {
+          if (!s) return true;
+          const def = ITEMS[s.item];
+          return Boolean(def && def.armorSlot === slotName);
+        }
+      };
+    }
+    if (zone === "craft") {
+      const maxLen = player.craftSize === 3 ? 9 : 4;
+      if (index < 0 || index >= maxLen) return null;
+      return {
+        get: () => player.craftGrid[index],
+        set: (v) => { player.craftGrid[index] = v; },
+        accepts: () => true
+      };
+    }
+    if (zone === "chest") {
+      const slots = chests.get(String(key || ""));
+      if (!slots || index < 0 || index >= CHEST_SIZE) return null;
+      return {
+        get: () => slots[index],
+        set: (v) => { slots[index] = v; },
+        accepts: () => true,
+        afterChange: () => {
+          const ws = userToSocket.get(player.userId);
+          if (ws) safeSend(ws, { type: "voxel_chest_open", payload: { key, slots } });
+        }
+      };
+    }
+    if (zone === "furnace") {
+      const fKey = String(key || "");
+      const f = furnaces.get(fKey);
+      if (!f) return null;
+      const field = String(index);
+      if (!["input", "fuel", "output"].includes(field)) return null;
+      return {
+        get: () => f[field],
+        set: (v) => { f[field] = v; },
+        accepts: (s) => {
+          if (!s) return true;
+          if (field === "output") return false;
+          if (field === "input") return Boolean(SMELT_RECIPES[s.item]);
+          if (field === "fuel") return Boolean(FUEL_BURN_MS[s.item]);
+          return false;
+        },
+        afterChange: () => {
+          const ws = userToSocket.get(player.userId);
+          if (ws) safeSend(ws, { type: "voxel_furnace_sync", payload: { key: fKey, furnace: f } });
+        }
+      };
+    }
+    return null;
+  }
+
+  function handleSlotClick(player, payload) {
+    if (player.dead) return;
+    const zone = String(payload?.zone || "");
+    const index = payload?.index;
+    const button = payload?.button === "right" ? "right" : "left";
+    const shift = Boolean(payload?.shift);
+    const key = payload?.key || "";
+    const ref = getZoneSlotRef(player, zone, index, key);
+    if (!ref) return;
+
+    const slot = ref.get();
+
+    // Shift + 左键快速转移
+    if (shift && slot) {
+      if (zone === "craft" || zone === "armor" || zone === "chest" || zone === "furnace") {
+        const added = addItemToInventory(player.inventory, slot.item, slot.count, { durability: slot.durability, enchants: slot.enchants });
+        if (added > 0) {
+          if (zone === "furnace" && index === "output") grantXp(player, added * 2);
+          slot.count -= added;
+          if (slot.count <= 0) ref.set(null);
+          worldDirty = true;
+          if (ref.afterChange) ref.afterChange();
+          sendSelfSync(player);
+        }
+        return;
+      }
+      if (zone === "inv") {
+        // 若正在打开箱子，优先存入箱子
+        if (key && chests.has(key)) {
+          const cSlots = chests.get(key);
+          const added = addItemToInventory(cSlots, slot.item, slot.count, { durability: slot.durability, enchants: slot.enchants });
+          if (added > 0) {
+            slot.count -= added;
+            if (slot.count <= 0) ref.set(null);
+            worldDirty = true;
+            const ws = userToSocket.get(player.userId);
+            if (ws) safeSend(ws, { type: "voxel_chest_open", payload: { key, slots: cSlots } });
+            sendSelfSync(player);
+            return;
+          }
+        }
+        // 若正在打开熔炉，自动填入原料或燃料
+        if (player.openFurnaceKey && furnaces.has(player.openFurnaceKey)) {
+          const f = furnaces.get(player.openFurnaceKey);
+          const targetField = SMELT_RECIPES[slot.item] ? "input" : (FUEL_BURN_MS[slot.item] ? "fuel" : null);
+          if (targetField) {
+            handleFurnaceOp(player, { key: player.openFurnaceKey, action: `put_${targetField}`, slotIndex: Number(index) });
+            return;
+          }
+        }
+        handleInvMove(player, { action: "shift", from: Number(index) });
+        return;
+      }
+    }
+
+    const cur = player.cursor;
+    if (button === "left") {
+      if (!cur) {
+        if (!slot) return;
+        if (zone === "furnace" && index === "output") grantXp(player, slot.count * 2);
+        player.cursor = slot;
+        ref.set(null);
+      } else if (!slot) {
+        if (!ref.accepts(cur)) return;
+        ref.set(cur);
+        player.cursor = null;
+      } else if (canStackSlots(cur, slot)) {
+        if (!ref.accepts(cur)) return;
+        const maxS = ITEMS[slot.item]?.maxStack || 64;
+        const add = Math.min(cur.count, maxS - slot.count);
+        slot.count += add;
+        cur.count -= add;
+        if (cur.count <= 0) player.cursor = null;
+      } else {
+        if (!ref.accepts(cur)) return;
+        ref.set(cur);
+        player.cursor = slot;
+      }
+    } else {
+      // 右键：手空拆半；手有物放 1 个
+      if (!cur) {
+        if (!slot) return;
+        const half = Math.ceil(slot.count / 2);
+        player.cursor = { ...cloneSlot(slot), count: half };
+        slot.count -= half;
+        if (slot.count <= 0) ref.set(null);
+      } else if (!slot) {
+        if (!ref.accepts(cur)) return;
+        ref.set({ ...cloneSlot(cur), count: 1 });
+        cur.count -= 1;
+        if (cur.count <= 0) player.cursor = null;
+      } else if (canStackSlots(cur, slot) && ref.accepts(cur)) {
+        const maxS = ITEMS[slot.item]?.maxStack || 64;
+        if (slot.count < maxS) {
+          slot.count += 1;
+          cur.count -= 1;
+          if (cur.count <= 0) player.cursor = null;
+        }
+      }
+    }
+
+    worldDirty = true;
+    if (ref.afterChange) ref.afterChange();
+    sendSelfSync(player);
+  }
+
+  function handleCraftTake(player, payload) {
+    if (player.dead) return;
+    const size = player.craftSize === 3 ? 3 : 2;
+    const shift = Boolean(payload?.shift);
+    const maxAttempts = shift ? 64 : 1;
+    let totalOut = 0;
+    let lastItem = null;
+
+    for (let t = 0; t < maxAttempts; t++) {
+      const itemIds = [];
+      for (let i = 0; i < size * size; i++) itemIds.push(player.craftGrid[i]?.item || null);
+      const recipe = matchCraftingGrid(itemIds, size);
+      if (!recipe) break;
+      const outDef = ITEMS[recipe.out.item];
+      if (!outDef) break;
+
+      if (!shift) {
+        const cur = player.cursor;
+        const maxStack = outDef.maxStack || 64;
+        if (cur && (!canStackSlots(cur, { item: recipe.out.item, count: 1 }) || cur.count + recipe.out.count > maxStack)) {
+          break;
+        }
+        // 消耗网格内每个非空格 1 个材料
+        for (let i = 0; i < size * size; i++) {
+          const g = player.craftGrid[i];
+          if (g) {
+            g.count -= 1;
+            if (g.count <= 0) player.craftGrid[i] = null;
+          }
+        }
+        if (!cur) {
+          const created = { item: recipe.out.item, count: recipe.out.count };
+          if (outDef.maxDurability) created.durability = outDef.maxDurability;
+          player.cursor = created;
+        } else {
+          cur.count += recipe.out.count;
+        }
+      } else {
+        for (let i = 0; i < size * size; i++) {
+          const g = player.craftGrid[i];
+          if (g) {
+            g.count -= 1;
+            if (g.count <= 0) player.craftGrid[i] = null;
+          }
+        }
+        addSlotToInventoryOrDrop(player, {
+          item: recipe.out.item,
+          count: recipe.out.count,
+          ...(outDef.maxDurability ? { durability: outDef.maxDurability } : {})
+        });
+      }
+      totalOut += recipe.out.count;
+      lastItem = outDef;
+    }
+
+    if (totalOut > 0) {
+      const ws = userToSocket.get(player.userId);
+      if (ws) safeSend(ws, { type: "voxel_sfx", payload: { sound: "craft" } });
+      if (lastItem?.tier2 || lastItem?.tier3) {
+        notifyPlayer(player.userId, `✨ 锻造成功：${lastItem.name} ×${totalOut}！`, "boss");
+      }
+      worldDirty = true;
+      sendSelfSync(player);
+    }
+  }
+
+  function handleRecipeFill(player, payload) {
+    if (player.dead) return;
+    const recipe = RECIPE_MAP.get(String(payload?.recipeId || ""));
+    if (!recipe) return;
+    const size = player.craftSize === 3 ? 3 : 2;
+    const layout = recipeToGridLayout(recipe, size);
+    if (!layout) {
+      notifyPlayer(player.userId, "该配方需要 3×3 工作台才能合成！", "warn");
+      return;
+    }
+
+    // 先把当前网格与鼠标手中物品安全退回背包
+    returnCraftAndCursorToInventory(player);
+
+    const reqs = getRecipeFlatRequirements(recipe);
+    for (const req of reqs) {
+      if (countItemInInventory(player.inventory, req.item) < req.count) {
+        notifyPlayer(player.userId, `材料不足：缺少 ${ITEMS[req.item]?.name || req.item}×${req.count}`, "warn");
+        sendSelfSync(player);
+        return;
+      }
+    }
+
+    // 真实从背包把 1 份（或 shift 时最多 4 份）搬入网格
+    const sets = payload?.shift ? 4 : 1;
+    for (let s = 0; s < sets; s++) {
+      let ok = true;
+      for (const req of reqs) {
+        if (countItemInInventory(player.inventory, req.item) < req.count) { ok = false; break; }
+      }
+      if (!ok) break;
+      for (let i = 0; i < size * size; i++) {
+        const wantItem = layout[i];
+        if (!wantItem) continue;
+        const taken = takeOneSlotFromInventory(player.inventory, wantItem);
+        if (!taken) continue;
+        const existing = player.craftGrid[i];
+        if (!existing) {
+          player.craftGrid[i] = taken;
+        } else if (canStackSlots(existing, taken)) {
+          existing.count += 1;
+        } else {
+          addSlotToInventoryOrDrop(player, taken);
+        }
+      }
+    }
+    worldDirty = true;
+    sendSelfSync(player);
+  }
+
+  // ==========================================================================
+  // 玩家加入、离开、基础操作
   // ==========================================================================
   function handleJoin(ws, user) {
     if (!gameConfig.voxelEnabled) {
@@ -1280,10 +1620,14 @@ function createVoxelEngine(options = {}) {
       userId: user.userId,
       username: user.username || "玩家",
       isAdmin: Boolean(isAdminUser(user.userId)),
+      cursor: null,
+      craftGrid: new Array(9).fill(null),
+      craftSize: 2,
       dead: false,
       blocking: false,
       sprinting: false,
       respawnAt: 0,
+      homeCdUntil: 0,
       lastAttackAt: 0,
       lastMineAt: 0,
       lastShootAt: 0,
@@ -1298,6 +1642,7 @@ function createVoxelEngine(options = {}) {
     ensureLoops();
 
     const stats = computePlayerStats(player.armor);
+    const biomeId = world.getBiomeAt(Math.floor(player.x), Math.floor(player.z));
     safeSend(ws, {
       type: "voxel_init",
       payload: {
@@ -1328,15 +1673,20 @@ function createVoxelEngine(options = {}) {
           selectedSlot: player.selectedSlot,
           inventory: player.inventory,
           armor: player.armor,
+          cursor: null,
+          craftGrid: player.craftGrid,
+          craftSize: 2,
           bedSpawn: player.bedSpawn,
+          biomeName: BIOME_NAMES[biomeId] || "主世界",
+          homeCdUntil: 0,
           bossKills: player.bossKills,
           pvpKills: player.pvpKills
         }
       }
     });
 
-    // 立即下发玩家脚下最近的一批区块，其余区块随 tick 平滑流式补齐
-    syncPlayerChunks(player, 25);
+    // 首包优先下发脚下 3x3 (9 块) 秒开画面，其余随 tick 平滑补齐
+    syncPlayerChunks(player, 9);
     broadcastNotice(`🧱 ${player.username} 进入了 2048×2048 共享主世界`, "info");
     broadcastStateSnapshot();
   }
@@ -1349,6 +1699,7 @@ function createVoxelEngine(options = {}) {
       userToSocket.delete(userId);
       const p = activePlayers.get(userId);
       if (p) {
+        returnCraftAndCursorToInventory(p);
         savedPlayers.set(userId, extractPersistentProfile(p));
         activePlayers.delete(userId);
         worldDirty = true;
@@ -1370,7 +1721,7 @@ function createVoxelEngine(options = {}) {
     if (!def || blockId === BLOCK_IDS.AIR || def.unbreakable || def.liquid) return;
 
     const now = Date.now();
-    if (now - player.lastMineAt < 80) return;
+    if (now - player.lastMineAt < 90) return;
     player.lastMineAt = now;
 
     const heldSlot = player.inventory[player.selectedSlot];
@@ -1378,9 +1729,7 @@ function createVoxelEngine(options = {}) {
     if (blockId === BLOCK_IDS.CHEST) chests.delete(`${x},${y},${z}`);
     if (blockId === BLOCK_IDS.FURNACE) furnaces.delete(`${x},${y},${z}`);
 
-    if (heldSlot && damageSlotDurability(heldSlot, player, "held")) {
-      player.inventory[player.selectedSlot] = null;
-    }
+    if (heldSlot && damageSlotDurability(heldSlot, player)) player.inventory[player.selectedSlot] = null;
 
     if (canHarvestBlock(blockId, heldSlot)) {
       if (def.xp) grantXp(player, def.xp);
@@ -1392,8 +1741,7 @@ function createVoxelEngine(options = {}) {
       if (def.drop === "apple_chance") {
         if (Math.random() < 0.22) spawnDroppedItem("apple", 1, x + 0.5, y + 0.5, z + 0.5, null, 200);
       } else if (def.drop && ITEMS[def.drop]) {
-        const qty = (def.dropCount || 1) * mult;
-        spawnDroppedItem(def.drop, qty, x + 0.5, y + 0.5, z + 0.5, null, 200);
+        spawnDroppedItem(def.drop, (def.dropCount || 1) * mult, x + 0.5, y + 0.5, z + 0.5, null, 200);
       }
     } else if (def.minTier > 0) {
       notifyPlayer(player.userId, `需要更高级的镐才能采集 ${def.name}！`, "warn");
@@ -1437,9 +1785,8 @@ function createVoxelEngine(options = {}) {
     sendSelfSync(player);
   }
 
-  // MC 完整背包槽位移动/交换/合并/拆半/Shift 转移
   function handleInvMove(player, payload) {
-    const action = String(payload?.action || "swap"); // swap | split | shift
+    const action = String(payload?.action || "swap");
     const from = Math.floor(Number(payload?.from));
     const to = Math.floor(Number(payload?.to));
     if (from < 0 || from >= INVENTORY_SIZE) return;
@@ -1448,7 +1795,6 @@ function createVoxelEngine(options = {}) {
       const src = player.inventory[from];
       if (!src) return;
       const def = ITEMS[src.item];
-      // 若是防具或盾牌，直接穿戴
       if (def && (def.category === "armor" || def.category === "shield") && def.armorSlot) {
         const prev = player.armor[def.armorSlot];
         player.armor[def.armorSlot] = src;
@@ -1459,7 +1805,6 @@ function createVoxelEngine(options = {}) {
         sendSelfSync(player);
         return;
       }
-      // 快捷栏(0..8) <-> 背包(9..35) 快速转移
       const start = from < 9 ? 9 : 0;
       const end = from < 9 ? INVENTORY_SIZE : 9;
       const maxStack = def?.maxStack || 64;
@@ -1468,25 +1813,20 @@ function createVoxelEngine(options = {}) {
           const dst = player.inventory[i];
           if (canStackSlots(src, dst) && dst.count < maxStack) {
             const add = Math.min(src.count, maxStack - dst.count);
-            dst.count += add;
-            src.count -= add;
+            dst.count += add; src.count -= add;
           }
         }
       }
       if (src.count > 0) {
         for (let i = start; i < end; i++) {
           if (!player.inventory[i]) {
-            player.inventory[i] = src;
-            player.inventory[from] = null;
-            worldDirty = true;
-            sendSelfSync(player);
-            return;
+            player.inventory[i] = src; player.inventory[from] = null;
+            worldDirty = true; sendSelfSync(player); return;
           }
         }
       }
       if (src.count <= 0) player.inventory[from] = null;
-      worldDirty = true;
-      sendSelfSync(player);
+      worldDirty = true; sendSelfSync(player);
       return;
     }
 
@@ -1504,8 +1844,7 @@ function createVoxelEngine(options = {}) {
       } else if (canStackSlots(a, b)) {
         const maxStack = ITEMS[a.item]?.maxStack || 64;
         const add = Math.min(half, maxStack - b.count);
-        b.count += add;
-        a.count -= add;
+        b.count += add; a.count -= add;
         if (a.count <= 0) player.inventory[from] = null;
       }
     } else if (action === "one") {
@@ -1514,21 +1853,17 @@ function createVoxelEngine(options = {}) {
         a.count -= 1;
         if (a.count <= 0) player.inventory[from] = null;
       } else if (canStackSlots(a, b) && b.count < (ITEMS[a.item]?.maxStack || 64)) {
-        b.count += 1;
-        a.count -= 1;
+        b.count += 1; a.count -= 1;
         if (a.count <= 0) player.inventory[from] = null;
       }
     } else {
-      // swap or merge
       if (canStackSlots(a, b)) {
         const maxStack = ITEMS[a.item]?.maxStack || 64;
         const add = Math.min(a.count, maxStack - b.count);
-        b.count += add;
-        a.count -= add;
+        b.count += add; a.count -= add;
         if (a.count <= 0) player.inventory[from] = null;
       } else {
-        player.inventory[from] = b;
-        player.inventory[to] = a;
+        player.inventory[from] = b; player.inventory[to] = a;
       }
     }
     worldDirty = true;
@@ -1537,25 +1872,30 @@ function createVoxelEngine(options = {}) {
 
   function handleDropItem(player, payload) {
     if (player.dead) return;
+    if (payload?.fromCursor && player.cursor) {
+      const cur = player.cursor;
+      const fx = player.x - Math.sin(player.yaw) * 1.4;
+      const fz = player.z - Math.cos(player.yaw) * 1.4;
+      spawnDroppedItem(cur.item, cur.count, fx, player.y + 0.9, fz, { durability: cur.durability, enchants: cur.enchants }, 1100);
+      player.cursor = null;
+      worldDirty = true;
+      sendSelfSync(player);
+      return;
+    }
     const idx = payload?.slotIndex != null ? Math.floor(Number(payload.slotIndex)) : player.selectedSlot;
     if (idx < 0 || idx >= INVENTORY_SIZE) return;
     const slot = player.inventory[idx];
     if (!slot) return;
-    const dropAll = Boolean(payload?.all);
-    const qty = dropAll ? slot.count : 1;
+    const qty = payload?.all ? slot.count : 1;
     const fx = player.x - Math.sin(player.yaw) * 1.4;
     const fz = player.z - Math.cos(player.yaw) * 1.4;
-    spawnDroppedItem(slot.item, qty, fx, player.y + 0.9, fz, {
-      durability: slot.durability,
-      enchants: slot.enchants
-    }, 1100);
+    spawnDroppedItem(slot.item, qty, fx, player.y + 0.9, fz, { durability: slot.durability, enchants: slot.enchants }, 1100);
     slot.count -= qty;
     if (slot.count <= 0) player.inventory[idx] = null;
     worldDirty = true;
     sendSelfSync(player);
   }
 
-  // MC 2×2 / 3×3 形状网格合成（权威校验）
   function handleCraftGrid(player, payload) {
     if (player.dead) return;
     const gridSize = Number(payload?.gridSize) === 3 ? 3 : 2;
@@ -1566,40 +1906,26 @@ function createVoxelEngine(options = {}) {
       grid.push(typeof it === "string" && ITEMS[it] ? it : null);
     }
     const recipe = matchCraftingGrid(grid, gridSize);
-    if (!recipe) {
-      notifyPlayer(player.userId, "当前网格摆放不匹配任何合成配方", "warn");
-      return;
-    }
+    if (!recipe) return;
     const times = clamp(Math.floor(Number(payload?.times) || 1), 1, 16);
     const reqs = getRecipeFlatRequirements(recipe);
     let crafted = 0;
     for (let t = 0; t < times; t++) {
       let ok = true;
-      for (const req of reqs) {
-        if (countItemInInventory(player.inventory, req.item) < req.count) { ok = false; break; }
-      }
+      for (const req of reqs) if (countItemInInventory(player.inventory, req.item) < req.count) { ok = false; break; }
       if (!ok) break;
       for (const req of reqs) removeItemFromInventory(player.inventory, req.item, req.count);
       addItemToInventory(player.inventory, recipe.out.item, recipe.out.count);
       crafted += 1;
     }
     if (crafted > 0) {
-      const outDef = ITEMS[recipe.out.item];
       const ws = userToSocket.get(player.userId);
       if (ws) safeSend(ws, { type: "voxel_sfx", payload: { sound: "craft" } });
-      notifyPlayer(
-        player.userId,
-        `✨ 合成成功：${outDef?.name || recipe.out.item} ×${crafted * recipe.out.count}`,
-        (outDef?.tier2 || outDef?.tier3) ? "boss" : "info"
-      );
       worldDirty = true;
       sendSelfSync(player);
-    } else {
-      notifyPlayer(player.userId, "背包材料不足，无法合成", "warn");
     }
   }
 
-  // 兼容配方 ID 直接合成
   function handleCraftById(player, payload) {
     if (player.dead) return;
     const recipe = RECIPE_MAP.get(String(payload?.recipeId || ""));
@@ -1613,13 +1939,10 @@ function createVoxelEngine(options = {}) {
     }
     for (const req of reqs) removeItemFromInventory(player.inventory, req.item, req.count);
     addItemToInventory(player.inventory, recipe.out.item, recipe.out.count);
-    const outDef = ITEMS[recipe.out.item];
-    notifyPlayer(player.userId, `✨ 合成成功：${outDef?.name || recipe.out.item} ×${recipe.out.count}`, (outDef?.tier2 || outDef?.tier3) ? "boss" : "info");
     worldDirty = true;
     sendSelfSync(player);
   }
 
-  // 真实熔炉操作：放入原料/燃料、取出成品
   function handleFurnaceOp(player, payload) {
     const key = String(payload?.key || "");
     if (!furnaces.has(key)) furnaces.set(key, createEmptyFurnace());
@@ -1629,32 +1952,20 @@ function createVoxelEngine(options = {}) {
 
     if (action === "put_input" && slotIdx >= 0 && slotIdx < INVENTORY_SIZE) {
       const s = player.inventory[slotIdx];
-      if (!s || !SMELT_RECIPES[s.item]) {
-        notifyPlayer(player.userId, "该物品无法放入熔炉烧制", "warn");
-        return;
-      }
-      if (!f.input) {
-        f.input = cloneSlot(s);
-        player.inventory[slotIdx] = null;
-      } else if (f.input.item === s.item) {
+      if (!s || !SMELT_RECIPES[s.item]) { notifyPlayer(player.userId, "该物品无法放入熔炉烧制", "warn"); return; }
+      if (!f.input) { f.input = cloneSlot(s); player.inventory[slotIdx] = null; }
+      else if (f.input.item === s.item) {
         const add = Math.min(s.count, 64 - f.input.count);
-        f.input.count += add;
-        s.count -= add;
+        f.input.count += add; s.count -= add;
         if (s.count <= 0) player.inventory[slotIdx] = null;
       }
     } else if (action === "put_fuel" && slotIdx >= 0 && slotIdx < INVENTORY_SIZE) {
       const s = player.inventory[slotIdx];
-      if (!s || !FUEL_BURN_MS[s.item]) {
-        notifyPlayer(player.userId, "请放入煤炭、原木、木板或木棍作为燃料", "warn");
-        return;
-      }
-      if (!f.fuel) {
-        f.fuel = cloneSlot(s);
-        player.inventory[slotIdx] = null;
-      } else if (f.fuel.item === s.item) {
+      if (!s || !FUEL_BURN_MS[s.item]) { notifyPlayer(player.userId, "请放入煤炭、原木、木板或木棍作为燃料", "warn"); return; }
+      if (!f.fuel) { f.fuel = cloneSlot(s); player.inventory[slotIdx] = null; }
+      else if (f.fuel.item === s.item) {
         const add = Math.min(s.count, 64 - f.fuel.count);
-        f.fuel.count += add;
-        s.count -= add;
+        f.fuel.count += add; s.count -= add;
         if (s.count <= 0) player.inventory[slotIdx] = null;
       }
     } else if (action === "take_output" && f.output) {
@@ -1666,25 +1977,17 @@ function createVoxelEngine(options = {}) {
       }
     } else if (action === "take_input" && f.input) {
       const added = addItemToInventory(player.inventory, f.input.item, f.input.count);
-      if (added > 0) {
-        f.input.count -= added;
-        if (f.input.count <= 0) f.input = null;
-      }
+      if (added > 0) { f.input.count -= added; if (f.input.count <= 0) f.input = null; }
     } else if (action === "take_fuel" && f.fuel) {
       const added = addItemToInventory(player.inventory, f.fuel.item, f.fuel.count);
-      if (added > 0) {
-        f.fuel.count -= added;
-        if (f.fuel.count <= 0) f.fuel = null;
-      }
+      if (added > 0) { f.fuel.count -= added; if (f.fuel.count <= 0) f.fuel = null; }
     }
-
     worldDirty = true;
     sendSelfSync(player);
     const ws = userToSocket.get(player.userId);
     if (ws) safeSend(ws, { type: "voxel_furnace_sync", payload: { key, furnace: f } });
   }
 
-  // 附魔台系统
   function handleEnchant(player, payload) {
     if (player.dead) return;
     const slotIdx = Math.floor(Number(payload?.slotIndex));
@@ -1696,26 +1999,16 @@ function createVoxelEngine(options = {}) {
     const itemDef = ITEMS[slot.item];
     if (!itemDef) return;
 
-    const matchType = encDef.targets.includes(itemDef.toolType) || encDef.targets.includes(itemDef.category);
-    if (!matchType) {
-      notifyPlayer(player.userId, `${itemDef.name} 无法附加【${encDef.name}】附魔`, "warn");
+    if (!encDef.targets.includes(itemDef.toolType) && !encDef.targets.includes(itemDef.category)) {
+      notifyPlayer(player.userId, `${itemDef.name} 无法附加【${encDef.name}】`, "warn");
       return;
     }
     const curLv = Number(slot.enchants?.[enchantId]) || 0;
-    if (curLv >= encDef.maxLevel) {
-      notifyPlayer(player.userId, `${itemDef.name} 的【${encDef.name}】已达满级`, "warn");
-      return;
-    }
+    if (curLv >= encDef.maxLevel) { notifyPlayer(player.userId, `${itemDef.name} 的【${encDef.name}】已满级`, "warn"); return; }
     const costLv = curLv === 0 ? 1 : (curLv === 1 ? 3 : 5);
     const costLapis = curLv + 1;
-    if ((player.level || 0) < costLv) {
-      notifyPlayer(player.userId, `经验等级不足：需要 Lv.${costLv}`, "warn");
-      return;
-    }
-    if (countItemInInventory(player.inventory, "lapis") < costLapis) {
-      notifyPlayer(player.userId, `青金石不足：需要青金石 ×${costLapis}`, "warn");
-      return;
-    }
+    if ((player.level || 0) < costLv) { notifyPlayer(player.userId, `经验等级不足：需要 Lv.${costLv}`, "warn"); return; }
+    if (countItemInInventory(player.inventory, "lapis") < costLapis) { notifyPlayer(player.userId, `青金石不足：需要 ×${costLapis}`, "warn"); return; }
 
     player.level -= costLv;
     removeItemFromInventory(player.inventory, "lapis", costLapis);
@@ -1735,7 +2028,6 @@ function createVoxelEngine(options = {}) {
     if (!itemSlot) return;
     const def = ITEMS[itemSlot.item];
     if (!def || (def.category !== "armor" && def.category !== "shield") || !def.armorSlot) return;
-
     const prev = player.armor[def.armorSlot];
     player.armor[def.armorSlot] = itemSlot;
     player.inventory[slotIdx] = prev || null;
@@ -1751,10 +2043,7 @@ function createVoxelEngine(options = {}) {
     const piece = player.armor[armorSlot];
     if (!piece) return;
     const emptyIdx = player.inventory.findIndex((s) => !s);
-    if (emptyIdx === -1) {
-      notifyPlayer(player.userId, "背包已满，无法卸下装备", "warn");
-      return;
-    }
+    if (emptyIdx === -1) { notifyPlayer(player.userId, "背包已满，无法卸下装备", "warn"); return; }
     player.inventory[emptyIdx] = piece;
     player.armor[armorSlot] = null;
     const stats = computePlayerStats(player.armor);
@@ -1771,7 +2060,6 @@ function createVoxelEngine(options = {}) {
     if (!slot) return;
     const def = ITEMS[slot.item];
     if (!def || def.category !== "food") return;
-
     const stats = computePlayerStats(player.armor);
     if (player.hp >= stats.maxHp && player.hunger >= BASE_MAX_HUNGER) return;
 
@@ -1785,38 +2073,36 @@ function createVoxelEngine(options = {}) {
     if (ws) safeSend(ws, { type: "voxel_sfx", payload: { sound: "eat" } });
   }
 
-  // 远程射箭
   function handleShoot(player, payload) {
     if (player.dead) return;
     const now = Date.now();
-    if (now - player.lastShootAt < 450) return;
+    if (now - player.lastShootAt < 400) return;
     const held = player.inventory[player.selectedSlot];
     const def = held ? ITEMS[held.item] : null;
     if (!def || def.toolType !== "bow") return;
     if (countItemInInventory(player.inventory, "arrow") < 1) {
-      notifyPlayer(player.userId, "背包中没有箭矢！（铁锭+木棍可合成箭矢）", "warn");
+      notifyPlayer(player.userId, "背包中没有箭矢！（铁锭+木棍可在合成格合成箭矢）", "warn");
       return;
     }
     player.lastShootAt = now;
     removeItemFromInventory(player.inventory, "arrow", 1);
-    if (damageSlotDurability(held, player, "held")) player.inventory[player.selectedSlot] = null;
+    if (damageSlotDurability(held, player)) player.inventory[player.selectedSlot] = null;
 
     const stats = computePlayerStats(player.armor);
     const powerLv = Number(held.enchants?.power) || 0;
-    const charge = clamp(Number(payload?.charge) || 1, 0.4, 1.0);
+    const charge = clamp(Number(payload?.charge) || 1, 0.35, 1.0);
     const dmg = Number((((def.bowDamage || 6.5) + stats.bowBonus + powerLv * 3) * charge).toFixed(1));
 
     const yaw = Number.isFinite(Number(payload?.yaw)) ? Number(payload.yaw) : player.yaw;
     const pitch = Number.isFinite(Number(payload?.pitch)) ? Number(payload.pitch) : player.pitch;
-    const speed = (24 + (def.tier || 2) * 2.5) * charge;
+    const speed = (25 + (def.tier || 2) * 2.5) * charge;
     const cp = Math.cos(pitch);
-    const dx = -Math.sin(yaw) * cp;
-    const dy = Math.sin(pitch);
-    const dz = -Math.cos(yaw) * cp;
+    const dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp;
 
     const aid = `arr_${nextArrowSeq++}`;
     arrows.set(aid, {
       id: aid,
+      fromMob: false,
       ownerId: player.userId,
       ownerName: player.username,
       damage: dmg,
@@ -1824,7 +2110,7 @@ function createVoxelEngine(options = {}) {
       y: player.y + 1.48 + dy * 0.4,
       z: player.z + dz * 0.6,
       vx: dx * speed,
-      vy: dy * speed + 1.5,
+      vy: dy * speed + 1.4,
       vz: dz * speed,
       bornAt: now
     });
@@ -1835,7 +2121,7 @@ function createVoxelEngine(options = {}) {
   function handleAttack(player, payload) {
     if (player.dead) return;
     const now = Date.now();
-    if (now - player.lastAttackAt < 360) return;
+    if (now - player.lastAttackAt < 350) return;
     player.lastAttackAt = now;
 
     const heldSlot = player.inventory[player.selectedSlot];
@@ -1854,12 +2140,13 @@ function createVoxelEngine(options = {}) {
       const maxRange = mob.isBoss ? ATTACK_RANGE + 1.5 : ATTACK_RANGE + 0.5;
       if (dist3(player.x, player.y + 1, player.z, mob.x, mob.y + 1, mob.z) > maxRange) return;
 
-      if (heldSlot && damageSlotDurability(heldSlot, player, "held")) player.inventory[player.selectedSlot] = null;
+      if (heldSlot && damageSlotDurability(heldSlot, player)) player.inventory[player.selectedSlot] = null;
       if (lifesteal > 0) {
         const stats = computePlayerStats(player.armor);
         player.hp = Math.min(stats.maxHp, player.hp + lifesteal);
       }
-      applyDamageToMob(mob, baseDamage, player);
+      const dx = mob.x - player.x, dz = mob.z - player.z, hl = Math.hypot(dx, dz) || 1;
+      applyDamageToMob(mob, baseDamage, player, { x: (dx / hl) * 5.2, z: (dz / hl) * 5.2 });
       sendSelfSync(player);
       return;
     }
@@ -1869,8 +2156,9 @@ function createVoxelEngine(options = {}) {
       if (!victim || victim.userId === player.userId || victim.dead) return;
       if (dist3(player.x, player.y + 1, player.z, victim.x, victim.y + 1, victim.z) > ATTACK_RANGE + 0.4) return;
 
-      const dealt = applyDamageToPlayer(victim, baseDamage, `${player.username}(PVP)`, player);
-      if (heldSlot && damageSlotDurability(heldSlot, player, "held")) player.inventory[player.selectedSlot] = null;
+      const dx = victim.x - player.x, dz = victim.z - player.z, hl = Math.hypot(dx, dz) || 1;
+      const dealt = applyDamageToPlayer(victim, baseDamage, `${player.username}(PVP)`, player, false, { x: (dx / hl) * 5.5, z: (dz / hl) * 5.5 });
+      if (heldSlot && damageSlotDurability(heldSlot, player)) player.inventory[player.selectedSlot] = null;
       if (dealt > 0 && lifesteal > 0) {
         const stats = computePlayerStats(player.armor);
         player.hp = Math.min(stats.maxHp, player.hp + lifesteal);
@@ -1898,9 +2186,21 @@ function createVoxelEngine(options = {}) {
       notifyPlayer(player.userId, "🛏️ 已将此处设为你的个人重生点！", "info");
     } else if (blockId === BLOCK_IDS.CHEST) {
       const key = `${x},${y},${z}`;
-      if (!chests.has(key)) chests.set(key, new Array(CHEST_SIZE).fill(null));
+      if (!chests.has(key)) {
+        const ruinLoot = world.generateRuinChestLoot(x, y, z);
+        if (ruinLoot) {
+          chests.set(key, ruinLoot);
+          notifyPlayer(player.userId, "🎁 发现了野外秘宝箱！里面藏着珍稀装备与 Boss 卷轴！", "boss");
+        } else {
+          chests.set(key, new Array(CHEST_SIZE).fill(null));
+        }
+        worldDirty = true;
+      }
       if (ws) safeSend(ws, { type: "voxel_chest_open", payload: { key, x, y, z, slots: chests.get(key) } });
     } else if (blockId === BLOCK_IDS.CRAFTING_TABLE) {
+      returnCraftAndCursorToInventory(player);
+      player.craftSize = 3;
+      sendSelfSync(player);
       if (ws) safeSend(ws, { type: "voxel_open_ui", payload: { panel: "craft3" } });
     } else if (blockId === BLOCK_IDS.FURNACE) {
       const key = `${x},${y},${z}`;
@@ -1910,7 +2210,6 @@ function createVoxelEngine(options = {}) {
     } else if (blockId === BLOCK_IDS.ENCHANT_TABLE) {
       if (ws) safeSend(ws, { type: "voxel_open_ui", payload: { panel: "enchant" } });
     } else if (blockId === BLOCK_IDS.BOSS_ALTAR) {
-      // 检查是否手持 Boss 召唤卷轴：可无视昼夜随时召唤对应 Boss！
       const held = player.inventory[player.selectedSlot];
       const heldDef = held ? ITEMS[held.item] : null;
       if (getActiveBoss()) {
@@ -1932,6 +2231,27 @@ function createVoxelEngine(options = {}) {
         spawnNightBoss({ x, z });
       }
     }
+  }
+
+  function handleHomeTeleport(player) {
+    if (player.dead) return;
+    const now = Date.now();
+    if (now < (player.homeCdUntil || 0)) {
+      const sec = Math.ceil((player.homeCdUntil - now) / 1000);
+      notifyPlayer(player.userId, `🏠 回城冷却中，还需 ${sec} 秒`, "warn");
+      return;
+    }
+    player.homeCdUntil = now + HOME_COOLDOWN_MS;
+    const target = world.spawnPoint;
+    player.x = target.x; player.y = target.y; player.z = target.z;
+    syncPlayerChunks(player, 16);
+    sendSelfSync(player);
+    const ws = userToSocket.get(player.userId);
+    if (ws) {
+      safeSend(ws, { type: "voxel_teleport", payload: { x: player.x, y: player.y, z: player.z } });
+      safeSend(ws, { type: "voxel_sfx", payload: { sound: "enchant" } });
+    }
+    notifyPlayer(player.userId, "🏠 已传送回主城出生广场！", "info");
   }
 
   function handleChestOp(player, payload) {
@@ -1979,14 +2299,10 @@ function createVoxelEngine(options = {}) {
     bossSpawnedThisNight = false;
 
     for (const p of activePlayers.values()) {
-      p.x = world.spawnPoint.x;
-      p.y = world.spawnPoint.y;
-      p.z = world.spawnPoint.z;
-      p.bedSpawn = null;
-      p.dead = false;
-      p.loadedChunks.clear();
-      p.hp = computePlayerStats(p.armor).maxHp;
-      p.hunger = BASE_MAX_HUNGER;
+      returnCraftAndCursorToInventory(p);
+      p.x = world.spawnPoint.x; p.y = world.spawnPoint.y; p.z = world.spawnPoint.z;
+      p.bedSpawn = null; p.dead = false; p.loadedChunks.clear();
+      p.hp = computePlayerStats(p.armor).maxHp; p.hunger = BASE_MAX_HUNGER;
     }
     saveWorldToDisk(true);
 
@@ -2002,10 +2318,7 @@ function createVoxelEngine(options = {}) {
           operatorName
         }
       });
-      if (p) {
-        syncPlayerChunks(p, 25);
-        sendSelfSync(p);
-      }
+      if (p) { syncPlayerChunks(p, 9); sendSelfSync(p); }
     }
     broadcastNotice(`🌍 ${operatorName} 重置了 2048×2048 共享主世界地形（玩家装备与背包已保留）`, "boss");
   }
@@ -2023,9 +2336,7 @@ function createVoxelEngine(options = {}) {
 
     if (type === "voxel_move") {
       if (player.dead) return true;
-      const nx = Number(payload?.x);
-      const ny = Number(payload?.y);
-      const nz = Number(payload?.z);
+      const nx = Number(payload?.x), ny = Number(payload?.y), nz = Number(payload?.z);
       if (Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz)) {
         if (dist3(player.x, player.y, player.z, nx, ny, nz) <= 14) {
           player.x = clamp(nx, WORLD_MIN_X + 0.6, WORLD_MAX_X - 0.6);
@@ -2047,11 +2358,25 @@ function createVoxelEngine(options = {}) {
       }
       return true;
     }
-    if (type === "voxel_select_slot") {
-      player.selectedSlot = clamp(Math.floor(Number(payload?.slot) || 0), 0, 8);
+    if (type === "voxel_select_slot") { player.selectedSlot = clamp(Math.floor(Number(payload?.slot) || 0), 0, 8); return true; }
+    if (type === "voxel_open_inventory") {
+      returnCraftAndCursorToInventory(player);
+      player.craftSize = 2;
+      sendSelfSync(player);
       return true;
     }
-    if (type === "voxel_close_ui") { player.openFurnaceKey = null; return true; }
+    if (type === "voxel_close_ui") {
+      player.openFurnaceKey = null;
+      returnCraftAndCursorToInventory(player);
+      player.craftSize = 2;
+      sendSelfSync(player);
+      return true;
+    }
+    if (type === "voxel_slot_click") { handleSlotClick(player, payload); return true; }
+    if (type === "voxel_craft_take") { handleCraftTake(player, payload); return true; }
+    if (type === "voxel_recipe_fill") { handleRecipeFill(player, payload); return true; }
+    if (type === "voxel_home") { handleHomeTeleport(player); return true; }
+
     if (type === "voxel_mine") { handleMine(player, payload); return true; }
     if (type === "voxel_place") { handlePlace(player, payload); return true; }
     if (type === "voxel_inv_move") { handleInvMove(player, payload); return true; }
@@ -2069,10 +2394,7 @@ function createVoxelEngine(options = {}) {
     if (type === "voxel_chest_op") { handleChestOp(player, payload); return true; }
 
     if (type === "voxel_admin_time") {
-      if (!isAdminUser(user.userId)) {
-        notifyPlayer(user.userId, "仅教师/管理员可切换昼夜", "warn");
-        return true;
-      }
+      if (!isAdminUser(user.userId)) { notifyPlayer(user.userId, "仅教师/管理员可切换昼夜", "warn"); return true; }
       const mode = String(payload?.mode || "night");
       if (mode === "night") {
         worldTimeMs = Math.floor(worldTimeMs / DAY_LENGTH_MS) * DAY_LENGTH_MS + Math.floor(DAY_LENGTH_MS * 0.64);
@@ -2085,10 +2407,7 @@ function createVoxelEngine(options = {}) {
       return true;
     }
     if (type === "voxel_admin_reset") {
-      if (!isAdminUser(user.userId)) {
-        notifyPlayer(user.userId, "仅教师/管理员可重置世界", "warn");
-        return true;
-      }
+      if (!isAdminUser(user.userId)) { notifyPlayer(user.userId, "仅教师/管理员可重置世界", "warn"); return true; }
       resetWorld(player.username);
       return true;
     }
@@ -2096,15 +2415,13 @@ function createVoxelEngine(options = {}) {
   }
 
   function shutdown() {
+    for (const p of activePlayers.values()) returnCraftAndCursorToInventory(p);
     saveWorldToDisk(true);
     const archive = {
       game: "voxel",
       dayCount,
       players: Array.from(activePlayers.values()).map((p) => ({
-        userId: p.userId,
-        username: p.username,
-        bossKills: p.bossKills || 0,
-        pvpKills: p.pvpKills || 0
+        userId: p.userId, username: p.username, bossKills: p.bossKills || 0, pvpKills: p.pvpKills || 0
       }))
     };
     for (const ws of userToSocket.values()) {
@@ -2119,9 +2436,7 @@ function createVoxelEngine(options = {}) {
     return archive;
   }
 
-  function getOnlineCount() {
-    return activePlayers.size;
-  }
+  function getOnlineCount() { return activePlayers.size; }
 
   loadWorldFromDisk();
 

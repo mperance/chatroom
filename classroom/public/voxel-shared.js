@@ -113,12 +113,19 @@
     [BLOCK_IDS.ICE]: { id: 29, key: "ice", name: "坚冰", solid: true, transparent: true, hardness: 0.7, toolType: "pickaxe", minTier: 0, drop: "ice", colors: { all: "#93c5fd", pattern: "glass" } }
   };
 
+  const BIOME_NAMES = {
+    0: "青翠平原",
+    1: "橡木森林",
+    2: "炽热沙漠",
+    3: "凛冬雪山"
+  };
+
   // ==========================================================================
   // 附魔定义
   // ==========================================================================
   const ENCHANTS = {
     sharpness: { id: "sharpness", name: "锋利", maxLevel: 3, targets: ["sword", "axe"], desc: "每级 +2.5 近战攻击力" },
-    efficiency: { id: "efficiency", name: "效率", maxLevel: 3, targets: ["pickaxe", "axe"], desc: "每级 +35% 挖掘速度" },
+    efficiency: { id: "efficiency", name: "效率", maxLevel: 3, targets: ["pickaxe", "axe", "shovel"], desc: "每级 +35% 挖掘速度" },
     protection: { id: "protection", name: "保护", maxLevel: 3, targets: ["armor"], desc: "每级 +1.5 额外护甲值" },
     power: { id: "power", name: "力量", maxLevel: 3, targets: ["bow"], desc: "每级 +3 弓箭伤害" },
     lifesteal: { id: "lifesteal", name: "嗜血", maxLevel: 2, targets: ["sword"], desc: "每级命中回复 +1 生命值" }
@@ -195,6 +202,12 @@
     stone_axe: { id: "stone_axe", name: "石斧", category: "tool", toolType: "axe", tier: 2, mineSpeed: 4.2, damage: 4.5, maxDurability: 130, maxStack: 1, icon: "🪓" },
     iron_axe: { id: "iron_axe", name: "铁斧", category: "tool", toolType: "axe", tier: 3, mineSpeed: 6.0, damage: 5.5, maxDurability: 250, maxStack: 1, icon: "🪓" },
     diamond_axe: { id: "diamond_axe", name: "钻石斧", category: "tool", toolType: "axe", tier: 4, mineSpeed: 8.5, damage: 7.0, maxDurability: 800, maxStack: 1, icon: "🪓", rarity: "rare" },
+
+    // 一阶铲（挖泥土、沙子、雪块极快）
+    wood_shovel: { id: "wood_shovel", name: "木铲", category: "tool", toolType: "shovel", tier: 1, mineSpeed: 2.8, damage: 2.0, maxDurability: 60, maxStack: 1, icon: "🥄" },
+    stone_shovel: { id: "stone_shovel", name: "石铲", category: "tool", toolType: "shovel", tier: 2, mineSpeed: 4.5, damage: 2.5, maxDurability: 130, maxStack: 1, icon: "🥄" },
+    iron_shovel: { id: "iron_shovel", name: "铁铲", category: "tool", toolType: "shovel", tier: 3, mineSpeed: 6.5, damage: 3.0, maxDurability: 250, maxStack: 1, icon: "🥄" },
+    diamond_shovel: { id: "diamond_shovel", name: "钻石铲", category: "tool", toolType: "shovel", tier: 4, mineSpeed: 9.0, damage: 4.0, maxDurability: 800, maxStack: 1, icon: "🥄", rarity: "rare" },
 
     // 一阶剑
     wood_sword: { id: "wood_sword", name: "木剑", category: "weapon", toolType: "sword", tier: 1, damage: 4.5, maxDurability: 60, maxStack: 1, icon: "🗡️" },
@@ -304,6 +317,11 @@
     { id: "iron_axe", tab: "tools", out: { item: "iron_axe", count: 1 }, pattern: ["MM", "MS", " S"], key: { M: "iron_ingot", S: "stick" } },
     { id: "diamond_axe", tab: "tools", out: { item: "diamond_axe", count: 1 }, pattern: ["MM", "MS", " S"], key: { M: "diamond", S: "stick" } },
 
+    { id: "wood_shovel", tab: "tools", out: { item: "wood_shovel", count: 1 }, pattern: ["M", "S", "S"], key: { M: "planks", S: "stick" } },
+    { id: "stone_shovel", tab: "tools", out: { item: "stone_shovel", count: 1 }, pattern: ["M", "S", "S"], key: { M: "cobblestone", S: "stick" } },
+    { id: "iron_shovel", tab: "tools", out: { item: "iron_shovel", count: 1 }, pattern: ["M", "S", "S"], key: { M: "iron_ingot", S: "stick" } },
+    { id: "diamond_shovel", tab: "tools", out: { item: "diamond_shovel", count: 1 }, pattern: ["M", "S", "S"], key: { M: "diamond", S: "stick" } },
+
     { id: "wood_sword", tab: "tools", out: { item: "wood_sword", count: 1 }, pattern: ["M", "M", "S"], key: { M: "planks", S: "stick" } },
     { id: "stone_sword", tab: "tools", out: { item: "stone_sword", count: 1 }, pattern: ["M", "M", "S"], key: { M: "cobblestone", S: "stick" } },
     { id: "iron_sword", tab: "tools", out: { item: "iron_sword", count: 1 }, pattern: ["M", "M", "S"], key: { M: "iron_ingot", S: "stick" } },
@@ -410,19 +428,23 @@
       const pw = Math.max(...pat.map((row) => row.length));
       if (ph !== subH || pw !== subW) continue;
 
-      let matched = true;
-      for (let r = 0; r < ph && matched; r++) {
-        for (let c = 0; c < pw; c++) {
-          const ch = pat[r][c] || " ";
-          const expected = ch === " " ? null : recipe.key[ch];
-          const actual = gridItems[(minR + r) * gridSize + (minC + c)] || null;
-          if (actual !== expected) {
-            matched = false;
-            break;
+      // 同时支持正常摆放与左右镜像摆放（如斧头、弓、锄向左或向右摆都能合成，与 MC 原版一致！）
+      for (const mirror of [false, true]) {
+        let matched = true;
+        for (let r = 0; r < ph && matched; r++) {
+          for (let c = 0; c < pw; c++) {
+            const pc = mirror ? (pw - 1 - c) : c;
+            const ch = pat[r][pc] || " ";
+            const expected = ch === " " ? null : recipe.key[ch];
+            const actual = gridItems[(minR + r) * gridSize + (minC + c)] || null;
+            if (actual !== expected) {
+              matched = false;
+              break;
+            }
           }
         }
+        if (matched) return recipe;
       }
-      if (matched) return recipe;
     }
     return null;
   }
@@ -669,6 +691,7 @@
     ATTACK_RANGE,
     BLOCK_IDS,
     BLOCKS,
+    BIOME_NAMES,
     ENCHANTS,
     ITEMS,
     SMELT_RECIPES,

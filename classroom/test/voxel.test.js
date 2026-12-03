@@ -92,14 +92,14 @@ test("voxel MC inventory move/split/shift/drop, real furnace smelting, and encha
     const state = engine._getState();
     const p = state.activePlayers.get("u_crafter");
 
-    // 1. 背包拆半与交换（slot 4 有 planks x16）
+    // 1. 背包拆半与交换（slot 4 有 wood x8）
     engine.handleMessage(ws, { type: "voxel_inv_move", payload: { action: "split", from: 4, to: 10 } }, u);
-    assert.equal(p.inventory[4].count, 8);
-    assert.equal(p.inventory[10].count, 8);
+    assert.equal(p.inventory[4].count, 4);
+    assert.equal(p.inventory[10].count, 4);
 
     // 2. Q 丢弃生成地面掉落物 + 靠近自动磁吸拾取
     engine.handleMessage(ws, { type: "voxel_drop_item", payload: { slotIndex: 4, all: false } }, u);
-    assert.equal(p.inventory[4].count, 7);
+    assert.equal(p.inventory[4].count, 3);
     assert.equal(state.droppedItems.size, 1);
     const drop = Array.from(state.droppedItems.values())[0];
     drop.pickupDelayUntil = 0;
@@ -257,6 +257,124 @@ test("voxel bow shooting, offhand shield block, PVP keep-inventory, and teacher-
     const ws3 = makeFakeSocket();
     engine.handleMessage(ws3, { type: "voxel_join", payload: {} }, { userId: "u_p3", username: "后来者" });
     assert(ws3.sent.some((m) => m.type === "voxel_error"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test("voxel authentic MC cursor/slot clicking, mirrored recipes, real craftGrid return, and home cooldown", () => {
+  const dir = makeTempDir();
+  try {
+    const gameConfig = { voxelEnabled: true };
+    const ws = makeFakeSocket();
+    const engine = createVoxelEngine({
+      dataDir: dir, gameConfig, disableTimers: true,
+      safeSend: (wsObj, msg) => wsObj.sent.push(msg)
+    });
+
+    // 左右镜像配方匹配：石斧头朝左或朝右都应匹配
+    const axeNormal = SHARED.matchCraftingGrid(["cobblestone", "cobblestone", null, "cobblestone", "stick", null, null, "stick", null], 3);
+    const axeMirror = SHARED.matchCraftingGrid([null, "cobblestone", "cobblestone", null, "stick", "cobblestone", null, "stick", null], 3);
+    assert.equal(axeNormal?.id, "stone_axe");
+    assert.equal(axeMirror?.id, "stone_axe");
+
+    const u = { userId: "u_mc", username: "老玩家" };
+    engine.handleMessage(ws, { type: "voxel_join", payload: {} }, u);
+    const state = engine._getState();
+    const p = state.activePlayers.get("u_mc");
+    // 新手包 slot 4 有 8 个原木
+    assert.equal(p.inventory[4]?.item, "wood");
+    assert.equal(p.inventory[4]?.count, 8);
+
+    // 打开背包(2x2)，左键拿起原木进 cursor，右键放 1 个到合成格 0
+    engine.handleMessage(ws, { type: "voxel_open_inventory", payload: {} }, u);
+    engine.handleMessage(ws, { type: "voxel_slot_click", payload: { zone: "inv", index: 4, button: "left" } }, u);
+    assert.equal(p.cursor?.item, "wood");
+    assert.equal(p.cursor?.count, 8);
+    assert.equal(p.inventory[4], null);
+
+    engine.handleMessage(ws, { type: "voxel_slot_click", payload: { zone: "craft", index: 0, button: "right" } }, u);
+    assert.equal(p.craftGrid[0]?.item, "wood");
+    assert.equal(p.craftGrid[0]?.count, 1);
+    assert.equal(p.cursor?.count, 7);
+
+    // 把手里剩余 7 个原木放回 slot 4，再 Shift 合成 4 块木板
+    engine.handleMessage(ws, { type: "voxel_slot_click", payload: { zone: "inv", index: 4, button: "left" } }, u);
+    assert.equal(p.cursor, null);
+    engine.handleMessage(ws, { type: "voxel_craft_take", payload: { shift: true } }, u);
+    assert.equal(p.craftGrid[0], null);
+    const planksCount = p.inventory.reduce((s, x) => s + (x && x.item === "planks" ? x.count : 0), 0);
+    assert.equal(planksCount, 4, "1个原木应合成出4块木板");
+
+    // 绿色配方书真实搬运木板进 2x2 合成工作台，不领成品直接关闭 UI -> 材料必须全部退回背包！
+    engine.handleMessage(ws, { type: "voxel_recipe_fill", payload: { recipeId: "crafting_table" } }, u);
+    assert.equal(p.craftGrid[0]?.item, "planks");
+    engine.handleMessage(ws, { type: "voxel_close_ui", payload: {} }, u);
+    assert.equal(p.craftGrid[0], null);
+    const planksAfterClose = p.inventory.reduce((s, x) => s + (x && x.item === "planks" ? x.count : 0), 0);
+    assert.equal(planksAfterClose, 4, "关闭界面必须安全退回网格材料，不丢不刷");
+
+    // 回城传送与 60s 冷却校验
+    p.x = 200; p.z = -300;
+    engine.handleMessage(ws, { type: "voxel_home", payload: {} }, u);
+    assert.equal(p.x, state.spawnPoint.x);
+    p.x = 120;
+    engine.handleMessage(ws, { type: "voxel_home", payload: {} }, u);
+    assert.equal(p.x, 120, "60秒冷却内不得重复传送");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("voxel mob local-ground AI avoids roof teleport, skeleton shoots arrows, and creeper fuse cancels on retreat", () => {
+  const dir = makeTempDir();
+  try {
+    const gameConfig = { voxelEnabled: true };
+    const ws = makeFakeSocket();
+    const engine = createVoxelEngine({
+      dataDir: dir, gameConfig, disableTimers: true,
+      safeSend: (wsObj, msg) => wsObj.sent.push(msg)
+    });
+    const u = { userId: "u_ai", username: "探洞者" };
+    engine.handleMessage(ws, { type: "voxel_join", payload: {} }, u);
+    const state = engine._getState();
+    const p = state.activePlayers.get("u_ai");
+
+    // 1. 骷髅应发射真实箭矢实体而不是隔空瞬发扣血
+    const baseY = Math.floor(p.y);
+    const skel = {
+      id: "mob_skel_test", type: "skeleton", name: "骷髅射手", isBoss: false, hostile: true, phase: 1,
+      x: p.x + 6, y: p.y, z: p.z, kx: 0, kz: 0, yaw: 0, hp: 20, maxHp: 20,
+      hitAt: 0, fuseAt: 0, lastAttackAt: 0, lastSkillAt: 0, wanderAngle: 0, nextWanderAt: Date.now() + 9000,
+      damageByPlayer: new Map(), spawnedAt: Date.now(), despawnAt: 0
+    };
+    state.mobs.set(skel.id, skel);
+    // 调到夜晚避免白天灼烧
+    const prevHp = p.hp;
+    engine.stepSimulation(Date.now() + 200);
+    assert(state.arrows.size >= 1, "骷髅攻击应生成真实飞行箭矢实体");
+    assert.equal(p.hp, prevHp, "刚射出的箭矢飞行前不应瞬间扣血");
+
+    // 2. 苦力怕靠近进入蓄力，拉远距离应取消蓄力不自爆
+    state.mobs.clear();
+    const creep = {
+      id: "mob_creep_test", type: "creeper", name: "苦力怕", isBoss: false, hostile: true, phase: 1,
+      x: p.x + 2, y: p.y, z: p.z, kx: 0, kz: 0, yaw: 0, hp: 20, maxHp: 20,
+      hitAt: 0, fuseAt: 0, lastAttackAt: 0, lastSkillAt: 0, wanderAngle: 0, nextWanderAt: Date.now() + 9000,
+      damageByPlayer: new Map(), spawnedAt: Date.now(), despawnAt: 0
+    };
+    state.mobs.set(creep.id, creep);
+    const t0 = Date.now() + 400;
+    engine.stepSimulation(t0);
+    assert(creep.fuseAt > 0, "苦力怕靠近后应进入蓄力状态而非瞬爆");
+    assert(state.mobs.has(creep.id), "蓄力阶段苦力怕应仍存活");
+    // 玩家迅速拉开 8 格距离
+    p.x -= 8;
+    engine.stepSimulation(t0 + 300);
+    assert.equal(creep.fuseAt, 0, "玩家拉开距离应打断苦力怕蓄力");
+    assert(state.mobs.has(creep.id));
+    assert(baseY > 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

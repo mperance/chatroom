@@ -2183,8 +2183,16 @@
       </div>
       <div class="voxel-topbar-actions">
         <button type="button" class="voxel-hud-btn" id="voxel-btn-inv">🎒 背包 (E)</button>
-        <button type="button" class="voxel-hud-btn is-epic" id="voxel-btn-craft">🛠️ 合成/二阶神装 (C)</button>
+        <button type="button" class="voxel-hud-btn is-epic" id="voxel-btn-guide">📖 冒险指南/Boss图鉴 (B)</button>
+        <button type="button" class="voxel-hud-btn" id="voxel-btn-home">🏠 回主城 (H)</button>
         <div id="voxel-admin-tools" class="voxel-admin-tools" style="display:none;">
+          <select id="voxel-admin-boss-select" class="voxel-hud-select" title="选择要召唤的世界 Boss">
+            <option value="">自动生态 Boss</option>
+            <option value="boss_skeleton_king">暗夜骷髅王</option>
+            <option value="boss_twilight_golem">暮色石魔领主</option>
+            <option value="boss_desert_pharaoh">沙漠法老</option>
+            <option value="boss_frost_behemoth">霜寒巨兽</option>
+          </select>
           <button type="button" class="voxel-hud-btn is-boss" id="voxel-btn-admin-night">🌙 召唤夜晚/Boss</button>
           <button type="button" class="voxel-hud-btn" id="voxel-btn-admin-day">☀️ 切换白天</button>
           <button type="button" class="voxel-hud-btn is-danger" id="voxel-btn-admin-reset">🌍 重置地形</button>
@@ -2213,9 +2221,9 @@
     <div id="voxel-lock-hint" class="voxel-lock-hint" style="display:none;">
       <div class="voxel-lock-card">
         <h3>点击画面进入第一人称视角</h3>
-        <p>WASD 移动 · Ctrl/双击W 疾跑 · 空格跳跃 · F 副手举盾 · Q 丢弃物品</p>
-        <p>左键挖矿/近战/PVP · 右键放置/射箭/进食/交互工作台·熔炉·附魔台·祭坛</p>
-        <p>E 背包与2×2合成 · C 3×3工作台与绿色配方书 · 1-9/滚轮切栏</p>
+        <p>WASD 移动 · Shift 防掉崖潜行 · Ctrl/双击W 疾跑 · 空格跳跃/水边跃出 · F 副手举盾</p>
+        <p>左键挖矿/近战/PVP · 右键放置/长按蓄力射箭/进食/交互工作台·熔炉·附魔台·祭坛（Shift+右键强行放块）</p>
+        <p>E 背包与2×2合成 · B 冒险指南/Boss图鉴 · H 回主城 · Q 丢弃 · 1-9/滚轮切栏</p>
       </div>
     </div>
 

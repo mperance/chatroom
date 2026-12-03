@@ -134,12 +134,13 @@ function createVoxelWorld(initialSeed = 20261203) {
             b = BLOCK_IDS.BEDROCK;
           } else if (y < h - 3) {
             b = BLOCK_IDS.STONE;
-            // 3D 天然洞穴系统
+            // 3D 天然洞穴系统（含部分通向地表的天然矿洞入口）
             const cave = (
               smoothNoise2D(wx + y * 1.9, wz - y * 1.4, 11, seed + 777) +
               smoothNoise2D(wx - y * 1.3, wz + y * 1.7, 7, seed + 888)
             ) * 0.5;
-            if (y >= 3 && y <= h - 5 && distCenter > 10 && cave > 0.755) {
+            const caveThresh = y > h - 6 ? 0.81 : 0.75;
+            if (y >= 3 && y <= h - 1 && distCenter > 14 && cave > caveThresh) {
               b = BLOCK_IDS.AIR;
             } else {
               const oreRoll = hash3(wx, y, wz, seed + 333);
@@ -213,23 +214,60 @@ function createVoxelWorld(initialSeed = 20261203) {
       }
     }
 
-    // 沙漠小金字塔/神殿遗址（稀疏点缀，内置金矿与祭坛）
-    if (biomes[8 * CHUNK_SIZE + 8] === 2 && Math.hypot(baseX, baseZ) > 36 && hash2(cx, cz, seed + 919) < 0.06) {
-      const baseH = heights[8 * CHUNK_SIZE + 8];
-      if (baseH > SEA_LEVEL && baseH + 8 < WORLD_SIZE_Y) {
+    // 野外探索遗迹与秘宝储物箱（沙漠金字塔 / 雪山霜寒冰塔 / 森林猎人遗迹）
+    const centerBiome = biomes[8 * CHUNK_SIZE + 8];
+    const centerH = heights[8 * CHUNK_SIZE + 8];
+    const ruinRoll = hash2(cx, cz, seed + 919);
+    if (Math.hypot(baseX, baseZ) > 32 && centerH > SEA_LEVEL + 1 && centerH + 9 < WORLD_SIZE_Y && ruinRoll < 0.055) {
+      if (centerBiome === 2) {
+        // 沙漠金字塔 + 秘宝箱
         for (let lv = 0; lv < 5; lv++) {
           const r = 5 - lv;
           for (let dz = -r; dz <= r; dz++) {
             for (let dx = -r; dx <= r; dx++) {
               const isEdge = Math.abs(dx) === r || Math.abs(dz) === r || lv === 0 || lv === 4;
-              const b = isEdge ? BLOCK_IDS.SANDSTONE : BLOCK_IDS.AIR;
-              data[chunkLocalIndex(8 + dx, baseH + lv, 8 + dz)] = b;
+              data[chunkLocalIndex(8 + dx, centerH + lv, 8 + dz)] = isEdge ? BLOCK_IDS.SANDSTONE : BLOCK_IDS.AIR;
             }
           }
         }
-        data[chunkLocalIndex(8, baseH + 1, 8)] = BLOCK_IDS.GOLD_ORE;
-        data[chunkLocalIndex(8, baseH + 1, 3)] = BLOCK_IDS.AIR;
-        data[chunkLocalIndex(8, baseH + 2, 3)] = BLOCK_IDS.AIR;
+        data[chunkLocalIndex(8, centerH + 1, 8)] = BLOCK_IDS.CHEST;
+        data[chunkLocalIndex(7, centerH + 1, 8)] = BLOCK_IDS.GOLD_ORE;
+        data[chunkLocalIndex(9, centerH + 1, 8)] = BLOCK_IDS.TORCH;
+        data[chunkLocalIndex(8, centerH + 1, 3)] = BLOCK_IDS.AIR;
+        data[chunkLocalIndex(8, centerH + 2, 3)] = BLOCK_IDS.AIR;
+      } else if (centerBiome === 3) {
+        // 雪山霜寒冰塔 + 秘宝箱
+        for (let lv = 0; lv < 7; lv++) {
+          const r = lv < 5 ? 3 : 2;
+          for (let dz = -r; dz <= r; dz++) {
+            for (let dx = -r; dx <= r; dx++) {
+              const isEdge = Math.abs(dx) === r || Math.abs(dz) === r || lv === 0 || lv === 6;
+              const blk = (lv % 2 === 0) ? BLOCK_IDS.ICE : BLOCK_IDS.BRICK;
+              data[chunkLocalIndex(8 + dx, centerH + lv, 8 + dz)] = isEdge ? blk : BLOCK_IDS.AIR;
+            }
+          }
+        }
+        data[chunkLocalIndex(8, centerH + 1, 8)] = BLOCK_IDS.CHEST;
+        data[chunkLocalIndex(8, centerH + 1, 7)] = BLOCK_IDS.TORCH;
+        data[chunkLocalIndex(8, centerH + 1, 5)] = BLOCK_IDS.AIR;
+        data[chunkLocalIndex(8, centerH + 2, 5)] = BLOCK_IDS.AIR;
+      } else if (centerBiome === 1) {
+        // 森林猎人小屋废墟 + 秘宝箱
+        for (let lv = 0; lv < 4; lv++) {
+          for (let dz = -3; dz <= 3; dz++) {
+            for (let dx = -3; dx <= 3; dx++) {
+              const isEdge = Math.abs(dx) === 3 || Math.abs(dz) === 3 || lv === 0 || lv === 3;
+              const isCorner = Math.abs(dx) === 3 && Math.abs(dz) === 3;
+              const blk = lv === 0 ? BLOCK_IDS.COBBLESTONE : (isCorner ? BLOCK_IDS.WOOD : BLOCK_IDS.PLANKS);
+              data[chunkLocalIndex(8 + dx, centerH + lv, 8 + dz)] = isEdge ? blk : BLOCK_IDS.AIR;
+            }
+          }
+        }
+        data[chunkLocalIndex(8, centerH + 1, 8)] = BLOCK_IDS.CHEST;
+        data[chunkLocalIndex(7, centerH + 1, 8)] = BLOCK_IDS.CRAFTING_TABLE;
+        data[chunkLocalIndex(9, centerH + 1, 8)] = BLOCK_IDS.TORCH;
+        data[chunkLocalIndex(8, centerH + 1, 5)] = BLOCK_IDS.AIR;
+        data[chunkLocalIndex(8, centerH + 2, 5)] = BLOCK_IDS.AIR;
       }
     }
 
@@ -339,6 +377,61 @@ function createVoxelWorld(initialSeed = 20261203) {
     return PLAZA_Y + 1;
   }
 
+  // 局部地面探测：仅在当前高度附近 [-2, +1] 寻找落脚点，避免怪物/Boss 瞬移到屋顶或地表！
+  function findLocalGroundY(wx, curY, wz, entityHeight = 2) {
+    const ix = clamp(Math.floor(wx), WORLD_MIN_X, WORLD_MAX_X);
+    const iz = clamp(Math.floor(wz), WORLD_MIN_Z, WORLD_MAX_Z);
+    const baseY = clamp(Math.floor(curY), 2, WORLD_SIZE_Y - 3);
+    const clearH = Math.max(2, Math.ceil(entityHeight));
+    const offsets = [0, 1, -1, -2];
+    for (const dy of offsets) {
+      const ty = baseY + dy;
+      if (ty < 1 || ty + clearH >= WORLD_SIZE_Y) continue;
+      const below = getBlock(ix, ty - 1, iz);
+      if (!isSolidBlock(below) || below === BLOCK_IDS.WATER) continue;
+      let clear = true;
+      for (let h = 0; h < clearH; h++) {
+        if (isSolidBlock(getBlock(ix, ty + h, iz))) { clear = false; break; }
+      }
+      if (clear) return ty;
+    }
+    return null;
+  }
+
+  // 野外遗迹秘宝箱首次打开的确定性宝藏生成
+  function generateRuinChestLoot(wx, wy, wz) {
+    const cx = worldToChunkCoord(wx);
+    const cz = worldToChunkCoord(wz);
+    const lx = wx - cx * CHUNK_SIZE;
+    const lz = wz - cz * CHUNK_SIZE;
+    if (lx !== 8 || lz !== 8 || Math.hypot(cx * CHUNK_SIZE, cz * CHUNK_SIZE) <= 32) return null;
+    if (hash2(cx, cz, seed + 919) >= 0.055) return null;
+    const biome = getBiomeAt(wx, wz);
+    const loot = new Array(27).fill(null);
+    if (biome === 2) {
+      loot[0] = { item: "gold_ingot", count: 6 };
+      loot[1] = { item: "diamond", count: 2 };
+      loot[2] = { item: "lapis", count: 6 };
+      loot[3] = { item: "scroll_desert_pharaoh", count: 1 };
+      loot[4] = { item: "golden_apple", count: 1 };
+    } else if (biome === 3) {
+      loot[0] = { item: "iron_ingot", count: 8 };
+      loot[1] = { item: "diamond", count: 2 };
+      loot[2] = { item: "lapis", count: 8 };
+      loot[3] = { item: "scroll_frost_behemoth", count: 1 };
+      loot[4] = { item: "cooked_meat", count: 8 };
+    } else if (biome === 1) {
+      loot[0] = { item: "wood_bow", count: 1, durability: 180 };
+      loot[1] = { item: "arrow", count: 18 };
+      loot[2] = { item: "leather", count: 6 };
+      loot[3] = { item: "scroll_skeleton_king", count: 1 };
+      loot[4] = { item: "cooked_meat", count: 6 };
+    } else {
+      return null;
+    }
+    return loot;
+  }
+
   function encodeChunkPacket(cx, cz) {
     const data = getChunk(cx, cz);
     if (!data) return null;
@@ -394,6 +487,8 @@ function createVoxelWorld(initialSeed = 20261203) {
     getBlock,
     setBlock,
     findSurfaceY,
+    findLocalGroundY,
+    generateRuinChestLoot,
     encodeChunkPacket,
     serializeDeltas,
     loadDeltas,
