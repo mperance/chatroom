@@ -23,6 +23,7 @@ const {
   WORLD_MAX_Z,
   WORLD_SIZE_Y,
   VIEW_CHUNK_RADIUS,
+  MAIN_CITY_RADIUS,
   DAY_LENGTH_MS,
   BASE_MAX_HP,
   BASE_MAX_HUNGER,
@@ -41,6 +42,7 @@ const {
   MOB_TYPES,
   worldToChunkCoord,
   inBounds,
+  isInMainCity,
   isSolidBlock,
   xpForNextLevel,
   computePlayerStats,
@@ -371,7 +373,7 @@ function createVoxelEngine(options = {}) {
         return;
       }
       const raw = JSON.parse(fs.readFileSync(worldFilePath, "utf8"));
-      if (!raw || raw.version !== 2) {
+      if (!raw || (raw.version !== 2 && raw.version !== 3)) {
         world.reset(Number(raw?.seed) || 20261203);
         savedPlayers.clear();
         if (raw?.players && typeof raw.players === "object") {
@@ -388,7 +390,14 @@ function createVoxelEngine(options = {}) {
         saveWorldToDisk(true);
         return;
       }
-      world.loadDeltas(raw.seed, raw.chunkDeltas);
+      // 从 v2 平滑升级到 v3（带宏伟星辉主城）：剔除主城覆盖区块旧 Delta，保留城外所有建筑与玩家装备
+      const rawDeltas = raw.chunkDeltas && typeof raw.chunkDeltas === "object" ? { ...raw.chunkDeltas } : {};
+      if (raw.version === 2) {
+        for (let cz = -2; cz <= 1; cz++) {
+          for (let cx = -2; cx <= 1; cx++) delete rawDeltas[`${cx},${cz}`];
+        }
+      }
+      world.loadDeltas(raw.seed, rawDeltas);
       worldTimeMs = Number(raw.worldTimeMs) || 35000;
       dayCount = Number(raw.dayCount) || 1;
       nextBossToggle = Number(raw.nextBossToggle) || 0;
@@ -424,10 +433,17 @@ function createVoxelEngine(options = {}) {
       savedPlayers.clear();
       if (raw.players && typeof raw.players === "object") {
         for (const [uid, p] of Object.entries(raw.players)) {
-          if (p && typeof p === "object") savedPlayers.set(uid, sanitizeSavedProfile(uid, p));
+          if (p && typeof p === "object") {
+            const prof = sanitizeSavedProfile(uid, p);
+            if (raw.version === 2 && isInMainCity(prof.x, prof.z, 2)) {
+              prof.x = world.spawnPoint.x; prof.y = world.spawnPoint.y; prof.z = world.spawnPoint.z;
+            }
+            savedPlayers.set(uid, prof);
+          }
         }
       }
-      worldDirty = false;
+      worldDirty = raw.version === 2;
+      if (worldDirty) saveWorldToDisk(true);
     } catch (_) {
       world.reset(20261203);
       ensureStarterChest();
@@ -449,7 +465,7 @@ function createVoxelEngine(options = {}) {
       for (const [uid, prof] of savedPlayers.entries()) playersObj[uid] = prof;
 
       const payload = {
-        version: 2,
+        version: 3,
         seed: world.seed,
         worldTimeMs,
         dayCount,
@@ -498,6 +514,7 @@ function createVoxelEngine(options = {}) {
     const ws = userToSocket.get(player.userId);
     if (!ws) return;
     const stats = computePlayerStats(player.armor);
+    const inCity = isInMainCity(player.x, player.z);
     const biomeId = world.getBiomeAt(Math.floor(player.x), Math.floor(player.z));
     safeSend(ws, {
       type: "voxel_self",
@@ -521,7 +538,8 @@ function createVoxelEngine(options = {}) {
         craftGrid: player.craftGrid,
         craftSize: player.craftSize,
         bedSpawn: player.bedSpawn,
-        biomeName: BIOME_NAMES[biomeId] || "主世界",
+        inMainCity: inCity,
+        biomeName: inCity ? "🛡️ 星辉主城(安全区)" : (BIOME_NAMES[biomeId] || "主世界"),
         homeCdUntil: player.homeCdUntil || 0,
         bossKills: player.bossKills || 0,
         pvpKills: player.pvpKills || 0
@@ -613,12 +631,20 @@ function createVoxelEngine(options = {}) {
     return null;
   }
 
-  function findSafeSpawnNear(cx, cz, minDist, maxDist) {
-    for (let tries = 0; tries < 24; tries++) {
+  function findSafeSpawnNear(cx, cz, minDist, maxDist, avoidMainCity = true) {
+    // 若锚点在星辉主城内，自动将刷新中心推到主城东门外野外开阔处
+    let baseX = cx;
+    let baseZ = cz;
+    if (avoidMainCity && isInMainCity(baseX, baseZ, 4)) {
+      baseX = MAIN_CITY_RADIUS + 14;
+      baseZ = 0;
+    }
+    for (let tries = 0; tries < 32; tries++) {
       const ang = Math.random() * Math.PI * 2;
       const r = minDist + Math.random() * (maxDist - minDist);
-      const tx = clamp(Math.floor(cx + Math.cos(ang) * r), WORLD_MIN_X + 4, WORLD_MAX_X - 4);
-      const tz = clamp(Math.floor(cz + Math.sin(ang) * r), WORLD_MIN_Z + 4, WORLD_MAX_Z - 4);
+      const tx = clamp(Math.floor(baseX + Math.cos(ang) * r), WORLD_MIN_X + 4, WORLD_MAX_X - 4);
+      const tz = clamp(Math.floor(baseZ + Math.sin(ang) * r), WORLD_MIN_Z + 4, WORLD_MAX_Z - 4);
+      if (avoidMainCity && isInMainCity(tx, tz, 4)) continue;
       const ty = world.findSurfaceY(tx, tz);
       const below = world.getBlock(tx, ty - 1, tz);
       if (!isSolidBlock(below) || below === BLOCK_IDS.WATER) continue;
@@ -626,12 +652,16 @@ function createVoxelEngine(options = {}) {
         return { x: tx + 0.5, y: ty + 0.05, z: tz + 0.5 };
       }
     }
-    return { x: cx + 8, y: world.findSurfaceY(cx + 8, cz) + 0.1, z: cz };
+    const fallbackX = MAIN_CITY_RADIUS + 14;
+    const fallbackZ = 0;
+    return { x: fallbackX + 0.5, y: world.findSurfaceY(fallbackX, fallbackZ) + 0.1, z: fallbackZ + 0.5 };
   }
 
   function spawnMob(typeId, pos) {
     const def = MOB_TYPES[typeId];
     if (!def) return null;
+    // 严格保护：主城内禁止存在任何怪物与动物刷新
+    if (isInMainCity(pos.x, pos.z, 0)) return null;
     const id = `mob_${nextMobSeq++}`;
     const mob = {
       id,
@@ -675,7 +705,7 @@ function createVoxelEngine(options = {}) {
       else bossType = BOSS_ROTATION[nextBossToggle % BOSS_ROTATION.length];
       nextBossToggle += 1;
     }
-    const pos = findSafeSpawnNear(anchor.x, anchor.z, 10, 18);
+    const pos = findSafeSpawnNear(anchor.x, anchor.z, 8, 16, true);
     const boss = spawnMob(bossType, pos);
     bossSpawnedThisNight = true;
     worldDirty = true;
@@ -951,6 +981,10 @@ function createVoxelEngine(options = {}) {
       ar.x += ar.vx * dt;
       ar.y += ar.vy * dt;
       ar.z += ar.vz * dt;
+      if (ar.fromMob && isInMainCity(ar.x, ar.z, 0)) {
+        arrows.delete(aid);
+        continue;
+      }
       if (!inBounds(Math.floor(ar.x), Math.floor(ar.y), Math.floor(ar.z)) ||
           isSolidBlock(world.getBlock(Math.floor(ar.x), Math.floor(ar.y), Math.floor(ar.z)))) {
         arrows.delete(aid);
@@ -995,7 +1029,7 @@ function createVoxelEngine(options = {}) {
         telegraphs.delete(tid);
         let hitCount = 0;
         for (const p of onlineList) {
-          if (!p.dead && dist3(tel.x, tel.y, tel.z, p.x, p.y, p.z) <= tel.radius) {
+          if (!p.dead && !isInMainCity(p.x, p.z, 0) && dist3(tel.x, tel.y, tel.z, p.x, p.y, p.z) <= tel.radius) {
             const dx = p.x - tel.x, dz = p.z - tel.z, d = Math.hypot(dx, dz) || 1;
             applyDamageToPlayer(p, tel.damage, tel.name, null, false, { x: (dx / d) * 6, z: (dz / d) * 6 });
             hitCount++;
@@ -1029,10 +1063,21 @@ function createVoxelEngine(options = {}) {
       spawnNightBoss({ x: anchorPlayer.x, z: anchorPlayer.z });
     }
 
-    // 生物 AI 与局部地面防穿顶寻路
+    // 生物 AI 与局部地面防穿顶寻路 + 主城结界驱离
     for (const mob of Array.from(mobs.values())) {
       const def = MOB_TYPES[mob.type];
       if (!def) continue;
+
+      // 主城结界：绝不允许任何生物停留在主城安全区内
+      if (isInMainCity(mob.x, mob.z, 0)) {
+        if (mob.isBoss) {
+          const outPos = findSafeSpawnNear(MAIN_CITY_RADIUS + 14, 0, 2, 6, true);
+          mob.x = outPos.x; mob.y = outPos.y; mob.z = outPos.z;
+        } else {
+          mobs.delete(mob.id);
+          continue;
+        }
+      }
 
       if (mob.despawnAt && now >= mob.despawnAt) { mobs.delete(mob.id); continue; }
       if (!night && mob.hostile && !mob.isBoss) {
@@ -1049,7 +1094,7 @@ function createVoxelEngine(options = {}) {
       let bestDist = mob.isBoss ? 48 : 20;
       if (mob.hostile) {
         for (const p of onlineList) {
-          if (p.dead) continue;
+          if (p.dead || isInMainCity(p.x, p.z, 0)) continue; // 城内玩家不受怪物仇恨
           const d = dist3(mob.x, mob.y, mob.z, p.x, p.y, p.z);
           if (d < bestDist) { bestDist = d; target = p; }
         }
@@ -1166,6 +1211,11 @@ function createVoxelEngine(options = {}) {
 
       const nx = clamp(mob.x + totalVx * dt, WORLD_MIN_X + 2, WORLD_MAX_X - 2);
       const nz = clamp(mob.z + totalVz * dt, WORLD_MIN_Z + 2, WORLD_MAX_Z - 2);
+      // 严禁生物踏入主城范围
+      if (isInMainCity(nx, nz, 1)) {
+        mob.wanderAngle += Math.PI * 0.85;
+        continue;
+      }
       // 局部高度探测，绝不瞬移上屋顶！
       const localGround = world.findLocalGroundY(nx, mob.y, nz, def.height || 1.8);
       if (localGround !== null) {
@@ -1677,7 +1727,8 @@ function createVoxelEngine(options = {}) {
           craftGrid: player.craftGrid,
           craftSize: 2,
           bedSpawn: player.bedSpawn,
-          biomeName: BIOME_NAMES[biomeId] || "主世界",
+          inMainCity: isInMainCity(player.x, player.z),
+          biomeName: isInMainCity(player.x, player.z) ? "🛡️ 星辉主城(安全区)" : (BIOME_NAMES[biomeId] || "主世界"),
           homeCdUntil: 0,
           bossKills: player.bossKills,
           pvpKills: player.pvpKills
@@ -1714,6 +1765,10 @@ function createVoxelEngine(options = {}) {
     const y = Math.floor(Number(payload?.y));
     const z = Math.floor(Number(payload?.z));
     if (!inBounds(x, y, z)) return;
+    if (isInMainCity(x, z)) {
+      notifyPlayer(player.userId, "🛡️ 星辉主城安全区禁止破坏方块，请走出城门外挖矿与建造！", "warn");
+      return;
+    }
     if (dist3(player.x, player.y + 1.1, player.z, x + 0.5, y + 0.5, z + 0.5) > INTERACT_RANGE + 0.9) return;
 
     const blockId = world.getBlock(x, y, z);
@@ -1758,6 +1813,10 @@ function createVoxelEngine(options = {}) {
     const y = Math.floor(Number(payload?.y));
     const z = Math.floor(Number(payload?.z));
     if (!inBounds(x, y, z)) return;
+    if (isInMainCity(x, z)) {
+      notifyPlayer(player.userId, "🛡️ 星辉主城安全区禁止放置方块，请走出城门外建造！", "warn");
+      return;
+    }
     if (dist3(player.x, player.y + 1.1, player.z, x + 0.5, y + 0.5, z + 0.5) > INTERACT_RANGE + 0.9) return;
 
     const existing = world.getBlock(x, y, z);

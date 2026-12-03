@@ -321,12 +321,12 @@
 
     return `<div class="mc-guide-wrap">
       <div class="mc-guide-steps">
-        <h4>🧭 主世界完整成长路线</h4>
+        <h4>🏰 星辉主城安全区导览（无怪物 · 禁破坏放置）</h4>
         <ol>
-          <li><strong>开荒建造</strong>：砍树收集橡木 → 按 <code>E</code> 在 2×2 合成木板、木棍、工作台 → 右键工作台（或用主城现成工作台）做石镐、熔炉。</li>
-          <li><strong>矿洞掘金与遗迹探索</strong>：顺着天然矿洞下矿，煤→铁→金/青金石→钻石（需铁镐以上）；探索 2048×2048 地图寻找<strong>沙漠金字塔、雪山冰塔、森林猎人木屋</strong>开秘宝箱！</li>
-          <li><strong>附魔强化与战斗准备</strong>：挖矿/烧矿/打怪攒经验等级，右键主城<strong>附魔台</strong>消耗青金石给剑/弓/镐/防具附魔；做副手盾牌按 <code>F</code> 格挡 Boss 技能！</li>
-          <li><strong>挑战四大世界 Boss → 锻造二阶流派套 & 三阶创世神装</strong>：夜晚降临或手持<strong>Boss 召唤卷轴</strong>右键暗夜祭坛，集结全班同学合力讨伐 4 大 Boss，锻造战士暮色套 / 游侠逐风套 / 矿工泰坦套，最终融合四核打造<strong>【三阶】星陨圣剑 & 星陨创世神甲</strong>！</li>
+          <li><strong>中央星辉广场 & 喷泉</strong>：正中心地标，按 <code>H</code> 可随时回城（60 秒冷却）。</li>
+          <li><strong>西北 · 工匠锻造坊</strong>（2 工作台 + 3 熔炉） · <strong>东北 · 秘法附魔殿</strong>（附魔台） · <strong>西南 · 冒险者驿站</strong>（公共补给箱 + 重生床） · <strong>东南 · 暗夜召唤圣坛</strong>（暗夜祭坛，召唤的 Boss 将降临在东门外野外战场！）。</li>
+          <li><strong>出城探险与矿洞掘金</strong>：从四座宏伟拱门城门走入 2048×2048 主世界，寻找天然矿洞与<strong>沙漠金字塔、雪山冰塔、森林猎人木屋</strong>三大秘宝遗迹！</li>
+          <li><strong>讨伐四大世界 Boss → 二阶流派套 & 三阶创世神装</strong>：夜晚降临或手持<strong>Boss 召唤卷轴</strong>右键暗夜祭坛，全班合力击败 4 大 Boss，锻造战士暮色套 / 游侠逐风套 / 矿工泰坦套，最终打造<strong>【三阶】星陨圣剑 & 星陨创世神甲</strong>！</li>
         </ol>
       </div>
       <h4>👑 奶块风四大世界 Boss 图鉴</h4>

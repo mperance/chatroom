@@ -35,6 +35,7 @@
     worldToChunkCoord,
     chunkLocalIndex,
     inBounds,
+    isInMainCity,
     isSolidBlock,
     isTransparentBlock,
     computeMiningDurationMs,
@@ -139,6 +140,8 @@
   let rightMouseDown = false;
   let bowChargeStartAt = 0;
   let lastPlaceAt = 0;
+  let lastCityWarnAt = 0;
+  let wasInMainCity = true;
   let lastAttackClickAt = 0;
   let lastMineTickSfxAt = 0;
   let lastMoveSendAt = 0;
@@ -1126,6 +1129,16 @@
     local.z = Math.max(WORLD_MIN_Z + 0.6, Math.min(WORLD_MAX_Z - 0.6, local.z));
 
     const now = performance.now();
+    const curInCity = isInMainCity(local.x, local.z);
+    if (curInCity !== wasInMainCity) {
+      wasInMainCity = curInCity;
+      pushNotice(
+        curInCity
+          ? "🛡️ 已进入【星辉主城】安全区（无怪物 · 禁止破坏与放置方块）"
+          : "⚔️ 已走出星辉主城，进入野外探险区（可挖矿建造，注意怪物与 PVP！）",
+        curInCity ? "loot" : "warn"
+      );
+    }
     if (now - lastMoveSendAt >= 75) {
       lastMoveSendAt = now;
       sendVoxel("voxel_move", {
@@ -1219,9 +1232,11 @@
       const deg = ((-local.yaw * 180 / Math.PI) % 360 + 360) % 360;
       const dirs = ["北", "东北", "东", "东南", "南", "西南", "西", "西北"];
       const facing = dirs[Math.round(deg / 45) % 8];
-      const homeInfo = `🏠主城${formatCompassDir(worldState.spawnPoint.x, worldState.spawnPoint.z)}`;
+      const inCity = isInMainCity(local.x, local.z);
+      const areaLabel = inCity ? "🛡️星辉主城(安全区)" : local.biomeName;
+      const homeInfo = inCity ? "西北锻造·东北附魔·西南补给·东南祭坛" : `🏠主城${formatCompassDir(worldState.spawnPoint.x, worldState.spawnPoint.z)}`;
       const bossInfo = worldState.boss ? ` · 👑Boss${formatCompassDir(worldState.boss.x, worldState.boss.z)}` : "";
-      meta.textContent = `第${worldState.dayCount}天 ${phase} · ${local.biomeName} · 面朝${facing} (${Math.floor(local.x)},${Math.floor(local.y)},${Math.floor(local.z)}) · ${homeInfo}${bossInfo}`;
+      meta.textContent = `第${worldState.dayCount}天 ${phase} · ${areaLabel} · 面朝${facing} (${Math.floor(local.x)},${Math.floor(local.y)},${Math.floor(local.z)}) · ${homeInfo}${bossInfo}`;
     }
 
     const homeBtn = document.getElementById("voxel-btn-home");
@@ -1325,35 +1340,45 @@
           sendVoxel("voxel_attack", entityHit);
         }
       } else if (hit) {
-        if (!miningState || miningState.x !== hit.x || miningState.y !== hit.y || miningState.z !== hit.z) {
-          const heldSlot = local.inventory[local.selectedSlot];
-          const dur = computeMiningDurationMs(hit.blockId, heldSlot);
-          miningState = Number.isFinite(dur) ? { x: hit.x, y: hit.y, z: hit.z, blockId: hit.blockId, startedAt: now, durationMs: dur } : null;
-        }
-        if (miningState) {
-          const frac = Math.min(1, (now - miningState.startedAt) / miningState.durationMs);
-          if (swingAnim <= 0.1) swingAnim = 0.85;
-          if (now - lastMineTickSfxAt >= 180) {
-            lastMineTickSfxAt = now;
-            playSfx("mine_tick");
-            spawnBlockParticles(miningState.x, miningState.y, miningState.z, miningState.blockId, 3);
+        if (isInMainCity(hit.x, hit.z)) {
+          miningState = null;
+          if (crackMesh) crackMesh.visible = false;
+          if (mineBarWrap) mineBarWrap.style.display = "none";
+          if (now - lastCityWarnAt >= 1800) {
+            lastCityWarnAt = now;
+            pushNotice("🛡️ 星辉主城安全区禁止破坏方块，请走出城门外挖矿！", "warn");
           }
-          if (mineBarWrap && mineBarFill) {
-            mineBarWrap.style.display = "block";
-            mineBarFill.style.width = `${Math.round(frac * 100)}%`;
+        } else {
+          if (!miningState || miningState.x !== hit.x || miningState.y !== hit.y || miningState.z !== hit.z) {
+            const heldSlot = local.inventory[local.selectedSlot];
+            const dur = computeMiningDurationMs(hit.blockId, heldSlot);
+            miningState = Number.isFinite(dur) ? { x: hit.x, y: hit.y, z: hit.z, blockId: hit.blockId, startedAt: now, durationMs: dur } : null;
           }
-          if (crackMesh && crackTextures.length > 0) {
-            const stageIdx = Math.min(crackTextures.length - 1, Math.floor(frac * crackTextures.length));
-            crackMesh.material.map = crackTextures[stageIdx];
-            crackMesh.position.set(miningState.x + 0.5, miningState.y + 0.5, miningState.z + 0.5);
-            crackMesh.visible = true;
-          }
-          if (frac >= 1) {
-            playSfx("break");
-            spawnBlockParticles(miningState.x, miningState.y, miningState.z, miningState.blockId, 10);
-            sendVoxel("voxel_mine", { x: miningState.x, y: miningState.y, z: miningState.z });
-            miningState = null;
-            if (crackMesh) crackMesh.visible = false;
+          if (miningState) {
+            const frac = Math.min(1, (now - miningState.startedAt) / miningState.durationMs);
+            if (swingAnim <= 0.1) swingAnim = 0.85;
+            if (now - lastMineTickSfxAt >= 180) {
+              lastMineTickSfxAt = now;
+              playSfx("mine_tick");
+              spawnBlockParticles(miningState.x, miningState.y, miningState.z, miningState.blockId, 3);
+            }
+            if (mineBarWrap && mineBarFill) {
+              mineBarWrap.style.display = "block";
+              mineBarFill.style.width = `${Math.round(frac * 100)}%`;
+            }
+            if (crackMesh && crackTextures.length > 0) {
+              const stageIdx = Math.min(crackTextures.length - 1, Math.floor(frac * crackTextures.length));
+              crackMesh.material.map = crackTextures[stageIdx];
+              crackMesh.position.set(miningState.x + 0.5, miningState.y + 0.5, miningState.z + 0.5);
+              crackMesh.visible = true;
+            }
+            if (frac >= 1) {
+              playSfx("break");
+              spawnBlockParticles(miningState.x, miningState.y, miningState.z, miningState.blockId, 10);
+              sendVoxel("voxel_mine", { x: miningState.x, y: miningState.y, z: miningState.z });
+              miningState = null;
+              if (crackMesh) crackMesh.visible = false;
+            }
           }
         }
       } else {
@@ -1372,9 +1397,16 @@
       const heldDef = held ? ITEMS[held.item] : null;
       if (hit && heldDef?.placeBlock && (keys["ShiftLeft"] || keys["ShiftRight"] || !BLOCKS[hit.blockId]?.interactable)) {
         lastPlaceAt = now;
-        swingAnim = 0.85;
-        playSfx("place");
-        sendVoxel("voxel_place", { x: hit.placeX, y: hit.placeY, z: hit.placeZ });
+        if (isInMainCity(hit.placeX, hit.placeZ)) {
+          if (now - lastCityWarnAt >= 1800) {
+            lastCityWarnAt = now;
+            pushNotice("🛡️ 星辉主城安全区禁止放置方块，请走出城门外建造！", "warn");
+          }
+        } else {
+          swingAnim = 0.85;
+          playSfx("place");
+          sendVoxel("voxel_place", { x: hit.placeX, y: hit.placeY, z: hit.placeZ });
+        }
       }
     }
 
@@ -1572,9 +1604,17 @@
         sendVoxel("voxel_eat", { slotIndex: local.selectedSlot });
       } else if (hit && heldDef?.placeBlock) {
         lastPlaceAt = performance.now();
-        swingAnim = 0.85;
-        playSfx("place");
-        sendVoxel("voxel_place", { x: hit.placeX, y: hit.placeY, z: hit.placeZ });
+        if (isInMainCity(hit.placeX, hit.placeZ)) {
+          const now = performance.now();
+          if (now - lastCityWarnAt >= 1500) {
+            lastCityWarnAt = now;
+            pushNotice("🛡️ 星辉主城安全区禁止放置方块，请走出城门外建造！", "warn");
+          }
+        } else {
+          swingAnim = 0.85;
+          playSfx("place");
+          sendVoxel("voxel_place", { x: hit.placeX, y: hit.placeY, z: hit.placeZ });
+        }
       }
     }
   }
@@ -1793,11 +1833,12 @@
       if (payload.self) {
         local.x = payload.self.x; local.y = payload.self.y; local.z = payload.self.z;
         local.fallPeakY = local.y;
+        wasInMainCity = isInMainCity(local.x, local.z);
         local.yaw = payload.self.yaw || 0; local.pitch = payload.self.pitch || 0;
         local.vx = 0; local.vy = 0; local.vz = 0;
         applySelfData(payload.self);
       }
-      pushNotice("🧱 欢迎来到 2048×2048 共享主世界！右键主城工作台/熔炉/附魔台/祭坛，按 E 背包、B 冒险指南", "info");
+      pushNotice("🏰 欢迎来到【星辉主城】！主城内绝对安全（无怪物、禁破坏），走出东南西北四座城门即可探索 2048×2048 主世界！", "info");
       return;
     }
 

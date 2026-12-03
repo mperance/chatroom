@@ -63,7 +63,7 @@ test("voxel 2048x64x2048 streaming world persists only modified chunk deltas acr
     engine1.saveWorldToDisk(true);
 
     const savedJson = JSON.parse(fs.readFileSync(path.join(dir, "voxel-world.json"), "utf8"));
-    assert.equal(savedJson.version, 2);
+    assert.equal(savedJson.version, 3);
     assert.equal(Object.keys(savedJson.chunkDeltas).length, 2, "仅应持久化被修改过的 2 个区块 Delta");
 
     const engine2 = createVoxelEngine({
@@ -340,6 +340,8 @@ test("voxel mob local-ground AI avoids roof teleport, skeleton shoots arrows, an
     engine.handleMessage(ws, { type: "voxel_join", payload: {} }, u);
     const state = engine._getState();
     const p = state.activePlayers.get("u_ai");
+    // 移到主城安全区之外的野外测试骷髅射箭与苦力怕蓄力
+    p.x = 50.5; p.z = 50.5; p.y = state.world.findSurfaceY(50, 50) + 0.1;
 
     // 1. 骷髅应发射真实箭矢实体而不是隔空瞬发扣血
     const baseY = Math.floor(p.y);
@@ -375,6 +377,67 @@ test("voxel mob local-ground AI avoids roof teleport, skeleton shoots arrows, an
     assert.equal(creep.fuseAt, 0, "玩家拉开距离应打断苦力怕蓄力");
     assert(state.mobs.has(creep.id));
     assert(baseY > 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test("voxel Starlight Main City blocks mining/placing, forbids mobs inside, spawns bosses outside, and preserves interactive facilities", () => {
+  const dir = makeTempDir();
+  try {
+    const gameConfig = { voxelEnabled: true };
+    const ws = makeFakeSocket();
+    const engine = createVoxelEngine({
+      dataDir: dir, gameConfig, disableTimers: true,
+      safeSend: (wsObj, msg) => wsObj.sent.push(msg)
+    });
+    const u = { userId: "u_city", username: "城主测试" };
+    engine.handleMessage(ws, { type: "voxel_join", payload: {} }, u);
+    const state = engine._getState();
+    const p = state.activePlayers.get("u_city");
+
+    // 1. 验证星辉主城标志性建筑正确生成（中央喷泉、四角角楼、四区功能方块）
+    assert.equal(engine._getBlock(0, 27, 0), SHARED.BLOCK_IDS.OBSIDIAN, "中央星辉方尖碑底座应为黑曜石");
+    assert.equal(engine._getBlock(2, 27, 2), SHARED.BLOCK_IDS.WATER, "中央喷泉水池应为水");
+    assert.equal(engine._getBlock(-10, 27, -12), SHARED.BLOCK_IDS.CRAFTING_TABLE, "西北工匠坊应有工作台");
+    assert.equal(engine._getBlock(-12, 27, -10), SHARED.BLOCK_IDS.FURNACE, "西北工匠坊应有熔炉");
+    assert.equal(engine._getBlock(10, 27, -10), SHARED.BLOCK_IDS.ENCHANT_TABLE, "东北秘法附魔殿应有附魔台");
+    assert.equal(engine._getBlock(-10, 27, 10), SHARED.BLOCK_IDS.CHEST, "西南驿站应有公共补给箱");
+    assert.equal(engine._getBlock(10, 28, 10), SHARED.BLOCK_IDS.BOSS_ALTAR, "东南暗夜圣坛应有暗夜祭坛");
+    assert.equal(engine._getBlock(18, 28, 18), SHARED.BLOCK_IDS.AIR, "角楼内部应中空");
+    assert.equal(engine._getBlock(20, 36, 20), SHARED.BLOCK_IDS.TORCH, "角楼顶角应有灯塔火把");
+
+    // 2. 主城内禁止破坏与放置方块
+    const origWall = engine._getBlock(3, 27, 3);
+    p.x = 3.5; p.y = 27.1; p.z = 5.0;
+    engine.handleMessage(ws, { type: "voxel_mine", payload: { x: 3, y: 27, z: 3 } }, u);
+    assert.equal(engine._getBlock(3, 27, 3), origWall, "主城内不得破坏方块");
+
+    p.inventory[4] = { item: "planks", count: 8 };
+    engine.handleMessage(ws, { type: "voxel_select_slot", payload: { slot: 4 } }, u);
+    engine.handleMessage(ws, { type: "voxel_place", payload: { x: 2, y: 27, z: 5 } }, u);
+    assert.equal(engine._getBlock(2, 27, 5), SHARED.BLOCK_IDS.AIR, "主城内不得放置方块");
+    assert.equal(p.inventory[4].count, 8, "放置被拦截时不应扣除背包方块");
+
+    // 3. 主城内工作台/附魔台/暗夜祭坛仍可正常交互，且在主城祭坛召唤的 Boss 刷在城外！
+    p.x = 10; p.y = 28.1; p.z = 8;
+    p.inventory[0] = { item: "scroll_skeleton_king", count: 1 };
+    engine.handleMessage(ws, { type: "voxel_select_slot", payload: { slot: 0 } }, u);
+    engine.handleMessage(ws, { type: "voxel_interact", payload: { x: 10, y: 28, z: 10 } }, u);
+    const boss = Array.from(state.mobs.values()).find((m) => m.isBoss);
+    assert(boss, "主城祭坛应成功召唤 Boss");
+    assert.equal(SHARED.isInMainCity(boss.x, boss.z), false, "Boss 必须刷在主城城墙之外");
+
+    // 4. 任何普通怪物误入主城，模拟 Tick 会立即将其清除，确保主城内绝对 0 怪物
+    state.mobs.set("mob_intruder", {
+      id: "mob_intruder", type: "zombie", name: "入侵僵尸", isBoss: false, hostile: true, phase: 1,
+      x: 2, y: 27, z: 6, kx: 0, kz: 0, yaw: 0, hp: 22, maxHp: 22,
+      hitAt: 0, fuseAt: 0, lastAttackAt: 0, lastSkillAt: 0, wanderAngle: 0, nextWanderAt: Date.now() + 5000,
+      damageByPlayer: new Map(), spawnedAt: Date.now(), despawnAt: 0
+    });
+    engine.stepSimulation(Date.now() + 250);
+    assert.equal(state.mobs.has("mob_intruder"), false, "主城结界必须立即清除城内普通怪物");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

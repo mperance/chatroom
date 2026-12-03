@@ -28,6 +28,7 @@
   const CHUNK_VOLUME = CHUNK_SIZE * WORLD_SIZE_Y * CHUNK_SIZE; // 16384
   const VIEW_CHUNK_RADIUS = 4; // 玩家周围 9×9 = 81 区块 (144×144 格视野)
   const SEA_LEVEL = 22;
+  const MAIN_CITY_RADIUS = 20; // 星辉主城安全保护半径：x/z ∈ [-20, 20]（41×41 宏伟主城）
 
   const DAY_LENGTH_MS = 360000; // 6 分钟一昼夜
   const NIGHT_START_FRAC = 0.62;
@@ -551,6 +552,11 @@
            z >= WORLD_MIN_Z && z <= WORLD_MAX_Z;
   }
 
+  function isInMainCity(x, z, margin = 0) {
+    const r = MAIN_CITY_RADIUS + margin;
+    return Math.abs(x) <= r && Math.abs(z) <= r;
+  }
+
   function isSolidBlock(blockId) {
     const def = BLOCKS[blockId];
     return Boolean(def && def.solid);
@@ -676,6 +682,7 @@
     CHUNK_VOLUME,
     VIEW_CHUNK_RADIUS,
     SEA_LEVEL,
+    MAIN_CITY_RADIUS,
     DAY_LENGTH_MS,
     NIGHT_START_FRAC,
     NIGHT_END_FRAC,
@@ -701,6 +708,7 @@
     worldToChunkCoord,
     chunkLocalIndex,
     inBounds,
+    isInMainCity,
     isSolidBlock,
     isTransparentBlock,
     xpForNextLevel,
