@@ -19,3 +19,4 @@ Sources: Deases/GunLib (CC0) & freedoom/freedoom (BSD-3-Clause).
 - knife_slash.ogg (10781 bytes) <- Deases/GunLib:sounds/grenade_throw.ogg
 - knife_heavy.wav (7450 bytes) <- freedoom/freedoom:sounds/dspunch.wav
 - knife_flip.ogg (13761 bytes) <- Deases/GunLib:sounds/ak47_click.ogg
+- valorant_kill_1.wav .. valorant_kill_5.wav <- rootmapavri/amxmodx-valorant-kill-sounds (alazul/kill1..5.wav)

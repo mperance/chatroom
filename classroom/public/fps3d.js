@@ -86,6 +86,7 @@
     return {
       sensitivity: Number.isFinite(sens) ? Math.max(0.2, Math.min(3.0, Math.round(sens * 100) / 100)) : 1.0,
       adsSensitivity: Number.isFinite(adsSens) ? Math.max(0.2, Math.min(1.5, Math.round(adsSens * 100) / 100)) : 0.65,
+      adsMode: src.adsMode === "hold" ? "hold" : "toggle",
       keybinds
     };
   }
@@ -194,6 +195,8 @@
     sensVal: document.getElementById("fps3d-sens-val"),
     adsSensRange: document.getElementById("fps3d-ads-sens-range"),
     adsSensVal: document.getElementById("fps3d-ads-sens-val"),
+    adsModeToggleBtn: document.getElementById("fps3d-ads-mode-toggle"),
+    adsModeHoldBtn: document.getElementById("fps3d-ads-mode-hold"),
     keybindsGrid: document.getElementById("fps3d-keybinds-grid"),
     keybindTip: document.getElementById("fps3d-keybind-tip"),
     controlsHint: document.getElementById("fps3d-controls-hint"),
@@ -347,7 +350,9 @@
       lookDown: false
     },
     pendingReload: false,
-    pendingSlot: 0
+    pendingSlot: 0,
+    holdingAds: false,
+    lastWheelSwitchAt: 0
   };
 
   // ========================================================================
@@ -525,11 +530,22 @@
     playValorantKill(streak, headshot) {
       const ctx = this.getCtx();
       if (!ctx) return;
+      const idx = Math.min(5, Math.max(1, Number(streak) || 1));
+      const wavKey = `valorant_kill_${idx}`;
+      const bank = window.FPS3D_AUDIO_BANK;
+      if (bank) {
+        if (bank.buffers && bank.buffers.has(wavKey)) {
+          if (bank.play(ctx, wavKey, headshot ? 0.68 : 0.62, 0)) {
+            return;
+          }
+        } else if (typeof bank.tryLoadExternal === "function") {
+          bank.tryLoadExternal(ctx, wavKey);
+        }
+      }
       try {
         const t = ctx.currentTime;
         const scale = [523.25, 622.25, 698.46, 783.99, 1046.5];
-        const idx = Math.min(scale.length - 1, Math.max(0, (streak || 1) - 1));
-        const baseFreq = scale[idx];
+        const baseFreq = scale[idx - 1];
 
         const playTone = (freq, type, startOffset, dur, vol) => {
           const osc = ctx.createOscillator();
@@ -6144,14 +6160,64 @@
     updateHUD();
   }
 
-  function toggleAdsOrSecondaryAction() {
+  function setAdsMode(mode) {
+    const nextMode = mode === "hold" ? "hold" : "toggle";
+    state.settings.adsMode = nextMode;
+    if (nextMode === "hold" && !state.holdingAds && state.adsLevel > 0) {
+      state.adsLevel = 0;
+      publishInput();
+      updateHUD();
+    }
+    saveStoredSettings(state.settings);
+    if (state.settingsOpen) syncSettingsUI();
+    return state.settings;
+  }
+
+  function switchToSlot(slot) {
+    const num = Math.floor(Number(slot));
+    if (num < 1 || num > 4) return;
+    state.pendingSlot = num;
+    state.adsLevel = 0;
+    state.holdingAds = false;
+    state.localReloadUntil = 0;
+    cancelInspect();
+    publishInput();
+    updateHUD();
+  }
+
+  function cycleWeaponSlot(deltaY) {
     const me = getSelfPlayer();
-    if (!state.joined || !me || !me.alive || state.buyOpen) return;
+    if (!state.joined || !me || !me.alive || state.buyOpen || state.settingsOpen) return;
+    if (!deltaY) return;
+    const now = performance.now();
+    if (now - state.lastWheelSwitchAt < 75) return;
+    state.lastWheelSwitchAt = now;
+
+    const slots = [1, 2, 3];
+    const hasGrenade = Boolean(
+      me.grenades && ((me.grenades.hegrenade || 0) + (me.grenades.smokegrenade || 0) + (me.grenades.flashbang || 0) > 0)
+    );
+    if (hasGrenade) slots.push(4);
+
+    const curSlot = me.activeSlot || SHARED?.WEAPONS?.[state.activeWeaponId]?.slot || 1;
+    let idx = slots.indexOf(curSlot);
+    if (idx < 0) idx = 0;
+    const step = deltaY > 0 ? 1 : -1;
+    const nextSlot = slots[(idx + step + slots.length) % slots.length];
+    if (nextSlot && nextSlot !== curSlot) {
+      switchToSlot(nextSlot);
+    }
+  }
+
+  function toggleAdsOrSecondaryAction(isPress = true) {
+    const me = getSelfPlayer();
+    if (!state.joined || !me || !me.alive || state.buyOpen || state.settingsOpen) return;
     const wDef = SHARED?.WEAPONS[state.activeWeaponId];
     if (!wDef) return;
 
     cancelInspect();
     if (wDef.type === "melee" || wDef.type === "grenade") {
+      if (!isPress) return;
       const now = performance.now();
       if (now < state.nextClientShotAt) return;
       if (wDef.type === "grenade" && me.ammo <= 0) return;
@@ -6166,6 +6232,27 @@
       return;
     }
 
+    if (state.settings.adsMode === "hold") {
+      if (isPress) {
+        state.holdingAds = true;
+        if (state.adsLevel === 0) {
+          state.adsLevel = 1;
+          fpsAudio.playScope();
+          publishInput();
+          updateHUD();
+        }
+      } else {
+        state.holdingAds = false;
+        if (state.adsLevel > 0) {
+          state.adsLevel = 0;
+          publishInput();
+          updateHUD();
+        }
+      }
+      return;
+    }
+
+    if (!isPress) return;
     if (wDef.adsType === "scope") {
       state.adsLevel = (state.adsLevel + 1) % 3;
     } else {
@@ -6237,6 +6324,12 @@
   function resetInputs() {
     Object.keys(state.input).forEach((k) => { state.input[k] = false; });
     state.draggingLook = false;
+    state.holdingAds = false;
+    if (state.settings.adsMode === "hold" && state.adsLevel > 0) {
+      state.adsLevel = 0;
+      publishInput();
+      updateHUD();
+    }
   }
 
   function setEntryButtonsActive(active) {
@@ -6287,7 +6380,7 @@
       ["LMB", kb.shoot],
       ["RMB"],
       [kb.reload],
-      [kb.slot1, kb.slot2, kb.slot3, kb.slot4],
+      [kb.slot1, kb.slot2, kb.slot3, kb.slot4, "Wheel"],
       [kb.inspect],
       [kb.buy],
       [kb.scoreboard]
@@ -6301,7 +6394,7 @@
           span.appendChild(document.createTextNode(" "));
         }
         const kbd = document.createElement("kbd");
-        kbd.textContent = c === "LMB" || c === "RMB" ? c : f(c);
+        kbd.textContent = c === "LMB" || c === "RMB" || c === "Wheel" ? c : f(c);
         span.appendChild(kbd);
       });
       ui.controlsHint.appendChild(span);
@@ -6313,6 +6406,15 @@
     if (ui.sensVal) ui.sensVal.textContent = `${state.settings.sensitivity.toFixed(2)}x`;
     if (ui.adsSensRange) ui.adsSensRange.value = String(state.settings.adsSensitivity);
     if (ui.adsSensVal) ui.adsSensVal.textContent = `${state.settings.adsSensitivity.toFixed(2)}x`;
+    const isHold = state.settings.adsMode === "hold";
+    if (ui.adsModeToggleBtn) {
+      ui.adsModeToggleBtn.classList.toggle("active", !isHold);
+      ui.adsModeToggleBtn.setAttribute("aria-checked", String(!isHold));
+    }
+    if (ui.adsModeHoldBtn) {
+      ui.adsModeHoldBtn.classList.toggle("active", isHold);
+      ui.adsModeHoldBtn.setAttribute("aria-checked", String(isHold));
+    }
     renderKeybindsGrid();
   }
 
@@ -6658,6 +6760,12 @@
       saveStoredSettings(state.settings);
     });
   }
+  if (ui.adsModeToggleBtn) {
+    ui.adsModeToggleBtn.addEventListener("click", () => setAdsMode("toggle"));
+  }
+  if (ui.adsModeHoldBtn) {
+    ui.adsModeHoldBtn.addEventListener("click", () => setAdsMode("hold"));
+  }
   if (ui.weaponBtn) {
     ui.weaponBtn.addEventListener("click", () => {
       if (state.buyOpen) closeBuyOverlay();
@@ -6756,7 +6864,7 @@
     if (e.button === 2) {
       e.preventDefault();
       if (state.pointerLocked || state.joined) {
-        toggleAdsOrSecondaryAction();
+        toggleAdsOrSecondaryAction(true);
       }
       return;
     }
@@ -6773,7 +6881,16 @@
     }
   });
 
+  playfield.addEventListener("wheel", (e) => {
+    if (!state.isOpen || !state.joined || state.buyOpen || state.settingsOpen) return;
+    e.preventDefault();
+    cycleWeaponSlot(e.deltaY);
+  }, { passive: false });
+
   window.addEventListener("mouseup", (e) => {
+    if (e.button === 2 && state.holdingAds) {
+      toggleAdsOrSecondaryAction(false);
+    }
     if (e.button === 0 && state.input.shoot) {
       state.input.shoot = false;
       state.draggingLook = false;
@@ -6804,6 +6921,10 @@
     state.pointerLocked = document.pointerLockElement === canvas;
     if (!state.pointerLocked) resetInputs();
     updateHUD();
+  });
+
+  window.addEventListener("blur", () => {
+    if (state.isOpen) resetInputs();
   });
 
   window.addEventListener("keydown", (e) => {
@@ -6860,13 +6981,13 @@
     } else if (matchesKeyAction(e, "reload")) {
       triggerReload();
     } else if (matchesKeyAction(e, "slot1")) {
-      state.pendingSlot = 1; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+      switchToSlot(1);
     } else if (matchesKeyAction(e, "slot2")) {
-      state.pendingSlot = 2; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+      switchToSlot(2);
     } else if (matchesKeyAction(e, "slot3")) {
-      state.pendingSlot = 3; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+      switchToSlot(3);
     } else if (matchesKeyAction(e, "slot4")) {
-      state.pendingSlot = 4; state.adsLevel = 0; state.localReloadUntil = 0; cancelInspect(); publishInput();
+      switchToSlot(4);
     } else if (matchesKeyAction(e, "scoreboard")) {
       e.preventDefault();
       if (ui.sbOverlay) {
@@ -7766,10 +7887,12 @@
       return {
         sensitivity: state.settings.sensitivity,
         adsSensitivity: state.settings.adsSensitivity,
+        adsMode: state.settings.adsMode,
         keybinds: { ...state.settings.keybinds }
       };
     },
     get damageIndicatorCount() { return state.damageIndicators.length; },
+    setAdsMode,
     setSensitivity(sens, adsSens) {
       state.settings = sanitizeSettings({
         ...state.settings,

@@ -16,6 +16,7 @@ const express = require("express");
 const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
 const { createEconomyStore } = require("./economy_store");
+const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
   createAuthStore,
@@ -39,6 +40,9 @@ const authStore = createAuthStore({
 const economyStore = createEconomyStore({
   dataDir: CHAT_DATA_DIR,
   isUnlimitedUser: (userId) => isAdminRole(authStore.getAccountByUserId(userId)?.role)
+});
+const taskStore = createTaskStore({
+  dataDir: CHAT_DATA_DIR
 });
 
 let currentPort = 3000;
@@ -182,13 +186,54 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const UPLOADS_DIR = path.join(PUBLIC_DIR, "uploads");
 const AVATARS_DIR = path.join(UPLOADS_DIR, "avatars");
 const STICKERS_DIR = path.join(UPLOADS_DIR, "stickers");
+const CHAT_IMAGES_DIR = path.join(UPLOADS_DIR, "images");
+const CHAT_FILES_DIR = path.join(UPLOADS_DIR, "files");
+
+const MAX_CHAT_FILE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif"]);
+const DANGEROUS_FILE_EXTS = new Set([
+  "exe", "bat", "cmd", "ps1", "vbs", "vbe", "jse", "wsf", "wsh",
+  "sh", "msi", "dll", "scr", "com", "pif", "reg", "hta", "lnk", "sys"
+]);
+const ALLOWED_CHAT_FILE_EXTS = new Set([
+  "txt", "md", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+  "csv", "json", "xml", "yaml", "yml", "py", "js", "ts", "jsx", "tsx",
+  "html", "htm", "css", "scss", "c", "cpp", "h", "hpp", "java", "go",
+  "rs", "sql", "ipynb", "sb3", "zip", "7z", "rar", "tar", "gz",
+  "mp3", "wav", "ogg", "svg"
+]);
 
 try {
   if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   if (!fs.existsSync(AVATARS_DIR)) fs.mkdirSync(AVATARS_DIR, { recursive: true });
   if (!fs.existsSync(STICKERS_DIR)) fs.mkdirSync(STICKERS_DIR, { recursive: true });
+  if (!fs.existsSync(CHAT_IMAGES_DIR)) fs.mkdirSync(CHAT_IMAGES_DIR, { recursive: true });
+  if (!fs.existsSync(CHAT_FILES_DIR)) fs.mkdirSync(CHAT_FILES_DIR, { recursive: true });
 } catch (err) {
   console.warn("[Storage Init Warn] 创建上传目录警告:", err.message);
+}
+
+function cleanupUnreferencedUploads(keepUrlsSet = new Set()) {
+  const dirs = [
+    { dir: CHAT_IMAGES_DIR, prefix: "/uploads/images/" },
+    { dir: CHAT_FILES_DIR, prefix: "/uploads/files/" }
+  ];
+  let removed = 0;
+  for (const { dir, prefix } of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    try {
+      const files = fs.readdirSync(dir);
+      for (const name of files) {
+        const relUrl = `${prefix}${name}`;
+        if (keepUrlsSet && keepUrlsSet.has(relUrl)) continue;
+        try {
+          fs.unlinkSync(path.join(dir, name));
+          removed += 1;
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+  return removed;
 }
 
 // ============================================================================
@@ -337,6 +382,15 @@ function isAdminSocket(ws) {
   return Boolean(ws && socketAdmins.has(ws));
 }
 
+function forEachAdminSocket(fn) {
+  if (!activeWss || typeof fn !== "function") return;
+  activeWss.clients.forEach((client) => {
+    if (client && client.readyState === 1 && isAdminSocket(client)) {
+      fn(client);
+    }
+  });
+}
+
 function isUserAdmin(userId) {
   const acct = authStore.getAccountByUserId(userId);
   if (acct && isAdminRole(acct.role)) return true;
@@ -443,21 +497,56 @@ function getHandRaiseSnapshot() {
     }));
 }
 
-function getUserGroupsSummary(userId) {
+function buildGroupSummary(g, includeMemberIds = false, viewerUserId = "") {
+  const summary = {
+    groupId: g.groupId,
+    name: g.name,
+    avatar: g.avatar,
+    creatorId: g.creatorId,
+    memberCount: g.members.size,
+    maxMembers: Math.max(0, Math.floor(Number(g.maxMembers) || 0)),
+    isDefault: !!g.isDefault,
+    createdAt: Number(g.createdAt || 0)
+  };
+  if (viewerUserId) {
+    summary.isMember = g.isDefault || g.members.has(viewerUserId);
+  }
+  if (includeMemberIds && !g.isDefault) {
+    summary.memberIds = Array.from(g.members);
+  }
+  return summary;
+}
+
+function getUserGroupsSummary(userId, includeAllForAdmin = false) {
   const myGroups = [];
   for (const g of groups.values()) {
-    if (g.members.has(userId) || g.isDefault) {
-      myGroups.push({
-        groupId: g.groupId,
-        name: g.name,
-        avatar: g.avatar,
-        creatorId: g.creatorId,
-        memberCount: g.members.size,
-        isDefault: !!g.isDefault
-      });
+    if (g.members.has(userId) || g.isDefault || (includeAllForAdmin && !g.isDefault)) {
+      myGroups.push(buildGroupSummary(g, !g.isDefault, userId));
     }
   }
   return myGroups;
+}
+
+function getAdminGroupsSummary() {
+  const list = [];
+  for (const g of groups.values()) {
+    if (g.isDefault) continue;
+    const summary = buildGroupSummary(g, true);
+    summary.memberDetails = Array.from(g.members).map((uid) => {
+      const acct = authStore.getAccountByUserId(uid);
+      const cached = users.get(uid);
+      return {
+        userId: uid,
+        username: acct?.username || cached?.username || uid,
+        avatar: acct?.avatar || cached?.avatar || "同",
+        role: acct?.role || "student",
+        isOnline: !!cached?.isOnline
+      };
+    });
+    list.push(summary);
+  }
+  list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return list;
 }
 
 function getDirectConversationsSummary(userId) {
@@ -476,7 +565,15 @@ function getDirectConversationsSummary(userId) {
       peerId,
       lastTimestamp: Number(last.timestamp || 0),
       lastSenderId: last.sender.userId,
-      lastPreview: last.contentType === "sticker" ? "[贴纸表情]" : String(last.content || "").slice(0, 40)
+      lastPreview: last.contentType === "sticker"
+        ? "[贴纸表情]"
+        : last.contentType === "image"
+          ? "[图片]"
+          : last.contentType === "file"
+            ? `[文件] ${last.attachment?.name || ""}`.trim()
+            : last.contentType === "classroom_task"
+              ? `[课堂任务] ${last.taskCard?.title || ""}`.trim()
+              : String(last.content || "").slice(0, 40)
     });
   }
   return results;
@@ -702,6 +799,7 @@ function pushMessage(sessionKey, msg) {
 
 authStore.loadInitialState(groups, messageStore);
 economyStore.loadInitialState();
+taskStore.loadInitialState();
 for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true })) {
   syncUserCache(acct);
 }
@@ -3289,6 +3387,15 @@ app.get(
     res.sendFile(path.join(PUBLIC_DIR, "index.html"));
   }
 );
+app.use(
+  "/uploads/files",
+  express.static(CHAT_FILES_DIR, {
+    setHeaders: (res) => {
+      res.setHeader("Content-Disposition", "attachment");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    }
+  })
+);
 app.use(express.static(PUBLIC_DIR));
 
 function extractSessionToken(req) {
@@ -4095,6 +4202,7 @@ app.post("/api/admin/messages/clear", (req, res) => {
   const admin = requireSuperAdminSession(req, res);
   if (!admin) return;
   authStore.clearAllChatMessages();
+  cleanupUnreferencedUploads(taskStore.getReferencedAttachmentUrls());
   if (activeWss) {
     safeBroadcastAuthenticated(activeWss, {
       type: "history_cleared",
@@ -4318,6 +4426,582 @@ app.post("/api/upload/sticker", (req, res) => {
   }
 });
 
+// 聊天图片与 ≤4MB 教学文件上传（二进制直传，无 Base64 膨胀）
+app.post(
+  "/api/upload/chat-attachment",
+  express.raw({ limit: "4mb", type: "*/*" }),
+  (err, req, res, next) => {
+    if (err && (err.type === "entity.too.large" || err.status === 413)) {
+      return res.status(413).json({ status: "error", code: "FILE_TOO_LARGE", message: "文件大小不能超过 4MB" });
+    }
+    return next(err);
+  },
+  (req, res) => {
+    const auth = requireAuthSession(req, res);
+    if (!auth) return;
+
+    try {
+      const buf = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!buf || buf.length === 0) {
+        return res.status(400).json({ status: "error", code: "EMPTY_FILE", message: "上传文件内容为空" });
+      }
+      if (buf.length > MAX_CHAT_FILE_BYTES) {
+        return res.status(413).json({ status: "error", code: "FILE_TOO_LARGE", message: "文件大小不能超过 4MB" });
+      }
+
+      let rawName = "file";
+      try {
+        rawName = decodeURIComponent(String(req.headers["x-file-name"] || "file"));
+      } catch (_) {
+        rawName = String(req.headers["x-file-name"] || "file");
+      }
+      const cleanName = path
+        .basename(rawName)
+        .replace(/[\x00-\x1F\x7F<>:"/\\|?*]/g, "_")
+        .trim()
+        .slice(0, 80) || "file";
+
+      const extMatch = /\.([a-zA-Z0-9]{1,12})$/.exec(cleanName);
+      const ext = extMatch ? extMatch[1].toLowerCase() : "";
+      if (!ext) {
+        return res.status(400).json({ status: "error", code: "MISSING_EXT", message: "文件缺少扩展名，无法识别类型" });
+      }
+      if (DANGEROUS_FILE_EXTS.has(ext)) {
+        return res.status(400).json({
+          status: "error",
+          code: "FORBIDDEN_FILE_TYPE",
+          message: `出于机房安全限制，禁止发送 .${ext} 可执行或脚本文件`
+        });
+      }
+
+      const isImage = ALLOWED_IMAGE_EXTS.has(ext);
+      if (!isImage && !ALLOWED_CHAT_FILE_EXTS.has(ext)) {
+        return res.status(400).json({
+          status: "error",
+          code: "UNSUPPORTED_FILE_TYPE",
+          message: `暂不支持 .${ext} 格式，支持图片及常见文档/代码/压缩包`
+        });
+      }
+
+      const storedName = `${isImage ? "img" : "file"}_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.${ext}`;
+      const targetDir = isImage ? CHAT_IMAGES_DIR : CHAT_FILES_DIR;
+      fs.writeFileSync(path.join(targetDir, storedName), buf);
+
+      const url = `${isImage ? "/uploads/images/" : "/uploads/files/"}${storedName}`;
+      res.json({
+        status: "ok",
+        attachment: {
+          kind: isImage ? "image" : "file",
+          url,
+          name: cleanName,
+          size: buf.length,
+          ext
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ status: "error", message: "文件上传失败: " + err.message });
+    }
+  }
+);
+
+// 群聊详情与管理员群聊管理接口
+function deleteGroupMessages(groupId) {
+  const sKey = `group:${groupId}`;
+  messageStore.delete(sKey);
+}
+
+app.get("/api/groups/:groupId", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const gId = String(req.params.groupId || "").trim();
+  const group = groups.get(gId);
+  if (!group) {
+    return res.status(404).json({ status: "error", code: "GROUP_NOT_FOUND", message: "群聊不存在" });
+  }
+  const isAdmin = isAdminRole(auth.account.role);
+  if (!group.isDefault && !group.members.has(auth.account.userId) && !isAdmin) {
+    return res.status(403).json({ status: "error", code: "FORBIDDEN", message: "你不在该群聊中" });
+  }
+  const summary = buildGroupSummary(group, true, auth.account.userId);
+  summary.memberDetails = Array.from(group.members).map((uid) => {
+    const acct = authStore.getAccountByUserId(uid);
+    const cached = users.get(uid);
+    return {
+      userId: uid,
+      username: acct?.username || cached?.username || uid,
+      avatar: acct?.avatar || cached?.avatar || "同",
+      role: acct?.role || "student",
+      isOnline: !!cached?.isOnline
+    };
+  });
+  res.json({ status: "ok", group: summary });
+});
+
+app.get("/api/admin/groups", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  res.json({ status: "ok", groups: getAdminGroupsSummary() });
+});
+
+app.patch("/api/admin/groups/:groupId", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const gId = String(req.params.groupId || "").trim();
+  const group = groups.get(gId);
+  if (!group) {
+    return res.status(404).json({ status: "error", code: "GROUP_NOT_FOUND", message: "群聊不存在" });
+  }
+  if (group.isDefault) {
+    return res.status(400).json({ status: "error", code: "DEFAULT_GROUP_LOCKED", message: "系统默认大厅不可修改结构" });
+  }
+
+  const body = req.body || {};
+  const prevMembers = new Set(group.members);
+
+  if (body.name !== undefined) {
+    const nextName = sanitizeDisplayText(String(body.name || ""), 20);
+    if (!nextName) {
+      return res.status(400).json({ status: "error", code: "INVALID_NAME", message: "群聊名称不能为空" });
+    }
+    group.name = nextName;
+  }
+
+  if (body.maxMembers !== undefined) {
+    const parsed = Math.floor(Number(body.maxMembers));
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
+      return res.status(400).json({ status: "error", code: "INVALID_MAX_MEMBERS", message: "人数上限需在 0~500 之间（0 表示不限）" });
+    }
+    group.maxMembers = parsed;
+  }
+
+  const cap = Math.max(0, Math.floor(Number(group.maxMembers) || 0));
+
+  if (Array.isArray(body.memberUserIds)) {
+    const validIds = body.memberUserIds
+      .map((uid) => String(uid || "").trim())
+      .filter((uid) => {
+        const acct = authStore.getAccountByUserId(uid);
+        return acct && !acct.disabled;
+      });
+    const uniqueIds = Array.from(new Set(validIds));
+    // 仅当新增成员导致超出上限时阻止；若本来就超员只保留既有成员不强踢
+    const newlyAddedCount = uniqueIds.filter((uid) => !prevMembers.has(uid)).length;
+    if (cap > 0 && newlyAddedCount > 0 && uniqueIds.length > cap) {
+      return res.status(400).json({
+        status: "error",
+        code: "GROUP_MEMBER_LIMIT",
+        message: `该小组人数上限为 ${cap} 人，当前操作后将达到 ${uniqueIds.length} 人`
+      });
+    }
+    group.members = new Set(uniqueIds);
+  } else {
+    if (Array.isArray(body.removeUserIds)) {
+      for (const rawUid of body.removeUserIds) {
+        group.members.delete(String(rawUid || "").trim());
+      }
+    }
+    if (Array.isArray(body.addUserIds)) {
+      for (const rawUid of body.addUserIds) {
+        const uid = String(rawUid || "").trim();
+        const acct = authStore.getAccountByUserId(uid);
+        if (!acct || acct.disabled) continue;
+        if (!group.members.has(uid)) {
+          if (cap > 0 && group.members.size >= cap) {
+            return res.status(400).json({
+              status: "error",
+              code: "GROUP_MEMBER_LIMIT",
+              message: `该小组已达人数上限（${cap} 人），无法继续添加成员`
+            });
+          }
+          group.members.add(uid);
+        }
+      }
+    }
+  }
+
+  authStore.markGroupChanged();
+
+  const summaryForMembers = buildGroupSummary(group, true);
+  if (activeWss) {
+    const notifiedAdmins = new Set();
+    group.members.forEach((uid) => {
+      safeSendUser(uid, {
+        type: "group_updated",
+        payload: { group: { ...summaryForMembers, isMember: true }, reason: "admin_updated" }
+      });
+    });
+    forEachAdminSocket((adminWs) => {
+      const adminUser = socketUser.get(adminWs);
+      if (adminUser && !group.members.has(adminUser.userId) && !notifiedAdmins.has(adminUser.userId)) {
+        notifiedAdmins.add(adminUser.userId);
+        safeSend(adminWs, {
+          type: "group_updated",
+          payload: { group: { ...summaryForMembers, isMember: false }, reason: "admin_updated" }
+        });
+      }
+    });
+    prevMembers.forEach((uid) => {
+      if (!group.members.has(uid)) {
+        const removedAcct = authStore.getAccountByUserId(uid);
+        if (removedAcct && isAdminRole(removedAcct.role)) return;
+        safeSendUser(uid, {
+          type: "group_deleted",
+          payload: {
+            groupId: group.groupId,
+            groupName: group.name,
+            reason: "removed",
+            operatorName: admin.account.username
+          }
+        });
+      }
+    });
+  }
+
+  res.json({ status: "ok", group: summaryForMembers });
+});
+
+app.delete("/api/admin/groups/:groupId", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const gId = String(req.params.groupId || "").trim();
+  const group = groups.get(gId);
+  if (!group) {
+    return res.status(404).json({ status: "error", code: "GROUP_NOT_FOUND", message: "群聊不存在" });
+  }
+  if (group.isDefault) {
+    return res.status(400).json({ status: "error", code: "DEFAULT_GROUP_LOCKED", message: "系统预设大厅不可删除" });
+  }
+
+  const prevMembers = Array.from(group.members);
+  const groupName = group.name;
+  groups.delete(gId);
+  deleteGroupMessages(gId);
+  taskStore.deleteTasksByGroup(gId);
+  authStore.markGroupChanged();
+
+  if (activeWss) {
+    const notifiedUsers = new Set();
+    prevMembers.forEach((uid) => {
+      notifiedUsers.add(uid);
+      safeSendUser(uid, {
+        type: "group_deleted",
+        payload: {
+          groupId: gId,
+          groupName,
+          reason: "deleted",
+          operatorName: admin.account.username
+        }
+      });
+    });
+    forEachAdminSocket((adminWs) => {
+      const adminUser = socketUser.get(adminWs);
+      if (adminUser && !notifiedUsers.has(adminUser.userId)) {
+        notifiedUsers.add(adminUser.userId);
+        safeSend(adminWs, {
+          type: "group_deleted",
+          payload: {
+            groupId: gId,
+            groupName,
+            reason: "deleted",
+            operatorName: admin.account.username
+          }
+        });
+      }
+    });
+  }
+
+  res.json({ status: "ok", groupId: gId });
+});
+
+// 课堂任务发布、提交、审核与奖励接口
+function broadcastTaskStateToGroup(groupId, task, eventType = "task_updated") {
+  if (!activeWss || !task) return;
+  const group = groups.get(String(groupId));
+  if (!group) return;
+
+  const deliverToSocket = (ws) => {
+    const prof = socketUser.get(ws);
+    if (!prof) return;
+    const isAdmin = isAdminSocket(ws);
+    if (!group.isDefault && !group.members.has(prof.userId) && !isAdmin) return;
+    safeSend(ws, {
+      type: eventType,
+      payload: {
+        groupId: group.groupId,
+        task: taskStore.serializeTask(task, { viewerUserId: prof.userId, isAdmin })
+      }
+    });
+  };
+
+  if (group.isDefault) {
+    userSockets.forEach((sockets) => sockets.forEach(deliverToSocket));
+    return;
+  }
+  const sent = new Set();
+  group.members.forEach((uid) => {
+    const socks = userSockets.get(uid);
+    if (socks) {
+      socks.forEach((ws) => {
+        sent.add(ws);
+        deliverToSocket(ws);
+      });
+    }
+  });
+  forEachAdminSocket((adminWs) => {
+    if (!sent.has(adminWs)) {
+      deliverToSocket(adminWs);
+    }
+  });
+}
+
+app.get("/api/tasks", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const groupId = String(req.query.groupId || "grp_lobby").trim();
+  const group = groups.get(groupId);
+  if (!group) {
+    return res.status(404).json({ status: "error", code: "GROUP_NOT_FOUND", message: "群聊不存在" });
+  }
+  const isAdmin = isAdminRole(auth.account.role);
+  if (!group.isDefault && !group.members.has(auth.account.userId) && !isAdmin) {
+    return res.status(403).json({ status: "error", code: "FORBIDDEN", message: "你不在该群聊中" });
+  }
+  const tasks = taskStore.getTasksForGroup(groupId, {
+    viewerUserId: auth.account.userId,
+    isAdmin
+  });
+  res.json({ status: "ok", groupId, tasks });
+});
+
+app.post("/api/tasks", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const body = req.body || {};
+  const groupId = String(body.groupId || "grp_lobby").trim();
+  const group = groups.get(groupId);
+  if (!group) {
+    return res.status(404).json({ status: "error", code: "GROUP_NOT_FOUND", message: "目标群聊不存在" });
+  }
+
+  const created = taskStore.createTask({
+    groupId,
+    title: body.title,
+    description: body.description,
+    mode: body.mode,
+    rewardPoints: body.rewardPoints,
+    rewardDropCaseId: body.rewardDropCaseId,
+    rewardDropKeys: body.rewardDropKeys,
+    creatorId: admin.account.userId,
+    creatorName: admin.account.username
+  });
+  if (!created.ok) {
+    return res.status(400).json({ status: "error", code: created.code, message: created.message });
+  }
+
+  const task = created.task;
+  const taskMsg = {
+    id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+    chatType: "group",
+    targetId: groupId,
+    contentType: "classroom_task",
+    content: `[课堂任务] ${task.title}`,
+    taskCard: {
+      taskId: task.taskId,
+      groupId: task.groupId,
+      title: task.title,
+      description: task.description,
+      mode: task.mode,
+      rewardPoints: task.rewardPoints,
+      rewardDropCaseId: task.rewardDropCaseId,
+      rewardDropKeys: task.rewardDropKeys
+    },
+    sender: {
+      userId: admin.account.userId,
+      username: admin.account.username,
+      avatar: admin.account.avatar
+    },
+    timestamp: Date.now()
+  };
+
+  const sessionKey = getSessionKey("group", admin.account.userId, groupId);
+  pushMessage(sessionKey, taskMsg);
+  safeGroupSend(groupId, { type: "new_msg", payload: { message: taskMsg } });
+  broadcastTaskStateToGroup(groupId, task, "task_updated");
+
+  res.json({
+    status: "ok",
+    task: taskStore.serializeTask(task, { viewerUserId: admin.account.userId, isAdmin: true })
+  });
+});
+
+app.post("/api/tasks/:taskId/submit", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const taskId = String(req.params.taskId || "").trim();
+  const existingTask = taskStore.getTaskById(taskId);
+  if (!existingTask) {
+    return res.status(404).json({ status: "error", code: "TASK_NOT_FOUND", message: "课堂任务不存在" });
+  }
+  const group = groups.get(existingTask.groupId);
+  if (!group || (!group.isDefault && !group.members.has(auth.account.userId) && !isAdminRole(auth.account.role))) {
+    return res.status(403).json({ status: "error", code: "FORBIDDEN", message: "你不在该任务所属群聊中" });
+  }
+
+  const body = req.body || {};
+  const result = taskStore.submitTask(taskId, {
+    userId: auth.account.userId,
+    username: auth.account.username,
+    avatar: auth.account.avatar,
+    note: body.note,
+    attachment: body.attachment
+  });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+
+  let rewardResult = null;
+  if (result.autoApproved) {
+    rewardResult = economyStore.grantTaskReward(auth.account.userId, {
+      points: result.task.rewardPoints,
+      caseId: result.task.rewardDropCaseId,
+      keys: result.task.rewardDropKeys
+    });
+    if (rewardResult.ok) {
+      safeSendUser(auth.account.userId, {
+        type: "economy_sync",
+        payload: { snapshot: rewardResult.snapshot }
+      });
+      safeSendUser(auth.account.userId, {
+        type: "task_reward_granted",
+        payload: {
+          taskId: result.task.taskId,
+          title: result.task.title,
+          pointsAwarded: rewardResult.pointsAwarded,
+          keysAwarded: rewardResult.keysAwarded,
+          caseId: rewardResult.caseId
+        }
+      });
+    }
+  }
+
+  broadcastTaskStateToGroup(result.task.groupId, result.task, "task_updated");
+
+  res.json({
+    status: "ok",
+    autoApproved: result.autoApproved,
+    task: taskStore.serializeTask(result.task, {
+      viewerUserId: auth.account.userId,
+      isAdmin: isAdminRole(auth.account.role)
+    }),
+    economy: rewardResult?.snapshot || null
+  });
+});
+
+app.post("/api/tasks/:taskId/review", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const taskId = String(req.params.taskId || "").trim();
+  const body = req.body || {};
+  const targetUserId = String(body.userId || "").trim();
+  const decision = body.decision === "reject" ? "reject" : "approve";
+
+  const result = taskStore.reviewSubmission(taskId, {
+    userId: targetUserId,
+    decision,
+    reviewNote: body.reviewNote,
+    reviewerName: admin.account.username
+  });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+
+  if (result.newlyRewarded) {
+    const rewardResult = economyStore.grantTaskReward(targetUserId, {
+      points: result.task.rewardPoints,
+      caseId: result.task.rewardDropCaseId,
+      keys: result.task.rewardDropKeys
+    });
+    if (rewardResult.ok) {
+      safeSendUser(targetUserId, {
+        type: "economy_sync",
+        payload: { snapshot: rewardResult.snapshot }
+      });
+      safeSendUser(targetUserId, {
+        type: "task_reward_granted",
+        payload: {
+          taskId: result.task.taskId,
+          title: result.task.title,
+          pointsAwarded: rewardResult.pointsAwarded,
+          keysAwarded: rewardResult.keysAwarded,
+          caseId: rewardResult.caseId
+        }
+      });
+    }
+  } else if (decision === "reject") {
+    safeSendUser(targetUserId, {
+      type: "task_review_rejected",
+      payload: {
+        taskId: result.task.taskId,
+        title: result.task.title,
+        reviewNote: result.submission.reviewNote || "请修改后重新提交"
+      }
+    });
+  }
+
+  broadcastTaskStateToGroup(result.task.groupId, result.task, "task_updated");
+
+  res.json({
+    status: "ok",
+    task: taskStore.serializeTask(result.task, { viewerUserId: admin.account.userId, isAdmin: true })
+  });
+});
+
+app.post("/api/tasks/:taskId/close", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const result = taskStore.setTaskStatus(req.params.taskId, "closed");
+  if (!result.ok) {
+    return res.status(404).json({ status: "error", code: result.code, message: result.message });
+  }
+  broadcastTaskStateToGroup(result.task.groupId, result.task, "task_updated");
+  res.json({
+    status: "ok",
+    task: taskStore.serializeTask(result.task, { viewerUserId: admin.account.userId, isAdmin: true })
+  });
+});
+
+app.post("/api/tasks/:taskId/reopen", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const result = taskStore.setTaskStatus(req.params.taskId, "active");
+  if (!result.ok) {
+    return res.status(404).json({ status: "error", code: result.code, message: result.message });
+  }
+  broadcastTaskStateToGroup(result.task.groupId, result.task, "task_updated");
+  res.json({
+    status: "ok",
+    task: taskStore.serializeTask(result.task, { viewerUserId: admin.account.userId, isAdmin: true })
+  });
+});
+
+app.delete("/api/tasks/:taskId", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const existing = taskStore.getTaskById(req.params.taskId);
+  if (!existing) {
+    return res.status(404).json({ status: "error", code: "TASK_NOT_FOUND", message: "课堂任务不存在" });
+  }
+  const groupId = existing.groupId;
+  taskStore.deleteTask(existing.taskId);
+  if (activeWss) {
+    safeGroupSend(groupId, {
+      type: "task_deleted",
+      payload: { groupId, taskId: existing.taskId }
+    });
+  }
+  res.json({ status: "ok", taskId: existing.taskId });
+});
+
 // Automated backpressure gate for TC-ADM-12. This endpoint is never registered
 // in normal classroom launches.
 if (process.env.CHAT_TEST_MODE === "1") {
@@ -4487,8 +5171,20 @@ function safeGroupSend(groupId, dataObj, volatile = false) {
     return;
   }
 
+  const sentSockets = new Set();
   group.members.forEach((userId) => {
-    safeSendUser(userId, dataObj, volatile);
+    const socks = userSockets.get(String(userId));
+    if (socks) {
+      socks.forEach((ws) => {
+        sentSockets.add(ws);
+        safeSend(ws, dataObj, volatile);
+      });
+    }
+  });
+  forEachAdminSocket((adminWs) => {
+    if (!sentSockets.has(adminWs)) {
+      safeSend(adminWs, dataObj, volatile);
+    }
   });
 }
 
@@ -4888,8 +5584,9 @@ function startServer(port, remainingAttempts) {
 
         const onlineUsers = getOnlineUsersSnapshot(isAdmin);
         const rosterUsers = getDirectoryUsersSnapshot(isAdmin);
-        const myGroups = getUserGroupsSummary(userId);
+        const myGroups = getUserGroupsSummary(userId, isAdmin);
         const directConversations = getDirectConversationsSummary(userId);
+        const lobbyTasks = taskStore.getTasksForGroup("grp_lobby", { viewerUserId: userId, isAdmin });
 
         safeSend(ws, {
           type: "auth_ack",
@@ -4900,6 +5597,7 @@ function startServer(port, remainingAttempts) {
             myGroups,
             directConversations,
             lobbyHistory: messageStore.get("group:grp_lobby") || [],
+            lobbyTasks,
             isGlobalMuted,
             globalMuteUndoUntil,
             gameConfig: { ...gameConfig },
@@ -5033,10 +5731,21 @@ function startServer(port, remainingAttempts) {
 
         const chatType = payload.chatType === "direct" ? "direct" : "group";
         const targetId = String(payload.targetId || "grp_lobby").trim();
-        const contentType = payload.contentType === "sticker" ? "sticker" : "text";
+        const rawContentType = String(payload.contentType || "text");
+        const contentType = ["sticker", "image", "file"].includes(rawContentType) ? rawContentType : "text";
         const cleanContent = String(payload.content || "").trim().slice(0, 500);
+        const attachment = (contentType === "image" || contentType === "file")
+          ? sanitizeAttachment(payload.attachment)
+          : null;
 
-        if (!cleanContent) return;
+        if (contentType === "image" || contentType === "file") {
+          if (!attachment || attachment.kind !== contentType) {
+            safeSend(ws, { type: "warning", content: "附件校验失败，请重新上传后再发送。" });
+            return;
+          }
+        } else if (!cleanContent) {
+          return;
+        }
 
         if (!isAdminSocket(ws) && (isGlobalMuted || mutedUsers.has(currentProfile.userId))) {
           const verdict = connectionGuard.penalize(ws, "muted_chat");
@@ -5067,7 +5776,7 @@ function startServer(port, remainingAttempts) {
         }
 
         // 🎨 你画我猜猜词拦截逻辑：
-        if (chatType === "group") {
+        if (chatType === "group" && contentType === "text") {
           const game = drawGames.get(targetId);
           if (game && game.status === "drawing") {
             if (currentProfile.userId !== game.drawerId && !game.guessedUsers.has(currentProfile.userId)) {
@@ -5112,6 +5821,7 @@ function startServer(port, remainingAttempts) {
           targetId,
           contentType,
           content: cleanContent,
+          ...(attachment ? { attachment } : {}),
           sender: {
             userId: currentProfile.userId,
             username: currentProfile.username,
@@ -5141,6 +5851,8 @@ function startServer(port, remainingAttempts) {
 
         const p = msg.payload || {};
         const groupName = sanitizeDisplayText(String(p.name || "讨论组"), 20) || "讨论组";
+        const rawMax = Math.floor(Number(p.maxMembers) || 0);
+        const maxMembers = Number.isFinite(rawMax) ? Math.max(0, Math.min(500, rawMax)) : 0;
         const newGroupId = `grp_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 4)}`;
         const memberIds = (Array.isArray(p.memberUserIds) ? p.memberUserIds : [])
           .filter((uid) => {
@@ -5149,6 +5861,13 @@ function startServer(port, remainingAttempts) {
           });
 
         const membersSet = new Set([currentProfile.userId, ...memberIds]);
+        if (maxMembers > 0 && membersSet.size > maxMembers) {
+          safeSend(ws, {
+            type: "warning",
+            content: `小组成员数（${membersSet.size}人）超过了设定上限（${maxMembers}人），请减少勾选人数或调高上限。`
+          });
+          return;
+        }
 
         const groupObj = {
           groupId: newGroupId,
@@ -5156,29 +5875,35 @@ function startServer(port, remainingAttempts) {
           avatar: "群",
           creatorId: currentProfile.userId,
           members: membersSet,
+          maxMembers,
           isDefault: false,
           createdAt: Date.now()
         };
         groups.set(newGroupId, groupObj);
         authStore.markGroupChanged();
 
-        const groupSummary = {
-          groupId: groupObj.groupId,
-          name: groupObj.name,
-          avatar: groupObj.avatar,
-          creatorId: groupObj.creatorId,
-          memberCount: groupObj.members.size,
-          isDefault: false
-        };
+        const groupSummary = buildGroupSummary(groupObj, true);
 
         membersSet.forEach((uid) => {
           safeSendUser(uid, {
             type: "group_updated",
             payload: {
-              group: groupSummary,
+              group: { ...groupSummary, isMember: true },
               reason: "created"
             }
           });
+        });
+        forEachAdminSocket((adminWs) => {
+          const adminUser = socketUser.get(adminWs);
+          if (adminUser && !membersSet.has(adminUser.userId)) {
+            safeSend(adminWs, {
+              type: "group_updated",
+              payload: {
+                group: { ...groupSummary, isMember: false },
+                reason: "created"
+              }
+            });
+          }
         });
         return;
       }
@@ -6417,6 +7142,7 @@ function gracefulFlush() {
   try {
     authStore.flushSync();
     economyStore.flushSync();
+    taskStore.flushSync();
   } catch (_) {}
 }
 
@@ -6442,5 +7168,6 @@ module.exports = {
   startServer,
   authStore,
   economyStore,
+  taskStore,
   fps3dEngine
 };

@@ -978,6 +978,29 @@ function createEconomyStore(options = {}) {
     return false;
   }
 
+  function grantTaskReward(userId, reward = {}) {
+    const rec = ensureUser(userId);
+    if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+    const pts = Math.max(0, Math.min(10000, Math.floor(Number(reward.points) || 0)));
+    const keys = Math.max(0, Math.min(20, Math.floor(Number(reward.keys) || 0)));
+    const caseId = String(reward.caseId || "").trim();
+    const validCase = caseId && SHARED.CASES[caseId] ? caseId : "";
+
+    rec.points += pts;
+    rec.keys += keys;
+    if (validCase) {
+      rec.cases[validCase] = (rec.cases[validCase] || 0) + 1;
+    }
+    scheduleFlush();
+    return {
+      ok: true,
+      pointsAwarded: pts,
+      keysAwarded: keys,
+      caseId: validCase,
+      snapshot: getUserSnapshot(userId)
+    };
+  }
+
   return {
     loadInitialState,
     flushSync,
@@ -1000,7 +1023,8 @@ function createEconomyStore(options = {}) {
     resolveAuthorizedLoadout,
     incrementStatTrak,
     getShowcase,
-    deleteUserEconomy
+    deleteUserEconomy,
+    grantTaskReward
   };
 }
 

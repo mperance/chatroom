@@ -724,6 +724,14 @@
               <h1 class="chat-title" id="chat-header-title"># 云课堂全员大厅</h1>
               <span class="chat-pill" id="chat-session-pill">全员在线</span>
               <button type="button" class="header-duel-btn" id="btn-invite-fps3d-duel" style="display:none;" title="在私聊中发起 Dust2 1v1 单挑决斗">⚔️ 发起1v1单挑</button>
+              <button type="button" class="header-duel-btn header-admin-chip-btn" id="btn-manage-group" style="display:none;" title="管理当前学习小组成员、人数上限或解散小组">
+                <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-settings"></use></svg>
+                <span>管理小组</span>
+              </button>
+              <button type="button" class="header-duel-btn header-task-chip-btn" id="btn-publish-task" style="display:none;" title="在当前群聊发布课堂任务与积分奖励">
+                <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-clipboard-list"></use></svg>
+                <span>发布任务</span>
+              </button>
               <span id="online-count" class="online-pill">1 人在线</span>
             </div>
             <div class="chat-topic" style="display:none;">
@@ -764,6 +772,21 @@
       <div id="global-mute-banner" class="global-mute-banner" style="display:none;">
         <svg class="ui-icon mute-banner-icon" aria-hidden="true"><use href="assets/icons.svg#icon-radio"></use></svg>
         <span class="mute-banner-text" id="global-mute-banner-text">教师/管理员已开启全员禁言模式（仅管理员可发言）</span>
+      </div>
+
+      <!-- 📋 群聊顶部置顶课堂任务栏 -->
+      <div id="pinned-tasks-bar" class="pinned-tasks-bar" style="display:none;" aria-label="本群课堂任务">
+        <div class="pinned-tasks-head">
+          <div class="pinned-tasks-head-left">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-clipboard-list"></use></svg>
+            <span class="pinned-tasks-title" id="pinned-tasks-summary">课堂任务</span>
+          </div>
+          <div class="pinned-tasks-head-actions">
+            <button type="button" class="pinned-task-mini-btn" id="pinned-task-new-btn" style="display:none;">+ 新建任务</button>
+            <button type="button" class="pinned-task-mini-btn" id="pinned-tasks-toggle-btn">收起</button>
+          </div>
+        </div>
+        <div class="pinned-tasks-list" id="pinned-tasks-list"></div>
       </div>
 
       <!-- 🐍 多人贪吃蛇大作战舞台 (Multiplayer Snake Battle Stage) -->
@@ -1252,6 +1275,13 @@
                   <input type="range" id="fps3d-ads-sens-range" min="0.2" max="1.5" step="0.05" value="0.65" />
                   <strong class="fps3d-slider-val" id="fps3d-ads-sens-val">0.65x</strong>
                 </label>
+                <div class="fps3d-slider-row fps3d-ads-mode-row">
+                  <span class="fps3d-slider-label">开镜操作方式</span>
+                  <div class="fps3d-ads-mode-group" id="fps3d-ads-mode-group" role="radiogroup" aria-label="开镜操作方式">
+                    <button type="button" class="fps3d-ads-mode-btn active" id="fps3d-ads-mode-toggle" data-ads-mode="toggle" aria-checked="true">切换开镜（单击右键）</button>
+                    <button type="button" class="fps3d-ads-mode-btn" id="fps3d-ads-mode-hold" data-ads-mode="hold" aria-checked="false">长按开镜（按住右键）</button>
+                  </div>
+                </div>
               </div>
 
               <div class="fps3d-settings-section">
@@ -1492,6 +1522,14 @@
             <button type="button" class="toolbar-btn" id="btn-toggle-emoji" title="选择表情与贴纸">
               <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-smile"></use></svg><span class="btn-label">表情贴纸</span>
             </button>
+            <button type="button" class="toolbar-btn" id="btn-upload-image" title="发送图片 (支持 Ctrl+V 粘贴截图或拖拽，≤4MB)">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-image"></use></svg><span class="btn-label">图片</span>
+            </button>
+            <button type="button" class="toolbar-btn" id="btn-upload-file" title="发送教学文件 (文档/代码/压缩包，≤4MB)">
+              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-paperclip"></use></svg><span class="btn-label">文件(≤4M)</span>
+            </button>
+            <input type="file" id="chat-image-input" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;">
+            <input type="file" id="chat-file-input" style="display:none;">
             <button type="button" class="toolbar-btn" onclick="sendReaction('🫨', 'shake')" title="全班震屏提醒">
               <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-bell-ring"></use></svg><span class="btn-label">震屏</span>
             </button>
@@ -1672,6 +1710,10 @@
           <input type="text" id="group-name-input" class="form-input" maxlength="20" placeholder="小组名">
         </div>
         <div class="form-group">
+          <label class="form-label" for="group-max-members-input">人数上限（0 表示不限）</label>
+          <input type="number" id="group-max-members-input" class="form-input" min="0" max="500" value="0" placeholder="0">
+        </div>
+        <div class="form-group">
           <label class="form-label">成员</label>
           <div class="member-checklist" id="group-member-checklist"></div>
         </div>
@@ -1800,6 +1842,7 @@
       </div>
       <div class="admin-tabs-bar">
         <button type="button" class="admin-tab-btn active" data-admin-tab="roster">班级名录与操作</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="groups" id="admin-groups-tab-btn">群聊管理</button>
         <button type="button" class="admin-tab-btn" data-admin-tab="import">批量导入学生</button>
         <button type="button" class="admin-tab-btn" id="admin-settings-tab-btn" data-admin-tab="settings">安全与历史设置</button>
       </div>
@@ -1832,6 +1875,16 @@
           </div>
           <div id="admin-roster-feedback" class="auth-lock-note" style="display:none;"></div>
           <div id="admin-accounts-list" class="admin-acct-table-wrap"></div>
+        </div>
+
+        <!-- Tab 1b: 群聊小组管理 -->
+        <div id="admin-tab-groups" class="admin-tab-panel" style="display:none;flex-direction:column;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span class="auth-gate-subtitle" style="margin:0;">管理全班自定义学习小组（5 个系统默认大厅不可删除）。调低人数上限时保留已有成员，仅限制继续加人。</span>
+            <button type="button" class="im-btn im-btn-secondary" id="admin-groups-refresh-btn">刷新列表</button>
+          </div>
+          <div id="admin-groups-feedback" class="auth-lock-note" style="display:none;"></div>
+          <div id="admin-groups-list" class="admin-groups-list"></div>
         </div>
 
         <!-- Tab 2: 批量导入 -->
@@ -1902,6 +1955,175 @@
             <button type="button" class="im-btn admin-btn-danger" id="admin-clear-history-btn">一键清空历史</button>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🖼️ 图片放大预览灯箱 -->
+  <div id="image-lightbox-modal" class="im-modal-overlay image-lightbox-overlay" role="dialog" aria-modal="true" aria-label="图片预览">
+    <div class="image-lightbox-shell">
+      <button type="button" class="im-modal-close image-lightbox-close" id="image-lightbox-close" aria-label="关闭预览">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+      </button>
+      <img id="image-lightbox-img" src="" alt="图片大图预览">
+      <div class="image-lightbox-foot">
+        <span id="image-lightbox-name"></span>
+        <a id="image-lightbox-download" href="#" download="" class="im-btn im-btn-secondary">下载原图</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 👥 管理员群聊编辑与解散弹窗 -->
+  <div id="manage-group-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="manage-group-title">
+    <div class="im-modal-dialog" style="max-width:520px;">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="manage-group-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-settings"></use></svg>
+          管理学习小组
+        </h3>
+        <button type="button" class="im-modal-close" id="manage-group-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body" style="max-height:72vh;overflow-y:auto;">
+        <div class="form-group">
+          <label class="form-label" for="manage-group-name">小组名称</label>
+          <input type="text" id="manage-group-name" class="form-input" maxlength="20" placeholder="输入小组名称">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="manage-group-max-members">人数上限（0 表示不限制；调低时保留既有成员）</label>
+          <input type="number" id="manage-group-max-members" class="form-input" min="0" max="500" value="0">
+        </div>
+        <div class="form-group">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <label class="form-label" style="margin:0;">小组成员调整</label>
+            <span id="manage-group-cap-hint" style="font-size:12px;color:#94a3b8;">已选 0 人</span>
+          </div>
+          <div class="member-checklist" id="manage-group-checklist" style="max-height:220px;"></div>
+        </div>
+        <div id="manage-group-feedback" class="auth-lock-note" style="display:none;"></div>
+      </div>
+      <div class="im-modal-footer" style="justify-content:space-between;">
+        <button type="button" class="im-btn admin-btn-danger" id="manage-group-delete-btn">解散并删除群聊</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="im-btn im-btn-secondary" id="manage-group-cancel">取消</button>
+          <button type="button" class="im-btn im-btn-primary" id="manage-group-save">保存修改</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 📋 教师发布课堂任务弹窗 -->
+  <div id="publish-task-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="publish-task-title">
+    <div class="im-modal-dialog" style="max-width:500px;">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="publish-task-title">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-clipboard-list"></use></svg>
+          发布群聊课堂任务
+        </h3>
+        <button type="button" class="im-modal-close" id="publish-task-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body" style="max-height:74vh;overflow-y:auto;">
+        <div style="font-size:12px;color:#94a3b8;margin-bottom:10px;">
+          发布到当前群聊：<strong id="publish-task-target-name" style="color:#34d399;">云课堂全员大厅</strong>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="publish-task-name">任务标题 *</label>
+          <input type="text" id="publish-task-name" class="form-input" maxlength="60" placeholder="例如：完成循环练习题并截图提交">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="publish-task-desc">任务说明（可选）</label>
+          <textarea id="publish-task-desc" class="form-input" rows="3" maxlength="400" placeholder="补充要求、提交格式或注意事项..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="publish-task-mode">完成判定模式</label>
+          <select id="publish-task-mode" class="form-input">
+            <option value="checkin">一键打卡模式（学生点击确认完成即刻发放积分）</option>
+            <option value="review">提交审核模式（学生上传截图/文件或文字，教师审核通过后发积分）</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="form-group">
+            <label class="form-label" for="publish-task-points">奖励积分（1~1000）</label>
+            <input type="number" id="publish-task-points" class="form-input" min="1" max="1000" value="50">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="publish-task-keys">额外奖励钥匙（0~5）</label>
+            <input type="number" id="publish-task-keys" class="form-input" min="0" max="5" value="0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="publish-task-case">额外空投武器箱（可选）</label>
+          <select id="publish-task-case" class="form-input">
+            <option value="">不附带武器箱</option>
+            <option value="case_dust2_classic">Dust2 经典武器箱</option>
+            <option value="case_mirage_legend">沙城传奇珍藏箱</option>
+          </select>
+        </div>
+        <div id="publish-task-feedback" class="auth-lock-note" style="display:none;"></div>
+      </div>
+      <div class="im-modal-footer">
+        <button type="button" class="im-btn im-btn-secondary" id="publish-task-cancel">取消</button>
+        <button type="button" class="im-btn im-btn-primary" id="publish-task-submit">发布到本群</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ✍️ 学生提交任务弹窗 -->
+  <div id="submit-task-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="submit-task-title">
+    <div class="im-modal-dialog" style="max-width:480px;">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="submit-task-title">提交课堂任务</h3>
+        <button type="button" class="im-modal-close" id="submit-task-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body" style="max-height:72vh;overflow-y:auto;">
+        <div id="submit-task-meta" class="task-modal-meta"></div>
+        <div id="submit-task-reject-box" class="auth-lock-note" style="display:none;margin-bottom:10px;"></div>
+        <div class="form-group">
+          <label class="form-label" for="submit-task-note">完成说明 / 回答内容</label>
+          <textarea id="submit-task-note" class="form-input" rows="3" maxlength="400" placeholder="填写完成心得、代码思路或答案（也可直接上传截图/文件）..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">附件截图或文件（可选，≤4MB，支持 Ctrl+V 粘贴截图）</label>
+          <div class="task-upload-row">
+            <label class="upload-btn-label" for="submit-task-file-input">选择图片 / 文件</label>
+            <input type="file" id="submit-task-file-input" style="display:none;">
+            <span id="submit-task-file-status" style="font-size:12px;color:#94a3b8;">未选择附件</span>
+            <button type="button" class="pinned-task-mini-btn" id="submit-task-clear-file" style="display:none;">清除</button>
+          </div>
+        </div>
+        <div id="submit-task-feedback" class="auth-lock-note" style="display:none;"></div>
+      </div>
+      <div class="im-modal-footer">
+        <button type="button" class="im-btn im-btn-secondary" id="submit-task-cancel">取消</button>
+        <button type="button" class="im-btn im-btn-primary" id="submit-task-confirm">提交任务</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🧑‍🏫 教师任务审核与进度面板 -->
+  <div id="review-task-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="review-task-title">
+    <div class="im-modal-dialog admin-accounts-dialog" style="max-width:680px;">
+      <div class="im-modal-header">
+        <h3 class="im-modal-title" id="review-task-title">课堂任务进度与审核</h3>
+        <button type="button" class="im-modal-close" id="review-task-close" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="im-modal-body" style="max-height:74vh;overflow-y:auto;">
+        <div id="review-task-summary" class="task-modal-meta"></div>
+        <div class="review-task-toolbar">
+          <span id="review-task-stats" style="font-size:12.5px;color:#94a3b8;">-</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="im-btn im-btn-secondary" id="review-task-toggle-status-btn">结束任务</button>
+            <button type="button" class="im-btn admin-btn-danger" id="review-task-delete-btn">删除任务</button>
+          </div>
+        </div>
+        <div id="review-task-submissions" class="review-submissions-list"></div>
       </div>
     </div>
   </div>

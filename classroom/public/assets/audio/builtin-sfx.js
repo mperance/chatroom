@@ -135,7 +135,12 @@
     draw: "ogg",
     knife_slash: "ogg",
     knife_heavy: "wav",
-    knife_flip: "ogg"
+    knife_flip: "ogg",
+    valorant_kill_1: "wav",
+    valorant_kill_2: "wav",
+    valorant_kill_3: "wav",
+    valorant_kill_4: "wav",
+    valorant_kill_5: "wav"
   };
 
   class Fps3dAudioBank {

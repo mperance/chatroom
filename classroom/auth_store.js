@@ -231,6 +231,7 @@ function createAuthStore(options = {}) {
           creatorId: g.creatorId || "system",
           members: Array.from(g.members || []),
           isDefault: !!g.isDefault,
+          maxMembers: Math.max(0, Math.min(500, Math.floor(Number(g.maxMembers) || 0))),
           createdAt: Number(g.createdAt || Date.now())
         });
       }
@@ -392,6 +393,7 @@ function createAuthStore(options = {}) {
           creatorId: String(rawGroup.creatorId || existing?.creatorId || "system"),
           members,
           isDefault: !!(rawGroup.isDefault || existing?.isDefault),
+          maxMembers: Math.max(0, Math.min(500, Math.floor(Number(rawGroup.maxMembers ?? existing?.maxMembers) || 0))),
           createdAt: Number(rawGroup.createdAt || existing?.createdAt || Date.now())
         });
       }

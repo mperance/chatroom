@@ -223,6 +223,8 @@ function resetLocalSessionState(preserveLastAccount = true) {
   directConversationsMap.clear();
   fetchedHistoryKeys.clear();
   seenMessageIds.clear();
+  groupTasksMap.clear();
+  fetchedTaskGroups.clear();
   Object.keys(sessionMessages).forEach((k) => delete sessionMessages[k]);
   sessionMessages["group:grp_lobby"] = [];
   if (!preserveLastAccount) {
@@ -233,6 +235,7 @@ function resetLocalSessionState(preserveLastAccount = true) {
   renderDirectorySidebar();
   renderGroupsSidebar();
   renderCurrentSessionMessages();
+  if (typeof renderPinnedTasksBar === "function") renderPinnedTasksBar();
 }
 
 function updateProfileUI() {
@@ -318,6 +321,9 @@ const myGroupsMap = new Map();
 const directConversationsMap = new Map();
 const fetchedHistoryKeys = new Set();
 const seenMessageIds = new Set();
+const groupTasksMap = new Map();
+const fetchedTaskGroups = new Set();
+let pinnedTasksCollapsed = false;
 const MAX_CLIENT_SESSION_MESSAGES = 300;
 
 function getSessionKey(chatType, targetId) {
@@ -598,6 +604,13 @@ function handleIncomingMessage(data) {
     syncGlobalMuteUndoUI();
 
     fetchedHistoryKeys.clear();
+    if (Array.isArray(payload.lobbyTasks)) {
+      groupTasksMap.set("grp_lobby", payload.lobbyTasks);
+      fetchedTaskGroups.add("grp_lobby");
+    }
+    if (typeof renderPinnedTasksBar === "function") {
+      renderPinnedTasksBar();
+    }
     if (Array.isArray(payload.lobbyHistory)) {
       sessionMessages["group:grp_lobby"] = mergeSessionMessages(
         sessionMessages["group:grp_lobby"],
@@ -824,6 +837,56 @@ function handleIncomingMessage(data) {
     seenMessageIds.clear();
     renderCurrentSessionMessages();
     renderDirectorySidebar();
+    if (typeof renderPinnedTasksBar === "function") renderPinnedTasksBar();
+    return;
+  }
+
+  if (data.type === "task_updated") {
+    const { groupId, task } = data.payload || {};
+    if (groupId && task) {
+      upsertGroupTask(groupId, task);
+      if (activeSession.type === "group" && activeSession.targetId === groupId) {
+        renderPinnedTasksBar();
+      }
+      syncTaskMessageCardsInDOM(task.taskId);
+      if (activeReviewTaskId === task.taskId && reviewTaskModal?.classList.contains("active")) {
+        renderReviewTaskModalContent(task);
+      }
+    }
+    return;
+  }
+
+  if (data.type === "task_deleted") {
+    const { groupId, taskId } = data.payload || {};
+    if (groupId && taskId) {
+      const list = (groupTasksMap.get(groupId) || []).filter((t) => t.taskId !== taskId);
+      groupTasksMap.set(groupId, list);
+      if (activeSession.type === "group" && activeSession.targetId === groupId) {
+        renderPinnedTasksBar();
+      }
+      syncTaskMessageCardsInDOM(taskId, true);
+      if (activeReviewTaskId === taskId && reviewTaskModal?.classList.contains("active")) {
+        closeReviewTaskModal();
+      }
+    }
+    return;
+  }
+
+  if (data.type === "task_reward_granted") {
+    const p = data.payload || {};
+    const extras = [];
+    if (p.pointsAwarded) extras.push(`+${p.pointsAwarded} 积分`);
+    if (p.keysAwarded) extras.push(`+${p.keysAwarded} 钥匙`);
+    if (p.caseId) extras.push("+1 武器箱");
+    showToast(`🎉 任务「${p.title || "课堂任务"}」已完成！获得 ${extras.join(" ") || "奖励"}`, "success", 5200);
+    sound.playChime();
+    return;
+  }
+
+  if (data.type === "task_review_rejected") {
+    const p = data.payload || {};
+    showToast(`任务「${p.title || "课堂任务"}」已被退回：${p.reviewNote || "请修改后重新提交"}`, "warning", 5600);
+    sound.playChime();
     return;
   }
 
@@ -846,7 +909,15 @@ function handleIncomingMessage(data) {
         peerId,
         lastTimestamp: Number(msg.timestamp || Date.now()),
         lastSenderId: msg.sender.userId,
-        lastPreview: msg.contentType === "sticker" ? "[贴纸表情]" : String(msg.content || "").slice(0, 40)
+        lastPreview: msg.contentType === "sticker"
+          ? "[贴纸表情]"
+          : msg.contentType === "image"
+            ? "[图片]"
+            : msg.contentType === "file"
+              ? `[文件] ${msg.attachment?.name || ""}`.trim()
+              : msg.contentType === "classroom_task"
+                ? `[课堂任务] ${msg.taskCard?.title || ""}`.trim()
+                : String(msg.content || "").slice(0, 40)
       });
     } else {
       sKey = `group:${msg.targetId}`;
@@ -891,7 +962,42 @@ function handleIncomingMessage(data) {
     if (group) {
       myGroupsMap.set(group.groupId, group);
       renderGroupsSidebar();
+      if (activeSession.type === "group" && activeSession.targetId === group.groupId) {
+        const headerTitle = document.getElementById("chat-header-title");
+        if (headerTitle) headerTitle.textContent = `# ${group.name}`;
+        activeSession.name = group.name;
+        const capStr = group.maxMembers > 0 ? `/${group.maxMembers}` : "";
+        const topicDesc = document.getElementById("chat-topic-desc");
+        if (topicDesc) topicDesc.textContent = `${group.memberCount || 1}${capStr} 位小组成员群聊`;
+      }
+      if (adminAccountsModal?.classList.contains("active")) {
+        const groupsTabActive = document.querySelector('.admin-tab-btn[data-admin-tab="groups"]')?.classList.contains("active");
+        if (groupsTabActive) refreshAdminGroupsList();
+      }
       sound.playPop();
+    }
+    return;
+  }
+
+  if (data.type === "group_deleted") {
+    const { groupId, groupName, reason, operatorName } = data.payload || {};
+    if (groupId) {
+      myGroupsMap.delete(groupId);
+      delete sessionMessages[`group:${groupId}`];
+      groupTasksMap.delete(groupId);
+      fetchedTaskGroups.delete(groupId);
+      renderGroupsSidebar();
+      if (activeSession.type === "group" && activeSession.targetId === groupId) {
+        switchSession("group", "grp_lobby", "云课堂全员大厅", "群", "");
+        const tip = reason === "removed"
+          ? `你已被管理员【${operatorName || "老师"}】移出小组「${groupName || "讨论组"}」`
+          : `小组「${groupName || "讨论组"}」已被管理员【${operatorName || "老师"}】解散`;
+        showToast(tip, "warning", 4800);
+      }
+      if (adminAccountsModal?.classList.contains("active")) {
+        const groupsTabActive = document.querySelector('.admin-tab-btn[data-admin-tab="groups"]')?.classList.contains("active");
+        if (groupsTabActive) refreshAdminGroupsList();
+      }
     }
     return;
   }
@@ -1277,6 +1383,62 @@ function appendMessageToDOM(msg) {
     card.className = "msg-duel-card";
     renderDuelInviteCardContents(card, msg.duelInvite);
     body.appendChild(card);
+  } else if (msg.contentType === "image" && msg.attachment) {
+    const imgWrap = document.createElement("div");
+    imgWrap.className = "msg-image-wrap";
+    const chatImg = document.createElement("img");
+    chatImg.className = "msg-chat-image";
+    chatImg.src = msg.attachment.url;
+    chatImg.alt = msg.attachment.name || "聊天图片";
+    chatImg.loading = "lazy";
+    chatImg.addEventListener("click", () => openImageLightbox(msg.attachment.url, msg.attachment.name));
+    imgWrap.appendChild(chatImg);
+    body.appendChild(imgWrap);
+    if (msg.content) {
+      const caption = document.createElement("div");
+      caption.className = "msg-text msg-attachment-caption";
+      caption.textContent = msg.content;
+      body.appendChild(caption);
+    }
+  } else if (msg.contentType === "file" && msg.attachment) {
+    const att = msg.attachment;
+    const card = document.createElement("div");
+    card.className = "msg-file-card";
+
+    const badge = document.createElement("span");
+    badge.className = "msg-file-ext-badge";
+    badge.textContent = (att.ext || "FILE").toUpperCase().slice(0, 6);
+
+    const meta = document.createElement("div");
+    meta.className = "msg-file-meta";
+    const nameEl = document.createElement("div");
+    nameEl.className = "msg-file-name";
+    nameEl.textContent = att.name || "附件";
+    const sizeEl = document.createElement("div");
+    sizeEl.className = "msg-file-size";
+    sizeEl.textContent = formatFileSize(att.size || 0);
+    meta.append(nameEl, sizeEl);
+
+    const dl = document.createElement("a");
+    dl.className = "msg-file-download";
+    dl.href = att.url;
+    dl.setAttribute("download", att.name || "file");
+    dl.textContent = "下载";
+
+    card.append(badge, meta, dl);
+    body.appendChild(card);
+    if (msg.content) {
+      const caption = document.createElement("div");
+      caption.className = "msg-text msg-attachment-caption";
+      caption.textContent = msg.content;
+      body.appendChild(caption);
+    }
+  } else if (msg.contentType === "classroom_task" && msg.taskCard) {
+    const card = document.createElement("div");
+    card.className = "msg-task-card";
+    card.dataset.taskId = msg.taskCard.taskId;
+    renderTaskCardElement(card, msg.taskCard);
+    body.appendChild(card);
   } else {
     const content = document.createElement("div");
     content.className = "msg-text";
@@ -1288,7 +1450,7 @@ function appendMessageToDOM(msg) {
     row.dataset.msgId = msg.id;
   }
   const senderKey = String(msg.sender?.userId || msg.sender?.username || "");
-  if (senderKey && msg.contentType !== "fps3d_duel_invite" && msg.contentType !== "skin_showcase") {
+  if (senderKey && msg.contentType !== "fps3d_duel_invite" && msg.contentType !== "skin_showcase" && msg.contentType !== "classroom_task") {
     row.dataset.senderKey = senderKey;
     const prevRow = chatBox.lastElementChild;
     if (prevRow && prevRow.classList.contains("msg-row") && prevRow.dataset.senderKey === senderKey) {
@@ -1382,6 +1544,9 @@ function switchSession(type, targetId, name, avatar, desc) {
     const canInviteDuel = type === "direct" && targetId && targetId !== myIdentity?.userId;
     duelInviteBtn.style.display = canInviteDuel ? "inline-flex" : "none";
   }
+  if (typeof syncHeaderGroupAndTaskButtons === "function") {
+    syncHeaderGroupAndTaskButtons();
+  }
   const topicDesc = document.getElementById("chat-topic-desc");
   if (topicDesc) {
     topicDesc.textContent = activeSession.desc;
@@ -1419,6 +1584,12 @@ function switchSession(type, targetId, name, avatar, desc) {
       type: "draw_game_sync",
       payload: { roomId: targetId }
     }));
+  }
+
+  if (type === "group" && typeof fetchGroupTasks === "function") {
+    fetchGroupTasks(targetId);
+  } else if (typeof renderPinnedTasksBar === "function") {
+    renderPinnedTasksBar();
   }
 
   sound.playPop();
@@ -1712,7 +1883,9 @@ function renderGroupsSidebar() {
     const prevRow = document.createElement("div");
     prevRow.className = "channel-preview";
     prevRow.id = `sidebar-preview-group-${g.groupId}`;
-    prevRow.textContent = `${g.memberCount || 2} 位小组成员`;
+    const capSuffix = g.maxMembers > 0 ? `/${g.maxMembers}` : "";
+    const guestTag = myIdentity.isAdmin && g.isMember === false ? " · 管理旁听" : "";
+    prevRow.textContent = `${g.memberCount || 1}${capSuffix} 位小组成员${guestTag}`;
 
     meta.appendChild(titleRow);
     meta.appendChild(prevRow);
@@ -1721,7 +1894,7 @@ function renderGroupsSidebar() {
     card.appendChild(meta);
 
     card.addEventListener("click", () => {
-      switchSession("group", g.groupId, g.name, g.avatar, `${g.memberCount || 2} 位小组成员群聊`);
+      switchSession("group", g.groupId, g.name, g.avatar, `${g.memberCount || 1}${capSuffix} 位小组成员群聊`);
     });
 
     container.appendChild(card);
@@ -1758,7 +1931,15 @@ function updateSessionLastMessage(sKey, msg) {
 
   if (previewEl) {
     const sender = msg.sender?.username || "同学";
-    const text = msg.contentType === "sticker" ? "[表情贴纸]" : (msg.content || "");
+    const text = msg.contentType === "sticker"
+      ? "[表情贴纸]"
+      : msg.contentType === "image"
+        ? "[图片]"
+        : msg.contentType === "file"
+          ? `[文件] ${msg.attachment?.name || ""}`.trim()
+          : msg.contentType === "classroom_task"
+            ? `[课堂任务] ${msg.taskCard?.title || ""}`.trim()
+            : (msg.content || "");
     previewEl.textContent = `${sender}: ${text}`;
   }
 }
@@ -2133,10 +2314,12 @@ const groupModalClose = document.getElementById("group-modal-close");
 const groupModalCancel = document.getElementById("group-modal-cancel");
 const groupModalSubmit = document.getElementById("group-modal-submit");
 const groupNameInput = document.getElementById("group-name-input");
+const groupMaxMembersInput = document.getElementById("group-max-members-input");
 const groupMemberChecklist = document.getElementById("group-member-checklist");
 
 function openCreateGroupModal() {
   if (groupNameInput) groupNameInput.value = "";
+  if (groupMaxMembersInput) groupMaxMembersInput.value = "0";
   renderGroupMemberChecklist();
   if (createGroupModal) createGroupModal.classList.add("active");
   sound.playPop();
@@ -2197,11 +2380,13 @@ if (groupModalSubmit) {
       });
     }
 
+    const maxMembers = Math.max(0, Math.min(500, Math.floor(Number(groupMaxMembersInput?.value) || 0)));
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         type: "group_create",
         payload: {
           name: groupName,
+          maxMembers,
           memberUserIds: selectedMembers
         }
       }));
@@ -4224,6 +4409,12 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
 }
 
 function updateAdminUI() {
+  if (typeof syncHeaderGroupAndTaskButtons === "function") {
+    syncHeaderGroupAndTaskButtons();
+  }
+  if (typeof renderPinnedTasksBar === "function") {
+    renderPinnedTasksBar();
+  }
   const panel = document.getElementById("sidebar-admin-panel");
   if (!panel) return;
   if (!myIdentity.isAdmin) {
@@ -4903,10 +5094,13 @@ function switchAdminAccountTab(tabName) {
   document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.adminTab === safeTab);
   });
-  ["roster", "import", "settings"].forEach((name) => {
+  ["roster", "groups", "import", "settings"].forEach((name) => {
     const panel = document.getElementById(`admin-tab-${name}`);
     if (panel) panel.style.display = name === safeTab ? "flex" : "none";
   });
+  if (safeTab === "groups" && typeof refreshAdminGroupsList === "function") {
+    refreshAdminGroupsList();
+  }
 }
 
 document.querySelectorAll(".admin-tab-btn").forEach((btn) => {
@@ -5439,6 +5633,1040 @@ if (adminClearHistoryBtn) {
     const data = await res.json();
     showAdminFeedback(adminSettingsFeedback, res.ok ? "已清空全班历史聊天记录" : (data.message || "清空失败"), !res.ok);
     if (res.ok) sound.playChime();
+  });
+}
+
+// ======================================================================
+// 17. 📎 聊天室图片与 ≤4MB 文件发送 + 拖拽/粘贴截图 + 灯箱预览
+// ======================================================================
+const MAX_CHAT_UPLOAD_BYTES = 4 * 1024 * 1024;
+const btnUploadImage = document.getElementById("btn-upload-image");
+const btnUploadFile = document.getElementById("btn-upload-file");
+const chatImageInput = document.getElementById("chat-image-input");
+const chatFileInput = document.getElementById("chat-file-input");
+const imageLightboxModal = document.getElementById("image-lightbox-modal");
+const imageLightboxClose = document.getElementById("image-lightbox-close");
+const imageLightboxImg = document.getElementById("image-lightbox-img");
+const imageLightboxName = document.getElementById("image-lightbox-name");
+const imageLightboxDownload = document.getElementById("image-lightbox-download");
+const composerShell = document.querySelector(".composer-shell");
+const chatMainViewport = document.querySelector(".feishu-main");
+
+function formatFileSize(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function openImageLightbox(url, name = "") {
+  if (!imageLightboxModal || !imageLightboxImg || !url) return;
+  imageLightboxImg.src = url;
+  if (imageLightboxName) imageLightboxName.textContent = name || "图片预览";
+  if (imageLightboxDownload) {
+    imageLightboxDownload.href = url;
+    imageLightboxDownload.setAttribute("download", name || "image");
+  }
+  imageLightboxModal.classList.add("active");
+}
+
+function closeImageLightbox() {
+  if (imageLightboxModal) imageLightboxModal.classList.remove("active");
+  if (imageLightboxImg) imageLightboxImg.src = "";
+}
+
+if (imageLightboxClose) imageLightboxClose.addEventListener("click", closeImageLightbox);
+if (imageLightboxModal) {
+  imageLightboxModal.addEventListener("click", (e) => {
+    if (e.target === imageLightboxModal) closeImageLightbox();
+  });
+}
+
+async function uploadChatAttachment(file) {
+  if (!file) throw new Error("未选择文件");
+  if (file.size <= 0) throw new Error("文件内容为空");
+  if (file.size > MAX_CHAT_UPLOAD_BYTES) {
+    throw new Error("文件大小不能超过 4MB");
+  }
+  let fileName = file.name || "";
+  if (!fileName || !/\.[a-zA-Z0-9]{1,12}$/.test(fileName)) {
+    const mimeExt = String(file.type || "").split("/")[1] || "png";
+    const safeExt = mimeExt === "jpeg" ? "jpg" : mimeExt.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) || "png";
+    fileName = `screenshot_${Date.now()}.${safeExt}`;
+  }
+
+  const res = await authFetch("/api/upload/chat-attachment", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-File-Name": encodeURIComponent(fileName)
+    },
+    body: file
+  });
+  const data = await res.json();
+  if (!res.ok || data.status !== "ok" || !data.attachment) {
+    throw new Error(data.message || "上传失败");
+  }
+  return data.attachment;
+}
+
+async function handleChatAttachmentUploadAndSend(file) {
+  if (!file) return;
+  const locked = !myIdentity.isAdmin && (isGlobalMuted || isSingleMuted());
+  if (locked) {
+    sendHandRaise();
+    return;
+  }
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    showToast("聊天室正在连接中，请稍候再发送...", "warning");
+    return;
+  }
+
+  try {
+    showToast(`正在上传「${file.name || "截图"}」...`, "info", 1800);
+    const attachment = await uploadChatAttachment(file);
+    const caption = (msgInput?.value || "").trim().slice(0, 500);
+    ws.send(JSON.stringify({
+      type: "send_msg",
+      payload: {
+        chatType: activeSession.type,
+        targetId: activeSession.targetId,
+        contentType: attachment.kind,
+        content: caption,
+        attachment
+      }
+    }));
+    if (caption && msgInput) {
+      msgInput.value = "";
+      const charCounter = document.getElementById("char-counter");
+      if (charCounter) charCounter.textContent = "0/500";
+    }
+    sound.playPop();
+  } catch (err) {
+    showToast(err.message || "文件发送失败", "warning", 3800);
+  }
+}
+
+if (btnUploadImage && chatImageInput) {
+  btnUploadImage.addEventListener("click", () => {
+    chatImageInput.value = "";
+    chatImageInput.click();
+  });
+  chatImageInput.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) handleChatAttachmentUploadAndSend(file);
+  });
+}
+
+if (btnUploadFile && chatFileInput) {
+  btnUploadFile.addEventListener("click", () => {
+    chatFileInput.value = "";
+    chatFileInput.click();
+  });
+  chatFileInput.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) handleChatAttachmentUploadAndSend(file);
+  });
+}
+
+if (msgInput) {
+  msgInput.addEventListener("paste", (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind === "file") {
+        const file = items[i].getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleChatAttachmentUploadAndSend(file);
+          return;
+        }
+      }
+    }
+  });
+}
+
+if (chatMainViewport) {
+  let dragCounter = 0;
+  chatMainViewport.addEventListener("dragenter", (e) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      dragCounter += 1;
+      if (composerShell) composerShell.classList.add("composer-drop-active");
+    }
+  });
+  chatMainViewport.addEventListener("dragover", (e) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+    }
+  });
+  chatMainViewport.addEventListener("dragleave", () => {
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0 && composerShell) {
+      composerShell.classList.remove("composer-drop-active");
+    }
+  });
+  chatMainViewport.addEventListener("drop", (e) => {
+    dragCounter = 0;
+    if (composerShell) composerShell.classList.remove("composer-drop-active");
+    const file = e.dataTransfer?.files?.[0];
+    if (file && window.AppRouter?.getRoute?.() === "chat") {
+      e.preventDefault();
+      handleChatAttachmentUploadAndSend(file);
+    }
+  });
+}
+
+// ======================================================================
+// 18. 👥 管理员群聊小组管理
+// ======================================================================
+const btnManageGroup = document.getElementById("btn-manage-group");
+const btnPublishTask = document.getElementById("btn-publish-task");
+const manageGroupModal = document.getElementById("manage-group-modal");
+const manageGroupClose = document.getElementById("manage-group-close");
+const manageGroupCancel = document.getElementById("manage-group-cancel");
+const manageGroupSave = document.getElementById("manage-group-save");
+const manageGroupDeleteBtn = document.getElementById("manage-group-delete-btn");
+const manageGroupNameInput = document.getElementById("manage-group-name");
+const manageGroupMaxInput = document.getElementById("manage-group-max-members");
+const manageGroupChecklist = document.getElementById("manage-group-checklist");
+const manageGroupCapHint = document.getElementById("manage-group-cap-hint");
+const manageGroupFeedback = document.getElementById("manage-group-feedback");
+const adminGroupsListEl = document.getElementById("admin-groups-list");
+const adminGroupsFeedback = document.getElementById("admin-groups-feedback");
+const adminGroupsRefreshBtn = document.getElementById("admin-groups-refresh-btn");
+
+let activeManageGroupId = "";
+let activeManageGroupInitialMembers = new Set();
+
+function syncHeaderGroupAndTaskButtons() {
+  const inGroup = activeSession.type === "group";
+  const isCustomGroup = inGroup && activeSession.targetId && activeSession.targetId !== "grp_lobby"
+    && !["snake_lobby", "draw_lobby", "arena_lobby", "fps3d_lobby"].includes(activeSession.targetId);
+  if (btnManageGroup) {
+    btnManageGroup.style.display = myIdentity.isAdmin && isCustomGroup ? "inline-flex" : "none";
+  }
+  if (btnPublishTask) {
+    btnPublishTask.style.display = myIdentity.isAdmin && inGroup ? "inline-flex" : "none";
+  }
+}
+
+function updateManageGroupCapHint() {
+  if (!manageGroupCapHint || !manageGroupChecklist) return;
+  const checkedCount = manageGroupChecklist.querySelectorAll("input[type=checkbox]:checked").length;
+  const cap = Math.max(0, Math.floor(Number(manageGroupMaxInput?.value) || 0));
+  manageGroupCapHint.textContent = cap > 0
+    ? `已选 ${checkedCount} 人（上限 ${cap} 人）`
+    : `已选 ${checkedCount} 人（不限人数）`;
+}
+
+function closeManageGroupModal() {
+  activeManageGroupId = "";
+  if (manageGroupModal) manageGroupModal.classList.remove("active");
+}
+
+async function openManageGroupModal(groupId) {
+  const targetGroupId = String(groupId || activeSession.targetId || "").trim();
+  if (!targetGroupId || !manageGroupModal) return;
+  activeManageGroupId = targetGroupId;
+  if (manageGroupFeedback) manageGroupFeedback.style.display = "none";
+
+  try {
+    const res = await authFetch(`/api/groups/${encodeURIComponent(targetGroupId)}`);
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok" || !data.group) {
+      showToast(data.message || "无法获取小组信息", "warning");
+      return;
+    }
+    const g = data.group;
+    if (manageGroupNameInput) manageGroupNameInput.value = g.name || "";
+    if (manageGroupMaxInput) manageGroupMaxInput.value = String(g.maxMembers || 0);
+    activeManageGroupInitialMembers = new Set(g.memberIds || []);
+
+    if (manageGroupChecklist) {
+      manageGroupChecklist.textContent = "";
+      const list = Array.from(rosterUsersMap.values())
+        .sort((a, b) => (a.isOnline === b.isOnline ? (a.username || "").localeCompare(b.username || "", "zh-CN") : (a.isOnline ? -1 : 1)));
+      list.forEach((u) => {
+        const label = document.createElement("label");
+        label.className = "member-check-item";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.value = u.userId;
+        chk.checked = activeManageGroupInitialMembers.has(u.userId);
+        chk.addEventListener("change", updateManageGroupCapHint);
+        const span = document.createElement("span");
+        span.textContent = `${u.avatar || "同"} ${u.username}${u.isOnline ? "" : " (离线)"}`;
+        label.append(chk, span);
+        manageGroupChecklist.appendChild(label);
+      });
+    }
+    updateManageGroupCapHint();
+    manageGroupModal.classList.add("active");
+    sound.playPop();
+  } catch (err) {
+    showToast("加载小组信息失败: " + err.message, "warning");
+  }
+}
+
+if (btnManageGroup) {
+  btnManageGroup.addEventListener("click", () => openManageGroupModal(activeSession.targetId));
+}
+if (manageGroupClose) manageGroupClose.addEventListener("click", closeManageGroupModal);
+if (manageGroupCancel) manageGroupCancel.addEventListener("click", closeManageGroupModal);
+if (manageGroupMaxInput) manageGroupMaxInput.addEventListener("input", updateManageGroupCapHint);
+
+if (manageGroupSave) {
+  manageGroupSave.addEventListener("click", async () => {
+    if (!activeManageGroupId) return;
+    const name = (manageGroupNameInput?.value || "").trim().slice(0, 20);
+    if (!name) {
+      showAdminFeedback(manageGroupFeedback, "小组名称不能为空", true);
+      return;
+    }
+    const maxMembers = Math.max(0, Math.min(500, Math.floor(Number(manageGroupMaxInput?.value) || 0)));
+    const memberUserIds = [];
+    manageGroupChecklist?.querySelectorAll("input[type=checkbox]:checked").forEach((chk) => {
+      memberUserIds.push(chk.value);
+    });
+
+    const res = await authFetch(`/api/admin/groups/${encodeURIComponent(activeManageGroupId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, maxMembers, memberUserIds })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(manageGroupFeedback, data.message || "保存失败", true);
+      return;
+    }
+    showToast(`小组「${data.group.name}」设置已更新`, "success");
+    closeManageGroupModal();
+    if (adminAccountsModal?.classList.contains("active")) {
+      refreshAdminGroupsList();
+    }
+  });
+}
+
+if (manageGroupDeleteBtn) {
+  manageGroupDeleteBtn.addEventListener("click", async () => {
+    if (!activeManageGroupId) return;
+    const gName = manageGroupNameInput?.value || "该小组";
+    if (!confirm(`确定解散并删除群聊「${gName}」吗？群内历史消息与未完成任务将一并清除。`)) return;
+    const res = await authFetch(`/api/admin/groups/${encodeURIComponent(activeManageGroupId)}`, {
+      method: "DELETE"
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(manageGroupFeedback, data.message || "删除失败", true);
+      return;
+    }
+    showToast(`已解散小组「${gName}」`, "success");
+    closeManageGroupModal();
+    if (adminAccountsModal?.classList.contains("active")) {
+      refreshAdminGroupsList();
+    }
+  });
+}
+
+async function refreshAdminGroupsList() {
+  if (!adminGroupsListEl || !myIdentity.isAdmin) return;
+  try {
+    const res = await authFetch("/api/admin/groups");
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(adminGroupsFeedback, data.message || "获取群聊列表失败", true);
+      return;
+    }
+    const list = data.groups || [];
+    adminGroupsListEl.textContent = "";
+    if (list.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "admin-empty-tip";
+      empty.textContent = "暂无自定义学习小组";
+      adminGroupsListEl.appendChild(empty);
+      return;
+    }
+    list.forEach((g) => {
+      const row = document.createElement("div");
+      row.className = "admin-group-row";
+
+      const info = document.createElement("div");
+      info.className = "admin-group-info";
+      const title = document.createElement("strong");
+      title.textContent = g.name || "讨论组";
+      const meta = document.createElement("div");
+      meta.className = "admin-group-meta";
+      const capLabel = g.maxMembers > 0 ? `${g.memberCount}/${g.maxMembers} 人` : `${g.memberCount} 人（不限上限）`;
+      const names = (g.memberDetails || []).slice(0, 6).map((m) => m.username).join("、");
+      meta.textContent = `${capLabel}${names ? ` · 成员：${names}${(g.memberDetails || []).length > 6 ? " 等" : ""}` : ""}`;
+      info.append(title, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "admin-group-actions";
+      const enterBtn = createAdminActionButton("进入", "im-btn-secondary", () => {
+        closeAdminAccountsModal();
+        switchSession("group", g.groupId, g.name, g.avatar, `${g.memberCount || 1} 位小组成员群聊`);
+        if (window.AppRouter?.getRoute?.() !== "chat") {
+          window.AppRouter?.navigateTo?.("/chat");
+        }
+      });
+      const editBtn = createAdminActionButton("管理", "im-btn-primary", () => openManageGroupModal(g.groupId));
+      const delBtn = createAdminActionButton("删群", "admin-btn-danger", async () => {
+        if (!confirm(`确定解散并删除群聊「${g.name}」吗？`)) return;
+        const delRes = await authFetch(`/api/admin/groups/${encodeURIComponent(g.groupId)}`, { method: "DELETE" });
+        const delData = await delRes.json();
+        if (!delRes.ok || delData.status !== "ok") {
+          showAdminFeedback(adminGroupsFeedback, delData.message || "删除失败", true);
+          return;
+        }
+        showAdminFeedback(adminGroupsFeedback, `已解散群聊「${g.name}」`);
+        refreshAdminGroupsList();
+      });
+      actions.append(enterBtn, editBtn, delBtn);
+      row.append(info, actions);
+      adminGroupsListEl.appendChild(row);
+    });
+  } catch (err) {
+    showAdminFeedback(adminGroupsFeedback, "加载群聊列表失败: " + err.message, true);
+  }
+}
+
+if (adminGroupsRefreshBtn) {
+  adminGroupsRefreshBtn.addEventListener("click", refreshAdminGroupsList);
+}
+
+// ======================================================================
+// 19. 📋 教师群聊课堂任务与积分奖励
+// ======================================================================
+const pinnedTasksBar = document.getElementById("pinned-tasks-bar");
+const pinnedTasksSummary = document.getElementById("pinned-tasks-summary");
+const pinnedTasksList = document.getElementById("pinned-tasks-list");
+const pinnedTasksToggleBtn = document.getElementById("pinned-tasks-toggle-btn");
+const pinnedTaskNewBtn = document.getElementById("pinned-task-new-btn");
+
+const publishTaskModal = document.getElementById("publish-task-modal");
+const publishTaskClose = document.getElementById("publish-task-close");
+const publishTaskCancel = document.getElementById("publish-task-cancel");
+const publishTaskSubmit = document.getElementById("publish-task-submit");
+const publishTaskTargetName = document.getElementById("publish-task-target-name");
+const publishTaskName = document.getElementById("publish-task-name");
+const publishTaskDesc = document.getElementById("publish-task-desc");
+const publishTaskMode = document.getElementById("publish-task-mode");
+const publishTaskPoints = document.getElementById("publish-task-points");
+const publishTaskKeys = document.getElementById("publish-task-keys");
+const publishTaskCase = document.getElementById("publish-task-case");
+const publishTaskFeedback = document.getElementById("publish-task-feedback");
+
+const submitTaskModal = document.getElementById("submit-task-modal");
+const submitTaskClose = document.getElementById("submit-task-close");
+const submitTaskCancel = document.getElementById("submit-task-cancel");
+const submitTaskConfirm = document.getElementById("submit-task-confirm");
+const submitTaskMeta = document.getElementById("submit-task-meta");
+const submitTaskRejectBox = document.getElementById("submit-task-reject-box");
+const submitTaskNote = document.getElementById("submit-task-note");
+const submitTaskFileInput = document.getElementById("submit-task-file-input");
+const submitTaskFileStatus = document.getElementById("submit-task-file-status");
+const submitTaskClearFile = document.getElementById("submit-task-clear-file");
+const submitTaskFeedback = document.getElementById("submit-task-feedback");
+
+const reviewTaskModal = document.getElementById("review-task-modal");
+const reviewTaskClose = document.getElementById("review-task-close");
+const reviewTaskSummary = document.getElementById("review-task-summary");
+const reviewTaskStats = document.getElementById("review-task-stats");
+const reviewTaskSubmissions = document.getElementById("review-task-submissions");
+const reviewTaskToggleStatusBtn = document.getElementById("review-task-toggle-status-btn");
+const reviewTaskDeleteBtn = document.getElementById("review-task-delete-btn");
+
+let activeSubmitTaskId = "";
+let activeSubmitAttachment = null;
+let activeReviewTaskId = "";
+
+function findGroupTaskById(taskId, groupId = "") {
+  if (groupId && groupTasksMap.has(groupId)) {
+    return (groupTasksMap.get(groupId) || []).find((t) => t.taskId === taskId) || null;
+  }
+  for (const list of groupTasksMap.values()) {
+    const found = list.find((t) => t.taskId === taskId);
+    if (found) return found;
+  }
+  return null;
+}
+
+function upsertGroupTask(groupId, task) {
+  const list = (groupTasksMap.get(groupId) || []).slice();
+  const idx = list.findIndex((t) => t.taskId === task.taskId);
+  if (idx >= 0) list[idx] = task;
+  else list.unshift(task);
+  list.sort((a, b) => {
+    if (a.status !== b.status) return a.status === "active" ? -1 : 1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+  groupTasksMap.set(groupId, list);
+}
+
+async function fetchGroupTasks(groupId, force = false) {
+  if (!groupId || !currentSessionToken) return;
+  if (!force && fetchedTaskGroups.has(groupId)) {
+    renderPinnedTasksBar();
+    return;
+  }
+  try {
+    const res = await authFetch(`/api/tasks?groupId=${encodeURIComponent(groupId)}`);
+    const data = await res.json();
+    if (res.ok && data.status === "ok" && Array.isArray(data.tasks)) {
+      groupTasksMap.set(groupId, data.tasks);
+      fetchedTaskGroups.add(groupId);
+      if (activeSession.type === "group" && activeSession.targetId === groupId) {
+        renderPinnedTasksBar();
+        data.tasks.forEach((t) => syncTaskMessageCardsInDOM(t.taskId));
+      }
+    }
+  } catch (_) {}
+}
+
+function formatTaskRewardText(task) {
+  const parts = [`+${task.rewardPoints || 0} 积分`];
+  if (task.rewardDropKeys > 0) parts.push(`+${task.rewardDropKeys} 钥匙`);
+  if (task.rewardDropCaseId) parts.push("+1 武器箱");
+  return parts.join(" · ");
+}
+
+function createTaskActionButton(task, compact = false) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = compact ? "pinned-task-action-btn" : "msg-task-action-btn";
+
+  if (myIdentity.isAdmin) {
+    const pendingTag = task.pendingCount > 0 ? ` (${task.pendingCount}待审)` : "";
+    btn.textContent = `管理与审核${pendingTag}`;
+    btn.classList.add(task.pendingCount > 0 ? "is-warn" : "is-admin");
+    btn.addEventListener("click", () => openReviewTaskModal(task.taskId));
+    return btn;
+  }
+
+  const sub = task.mySubmission;
+  if (sub && sub.status === "approved") {
+    btn.textContent = "已完成 · 奖励已到账";
+    btn.classList.add("is-done");
+    btn.disabled = true;
+    return btn;
+  }
+  if (task.status === "closed") {
+    btn.textContent = sub?.status === "pending" ? "已提交 · 任务已结束" : "任务已结束";
+    btn.classList.add("is-closed");
+    btn.disabled = true;
+    return btn;
+  }
+  if (sub && sub.status === "pending") {
+    btn.textContent = "已提交 · 修改重交";
+    btn.classList.add("is-pending");
+    btn.addEventListener("click", () => openSubmitTaskModal(task.taskId));
+    return btn;
+  }
+  if (sub && sub.status === "rejected") {
+    btn.textContent = "已退回 · 修改重交";
+    btn.classList.add("is-rejected");
+    btn.addEventListener("click", () => openSubmitTaskModal(task.taskId));
+    return btn;
+  }
+  if (task.mode === "checkin") {
+    btn.textContent = "确认完成领积分";
+    btn.classList.add("is-primary");
+    btn.addEventListener("click", () => submitCheckinTask(task.taskId, btn));
+    return btn;
+  }
+  btn.textContent = "提交作业领积分";
+  btn.classList.add("is-primary");
+  btn.addEventListener("click", () => openSubmitTaskModal(task.taskId));
+  return btn;
+}
+
+function renderPinnedTasksBar() {
+  if (!pinnedTasksBar || !pinnedTasksList) return;
+  if (activeSession.type !== "group") {
+    pinnedTasksBar.style.display = "none";
+    return;
+  }
+  const tasks = groupTasksMap.get(activeSession.targetId) || [];
+  if (tasks.length === 0) {
+    pinnedTasksBar.style.display = "none";
+    return;
+  }
+
+  pinnedTasksBar.style.display = "block";
+  const activeCount = tasks.filter((t) => t.status === "active").length;
+  if (pinnedTasksSummary) {
+    pinnedTasksSummary.textContent = `本群课堂任务（${activeCount} 进行中 / 共 ${tasks.length} 项）`;
+  }
+  if (pinnedTaskNewBtn) {
+    pinnedTaskNewBtn.style.display = myIdentity.isAdmin ? "inline-flex" : "none";
+  }
+  if (pinnedTasksToggleBtn) {
+    pinnedTasksToggleBtn.textContent = pinnedTasksCollapsed ? "展开" : "收起";
+  }
+  pinnedTasksList.style.display = pinnedTasksCollapsed ? "none" : "flex";
+  pinnedTasksList.textContent = "";
+
+  tasks.slice(0, 6).forEach((task) => {
+    const item = document.createElement("div");
+    item.className = `pinned-task-item${task.status === "closed" ? " is-closed" : ""}`;
+
+    const left = document.createElement("div");
+    left.className = "pinned-task-left";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "pinned-task-title-row";
+    const modeTag = document.createElement("span");
+    modeTag.className = "pinned-task-mode";
+    modeTag.textContent = task.mode === "review" ? "审核任务" : "一键打卡";
+    const title = document.createElement("strong");
+    title.className = "pinned-task-name";
+    title.textContent = task.title;
+    const reward = document.createElement("span");
+    reward.className = "pinned-task-reward";
+    reward.textContent = formatTaskRewardText(task);
+    titleRow.append(modeTag, title, reward);
+
+    const subMeta = document.createElement("div");
+    subMeta.className = "pinned-task-meta";
+    subMeta.textContent = `${task.approvedCount || 0} 人已完成${task.pendingCount > 0 ? ` · ${task.pendingCount} 人待审核` : ""}${task.description ? ` · ${task.description}` : ""}`;
+
+    left.append(titleRow, subMeta);
+    const actionBtn = createTaskActionButton(task, true);
+    item.append(left, actionBtn);
+    pinnedTasksList.appendChild(item);
+  });
+}
+
+function renderTaskCardElement(card, fallbackTaskCard, removed = false) {
+  if (!card) return;
+  const taskId = fallbackTaskCard?.taskId || card.dataset.taskId;
+  const liveTask = findGroupTaskById(taskId);
+  const task = liveTask || fallbackTaskCard;
+  card.textContent = "";
+
+  if (removed || !task) {
+    card.classList.add("is-removed");
+    const removedEl = document.createElement("div");
+    removedEl.className = "msg-task-desc";
+    removedEl.textContent = "该课堂任务已被老师删除";
+    card.appendChild(removedEl);
+    return;
+  }
+
+  const head = document.createElement("div");
+  head.className = "msg-task-head";
+  const badge = document.createElement("span");
+  badge.className = "msg-task-badge";
+  badge.textContent = task.mode === "review" ? "📋 课堂任务 · 需审核" : "⚡ 课堂任务 · 一键打卡";
+  const reward = document.createElement("span");
+  reward.className = "msg-task-reward";
+  reward.textContent = formatTaskRewardText(task);
+  head.append(badge, reward);
+
+  const title = document.createElement("div");
+  title.className = "msg-task-title";
+  title.textContent = task.title || "课堂任务";
+
+  card.append(head, title);
+
+  if (task.description) {
+    const desc = document.createElement("div");
+    desc.className = "msg-task-desc";
+    desc.textContent = task.description;
+    card.appendChild(desc);
+  }
+
+  const foot = document.createElement("div");
+  foot.className = "msg-task-foot";
+  const stats = document.createElement("span");
+  stats.className = "msg-task-stats";
+  stats.textContent = liveTask
+    ? `已完成 ${liveTask.approvedCount || 0} 人${liveTask.pendingCount > 0 ? ` · 待审 ${liveTask.pendingCount}` : ""}`
+    : "点击按钮查看或参与";
+  foot.appendChild(stats);
+  if (liveTask) {
+    foot.appendChild(createTaskActionButton(liveTask, false));
+  }
+  card.appendChild(foot);
+}
+
+function syncTaskMessageCardsInDOM(taskId, removed = false) {
+  if (!chatBox || !taskId) return;
+  chatBox.querySelectorAll(`.msg-task-card[data-task-id="${taskId}"]`).forEach((card) => {
+    renderTaskCardElement(card, { taskId }, removed);
+  });
+}
+
+if (pinnedTasksToggleBtn) {
+  pinnedTasksToggleBtn.addEventListener("click", () => {
+    pinnedTasksCollapsed = !pinnedTasksCollapsed;
+    renderPinnedTasksBar();
+  });
+}
+
+function openPublishTaskModal() {
+  if (!myIdentity.isAdmin || activeSession.type !== "group" || !publishTaskModal) return;
+  if (publishTaskTargetName) publishTaskTargetName.textContent = activeSession.name || activeSession.targetId;
+  if (publishTaskName) publishTaskName.value = "";
+  if (publishTaskDesc) publishTaskDesc.value = "";
+  if (publishTaskMode) publishTaskMode.value = "checkin";
+  if (publishTaskPoints) publishTaskPoints.value = "50";
+  if (publishTaskKeys) publishTaskKeys.value = "0";
+  if (publishTaskCase) publishTaskCase.value = "";
+  if (publishTaskFeedback) publishTaskFeedback.style.display = "none";
+  publishTaskModal.classList.add("active");
+  sound.playPop();
+}
+
+function closePublishTaskModal() {
+  if (publishTaskModal) publishTaskModal.classList.remove("active");
+}
+
+if (btnPublishTask) btnPublishTask.addEventListener("click", openPublishTaskModal);
+if (pinnedTaskNewBtn) pinnedTaskNewBtn.addEventListener("click", openPublishTaskModal);
+if (publishTaskClose) publishTaskClose.addEventListener("click", closePublishTaskModal);
+if (publishTaskCancel) publishTaskCancel.addEventListener("click", closePublishTaskModal);
+
+if (publishTaskSubmit) {
+  publishTaskSubmit.addEventListener("click", async () => {
+    const title = (publishTaskName?.value || "").trim();
+    if (!title) {
+      showAdminFeedback(publishTaskFeedback, "请填写任务标题", true);
+      return;
+    }
+    const res = await authFetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        groupId: activeSession.targetId,
+        title,
+        description: publishTaskDesc?.value || "",
+        mode: publishTaskMode?.value === "review" ? "review" : "checkin",
+        rewardPoints: Number(publishTaskPoints?.value) || 50,
+        rewardDropKeys: Number(publishTaskKeys?.value) || 0,
+        rewardDropCaseId: publishTaskCase?.value || ""
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(publishTaskFeedback, data.message || "发布失败", true);
+      return;
+    }
+    closePublishTaskModal();
+    showToast(`已发布课堂任务「${title}」`, "success");
+  });
+}
+
+async function submitCheckinTask(taskId, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await authFetch(`/api/tasks/${encodeURIComponent(taskId)}/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: "已完成打卡" })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showToast(data.message || "打卡失败", "warning");
+      if (btn) btn.disabled = false;
+      return;
+    }
+    if (data.task) {
+      upsertGroupTask(data.task.groupId, data.task);
+      renderPinnedTasksBar();
+      syncTaskMessageCardsInDOM(taskId);
+    }
+    if (data.economy && typeof window.syncEconomyFromAuthAck === "function") {
+      window.syncEconomyFromAuthAck(data.economy);
+    }
+  } catch (err) {
+    showToast("提交失败: " + err.message, "warning");
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openSubmitTaskModal(taskId) {
+  const task = findGroupTaskById(taskId);
+  if (!task || !submitTaskModal) return;
+  activeSubmitTaskId = taskId;
+  activeSubmitAttachment = task.mySubmission?.attachment || null;
+
+  if (submitTaskMeta) {
+    submitTaskMeta.textContent = "";
+    const t = document.createElement("strong");
+    t.textContent = `${task.title}（奖励：${formatTaskRewardText(task)}）`;
+    const d = document.createElement("div");
+    d.style.marginTop = "4px";
+    d.style.color = "#94a3b8";
+    d.textContent = task.description || "请按要求填写说明或上传截图/文件后提交。";
+    submitTaskMeta.append(t, d);
+  }
+  if (submitTaskRejectBox) {
+    if (task.mySubmission?.status === "rejected") {
+      submitTaskRejectBox.style.display = "block";
+      submitTaskRejectBox.textContent = `上次提交被退回：${task.mySubmission.reviewNote || "请修改后重新提交"}`;
+    } else {
+      submitTaskRejectBox.style.display = "none";
+    }
+  }
+  if (submitTaskNote) submitTaskNote.value = task.mySubmission?.note || "";
+  syncSubmitAttachmentUI();
+  if (submitTaskFeedback) submitTaskFeedback.style.display = "none";
+  submitTaskModal.classList.add("active");
+  sound.playPop();
+}
+
+function closeSubmitTaskModal() {
+  activeSubmitTaskId = "";
+  activeSubmitAttachment = null;
+  if (submitTaskModal) submitTaskModal.classList.remove("active");
+}
+
+function syncSubmitAttachmentUI() {
+  if (submitTaskFileStatus) {
+    submitTaskFileStatus.textContent = activeSubmitAttachment
+      ? `已附带：${activeSubmitAttachment.name} (${formatFileSize(activeSubmitAttachment.size)})`
+      : "未选择附件";
+  }
+  if (submitTaskClearFile) {
+    submitTaskClearFile.style.display = activeSubmitAttachment ? "inline-flex" : "none";
+  }
+}
+
+if (submitTaskClose) submitTaskClose.addEventListener("click", closeSubmitTaskModal);
+if (submitTaskCancel) submitTaskCancel.addEventListener("click", closeSubmitTaskModal);
+if (submitTaskClearFile) {
+  submitTaskClearFile.addEventListener("click", () => {
+    activeSubmitAttachment = null;
+    syncSubmitAttachmentUI();
+  });
+}
+
+if (submitTaskFileInput) {
+  submitTaskFileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      if (submitTaskFileStatus) submitTaskFileStatus.textContent = "正在上传附件...";
+      activeSubmitAttachment = await uploadChatAttachment(file);
+      syncSubmitAttachmentUI();
+      if (submitTaskFeedback) submitTaskFeedback.style.display = "none";
+    } catch (err) {
+      showAdminFeedback(submitTaskFeedback, err.message || "附件上传失败", true);
+      syncSubmitAttachmentUI();
+    }
+  });
+}
+
+if (submitTaskModal) {
+  submitTaskModal.addEventListener("paste", async (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind === "file") {
+        const file = items[i].getAsFile();
+        if (file) {
+          e.preventDefault();
+          try {
+            if (submitTaskFileStatus) submitTaskFileStatus.textContent = "正在上传截图...";
+            activeSubmitAttachment = await uploadChatAttachment(file);
+            syncSubmitAttachmentUI();
+          } catch (err) {
+            showAdminFeedback(submitTaskFeedback, err.message || "截图上传失败", true);
+          }
+          return;
+        }
+      }
+    }
+  });
+}
+
+if (submitTaskConfirm) {
+  submitTaskConfirm.addEventListener("click", async () => {
+    if (!activeSubmitTaskId) return;
+    const note = (submitTaskNote?.value || "").trim();
+    if (!note && !activeSubmitAttachment) {
+      showAdminFeedback(submitTaskFeedback, "请填写完成说明或上传截图/文件", true);
+      return;
+    }
+    const res = await authFetch(`/api/tasks/${encodeURIComponent(activeSubmitTaskId)}/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note, attachment: activeSubmitAttachment })
+    });
+    const data = await res.json();
+    if (!res.ok || data.status !== "ok") {
+      showAdminFeedback(submitTaskFeedback, data.message || "提交失败", true);
+      return;
+    }
+    if (data.task) {
+      upsertGroupTask(data.task.groupId, data.task);
+      renderPinnedTasksBar();
+      syncTaskMessageCardsInDOM(data.task.taskId);
+    }
+    closeSubmitTaskModal();
+    showToast("任务作业已提交，等待老师审核发放积分", "success");
+  });
+}
+
+function closeReviewTaskModal() {
+  activeReviewTaskId = "";
+  if (reviewTaskModal) reviewTaskModal.classList.remove("active");
+}
+
+function renderReviewTaskModalContent(task) {
+  if (!task || !reviewTaskSubmissions) return;
+  if (reviewTaskSummary) {
+    reviewTaskSummary.textContent = "";
+    const strong = document.createElement("strong");
+    strong.textContent = `${task.title} · 奖励 ${formatTaskRewardText(task)}`;
+    const desc = document.createElement("div");
+    desc.style.marginTop = "4px";
+    desc.style.color = "#94a3b8";
+    desc.textContent = `${task.mode === "review" ? "审核模式" : "一键打卡模式"}${task.description ? ` · ${task.description}` : ""}`;
+    reviewTaskSummary.append(strong, desc);
+  }
+  if (reviewTaskStats) {
+    reviewTaskStats.textContent = `状态：${task.status === "closed" ? "已结束" : "进行中"} · 已通过 ${task.approvedCount || 0} 人 · 待审核 ${task.pendingCount || 0} 人 · 已退回 ${task.rejectedCount || 0} 人`;
+  }
+  if (reviewTaskToggleStatusBtn) {
+    reviewTaskToggleStatusBtn.textContent = task.status === "closed" ? "重新开放" : "结束任务";
+  }
+
+  const subs = Array.isArray(task.submissions) ? task.submissions : [];
+  reviewTaskSubmissions.textContent = "";
+  if (subs.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "admin-empty-tip";
+    empty.textContent = "暂无同学提交记录";
+    reviewTaskSubmissions.appendChild(empty);
+    return;
+  }
+
+  subs.forEach((s) => {
+    const row = document.createElement("div");
+    row.className = "review-sub-row";
+
+    const main = document.createElement("div");
+    main.className = "review-sub-main";
+
+    const top = document.createElement("div");
+    top.className = "review-sub-top";
+    const who = document.createElement("strong");
+    who.textContent = s.username || s.userId;
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `review-status-pill is-${s.status}`;
+    statusBadge.textContent = s.status === "approved"
+      ? "已通过"
+      : (s.status === "rejected" ? "已退回" : "待审核");
+    top.append(who, statusBadge);
+    main.appendChild(top);
+
+    if (s.note) {
+      const noteEl = document.createElement("div");
+      noteEl.className = "review-sub-note";
+      noteEl.textContent = s.note;
+      main.appendChild(noteEl);
+    }
+
+    if (s.attachment) {
+      if (s.attachment.kind === "image") {
+        const img = document.createElement("img");
+        img.className = "review-sub-thumb";
+        img.src = s.attachment.url;
+        img.alt = s.attachment.name || "任务截图";
+        img.addEventListener("click", () => openImageLightbox(s.attachment.url, s.attachment.name));
+        main.appendChild(img);
+      } else {
+        const link = document.createElement("a");
+        link.className = "review-sub-file";
+        link.href = s.attachment.url;
+        link.setAttribute("download", s.attachment.name || "attachment");
+        link.textContent = `📎 ${s.attachment.name} (${formatFileSize(s.attachment.size)})`;
+        main.appendChild(link);
+      }
+    }
+
+    if (s.reviewNote) {
+      const rNote = document.createElement("div");
+      rNote.className = "review-sub-rnote";
+      rNote.textContent = `批注：${s.reviewNote}`;
+      main.appendChild(rNote);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "review-sub-actions";
+    if (!s.rewardGranted && s.status !== "approved") {
+      const passBtn = createAdminActionButton("通过发分", "im-btn-primary", () => reviewStudentSubmission(task.taskId, s.userId, "approve"));
+      const rejectBtn = createAdminActionButton("退回重交", "admin-btn-danger", () => {
+        const reason = prompt("请输入退回原因（可留空）：", s.reviewNote || "");
+        if (reason === null) return;
+        reviewStudentSubmission(task.taskId, s.userId, "reject", reason);
+      });
+      actions.append(passBtn, rejectBtn);
+    }
+    row.append(main, actions);
+    reviewTaskSubmissions.appendChild(row);
+  });
+}
+
+async function openReviewTaskModal(taskId) {
+  if (!myIdentity.isAdmin || !reviewTaskModal) return;
+  activeReviewTaskId = taskId;
+  const cached = findGroupTaskById(taskId);
+  if (cached) renderReviewTaskModalContent(cached);
+  reviewTaskModal.classList.add("active");
+  await fetchGroupTasks(activeSession.targetId, true);
+  const refreshed = findGroupTaskById(taskId);
+  if (refreshed) renderReviewTaskModalContent(refreshed);
+}
+
+async function reviewStudentSubmission(taskId, userId, decision, reviewNote = "") {
+  const res = await authFetch(`/api/tasks/${encodeURIComponent(taskId)}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, decision, reviewNote })
+  });
+  const data = await res.json();
+  if (!res.ok || data.status !== "ok") {
+    showToast(data.message || "操作失败", "warning");
+    return;
+  }
+  if (data.task) {
+    upsertGroupTask(data.task.groupId, data.task);
+    renderPinnedTasksBar();
+    syncTaskMessageCardsInDOM(taskId);
+    renderReviewTaskModalContent(data.task);
+  }
+  showToast(decision === "approve" ? "已审核通过并自动发放积分奖励" : "已退回该同学提交", "success");
+}
+
+if (reviewTaskClose) reviewTaskClose.addEventListener("click", closeReviewTaskModal);
+if (reviewTaskToggleStatusBtn) {
+  reviewTaskToggleStatusBtn.addEventListener("click", async () => {
+    if (!activeReviewTaskId) return;
+    const task = findGroupTaskById(activeReviewTaskId);
+    const endpoint = task?.status === "closed" ? "reopen" : "close";
+    const res = await authFetch(`/api/tasks/${encodeURIComponent(activeReviewTaskId)}/${endpoint}`, { method: "POST" });
+    const data = await res.json();
+    if (res.ok && data.task) {
+      upsertGroupTask(data.task.groupId, data.task);
+      renderPinnedTasksBar();
+      syncTaskMessageCardsInDOM(data.task.taskId);
+      renderReviewTaskModalContent(data.task);
+    }
+  });
+}
+if (reviewTaskDeleteBtn) {
+  reviewTaskDeleteBtn.addEventListener("click", async () => {
+    if (!activeReviewTaskId) return;
+    if (!confirm("确定删除该课堂任务吗？已发放的积分不会扣回。")) return;
+    const res = await authFetch(`/api/tasks/${encodeURIComponent(activeReviewTaskId)}`, { method: "DELETE" });
+    if (res.ok) {
+      closeReviewTaskModal();
+      showToast("课堂任务已删除", "success");
+    }
   });
 }
 

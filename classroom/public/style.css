@@ -7699,6 +7699,39 @@ html.has-game-presentation body {
   color: #5eead4;
 }
 
+.fps3d-ads-mode-row {
+  grid-template-columns: 120px 1fr;
+}
+
+.fps3d-ads-mode-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fps3d-ads-mode-btn {
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.fps3d-ads-mode-btn:hover {
+  border-color: #2dd4bf;
+  color: #f8fafc;
+}
+
+.fps3d-ads-mode-btn.active {
+  border-color: #2dd4bf;
+  background: rgba(45, 212, 191, 0.18);
+  color: #5eead4;
+}
+
 .fps3d-keybinds-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -12630,6 +12663,533 @@ body[data-app-route="chat"] .feishu-input::placeholder {
 
 .draw-route-title {
   color: var(--sp-ink-muted) !important;
+}
+
+/* 9. 图片与文件消息、灯箱、群聊管理、课堂任务卡片与置顶任务条 */
+.im-modal-dialog .form-label {
+  color: #cbd5e1 !important;
+}
+
+.im-modal-dialog .form-input,
+.im-modal-dialog select.form-input,
+.im-modal-dialog textarea.form-input {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #f8fafc !important;
+}
+
+.im-modal-dialog select.form-input option {
+  background: #0f1b1a;
+  color: #f8fafc;
+}
+
+.composer-shell.composer-drop-active {
+  outline: 2px dashed rgba(52, 211, 153, 0.78);
+  outline-offset: -4px;
+  background: rgba(16, 185, 129, 0.08) !important;
+}
+
+.msg-image-wrap {
+  margin-top: 2px;
+}
+
+.msg-chat-image {
+  display: block;
+  max-width: min(320px, 64vw);
+  max-height: 240px;
+  border-radius: 10px;
+  object-fit: cover;
+  cursor: zoom-in;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: transform 0.15s ease;
+}
+
+.msg-chat-image:hover {
+  transform: scale(1.015);
+}
+
+.msg-attachment-caption {
+  margin-top: 6px;
+}
+
+.msg-file-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 220px;
+  max-width: 340px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.msg-self .msg-file-card {
+  background: rgba(0, 0, 0, 0.2);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.msg-file-ext-badge {
+  flex: 0 0 auto;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(52, 211, 153, 0.2);
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.msg-file-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.msg-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-file-size {
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.72);
+  margin-top: 1px;
+}
+
+.msg-file-download {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(52, 211, 153, 0.24);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  color: #ecfdf5;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.msg-file-download:hover {
+  background: rgba(52, 211, 153, 0.38);
+}
+
+.image-lightbox-shell {
+  position: relative;
+  max-width: 90vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(11, 18, 18, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.image-lightbox-shell img {
+  max-width: 84vw;
+  max-height: 76vh;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.image-lightbox-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.image-lightbox-foot {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: #cbd5e1;
+  font-size: 12.5px;
+}
+
+.header-admin-chip-btn,
+.header-task-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.header-admin-chip-btn .ui-icon,
+.header-task-chip-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* 群聊顶部置顶课堂任务条 */
+.pinned-tasks-bar {
+  flex: 0 0 auto;
+  margin: 0 clamp(14px, 2vw, 28px);
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(13, 25, 23, 0.84);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  backdrop-filter: blur(14px);
+}
+
+.pinned-tasks-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.pinned-tasks-head-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #6ee7b7;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pinned-tasks-head-left .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.pinned-tasks-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pinned-task-mini-btn {
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.pinned-task-mini-btn:hover {
+  background: rgba(52, 211, 153, 0.2);
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.pinned-tasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 156px;
+  overflow-y: auto;
+}
+
+.pinned-task-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pinned-task-item.is-closed {
+  opacity: 0.68;
+}
+
+.pinned-task-left {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pinned-task-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pinned-task-mode {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.pinned-task-name {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.pinned-task-reward {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fbbf24;
+}
+
+.pinned-task-meta {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: rgba(203, 213, 225, 0.78);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinned-task-action-btn,
+.msg-task-action-btn {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.22);
+  color: #ecfdf5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pinned-task-action-btn.is-done,
+.msg-task-action-btn.is-done {
+  background: rgba(34, 197, 94, 0.15);
+  border-color: rgba(34, 197, 94, 0.3);
+  color: #86efac;
+  cursor: default;
+}
+
+.pinned-task-action-btn.is-pending,
+.msg-task-action-btn.is-pending,
+.pinned-task-action-btn.is-warn,
+.msg-task-action-btn.is-warn {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.pinned-task-action-btn.is-rejected,
+.msg-task-action-btn.is-rejected {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.pinned-task-action-btn.is-closed,
+.msg-task-action-btn.is-closed {
+  background: rgba(148, 163, 184, 0.15);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  cursor: default;
+}
+
+/* 消息流中的课堂任务卡片 */
+.msg-task-card {
+  min-width: 260px;
+  max-width: 390px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.72));
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.msg-task-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.msg-task-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6ee7b7;
+}
+
+.msg-task-reward {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.18);
+  color: #fcd34d;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.msg-task-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.msg-task-desc {
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: rgba(226, 232, 240, 0.85);
+}
+
+.msg-task-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.msg-task-stats {
+  font-size: 11.5px;
+  color: rgba(203, 213, 225, 0.75);
+}
+
+/* 管理员群聊管理列表与任务审核面板 */
+.admin-groups-list,
+.review-submissions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-group-row,
+.review-sub-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.admin-group-info,
+.review-sub-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.admin-group-info strong {
+  color: #f8fafc;
+  font-size: 13.5px;
+}
+
+.admin-group-meta {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.admin-group-actions,
+.review-sub-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.admin-empty-tip {
+  padding: 20px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.task-modal-meta {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font-size: 13px;
+}
+
+.task-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.review-task-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.review-sub-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-sub-top strong {
+  color: #f8fafc;
+  font-size: 13.5px;
+}
+
+.review-status-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.review-status-pill.is-pending {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}
+
+.review-status-pill.is-approved {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+.review-status-pill.is-rejected {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+.review-sub-note {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+}
+
+.review-sub-thumb {
+  display: block;
+  margin-top: 7px;
+  max-width: 180px;
+  max-height: 120px;
+  border-radius: 8px;
+  cursor: zoom-in;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.review-sub-file {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #6ee7b7;
+  text-decoration: underline;
+}
+
+.review-sub-rnote {
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: #fca5a5;
 }
 
 @media (max-width: 760px) {
