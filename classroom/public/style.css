@@ -11509,76 +11509,69 @@ body {
 .spatial-mesh-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(78px);
-  opacity: 0.42;
-  will-change: transform;
+  opacity: 0.48;
+  pointer-events: none;
 }
 
 .spatial-mesh-orb.orb-emerald {
-  width: 56vw;
-  height: 56vw;
-  left: -14vw;
-  top: -18vw;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.55), transparent 68%);
-  animation: spatialOrbFloatA 19s ease-in-out infinite alternate;
+  width: 64vw;
+  height: 64vw;
+  left: -18vw;
+  top: -22vw;
+  background: radial-gradient(
+    circle,
+    rgba(16, 185, 129, 0.36) 0%,
+    rgba(16, 185, 129, 0.14) 38%,
+    transparent 70%
+  );
 }
 
 .spatial-mesh-orb.orb-indigo {
-  width: 52vw;
-  height: 52vw;
-  right: -12vw;
-  top: -10vw;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.48), transparent 68%);
-  animation: spatialOrbFloatB 23s ease-in-out infinite alternate;
+  width: 60vw;
+  height: 60vw;
+  right: -16vw;
+  top: -14vw;
+  background: radial-gradient(
+    circle,
+    rgba(99, 102, 241, 0.32) 0%,
+    rgba(99, 102, 241, 0.12) 38%,
+    transparent 70%
+  );
 }
 
 .spatial-mesh-orb.orb-cyan {
-  width: 48vw;
-  height: 48vw;
-  left: 24vw;
-  bottom: -22vw;
-  background: radial-gradient(circle, rgba(14, 165, 233, 0.42), transparent 68%);
-  animation: spatialOrbFloatC 26s ease-in-out infinite alternate;
+  width: 56vw;
+  height: 56vw;
+  left: 20vw;
+  bottom: -26vw;
+  background: radial-gradient(
+    circle,
+    rgba(14, 165, 233, 0.28) 0%,
+    rgba(14, 165, 233, 0.1) 38%,
+    transparent 70%
+  );
 }
 
 .spatial-pointer-glow {
   position: absolute;
   left: 0;
   top: 0;
-  width: 680px;
-  height: 680px;
+  width: 620px;
+  height: 620px;
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(52, 211, 153, 0.14) 0%,
-    rgba(56, 189, 248, 0.08) 38%,
+    rgba(52, 211, 153, 0.12) 0%,
+    rgba(56, 189, 248, 0.06) 38%,
     transparent 70%
   );
-  transform: translate3d(calc(var(--mx, 50vw) - 340px), calc(var(--my, 42vh) - 340px), 0);
-  will-change: transform;
-  mix-blend-mode: screen;
+  transform: translate3d(calc(var(--mx, 50vw) - 310px), calc(var(--my, 42vh) - 310px), 0);
 }
 
-.spatial-noise-layer {
-  position: absolute;
-  inset: 0;
-  opacity: 0.04;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-}
-
-@keyframes spatialOrbFloatA {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(6vw, 5vh, 0) scale(1.08); }
-}
-
-@keyframes spatialOrbFloatB {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(-6vw, 6vh, 0) scale(1.06); }
-}
-
-@keyframes spatialOrbFloatC {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(4vw, -6vh, 0) scale(1.1); }
+body[data-app-route="chat"] .spatial-pointer-glow,
+body:not([data-active-game="none"]) .spatial-pointer-glow,
+body[data-auth-locked="true"] .spatial-pointer-glow {
+  display: none !important;
 }
 
 /* 2. Z 轴无缝视界穿梭 (View Transitions API) */
@@ -11712,34 +11705,16 @@ body {
 }
 
 .spatial-tilt-card {
-  transform-style: preserve-3d;
-  transform: perspective(1000px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(var(--lift-y, 0px));
+  transform: translateY(0);
   transition:
-    transform 0.22s var(--sp-smooth),
-    border-color 0.22s ease,
-    background 0.22s ease,
-    opacity 0.22s ease !important;
-}
-
-.spatial-tilt-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: var(--shine-opacity, 0);
-  background: radial-gradient(
-    360px circle at var(--shine-x, 50%) var(--shine-y, 50%),
-    rgba(255, 255, 255, 0.13),
-    transparent 62%
-  );
-  transition: opacity 0.24s ease;
-  z-index: 3;
+    transform 0.2s var(--sp-smooth),
+    border-color 0.2s ease,
+    background 0.2s ease,
+    opacity 0.2s ease !important;
 }
 
 .spatial-tilt-card:hover {
-  --lift-y: -4px;
-  --shine-opacity: 1;
+  transform: translateY(-4px);
   background: var(--sp-surface-hover) !important;
   border-color: rgba(110, 231, 183, 0.34) !important;
 }
@@ -11748,10 +11723,10 @@ body {
   border-color: rgba(96, 165, 250, 0.42) !important;
 }
 
-.portal-hero-card .portal-hero-icon,
-.game-hub-card .game-hub-icon {
-  transform: translate3d(var(--px, 0px), var(--py, 0px), 18px);
-  transition: transform 0.22s var(--sp-smooth);
+.portal-hero-card:hover .portal-hero-icon,
+.game-hub-card:hover .game-hub-icon {
+  transform: translateY(-2px);
+  transition: transform 0.2s var(--sp-smooth);
 }
 
 .portal-hero-title {
@@ -12533,19 +12508,15 @@ body[data-app-route="chat"] .feishu-tag {
 }
 
 .msg-row.msg-peer .msg-bubble {
-  background: rgba(18, 29, 28, 0.78) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  background: rgba(15, 25, 24, 0.9) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
   color: #eef7f4 !important;
   border-radius: 18px 18px 18px 6px;
 }
 
 .msg-row.msg-self .msg-bubble {
-  background: linear-gradient(135deg, rgba(16, 118, 92, 0.88), rgba(14, 92, 74, 0.92)) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(110, 231, 183, 0.28) !important;
+  background: linear-gradient(135deg, rgba(16, 118, 92, 0.94), rgba(14, 92, 74, 0.96)) !important;
+  border: 1px solid rgba(110, 231, 183, 0.3) !important;
   color: #ffffff !important;
   border-radius: 18px 18px 6px 18px;
 }

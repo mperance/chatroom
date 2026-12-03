@@ -7486,9 +7486,14 @@ window.AppRouter = (() => {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const canHover = typeof window.matchMedia === "function" &&
       window.matchMedia("(hover: hover)").matches;
-    if (prefersReduced || !canHover) return;
+    const pointerGlowEl = document.getElementById("spatial-pointer-glow");
+    if (prefersReduced || !canHover || !pointerGlowEl) return;
 
-    // 1. Lerped holographic pointer ambient halo
+    const isPortalAmbientActive = () =>
+      (currentRoute === "hub" || (currentRoute === "games" && currentActiveGame === "none")) &&
+      document.body.getAttribute("data-auth-locked") !== "true";
+
+    // Lightweight lerped pointer halo: active only on / and /games (never in /chat or game stages)
     let targetX = window.innerWidth * 0.5;
     let targetY = window.innerHeight * 0.42;
     let curX = targetX;
@@ -7496,10 +7501,14 @@ window.AppRouter = (() => {
     let rafActive = false;
 
     const stepAmbient = () => {
+      if (!isPortalAmbientActive()) {
+        rafActive = false;
+        return;
+      }
       curX += (targetX - curX) * 0.14;
       curY += (targetY - curY) * 0.14;
-      document.documentElement.style.setProperty("--mx", `${curX.toFixed(1)}px`);
-      document.documentElement.style.setProperty("--my", `${curY.toFixed(1)}px`);
+      pointerGlowEl.style.setProperty("--mx", `${curX.toFixed(1)}px`);
+      pointerGlowEl.style.setProperty("--my", `${curY.toFixed(1)}px`);
       if (Math.abs(targetX - curX) > 0.6 || Math.abs(targetY - curY) > 0.6) {
         requestAnimationFrame(stepAmbient);
       } else {
@@ -7508,6 +7517,7 @@ window.AppRouter = (() => {
     };
 
     window.addEventListener("pointermove", (e) => {
+      if (!isPortalAmbientActive()) return;
       targetX = e.clientX;
       targetY = e.clientY;
       if (!rafActive) {
@@ -7515,37 +7525,6 @@ window.AppRouter = (() => {
         requestAnimationFrame(stepAmbient);
       }
     }, { passive: true });
-
-    // 2. 3D Magnetic Parallax Tilt on Bento & Digital Cartridge cards
-    document.querySelectorAll('.spatial-tilt-card[data-tilt="true"]').forEach((card) => {
-      let cardRaf = null;
-      card.addEventListener("pointermove", (e) => {
-        if (card.disabled || card.classList.contains("is-disabled")) return;
-        const rect = card.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-        const shineX = (((e.clientX - rect.left) / rect.width) * 100).toFixed(1);
-        const shineY = (((e.clientY - rect.top) / rect.height) * 100).toFixed(1);
-        if (cardRaf) cancelAnimationFrame(cardRaf);
-        cardRaf = requestAnimationFrame(() => {
-          card.style.setProperty("--tilt-x", `${(-ny * 3.5).toFixed(2)}deg`);
-          card.style.setProperty("--tilt-y", `${(nx * 4.2).toFixed(2)}deg`);
-          card.style.setProperty("--px", `${(nx * 5).toFixed(1)}px`);
-          card.style.setProperty("--py", `${(ny * 5).toFixed(1)}px`);
-          card.style.setProperty("--shine-x", `${shineX}%`);
-          card.style.setProperty("--shine-y", `${shineY}%`);
-        });
-      }, { passive: true });
-
-      card.addEventListener("pointerleave", () => {
-        if (cardRaf) cancelAnimationFrame(cardRaf);
-        card.style.removeProperty("--tilt-x");
-        card.style.removeProperty("--tilt-y");
-        card.style.removeProperty("--px");
-        card.style.removeProperty("--py");
-      });
-    });
   }
 
   bindEvents();
