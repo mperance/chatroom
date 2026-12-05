@@ -57,6 +57,7 @@
     isOpen = true;
     document.getElementById("rail-spire-btn")?.classList.add("active");
     if (statusEl) statusEl.textContent = "聊天室联机已接入 · 最多 4 人";
+    postToGame({ type: "SPIRE_SET_ACTIVE", active: true });
     postToGame({ type: "SPIRE_SET_MUTE", bgmMuted: false, sfxMuted: false });
     sendInit();
   }
@@ -66,6 +67,7 @@
     const wasOpen = isOpen;
     if (typeof window.exitGameFullscreen === "function") window.exitGameFullscreen(stage);
     postToGame({ type: "SPIRE_SET_MUTE", bgmMuted: true, sfxMuted: true });
+    postToGame({ type: "SPIRE_SET_ACTIVE", active: false });
     if (currentRoomCode) {
       postToGame({ type: "SPIRE_LEAVE_ROOM" });
       sendWs("spire_leave", { roomCode: currentRoomCode });
@@ -144,6 +146,8 @@
     const msg = event.data || {};
     if (msg.type === "SPIRE_READY") {
       frameReady = true;
+      postToGame({ type: "SPIRE_SET_ACTIVE", active: isOpen });
+      if (!isOpen) postToGame({ type: "SPIRE_SET_MUTE", bgmMuted: true, sfxMuted: true });
       sendInit();
       return;
     }

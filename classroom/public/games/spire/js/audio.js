@@ -9,8 +9,7 @@ window.Spire.Audio = (function () {
   let masterGain = null;
   let sfxBus = null;
   let bgmBus = null;
-  let reverbNode = null;
-  let reverbGain = null;
+  let echoIn = null;
   let noiseBuf = null;
   let distCurve = null;
 
@@ -18,13 +17,13 @@ window.Spire.Audio = (function () {
   let bgmMuted = false;
 
   // BGM sequencer state
-  let currentTrack = null; // 'title' | 'map' | 'combat' | 'boss' | 'camp' | null
+  let currentTrack = null;
   let stepIndex = 0;
   let nextNoteTime = 0;
   let schedTimer = null;
 
   function makeDistortionCurve(amount) {
-    const n = 256;
+    const n = 128;
     const curve = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / n - 1;
@@ -33,28 +32,12 @@ window.Spire.Audio = (function () {
     return curve;
   }
 
-  function makeCathedralImpulse(ac, seconds) {
-    const len = Math.floor(ac.sampleRate * seconds);
-    const buf = ac.createBuffer(2, len, ac.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = buf.getChannelData(ch);
-      for (let i = 0; i < len; i++) {
-        const t = i / len;
-        // Dark gothic hall decay: steep early, haunting tail
-        const env = Math.pow(1 - t, 2.8);
-        data[i] = (Math.random() * 2 - 1) * env * 0.45;
-      }
-    }
-    return buf;
-  }
-
   function ensureCtx() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       ctx = new AC();
 
-      // Master dynamics compressor so loud multi-hits & boss drums never clip!
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.setValueAtTime(-14, ctx.currentTime);
       comp.knee.setValueAtTime(16, ctx.currentTime);
@@ -71,33 +54,43 @@ window.Spire.Audio = (function () {
       bgmBus = ctx.createGain();
       bgmBus.gain.setValueAtTime(bgmMuted ? 0 : 0.46, ctx.currentTime);
 
-      // Cathedral Reverb Send
-      reverbNode = ctx.createConvolver();
-      reverbNode.buffer = makeCathedralImpulse(ctx, 2.2);
-      const revFilter = ctx.createBiquadFilter();
-      revFilter.type = 'lowpass';
-      revFilter.frequency.setValueAtTime(2100, ctx.currentTime);
-      reverbGain = ctx.createGain();
-      reverbGain.gain.setValueAtTime(0.36, ctx.currentTime);
+      // Ultra-lightweight Gothic Hall Echo Bus (50x lighter CPU than 2.2s stereo ConvolverNode!)
+      echoIn = ctx.createGain();
+      echoIn.gain.setValueAtTime(0.28, ctx.currentTime);
+      const delay = ctx.createDelay(0.5);
+      delay.delayTime.setValueAtTime(0.19, ctx.currentTime);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1350, ctx.currentTime);
+      const fb = ctx.createGain();
+      fb.gain.setValueAtTime(0.32, ctx.currentTime);
+
+      echoIn.connect(delay);
+      delay.connect(lp);
+      lp.connect(comp);
+      lp.connect(fb);
+      fb.connect(delay);
 
       sfxBus.connect(comp);
       bgmBus.connect(comp);
-      bgmBus.connect(reverbNode);
-      reverbNode.connect(revFilter);
-      revFilter.connect(reverbGain);
-      reverbGain.connect(comp);
+      bgmBus.connect(echoIn);
 
       comp.connect(masterGain);
       masterGain.connect(ctx.destination);
 
-      // Pre-generate shared 2s white noise buffer & waveshaper curve
-      const nLen = Math.floor(ctx.sampleRate * 2.0);
+      const nLen = Math.floor(ctx.sampleRate * 1.5);
       noiseBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
       const nd = noiseBuf.getChannelData(0);
       for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
       distCurve = makeDistortionCurve(28);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!ctx) return;
+        if (document.hidden) ctx.suspend().catch(() => {});
+        else if (!bgmMuted || !sfxMuted) ctx.resume().catch(() => {});
+      });
     }
-    if (ctx.state === 'suspended') {
+    if (ctx.state === 'suspended' && !document.hidden) {
       ctx.resume().catch(() => {});
     }
     return ctx;
@@ -147,7 +140,7 @@ window.Spire.Audio = (function () {
     }
     last.connect(g);
     g.connect(bus);
-    if (opts.reverb && reverbNode) g.connect(reverbNode);
+    if (opts.reverb && echoIn) g.connect(echoIn);
 
     osc.start(now);
     osc.stop(now + dur + 0.03);
@@ -161,7 +154,7 @@ window.Spire.Audio = (function () {
     const dur = opts.dur || 0.16;
     const src = ac.createBufferSource();
     src.buffer = noiseBuf;
-    const offset = Math.random() * Math.max(0.1, 1.8 - dur);
+    const offset = Math.random() * Math.max(0.1, 1.3 - dur);
 
     const filt = ac.createBiquadFilter();
     filt.type = opts.filterType || 'bandpass';
@@ -179,7 +172,7 @@ window.Spire.Audio = (function () {
     src.connect(filt);
     filt.connect(g);
     g.connect(bus);
-    if (opts.reverb && reverbNode) g.connect(reverbNode);
+    if (opts.reverb && echoIn) g.connect(echoIn);
 
     src.start(now, offset, dur + 0.02);
   }
@@ -556,10 +549,21 @@ window.Spire.Audio = (function () {
     return sfxMuted;
   }
 
+  function destroy() {
+    currentTrack = null;
+    if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+  }
+
   function syncGains() {
     if (!ctx) return;
     if (sfxBus) sfxBus.gain.setTargetAtTime(sfxMuted ? 0 : 0.95, ctx.currentTime, 0.06);
     if (bgmBus) bgmBus.gain.setTargetAtTime(bgmMuted ? 0 : 0.46, ctx.currentTime, 0.18);
+    if (sfxMuted && bgmMuted) {
+      setTimeout(() => { if (sfxMuted && bgmMuted && ctx) ctx.suspend().catch(() => {}); }, 260);
+    } else if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
   }
 
   function isMuted() { return sfxMuted && bgmMuted; }
@@ -568,7 +572,7 @@ window.Spire.Audio = (function () {
   function getTrack() { return currentTrack; }
 
   return {
-    play, setTrack, startAmbient,
+    play, setTrack, startAmbient, destroy,
     toggleMute, toggleBgm, toggleSfx,
     isMuted, isBgmMuted, isSfxMuted, getTrack
   };

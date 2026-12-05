@@ -28,7 +28,19 @@ window.Spire.MP = (function () {
   let lastActSeq = 0;
   let pollTimer = null;
   let timerTick = null;
+  let localTurnEndsAt = 0;
   let bc = null;
+
+  function applyRemoteState(nextRoom, version) {
+    lastVersion = version;
+    room = nextRoom;
+    if (room && room.phase === 'combat' && room.turnPhase === 'players') {
+      localTurnEndsAt = Date.now() + Math.max(0, Number(room.turnSecLeft) || 0) * 1000;
+    } else {
+      localTurnEndsAt = 0;
+    }
+    emit('roomUpdated', room);
+  }
 
   const listeners = {};
   function on(evt, fn) {
@@ -147,9 +159,7 @@ window.Spire.MP = (function () {
         try {
           const parsed = JSON.parse(ev.newValue);
           if (parsed && parsed.version > lastVersion) {
-            lastVersion = parsed.version;
-            room = parsed.state;
-            emit('roomUpdated', room);
+            applyRemoteState(parsed.state, parsed.version);
           }
         } catch (e) {}
       }
@@ -178,9 +188,7 @@ window.Spire.MP = (function () {
     if (!msg || !roomCode || msg.code !== roomCode) return;
     if (msg.kind === 'state' && !isHost) {
       if (msg.version > lastVersion) {
-        lastVersion = msg.version;
-        room = msg.state;
-        emit('roomUpdated', room);
+        applyRemoteState(msg.state, msg.version);
       }
     } else if (msg.kind === 'action' && isHost) {
       handleHostAction(msg.data);
@@ -203,6 +211,9 @@ window.Spire.MP = (function () {
 
   async function pushRoomState() {
     if (!isHost || !room) return;
+    if (room.phase === 'combat' && room.turnPhase === 'players' && room.turnEndsAt) {
+      room.turnSecLeft = Math.max(0, Math.ceil((room.turnEndsAt - Date.now()) / 1000));
+    }
     lastVersion++;
     const summary = makeSummary(room);
     if (transport === 'chatroom') {
@@ -286,9 +297,10 @@ window.Spire.MP = (function () {
   function startLoops() {
     stopLoops();
     if (transport === 'lan') {
-      pollTimer = setInterval(pollLan, 200);
+      pollTimer = setInterval(pollLan, 320);
     }
-    timerTick = setInterval(hostSecondTick, 1000);
+    // Lightweight 1s local clock (updates ONLY timer badge DOM, ZERO network broadcast!)
+    timerTick = setInterval(onSecondTick, 1000);
   }
 
   function stopLoops() {
@@ -296,19 +308,23 @@ window.Spire.MP = (function () {
     if (timerTick) { clearInterval(timerTick); timerTick = null; }
   }
 
+  function destroy() {
+    stopLoops();
+    if (bc) { try { bc.close(); } catch (e) {} bc = null; }
+    room = null; roomCode = null; isHost = false; localTurnEndsAt = 0;
+  }
+
   async function pollLan() {
     if (!roomCode || transport !== 'lan') return;
     try {
-      const url = `/api/room/poll?code=${encodeURIComponent(roomCode)}&sinceEv=${lastEvSeq}&sinceAct=${lastActSeq}&host=${isHost ? '1' : '0'}`;
+      const url = `/api/room/poll?code=${encodeURIComponent(roomCode)}&sinceEv=${lastEvSeq}&sinceAct=${lastActSeq}&clientVer=${lastVersion}&host=${isHost ? '1' : '0'}`;
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (!data.ok) return;
+      if (!data.ok || data.unchanged) return;
 
       if (!isHost && data.state && data.version > lastVersion) {
-        lastVersion = data.version;
-        room = data.state;
-        emit('roomUpdated', room);
+        applyRemoteState(data.state, data.version);
       }
 
       if (data.events && data.events.length) {
@@ -376,6 +392,7 @@ window.Spire.MP = (function () {
       turn: 0,
       turnPhase: 'players',
       turnSecLeft: TURN_DURATION_SEC,
+      turnEndsAt: 0,
       bg: 'assets/bg/bg_dungeon.jpg',
       feed: [`房主「${myName}」创建了房间 #${roomCode}`],
       winnerId: null,
@@ -471,6 +488,7 @@ window.Spire.MP = (function () {
     room = null;
     roomCode = null;
     isHost = false;
+    localTurnEndsAt = 0;
     emit('roomLeft');
   }
 
@@ -775,6 +793,8 @@ window.Spire.MP = (function () {
     room.turn++;
     room.turnPhase = 'players';
     room.turnSecLeft = TURN_DURATION_SEC;
+    room.turnEndsAt = Date.now() + TURN_DURATION_SEC * 1000;
+    localTurnEndsAt = room.turnEndsAt;
 
     // PvP Arena escalating power: every turn gives 1 bonus card + every 3 turns +1 max energy!
     const pvpBonusEnergy = (room.mode === 'pvp') ? Math.min(3, Math.floor((room.turn - 1) / 3)) : 0;
@@ -1238,16 +1258,20 @@ window.Spire.MP = (function () {
     }
   }
 
-  // ==================== TURN HOURGLASS TIMER & SMART AI TEAMMATES ====================
-  function hostSecondTick() {
-    if (!isHost || !room || room.phase !== 'combat' || room.turnPhase !== 'players') return;
-    room.turnSecLeft = Math.max(0, room.turnSecLeft - 1);
-    if (room.turnSecLeft === 0) {
+  // ==================== TURN HOURGLASS TIMER (ZERO NETWORK SPAM!) ====================
+  function onSecondTick() {
+    if (!room || room.phase !== 'combat' || room.turnPhase !== 'players') return;
+    const deadline = isHost ? (room.turnEndsAt || 0) : (localTurnEndsAt || 0);
+    const left = deadline
+      ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      : Math.max(0, (room.turnSecLeft || 0) - 1);
+    room.turnSecLeft = left;
+    // Emit lightweight UI-only tick (updates 1 text span, zero full-DOM rebuild & zero network traffic!)
+    emit('timerTick', left);
+    if (isHost && left === 0) {
       room.players.forEach(p => { if (!p.downed) p.turnDone = true; });
       addFeed('⏳ 回合沙漏耗尽，自动结算回合！');
       finishPlayersPhase();
-    } else {
-      pushRoomState();
     }
   }
 
@@ -1295,9 +1319,7 @@ window.Spire.MP = (function () {
     if (msg.channel === 'state' && !isHost) {
       const version = Number(msg.version) || 0;
       if (msg.payload && version > lastVersion) {
-        lastVersion = version;
-        room = msg.payload;
-        emit('roomUpdated', room);
+        applyRemoteState(msg.payload, version);
       }
     } else if (msg.channel === 'action' && isHost) {
       handleHostAction(msg.payload);
@@ -1311,7 +1333,7 @@ window.Spire.MP = (function () {
     room.hostId = newHostId;
     if (newHostId !== myId) {
       isHost = false;
-      stopLoops();
+      startLoops();
       emit('roomUpdated', room);
       return;
     }
@@ -1322,6 +1344,10 @@ window.Spire.MP = (function () {
       room.players.unshift(me);
     }
     room.players.forEach((p, index) => { p.seat = index; });
+    if (room.phase === 'combat' && room.turnPhase === 'players') {
+      room.turnEndsAt = Date.now() + Math.max(1, Number(room.turnSecLeft) || TURN_DURATION_SEC) * 1000;
+      localTurnEndsAt = room.turnEndsAt;
+    }
     addFeed('原房主离线，你已接管房间并继续主持本局。');
     startLoops();
     pushRoomState();
@@ -1334,12 +1360,13 @@ window.Spire.MP = (function () {
     room = null;
     roomCode = null;
     isHost = false;
+    localTurnEndsAt = 0;
     emit('toast', reason || '房间已关闭');
     emit('roomLeft');
   }
 
   return {
-    on, detectServer, listRooms,
+    on, detectServer, listRooms, destroy,
     createRoom, joinRoom, leaveRoom,
     setMode, selectHero, toggleReady, addBot, removePlayer, startMatch,
     voteMapNode, hostConfirmMapNode, playCard, endTurn,

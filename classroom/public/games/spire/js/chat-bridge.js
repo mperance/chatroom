@@ -105,6 +105,15 @@
       if (!Audio) return;
       if (!!msg.bgmMuted !== Audio.isBgmMuted()) Audio.toggleBgm();
       if (!!msg.sfxMuted !== Audio.isSfxMuted()) Audio.toggleSfx();
+      return;
+    }
+    if (msg.type === 'SPIRE_SET_ACTIVE') {
+      const VFX = window.Spire.VFX;
+      if (VFX) {
+        if (msg.active) VFX.resume();
+        else VFX.pause();
+      }
+      return;
     }
   });
 

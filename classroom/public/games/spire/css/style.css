@@ -1295,12 +1295,25 @@ html, body {
 }
 
 @keyframes parchmentPulse {
-  0%, 100% {
-    box-shadow: 0 0 0 2px rgba(185, 28, 28, 0.45), 0 0 16px rgba(217, 119, 6, 0.55);
-  }
-  50% {
-    box-shadow: 0 0 0 7px rgba(185, 28, 28, 0.22), 0 0 28px rgba(217, 119, 6, 0.92);
-  }
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -50%) scale(1.07); }
+}
+
+/* Low-power Performance Mode (great for classroom PCs / integrated GPUs) */
+body.perf-mode .unit-sprite,
+body.perf-mode .hero-card-sprite,
+body.perf-mode .intent-badge,
+body.perf-mode .map-node.reachable {
+  animation: none !important;
+}
+body.perf-mode .unit-sprite,
+body.perf-mode .map-roller,
+body.perf-mode .energy-orb-box,
+body.perf-mode .end-turn-wrap {
+  filter: none !important;
+}
+body.perf-mode .card {
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.72);
 }
 
 /* Floating compact scroll controls (bottom-right, replaces left sidebar cleanly!) */
@@ -1357,8 +1370,8 @@ html, body {
 .map-legend-item img { width: 22px; height: 22px; object-fit: contain; }
 
 @keyframes pulseRing {
-  0%, 100% { box-shadow: 0 0 10px rgba(245, 185, 66, 0.55); }
-  50% { box-shadow: 0 0 24px rgba(245, 185, 66, 0.95), 0 0 0 6px rgba(245, 185, 66, 0.16); }
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.04); opacity: 0.88; }
 }
 
 /* ==================== OVERLAY SCREENS (REWARD / REST / SHOP / EVENT / END) ==================== */
@@ -1567,8 +1580,7 @@ html, body {
   position: fixed;
   inset: 0;
   z-index: 95;
-  background: rgba(6, 5, 10, 0.84);
-  backdrop-filter: blur(4px);
+  background: rgba(6, 5, 10, 0.88);
   display: flex;
   align-items: center;
   justify-content: center;

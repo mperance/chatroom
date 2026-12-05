@@ -89,6 +89,10 @@ async function closeSocket(ws) {
   const spireAsset = await fetch(base + "/games/spire/assets/mp/ui_vs_shield.png");
   assert.equal(spireAsset.status, 200, "尖塔本地图片素材必须可访问");
   assert(Number(spireAsset.headers.get("content-length")) > 1000, "尖塔素材不得是空文件");
+  assert((spireAsset.headers.get("cache-control") || "").includes("max-age=604800"), "尖塔静态素材应启用长期缓存");
+  const spireCardJpg = await fetch(base + "/games/spire/assets/cards/heavy_bash.jpg");
+  assert.equal(spireCardJpg.status, 200, "压缩后的卡牌 JPG 资源必须可访问");
+  assert(Number(spireCardJpg.headers.get("content-length")) > 1000, "卡牌 JPG 素材不得是空文件");
 
   const info = await request("/api/info");
   assert.equal(info.status, 200);

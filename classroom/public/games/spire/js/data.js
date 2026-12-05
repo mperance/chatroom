@@ -2,9 +2,10 @@
    深渊尖塔 (Spire of the Abyss) — Core Game Data Registry
    Cards (36), Relics (8), Potions (5), Heroes (2), Enemies (7), Events (6)
    ============================================================================ */
-window.Spire = window.Spire || {};
+(function (root) {
+root.Spire = root.Spire || {};
 
-window.Spire.DATA = (function () {
+root.Spire.DATA = (function () {
   const HEROES = {
     warrior: {
       id: 'warrior',
@@ -112,112 +113,112 @@ window.Spire.DATA = (function () {
     // ================= WARRIOR CARDS (16) =================
     w_strike: {
       id: 'w_strike', hero: 'warrior', name: '打击', type: 'attack', rarity: 'basic',
-      cost: 1, target: 'enemy', art: 'assets/cards/strike.png', vfx: 'slash_red', sfx: 'slash',
+      cost: 1, target: 'enemy', art: 'assets/cards/strike.jpg', vfx: 'slash_red', sfx: 'slash',
       damage: 6,
       upgrade: { damage: 9 },
       desc: (c) => `造成 !D! 点伤害。`
     },
     w_defend: {
       id: 'w_defend', hero: 'warrior', name: '防御', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/defend.png', vfx: 'shield', sfx: 'shield',
+      cost: 1, target: 'self', art: 'assets/cards/defend.jpg', vfx: 'shield', sfx: 'shield',
       block: 5,
       upgrade: { block: 8 },
       desc: (c) => `获得 !B! 点格挡。`
     },
     w_heavy_bash: {
       id: 'w_heavy_bash', hero: 'warrior', name: '重锤猛击', type: 'attack', rarity: 'basic',
-      cost: 2, target: 'enemy', art: 'assets/cards/heavy_bash.png', vfx: 'fire_slash', sfx: 'heavy_hit',
+      cost: 2, target: 'enemy', art: 'assets/cards/heavy_bash.jpg', vfx: 'fire_slash', sfx: 'heavy_hit',
       damage: 9, vulnerable: 2,
       upgrade: { damage: 12, vulnerable: 3 },
       desc: (c) => `造成 !D! 点伤害。给予 ${c.vulnerable} 层易伤。`
     },
     w_ironclad_will: {
       id: 'w_ironclad_will', hero: 'warrior', name: '铁壁意志', type: 'skill', rarity: 'common',
-      cost: 1, target: 'self', art: 'assets/cards/ironclad_will.png', vfx: 'shield', sfx: 'shield',
+      cost: 1, target: 'self', art: 'assets/cards/ironclad_will.jpg', vfx: 'shield', sfx: 'shield',
       block: 8, draw: 1,
       upgrade: { block: 11, draw: 1 },
       desc: (c) => `获得 !B! 点格挡。抽 ${c.draw} 张牌。`
     },
     w_battle_cry: {
       id: 'w_battle_cry', hero: 'warrior', name: '狂战怒吼', type: 'skill', rarity: 'common',
-      cost: 1, target: 'self', art: 'assets/cards/battle_cry.png', vfx: 'aura_gold', sfx: 'buff',
+      cost: 1, target: 'self', art: 'assets/cards/battle_cry.jpg', vfx: 'aura_gold', sfx: 'buff',
       strength: 2, draw: 1,
       upgrade: { strength: 3, draw: 1 },
       desc: (c) => `获得 ${c.strength} 点力量。抽 ${c.draw} 张牌。`
     },
     w_whirlwind: {
       id: 'w_whirlwind', hero: 'warrior', name: '烈焰旋风', type: 'attack', rarity: 'common',
-      cost: 1, target: 'all', art: 'assets/cards/whirlwind.png', vfx: 'fire_slash', sfx: 'fire',
+      cost: 1, target: 'all', art: 'assets/cards/whirlwind.jpg', vfx: 'fire_slash', sfx: 'fire',
       damage: 8,
       upgrade: { damage: 12 },
       desc: (c) => `对所有敌人造成 !D! 点伤害。`
     },
     w_shield_bash: {
       id: 'w_shield_bash', hero: 'warrior', name: '盾牌猛击', type: 'attack', rarity: 'common',
-      cost: 1, target: 'enemy', art: 'assets/cards/shield_bash.png', vfx: 'slash_red', sfx: 'heavy_hit',
+      cost: 1, target: 'enemy', art: 'assets/cards/shield_bash.jpg', vfx: 'slash_red', sfx: 'heavy_hit',
       damage: 4, block: 5, damageEqualsBlock: true,
       upgrade: { damage: 7, block: 7 },
       desc: (c) => `获得 !B! 点格挡，随后造成等同于「!D! + 当前格挡」的伤害。`
     },
     w_twin_cleave: {
       id: 'w_twin_cleave', hero: 'warrior', name: '猩红连斩', type: 'attack', rarity: 'common',
-      cost: 1, target: 'enemy', art: 'assets/cards/strike.png', vfx: 'crimson_slash', sfx: 'slash',
+      cost: 1, target: 'enemy', art: 'assets/cards/strike.jpg', vfx: 'crimson_slash', sfx: 'slash',
       damage: 5, hits: 2,
       upgrade: { damage: 7, hits: 2 },
       desc: (c) => `连续造成 !D! 点伤害 ${c.hits} 次。`
     },
     w_blood_frenzy: {
       id: 'w_blood_frenzy', hero: 'warrior', name: '血怒狂热', type: 'skill', rarity: 'uncommon',
-      cost: 0, target: 'self', art: 'assets/cards/blood_frenzy.png', vfx: 'crimson_slash', sfx: 'buff',
+      cost: 0, target: 'self', art: 'assets/cards/blood_frenzy.jpg', vfx: 'crimson_slash', sfx: 'buff',
       hpLoss: 3, gainEnergy: 2, draw: 2, exhaust: true,
       upgrade: { hpLoss: 2, gainEnergy: 2, draw: 3 },
       desc: (c) => `失去 ${c.hpLoss} 点生命，获得 ${c.gainEnergy} 点能量并抽 ${c.draw} 张牌。消耗。`
     },
     w_flame_barrier: {
       id: 'w_flame_barrier', hero: 'warrior', name: '烈焰壁垒', type: 'skill', rarity: 'uncommon',
-      cost: 2, target: 'self', art: 'assets/cards/flame_barrier.png', vfx: 'shield', sfx: 'fire',
+      cost: 2, target: 'self', art: 'assets/cards/flame_barrier.jpg', vfx: 'shield', sfx: 'fire',
       block: 12, flameBarrier: 5,
       upgrade: { block: 16, flameBarrier: 7 },
       desc: (c) => `获得 !B! 点格挡。本回合每次受到攻击时反弹 ${c.flameBarrier} 点火焰伤害。`
     },
     w_intimidate: {
       id: 'w_intimidate', hero: 'warrior', name: '铁血威慑', type: 'skill', rarity: 'uncommon',
-      cost: 1, target: 'all', art: 'assets/cards/battle_cry.png', vfx: 'aura_gold', sfx: 'debuff',
+      cost: 1, target: 'all', art: 'assets/cards/battle_cry.jpg', vfx: 'aura_gold', sfx: 'debuff',
       weak: 2, vulnerable: 1,
       upgrade: { weak: 3, vulnerable: 2 },
       desc: (c) => `给予所有敌人 ${c.weak} 层虚弱与 ${c.vulnerable} 层易伤。`
     },
     w_blood_pact: {
       id: 'w_blood_pact', hero: 'warrior', name: '血祭契约', type: 'attack', rarity: 'uncommon',
-      cost: 1, target: 'enemy', art: 'assets/cards/dark_vortex.png', vfx: 'crimson_slash', sfx: 'heavy_hit',
+      cost: 1, target: 'enemy', art: 'assets/cards/dark_vortex.jpg', vfx: 'crimson_slash', sfx: 'heavy_hit',
       hpLoss: 2, damage: 14, heal: 4,
       upgrade: { hpLoss: 2, damage: 19, heal: 6 },
       desc: (c) => `失去 ${c.hpLoss} 点生命，造成 !D! 点伤害并回复 ${c.heal} 点生命。`
     },
     w_heavy_blade: {
       id: 'w_heavy_blade', hero: 'warrior', name: '狂战重击', type: 'attack', rarity: 'uncommon',
-      cost: 2, target: 'enemy', art: 'assets/cards/heavy_bash.png', vfx: 'fire_slash', sfx: 'heavy_hit',
+      cost: 2, target: 'enemy', art: 'assets/cards/heavy_bash.jpg', vfx: 'fire_slash', sfx: 'heavy_hit',
       damage: 14, strMult: 3,
       upgrade: { damage: 16, strMult: 5 },
       desc: (c) => `造成 !D! 点伤害。力量在本牌上的加成提升至 ${c.strMult} 倍。`
     },
     w_execute: {
       id: 'w_execute', hero: 'warrior', name: '处决之斧', type: 'attack', rarity: 'rare',
-      cost: 2, target: 'enemy', art: 'assets/cards/execute.png', vfx: 'crimson_slash', sfx: 'heavy_hit',
+      cost: 2, target: 'enemy', art: 'assets/cards/execute.jpg', vfx: 'crimson_slash', sfx: 'heavy_hit',
       damage: 18, executeDouble: true,
       upgrade: { damage: 24 },
       desc: (c) => `造成 !D! 点伤害。若目标生命低于 50%，伤害翻倍！`
     },
     w_fortify: {
       id: 'w_fortify', hero: 'warrior', name: '坚不可摧', type: 'skill', rarity: 'rare',
-      cost: 2, target: 'self', art: 'assets/cards/fortify.png', vfx: 'shield', sfx: 'shield',
+      cost: 2, target: 'self', art: 'assets/cards/fortify.jpg', vfx: 'shield', sfx: 'shield',
       block: 26, exhaust: true,
       upgrade: { block: 36 },
       desc: (c) => `获得 !B! 点格挡。消耗。`
     },
     w_demon_form: {
       id: 'w_demon_form', hero: 'warrior', name: '恶魔形态', type: 'power', rarity: 'rare',
-      cost: 3, target: 'self', art: 'assets/cards/demon_form.png', vfx: 'aura_gold', sfx: 'power',
+      cost: 3, target: 'self', art: 'assets/cards/demon_form.jpg', vfx: 'aura_gold', sfx: 'power',
       demonForm: 2,
       upgrade: { cost: 2, demonForm: 3 },
       desc: (c) => `能力：每回合开始时获得 ${c.demonForm} 点力量。`
@@ -226,119 +227,119 @@ window.Spire.DATA = (function () {
     // ================= HUNTER CARDS (17) =================
     h_strike: {
       id: 'h_strike', hero: 'hunter', name: '暗影打击', type: 'attack', rarity: 'basic',
-      cost: 1, target: 'enemy', art: 'assets/cards/strike.png', vfx: 'slash_crit', sfx: 'slash',
+      cost: 1, target: 'enemy', art: 'assets/cards/strike.jpg', vfx: 'slash_crit', sfx: 'slash',
       damage: 6,
       upgrade: { damage: 9 },
       desc: (c) => `造成 !D! 点伤害。`
     },
     h_defend: {
       id: 'h_defend', hero: 'hunter', name: '灵巧闪避', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/defend.png', vfx: 'shield', sfx: 'shield',
+      cost: 1, target: 'self', art: 'assets/cards/defend.jpg', vfx: 'shield', sfx: 'shield',
       block: 5,
       upgrade: { block: 8 },
       desc: (c) => `获得 !B! 点格挡。`
     },
     h_poison_dart: {
       id: 'h_poison_dart', hero: 'hunter', name: '剧毒飞镖', type: 'attack', rarity: 'basic',
-      cost: 1, target: 'enemy', art: 'assets/cards/poison_dart.png', vfx: 'poison_splash', sfx: 'poison',
+      cost: 1, target: 'enemy', art: 'assets/cards/poison_dart.jpg', vfx: 'poison_splash', sfx: 'poison',
       damage: 4, poison: 3,
       upgrade: { damage: 6, poison: 4 },
       desc: (c) => `造成 !D! 点伤害，给予 ${c.poison} 层中毒。`
     },
     h_cloak_shadows: {
       id: 'h_cloak_shadows', hero: 'hunter', name: '暗影斗篷', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/cloak_of_shadows.png', vfx: 'shadow_burst', sfx: 'shadow',
+      cost: 1, target: 'self', art: 'assets/cards/cloak_of_shadows.jpg', vfx: 'shadow_burst', sfx: 'shadow',
       block: 6, draw: 1,
       upgrade: { block: 9, draw: 1 },
       desc: (c) => `获得 !B! 点格挡。抽 ${c.draw} 张牌。`
     },
     h_blade_dance: {
       id: 'h_blade_dance', hero: 'hunter', name: '刀锋之舞', type: 'skill', rarity: 'common',
-      cost: 1, target: 'self', art: 'assets/cards/blade_dance.png', vfx: 'slash_crit', sfx: 'crit_hit',
+      cost: 1, target: 'self', art: 'assets/cards/blade_dance.jpg', vfx: 'slash_crit', sfx: 'crit_hit',
       addShivs: 3,
       upgrade: { addShivs: 4 },
       desc: (c) => `将 ${c.addShivs} 张 0 费「飞刃」加入手牌。`
     },
     h_shiv: {
       id: 'h_shiv', hero: 'hunter', name: '飞刃', type: 'attack', rarity: 'token',
-      cost: 0, target: 'enemy', art: 'assets/cards/eviscerate.png', vfx: 'slash_crit', sfx: 'crit_hit',
+      cost: 0, target: 'enemy', art: 'assets/cards/eviscerate.jpg', vfx: 'slash_crit', sfx: 'crit_hit',
       damage: 4, exhaust: true,
       upgrade: { damage: 6 },
       desc: (c) => `造成 !D! 点伤害。消耗。`
     },
     h_piercing_shot: {
       id: 'h_piercing_shot', hero: 'hunter', name: '穿刺射击', type: 'attack', rarity: 'common',
-      cost: 1, target: 'enemy', art: 'assets/cards/piercing_shot.png', vfx: 'slash_crit', sfx: 'crit_hit',
+      cost: 1, target: 'enemy', art: 'assets/cards/piercing_shot.jpg', vfx: 'slash_crit', sfx: 'crit_hit',
       damage: 9, pierceBlock: true, weak: 1,
       upgrade: { damage: 13, weak: 2 },
       desc: (c) => `无视格挡造成 !D! 点伤害，给予 ${c.weak} 层虚弱。`
     },
     h_poison_vial: {
       id: 'h_poison_vial', hero: 'hunter', name: '致命毒药', type: 'skill', rarity: 'common',
-      cost: 1, target: 'enemy', art: 'assets/cards/poison_vial.png', vfx: 'poison_splash', sfx: 'poison',
+      cost: 1, target: 'enemy', art: 'assets/cards/poison_vial.jpg', vfx: 'poison_splash', sfx: 'poison',
       poison: 5,
       upgrade: { poison: 7 },
       desc: (c) => `给予目标 ${c.poison} 层中毒。`
     },
     h_backflip: {
       id: 'h_backflip', hero: 'hunter', name: '暗影空翻', type: 'skill', rarity: 'common',
-      cost: 1, target: 'self', art: 'assets/cards/backflip.png', vfx: 'shadow_burst', sfx: 'shadow',
+      cost: 1, target: 'self', art: 'assets/cards/backflip.jpg', vfx: 'shadow_burst', sfx: 'shadow',
       block: 5, draw: 2,
       upgrade: { block: 8, draw: 2 },
       desc: (c) => `获得 !B! 点格挡，抽 ${c.draw} 张牌。`
     },
     h_crippling_cloud: {
       id: 'h_crippling_cloud', hero: 'hunter', name: '致残毒云', type: 'skill', rarity: 'uncommon',
-      cost: 2, target: 'all', art: 'assets/cards/crippling_cloud.png', vfx: 'poison_splash', sfx: 'poison',
+      cost: 2, target: 'all', art: 'assets/cards/crippling_cloud.jpg', vfx: 'poison_splash', sfx: 'poison',
       poison: 5, weak: 2, exhaust: true,
       upgrade: { poison: 8, weak: 2 },
       desc: (c) => `给予所有敌人 ${c.poison} 层中毒与 ${c.weak} 层虚弱。消耗。`
     },
     h_eviscerate: {
       id: 'h_eviscerate', hero: 'hunter', name: '剔骨终结', type: 'attack', rarity: 'uncommon',
-      cost: 1, target: 'enemy', art: 'assets/cards/eviscerate.png', vfx: 'slash_crit', sfx: 'crit_hit',
+      cost: 1, target: 'enemy', art: 'assets/cards/eviscerate.jpg', vfx: 'slash_crit', sfx: 'crit_hit',
       damage: 6, finisher: true,
       upgrade: { damage: 8 },
       desc: (c) => `本回合每打出过 1 张攻击牌，造成 1 次 !D! 点伤害。`
     },
     h_shadow_step: {
       id: 'h_shadow_step', hero: 'hunter', name: '幽影步', type: 'skill', rarity: 'uncommon',
-      cost: 1, target: 'self', art: 'assets/cards/shadow_step.png', vfx: 'shadow_burst', sfx: 'shadow',
+      cost: 1, target: 'self', art: 'assets/cards/shadow_step.jpg', vfx: 'shadow_burst', sfx: 'shadow',
       block: 8, blur: 1, nextTurnEnergy: 1,
       upgrade: { block: 12, blur: 1, nextTurnEnergy: 1 },
       desc: (c) => `获得 !B! 点格挡。下回合保留格挡并额外获得 1 点能量。`
     },
     h_noxious_fumes: {
       id: 'h_noxious_fumes', hero: 'hunter', name: '剧毒瘴气', type: 'power', rarity: 'uncommon',
-      cost: 1, target: 'self', art: 'assets/cards/noxious_fumes.png', vfx: 'aura_green', sfx: 'power',
+      cost: 1, target: 'self', art: 'assets/cards/noxious_fumes.jpg', vfx: 'aura_green', sfx: 'power',
       noxiousFumes: 2,
       upgrade: { noxiousFumes: 3 },
       desc: (c) => `能力：每回合开始时给予所有敌人 ${c.noxiousFumes} 层中毒。`
     },
     h_footwork: {
       id: 'h_footwork', hero: 'hunter', name: '疾风步法', type: 'power', rarity: 'uncommon',
-      cost: 1, target: 'self', art: 'assets/cards/backflip.png', vfx: 'aura_blue', sfx: 'power',
+      cost: 1, target: 'self', art: 'assets/cards/backflip.jpg', vfx: 'aura_blue', sfx: 'power',
       dexterity: 2,
       upgrade: { dexterity: 3 },
       desc: (c) => `能力：获得 ${c.dexterity} 点敏捷。`
     },
     h_catalyst: {
       id: 'h_catalyst', hero: 'hunter', name: '剧毒催化', type: 'skill', rarity: 'rare',
-      cost: 1, target: 'enemy', art: 'assets/cards/catalyst.png', vfx: 'poison_splash', sfx: 'poison',
+      cost: 1, target: 'enemy', art: 'assets/cards/catalyst.jpg', vfx: 'poison_splash', sfx: 'poison',
       poisonMult: 2, exhaust: true,
       upgrade: { poisonMult: 3 },
       desc: (c) => `使目标敌人的中毒层数翻 ${c.poisonMult} 倍！消耗。`
     },
     h_nightmare_barrage: {
       id: 'h_nightmare_barrage', hero: 'hunter', name: '暗影绝杀', type: 'attack', rarity: 'rare',
-      cost: 2, target: 'all', art: 'assets/cards/dark_vortex.png', vfx: 'shadow_burst', sfx: 'shadow',
+      cost: 2, target: 'all', art: 'assets/cards/dark_vortex.jpg', vfx: 'shadow_burst', sfx: 'shadow',
       damage: 12, poison: 3, draw: 1,
       upgrade: { damage: 16, poison: 5, draw: 1 },
       desc: (c) => `对所有敌人造成 !D! 点伤害并给予 ${c.poison} 层中毒，抽 1 张牌。`
     },
     h_adrenaline: {
       id: 'h_adrenaline', hero: 'hunter', name: '肾上腺素', type: 'skill', rarity: 'rare',
-      cost: 0, target: 'self', art: 'assets/cards/shadow_step.png', vfx: 'aura_blue', sfx: 'buff',
+      cost: 0, target: 'self', art: 'assets/cards/shadow_step.jpg', vfx: 'aura_blue', sfx: 'buff',
       gainEnergy: 1, draw: 2, exhaust: true,
       upgrade: { gainEnergy: 2, draw: 2 },
       desc: (c) => `获得 ${c.gainEnergy} 点能量，抽 ${c.draw} 张牌。消耗。`
@@ -347,70 +348,70 @@ window.Spire.DATA = (function () {
     // ================= WARLOCK CARDS (10) =================
     m_bolt: {
       id: 'm_bolt', hero: 'warlock', name: '暗影魔箭', type: 'attack', rarity: 'basic',
-      cost: 1, target: 'enemy', art: 'assets/cards/dark_vortex.png', vfx: 'shadow_burst', sfx: 'shadow',
+      cost: 1, target: 'enemy', art: 'assets/cards/dark_vortex.jpg', vfx: 'shadow_burst', sfx: 'shadow',
       damage: 7,
       upgrade: { damage: 10 },
       desc: () => `造成 !D! 点暗影伤害。`
     },
     m_ward: {
       id: 'm_ward', hero: 'warlock', name: '虚空结界', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/cloak_of_shadows.png', vfx: 'shadow_burst', sfx: 'shield',
+      cost: 1, target: 'self', art: 'assets/cards/cloak_of_shadows.jpg', vfx: 'shadow_burst', sfx: 'shield',
       block: 5,
       upgrade: { block: 8 },
       desc: () => `获得 !B! 点格挡。`
     },
     m_mana_tide: {
       id: 'm_mana_tide', hero: 'warlock', name: '法力潮汐', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/shadow_step.png', vfx: 'aura_blue', sfx: 'buff',
+      cost: 1, target: 'self', art: 'assets/cards/shadow_step.jpg', vfx: 'aura_blue', sfx: 'buff',
       draw: 2, teamEnergy: 1,
       upgrade: { draw: 3, teamEnergy: 1 },
       desc: (c) => `抽 ${c.draw} 张牌；合作模式下全队获得 +${c.teamEnergy} 点能量！`
     },
     m_void_blast: {
       id: 'm_void_blast', hero: 'warlock', name: '虚空爆裂', type: 'attack', rarity: 'basic',
-      cost: 2, target: 'all', art: 'assets/cards/dark_vortex.png', vfx: 'shadow_burst', sfx: 'shadow',
+      cost: 2, target: 'all', art: 'assets/cards/dark_vortex.jpg', vfx: 'shadow_burst', sfx: 'shadow',
       damage: 11, vulnerable: 1,
       upgrade: { damage: 15, vulnerable: 2 },
       desc: (c) => `对所有敌人造成 !D! 点伤害，并施加 ${c.vulnerable} 层易伤。`
     },
     m_soul_siphon: {
       id: 'm_soul_siphon', hero: 'warlock', name: '灵魂虹吸', type: 'attack', rarity: 'common',
-      cost: 1, target: 'enemy', art: 'assets/cards/blood_frenzy.png', vfx: 'crimson_slash', sfx: 'shadow',
+      cost: 1, target: 'enemy', art: 'assets/cards/blood_frenzy.jpg', vfx: 'crimson_slash', sfx: 'shadow',
       damage: 8, heal: 4,
       upgrade: { damage: 11, heal: 6 },
       desc: (c) => `造成 !D! 点伤害，并回复 ${c.heal} 点生命。`
     },
     m_hex_storm: {
       id: 'm_hex_storm', hero: 'warlock', name: '咒怨风暴', type: 'skill', rarity: 'common',
-      cost: 1, target: 'all', art: 'assets/cards/crippling_cloud.png', vfx: 'poison_splash', sfx: 'debuff',
+      cost: 1, target: 'all', art: 'assets/cards/crippling_cloud.jpg', vfx: 'poison_splash', sfx: 'debuff',
       weak: 2, poison: 4,
       upgrade: { weak: 3, poison: 6 },
       desc: (c) => `给予所有敌人 ${c.weak} 层虚弱与 ${c.poison} 层中毒。`
     },
     m_abyss_meteor: {
       id: 'm_abyss_meteor', hero: 'warlock', name: '深渊陨石', type: 'attack', rarity: 'rare',
-      cost: 2, target: 'all', art: 'assets/cards/whirlwind.png', vfx: 'fire_slash', sfx: 'heavy_hit',
+      cost: 2, target: 'all', art: 'assets/cards/whirlwind.jpg', vfx: 'fire_slash', sfx: 'heavy_hit',
       damage: 20,
       upgrade: { damage: 27 },
       desc: () => `召唤陨星对所有敌人造成 !D! 点毁灭伤害！`
     },
     m_arcane_surge: {
       id: 'm_arcane_surge', hero: 'warlock', name: '奥能涌动', type: 'skill', rarity: 'uncommon',
-      cost: 0, target: 'self', art: 'assets/cards/noxious_fumes.png', vfx: 'aura_blue', sfx: 'power',
+      cost: 0, target: 'self', art: 'assets/cards/noxious_fumes.jpg', vfx: 'aura_blue', sfx: 'power',
       gainEnergy: 2, draw: 1, exhaust: true,
       upgrade: { gainEnergy: 2, draw: 2 },
       desc: (c) => `获得 ${c.gainEnergy} 点能量并抽 ${c.draw} 张牌。消耗。`
     },
     m_dark_pact: {
       id: 'm_dark_pact', hero: 'warlock', name: '暗影契约', type: 'power', rarity: 'uncommon',
-      cost: 1, target: 'self', art: 'assets/cards/demon_form.png', vfx: 'shadow_burst', sfx: 'power',
+      cost: 1, target: 'self', art: 'assets/cards/demon_form.jpg', vfx: 'shadow_burst', sfx: 'power',
       strength: 2, teamStrength: 1,
       upgrade: { strength: 3, teamStrength: 2 },
       desc: (c) => `获得 ${c.strength} 点力量；合作模式下队友同享 +${c.teamStrength} 力量！`
     },
     m_soul_barrier: {
       id: 'm_soul_barrier', hero: 'warlock', name: '幽魂护幕', type: 'skill', rarity: 'common',
-      cost: 1, target: 'self', art: 'assets/cards/ironclad_will.png', vfx: 'shield', sfx: 'shield',
+      cost: 1, target: 'self', art: 'assets/cards/ironclad_will.jpg', vfx: 'shield', sfx: 'shield',
       block: 9, draw: 1,
       upgrade: { block: 13, draw: 1 },
       desc: (c) => `获得 !B! 点格挡并抽 ${c.draw} 张牌。`
@@ -419,70 +420,70 @@ window.Spire.DATA = (function () {
     // ================= PALADIN CARDS (10) =================
     p_smite: {
       id: 'p_smite', hero: 'paladin', name: '圣锤打击', type: 'attack', rarity: 'basic',
-      cost: 1, target: 'enemy', art: 'assets/cards/heavy_bash.png', vfx: 'slash_red', sfx: 'slash',
+      cost: 1, target: 'enemy', art: 'assets/cards/heavy_bash.jpg', vfx: 'slash_red', sfx: 'slash',
       damage: 6,
       upgrade: { damage: 9 },
       desc: () => `造成 !D! 点神圣伤害。`
     },
     p_guard: {
       id: 'p_guard', hero: 'paladin', name: '圣盾守护', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/defend.png', vfx: 'shield', sfx: 'shield',
+      cost: 1, target: 'self', art: 'assets/cards/defend.jpg', vfx: 'shield', sfx: 'shield',
       block: 6,
       upgrade: { block: 9 },
       desc: () => `获得 !B! 点格挡。`
     },
     p_aegis_all: {
       id: 'p_aegis_all', hero: 'paladin', name: '圣光壁垒', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/fortify.png', vfx: 'shield', sfx: 'shield',
+      cost: 1, target: 'self', art: 'assets/cards/fortify.jpg', vfx: 'shield', sfx: 'shield',
       block: 8, teamBlock: 8,
       upgrade: { block: 12, teamBlock: 12 },
       desc: (c) => `获得 !B! 点格挡；合作模式下所有队友同获 ${c.teamBlock} 点格挡！`
     },
     p_divine_prayer: {
       id: 'p_divine_prayer', hero: 'paladin', name: '神圣礼赞', type: 'skill', rarity: 'basic',
-      cost: 1, target: 'self', art: 'assets/cards/ironclad_will.png', vfx: 'aura_gold', sfx: 'heal',
+      cost: 1, target: 'self', art: 'assets/cards/ironclad_will.jpg', vfx: 'aura_gold', sfx: 'heal',
       heal: 6, teamHeal: 6, draw: 1,
       upgrade: { heal: 9, teamHeal: 9, draw: 1 },
       desc: (c) => `回复自身与所有队友 ${c.teamHeal} 点生命（可救起倒地队友），抽 1 张牌。`
     },
     p_judgment: {
       id: 'p_judgment', hero: 'paladin', name: '光明裁决', type: 'attack', rarity: 'common',
-      cost: 2, target: 'enemy', art: 'assets/cards/execute.png', vfx: 'fire_slash', sfx: 'heavy_hit',
+      cost: 2, target: 'enemy', art: 'assets/cards/execute.jpg', vfx: 'fire_slash', sfx: 'heavy_hit',
       damage: 15, weak: 2,
       upgrade: { damage: 21, weak: 3 },
       desc: (c) => `造成 !D! 点伤害，并给予 ${c.weak} 层虚弱。`
     },
     p_oath_aura: {
       id: 'p_oath_aura', hero: 'paladin', name: '誓约战吼', type: 'skill', rarity: 'uncommon',
-      cost: 1, target: 'self', art: 'assets/cards/battle_cry.png', vfx: 'aura_gold', sfx: 'buff',
+      cost: 1, target: 'self', art: 'assets/cards/battle_cry.jpg', vfx: 'aura_gold', sfx: 'buff',
       strength: 2, teamStrength: 2, block: 5,
       upgrade: { strength: 3, teamStrength: 3, block: 8 },
       desc: (c) => `获得 !B! 格挡，全队获得 +${c.teamStrength} 点力量！`
     },
     p_shield_charge: {
       id: 'p_shield_charge', hero: 'paladin', name: '圣盾冲锋', type: 'attack', rarity: 'common',
-      cost: 1, target: 'enemy', art: 'assets/cards/shield_bash.png', vfx: 'slash_red', sfx: 'heavy_hit',
+      cost: 1, target: 'enemy', art: 'assets/cards/shield_bash.jpg', vfx: 'slash_red', sfx: 'heavy_hit',
       damage: 5, block: 6, damageEqualsBlock: true,
       upgrade: { damage: 8, block: 9 },
       desc: () => `获得 !B! 格挡，造成「!D! + 当前格挡」的冲击伤害。`
     },
     p_radiant_nova: {
       id: 'p_radiant_nova', hero: 'paladin', name: '炽光新星', type: 'attack', rarity: 'uncommon',
-      cost: 2, target: 'all', art: 'assets/cards/flame_barrier.png', vfx: 'fire_slash', sfx: 'fire',
+      cost: 2, target: 'all', art: 'assets/cards/flame_barrier.jpg', vfx: 'fire_slash', sfx: 'fire',
       damage: 12, block: 8, teamBlock: 6,
       upgrade: { damage: 16, block: 12, teamBlock: 10 },
       desc: (c) => `对所有敌人造成 !D! 伤害，自身获 !B! 格挡，队友获 ${c.teamBlock} 格挡！`
     },
     p_bastion: {
       id: 'p_bastion', hero: 'paladin', name: '不朽圣堡', type: 'skill', rarity: 'rare',
-      cost: 2, target: 'self', art: 'assets/cards/fortify.png', vfx: 'shield', sfx: 'power',
+      cost: 2, target: 'self', art: 'assets/cards/fortify.jpg', vfx: 'shield', sfx: 'power',
       block: 22, teamBlock: 16, blur: 1,
       upgrade: { block: 30, teamBlock: 22, blur: 1 },
       desc: (c) => `获得 !B! 格挡并保留至下回合，全队同获 ${c.teamBlock} 格挡！`
     },
     p_retribution: {
       id: 'p_retribution', hero: 'paladin', name: '天罚连击', type: 'attack', rarity: 'rare',
-      cost: 2, target: 'enemy', art: 'assets/cards/execute.png', vfx: 'crimson_slash', sfx: 'heavy_hit',
+      cost: 2, target: 'enemy', art: 'assets/cards/execute.jpg', vfx: 'crimson_slash', sfx: 'heavy_hit',
       damage: 10, hits: 2, vulnerable: 2,
       upgrade: { damage: 14, hits: 2, vulnerable: 3 },
       desc: (c) => `连续攻击 ${c.hits} 次，每次造成 !D! 点伤害，并施加 ${c.vulnerable} 层易伤。`
@@ -491,17 +492,17 @@ window.Spire.DATA = (function () {
     // ================= STATUS & CURSES (3) =================
     c_wound: {
       id: 'c_wound', hero: 'neutral', name: '撕裂创伤', type: 'status', rarity: 'status',
-      cost: -1, unplayable: true, target: 'none', art: 'assets/cards/dark_vortex.png',
+      cost: -1, unplayable: true, target: 'none', art: 'assets/cards/dark_vortex.jpg',
       desc: () => `状态牌：无法打出。`
     },
     c_burn: {
       id: 'c_burn', hero: 'neutral', name: '深渊灼伤', type: 'status', rarity: 'status',
-      cost: -1, unplayable: true, burnDamage: 2, target: 'none', art: 'assets/cards/flame_barrier.png',
+      cost: -1, unplayable: true, burnDamage: 2, target: 'none', art: 'assets/cards/flame_barrier.jpg',
       desc: () => `状态牌：无法打出。回合结束时若在手牌中，受到 2 点伤害。`
     },
     c_curse: {
       id: 'c_curse', hero: 'neutral', name: '尖塔诅咒', type: 'curse', rarity: 'curse',
-      cost: -1, unplayable: true, target: 'none', art: 'assets/cards/dark_vortex.png',
+      cost: -1, unplayable: true, target: 'none', art: 'assets/cards/dark_vortex.jpg',
       desc: () => `诅咒：无法打出，永远萦绕于牌组之中。`
     }
   };
@@ -792,3 +793,7 @@ window.Spire.DATA = (function () {
     createCard, getCardPool, getCardFrame
   };
 })();
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = root.Spire.DATA;
+}
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -239,7 +239,7 @@
       <div class="${costCls}">${costText}</div>
       <div class="card-inner">
         <div class="card-title">${card.name}</div>
-        <div class="card-art-wrap"><img src="${card.art}" alt="${card.name}" draggable="false" /></div>
+        <div class="card-art-wrap"><img src="${card.art}" alt="${card.name}" draggable="false" decoding="async" /></div>
         <div class="card-type-pill ${card.type}">${typeLabel(card.type)}</div>
         <div class="card-desc"><span>${descHtml}</span></div>
       </div>
@@ -500,6 +500,7 @@
 
       <div class="hud-group">
         <button class="hud-btn" id="btn-view-deck">🎴 牌组 (${state.deck.length})</button>
+        <button class="hud-btn" id="btn-perf">${VFX.isPerfMode() ? '⚡流畅' : '✨画质'}</button>
         <button class="hud-btn" id="btn-help">?</button>
         <button class="hud-btn" id="btn-bgm">${Audio.isBgmMuted() ? '🎵✕' : '🎵'}</button>
         <button class="hud-btn" id="btn-sfx">${Audio.isSfxMuted() ? '🔇' : '🔊'}</button>
@@ -561,6 +562,12 @@
     });
 
     document.getElementById('btn-view-deck').onclick = () => openCardGridModal('完整牌组', state.deck);
+    const perfBtn = document.getElementById('btn-perf');
+    attachTooltip(perfBtn, '性能 / 流畅模式', '低配电脑或网页课堂环境可切换为「⚡流畅」模式，关闭环境粒子与待机动画，极大降低 CPU/GPU 占用。');
+    perfBtn.onclick = () => {
+      const on = VFX.setPerfMode(!VFX.isPerfMode());
+      perfBtn.textContent = on ? '⚡流畅' : '✨画质';
+    };
     document.getElementById('btn-help').onclick = openHelpModal;
     const bgmBtn = document.getElementById('btn-bgm');
     const sfxBtn = document.getElementById('btn-sfx');
@@ -908,13 +915,13 @@
       chips.push({ icon: 'assets/potions/fire_potion.png', val: statusObj.flameBarrier, cls: 'buff', title: '烈焰壁垒', desc: `本回合每次受到攻击时反弹 ${statusObj.flameBarrier} 点伤害。` });
     }
     if (statusObj.demonForm) {
-      chips.push({ icon: 'assets/cards/demon_form.png', val: statusObj.demonForm, cls: 'buff', title: '恶魔形态', desc: `每回合开始获得 +${statusObj.demonForm} 点力量。` });
+      chips.push({ icon: 'assets/cards/demon_form.jpg', val: statusObj.demonForm, cls: 'buff', title: '恶魔形态', desc: `每回合开始获得 +${statusObj.demonForm} 点力量。` });
     }
     if (statusObj.noxiousFumes) {
-      chips.push({ icon: 'assets/cards/noxious_fumes.png', val: statusObj.noxiousFumes, cls: 'poison', title: '剧毒瘴气', desc: `每回合开始给予所有敌人 ${statusObj.noxiousFumes} 层中毒。` });
+      chips.push({ icon: 'assets/cards/noxious_fumes.jpg', val: statusObj.noxiousFumes, cls: 'poison', title: '剧毒瘴气', desc: `每回合开始给予所有敌人 ${statusObj.noxiousFumes} 层中毒。` });
     }
     if (statusObj.blur) {
-      chips.push({ icon: 'assets/cards/shadow_step.png', val: statusObj.blur, cls: 'buff', title: '暗影护身', desc: `下回合开始时保留当前格挡！` });
+      chips.push({ icon: 'assets/cards/shadow_step.jpg', val: statusObj.blur, cls: 'buff', title: '暗影护身', desc: `下回合开始时保留当前格挡！` });
     }
     return chips;
   }
@@ -1246,7 +1253,7 @@
             </div>
 
             <div class="rest-card" id="rest-smith" style="${upgradable.length === 0 ? 'opacity:0.4;pointer-events:none;' : ''}">
-              <img src="assets/cards/heavy_bash.png" alt="Smith" style="border-radius:10px;border:2px solid #c9973e" />
+              <img src="assets/cards/heavy_bash.jpg" alt="Smith" style="border-radius:10px;border:2px solid #c9973e" />
               <div style="font-size:22px;font-weight:900;color:#f5b942;">铁砧锻造</div>
               <div style="font-size:14px;color:#d6ccba;">挑选牌组中的 1 张卡牌强化为 <strong style="color:#7bed9f">「+」</strong> 版本</div>
             </div>
@@ -1567,6 +1574,15 @@
     document.getElementById('modal-close').onclick = closeModal;
     $modal.onclick = e => { if (e.target === $modal) closeModal(); };
   }
+
+  // Clean full-lifecycle unmount hook (for SPA chatroom exit with zero residual loops/timers!)
+  window.Spire.destroyAll = function () {
+    if (cleanupMapPan) { cleanupMapPan(); cleanupMapPan = null; }
+    clearTargeting();
+    VFX.destroy();
+    Audio.destroy();
+    if (window.Spire.MP && window.Spire.MP.destroy) window.Spire.MP.destroy();
+  };
 
   // Expose helpers cleanly for Multiplayer UI module
   window.Spire.UI = {

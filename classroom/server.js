@@ -3405,6 +3405,12 @@ app.use(
     }
   })
 );
+app.use(
+  "/games/spire/assets",
+  express.static(path.join(PUBLIC_DIR, "games", "spire", "assets"), {
+    maxAge: "7d"
+  })
+);
 app.use(express.static(PUBLIC_DIR));
 
 function extractSessionToken(req) {

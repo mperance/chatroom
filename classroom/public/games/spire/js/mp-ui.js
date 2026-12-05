@@ -40,6 +40,12 @@ window.Spire.MpUI = (function () {
     MP.on('emote', onRemoteEmote);
     MP.on('mpVfx', onRemoteVfx);
     MP.on('mpPopup', onRemotePopup);
+    MP.on('timerTick', sec => {
+      const valEl = document.getElementById('mp-timer-val');
+      const pill = document.getElementById('mp-timer-pill');
+      if (valEl) valEl.textContent = sec + 's';
+      if (pill) pill.classList.toggle('urgent', sec <= 10);
+    });
     MP.on('toast', msg => ui().showToast(msg));
 
     window.addEventListener('mousemove', onMouseMove);
@@ -495,12 +501,13 @@ window.Spire.MpUI = (function () {
 
         <div class="mp-bar-right">
           ${showTimer ? `
-            <div class="mp-timer-pill ${room.turnSecLeft <= 10 ? 'urgent' : ''}">
+            <div class="mp-timer-pill ${room.turnSecLeft <= 10 ? 'urgent' : ''}" id="mp-timer-pill">
               <img src="assets/mp/ui_hourglass.png" alt="Timer" />
-              <span>${room.turnSecLeft}s</span>
+              <span id="mp-timer-val">${room.turnSecLeft}s</span>
             </div>
           ` : `<div class="mp-room-badge">#${room.code} · 第${room.act}幕 ${room.floor}F</div>`}
           <img src="assets/mp/ui_signal.png" alt="Signal" class="mp-signal-icon" title="联机同步正常" />
+          <button class="hud-btn" id="mp-btn-perf" title="流畅模式（关闭多余粒子与晃动动画）">${VFX.isPerfMode() ? '⚡流畅' : '✨画质'}</button>
           <button class="hud-btn" id="mp-btn-bgm">${Audio.isBgmMuted() ? '🎵✕' : '🎵'}</button>
           <button class="hud-btn" id="mp-btn-sfx">${Audio.isSfxMuted() ? '🔇' : '🔊'}</button>
           <button class="hud-btn" id="mp-btn-leave">退出</button>
@@ -510,9 +517,14 @@ window.Spire.MpUI = (function () {
   }
 
   function wirePartyBarButtons() {
+    const pf = document.getElementById('mp-btn-perf');
     const b = document.getElementById('mp-btn-bgm');
     const s = document.getElementById('mp-btn-sfx');
     const l = document.getElementById('mp-btn-leave');
+    if (pf) pf.onclick = () => {
+      const on = VFX.setPerfMode(!VFX.isPerfMode());
+      pf.textContent = on ? '⚡流畅' : '✨画质';
+    };
     if (b) b.onclick = () => { Audio.toggleBgm(); b.textContent = Audio.isBgmMuted() ? '🎵✕' : '🎵'; };
     if (s) s.onclick = () => { Audio.toggleSfx(); s.textContent = Audio.isSfxMuted() ? '🔇' : '🔊'; };
     if (l) l.onclick = () => MP.leaveRoom();
@@ -1049,7 +1061,7 @@ window.Spire.MpUI = (function () {
               <div style="font-size:14px;color:#d6ccba;">回复 <strong style="color:#55efc4">+${healAmt} 生命</strong></div>
             </div>
             <div class="rest-card" id="mp-rest-upg" style="${upgradable.length === 0 ? 'opacity:0.4;pointer-events:none;' : ''}">
-              <img src="assets/cards/heavy_bash.png" alt="Smith" style="border-radius:10px;border:2px solid #c9973e" />
+              <img src="assets/cards/heavy_bash.jpg" alt="Smith" style="border-radius:10px;border:2px solid #c9973e" />
               <div style="font-size:22px;font-weight:900;color:#f5b942;">铁砧锻造</div>
               <div style="font-size:14px;color:#d6ccba;">强化牌组中 1 张卡牌为「+」</div>
             </div>

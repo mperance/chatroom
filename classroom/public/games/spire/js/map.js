@@ -2,9 +2,10 @@
    深渊尖塔 — Long Hand-Drawn Scroll Spire Map Generator (12 Floors / Act, 24 Total)
    Authentic Slay-the-Spire multi-path DAG with zero dead ends & non-crossing edges!
    ============================================================================ */
-window.Spire = window.Spire || {};
+(function (root) {
+root.Spire = root.Spire || {};
 
-window.Spire.MapGen = (function () {
+root.Spire.MapGen = (function () {
   const NODE_META = {
     combat: { id: 'combat', label: '遭遇战',   icon: 'assets/map/node_combat.png', desc: '迎战尖塔中的暗黑怪物，赢取金币与新卡牌。' },
     elite:  { id: 'elite',  label: '精英强敌', icon: 'assets/map/node_elite.png',  desc: '高危战斗！击败后必定获得稀有遗物与丰厚战利品。' },
@@ -157,3 +158,7 @@ window.Spire.MapGen = (function () {
 
   return { NODE_META, generateActMap };
 })();
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = root.Spire.MapGen;
+}
+})(typeof window !== 'undefined' ? window : globalThis);
