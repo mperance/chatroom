@@ -18,7 +18,6 @@ process.env.CHAT_BIND_HOST = process.env.CHAT_BIND_HOST || "0.0.0.0";
 process.env.CHAT_DATA_DIR = process.env.CHAT_DATA_DIR || path.join(__dirname, "classroom", "data");
 process.env.CHAT_TEACHER_ACCOUNT = process.env.CHAT_TEACHER_ACCOUNT || "bitelaoshi";
 process.env.CHAT_TEACHER_DISPLAY_NAME = process.env.CHAT_TEACHER_DISPLAY_NAME || "比特老师";
-process.env.CHAT_TEACHER_INITIAL_PASSWORD = process.env.CHAT_TEACHER_INITIAL_PASSWORD || "123456";
 process.env.CHAT_TEACHER_MUST_CHANGE = process.env.CHAT_TEACHER_MUST_CHANGE || "1";
 
 const classroom = require("./classroom/server");

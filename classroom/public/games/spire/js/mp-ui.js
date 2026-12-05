@@ -25,6 +25,32 @@ window.Spire.MpUI = (function () {
   let hoveredTargetId = null;
   let mpMapPanCleanup = null;
 
+  const ASSET_PATH_RE = /^assets\/[a-zA-Z0-9_./-]+\.(png|jpg|jpeg|webp|gif)(\?v=\d+)?$/;
+  const HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+  function esc(val) {
+    return String(val == null ? '' : val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function safeAsset(url, fallback) {
+    const s = String(url || '').trim();
+    return ASSET_PATH_RE.test(s) && !s.includes('..') ? s : fallback;
+  }
+  function safeColor(col, fallback) {
+    const s = String(col || '').trim();
+    return HEX_COLOR_RE.test(s) ? s : (fallback || '#c9973e');
+  }
+  function safeNum(val, fallback) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : (fallback || 0);
+  }
+  function safeHero(heroId) {
+    return DATA.HEROES[heroId] || DATA.HEROES.warrior;
+  }
+
   function ui() { return window.Spire.UI; }
 
   // ==================== BOOT & EVENTS ====================
@@ -123,10 +149,17 @@ window.Spire.MpUI = (function () {
     pop.className = 'emote-bubble-pop';
     pop.style.left = x + 'px';
     pop.style.top = y + 'px';
-    pop.innerHTML = `
-      <img src="${ev.icon}" alt="${ev.label}" />
-      <div class="emote-bubble-caption"><strong>${ev.playerName}</strong>：${ev.label}</div>
-    `;
+    const img = document.createElement('img');
+    img.src = safeAsset(ev.icon, 'assets/mp/emote_thumbsup.png');
+    img.alt = String(ev.label || '表情').slice(0, 24);
+    const cap = document.createElement('div');
+    cap.className = 'emote-bubble-caption';
+    const strong = document.createElement('strong');
+    strong.textContent = String(ev.playerName || '队友').slice(0, 24);
+    cap.appendChild(strong);
+    cap.appendChild(document.createTextNode('：' + String(ev.label || '').slice(0, 24)));
+    pop.appendChild(img);
+    pop.appendChild(cap);
     $popups.appendChild(pop);
     setTimeout(() => pop.remove(), 2400);
   }
@@ -169,7 +202,7 @@ window.Spire.MpUI = (function () {
                    <div style="font-size:13px;color:#d6ece0;margin-top:2px;">创建房间后会在聊天室生成邀请卡片，同学点击即可加入；支持 2~4 人实时合作与对战。</div>`
                 : srv.online
                   ? `<div style="font-weight:800;color:#7bed9f;">局域网联机服务器在线 · 支持 4 台设备跨机联机</div>
-                     <div style="font-size:13px;color:#d6ece0;margin-top:2px;">将此地址发给同 Wi-Fi / 局域网好友用浏览器打开：<code class="mp-code-pill">http://${srv.lanIp}:${srv.port}</code></div>`
+                     <div style="font-size:13px;color:#d6ece0;margin-top:2px;">将此地址发给同 Wi-Fi / 局域网好友用浏览器打开：<code class="mp-code-pill">http://${esc(srv.lanIp)}:${esc(srv.port)}</code></div>`
                   : `<div style="font-weight:800;color:#f5b942;">本机多标签页 & AI 联机模式（零服务器即时游玩）</div>
                      <div style="font-size:12.5px;color:#d8cbb8;margin-top:2px;">可在浏览器多开 2~4 个标签页输入房号实时联机，或在房间内添加 AI 队友！</div>`}
             </div>
@@ -182,7 +215,7 @@ window.Spire.MpUI = (function () {
               <div class="shop-section-title">1. 设置身份与职业头像</div>
               <div class="mp-input-row">
                 <label>昵称</label>
-                <input id="mp-nick-input" class="mp-input" maxlength="12" value="${hubName}" placeholder="输入你的昵称" ${chatEmbedded ? 'readonly title="昵称由聊天室账号提供"' : ''} />
+                <input id="mp-nick-input" class="mp-input" maxlength="12" value="${esc(hubName)}" placeholder="输入你的昵称" ${chatEmbedded ? 'readonly title="昵称由聊天室账号提供"' : ''} />
               </div>
               <div class="mp-avatar-picker" id="mp-avatar-picker">
                 ${heroes.map(h => `
@@ -225,10 +258,10 @@ window.Spire.MpUI = (function () {
                   : rooms.map(r => `
                     <div class="mp-room-row">
                       <div>
-                        <div style="font-weight:800;color:#ffe08a;">#${r.code} · ${r.hostName}的房间</div>
-                        <div style="font-size:12px;color:#b8afa0;">${r.mode === 'coop' ? '🤝 四人合作爬塔' : '⚔️ 尖塔对决竞技场'} · ${r.players}/4 人 · ${r.started ? '战斗中' : '等待中'}</div>
+                        <div style="font-weight:800;color:#ffe08a;">#${esc(r.code)} · ${esc(r.hostName)}的房间</div>
+                        <div style="font-size:12px;color:#b8afa0;">${r.mode === 'coop' ? '🤝 四人合作爬塔' : '⚔️ 尖塔对决竞技场'} · ${safeNum(r.players)}/4 人 · ${r.started ? '战斗中' : '等待中'}</div>
                       </div>
-                      <button class="hud-btn" data-join-code="${r.code}" ${r.started || r.players >= 4 ? 'disabled' : ''}>进入</button>
+                      <button class="hud-btn" data-join-code="${esc(r.code)}" ${r.started || safeNum(r.players) >= 4 ? 'disabled' : ''}>进入</button>
                     </div>
                   `).join('')}
               </div>
@@ -335,14 +368,14 @@ window.Spire.MpUI = (function () {
               <img src="assets/mp/ui_vs_shield.png" alt="VS" style="width:58px;height:58px;object-fit:contain;" />
               <div>
                 <div style="display:flex;align-items:center;gap:10px;">
-                  <div class="panel-title">房间 #${room.code}</div>
+                  <div class="panel-title">房间 #${esc(room.code)}</div>
                   <button class="hud-btn" id="btn-copy-code">📋 复制房号</button>
                   <img src="assets/mp/ui_signal.png" alt="Signal" style="width:34px;height:34px;object-fit:contain;" title="${srv.online ? '局域网在线' : '本机多标签页同步'}" />
                 </div>
                 <div style="font-size:13px;color:#c2b7a6;">
                   ${MP.getTransport() === 'chatroom'
-                    ? `聊天室联机：返回聊天频道点击邀请卡片，或让同学输入房号 <strong>${room.code}</strong>`
-                    : (srv.online ? `局域网邀请：<code>http://${srv.lanIp}:${srv.port}</code> → 输入房号 <strong>${room.code}</strong>` : `多标签页测试：新开浏览器标签打开本页 → 进入联机大厅 → 输入房号 <strong>${room.code}</strong>`)}
+                    ? `聊天室联机：返回聊天频道点击邀请卡片，或让同学输入房号 <strong>${esc(room.code)}</strong>`
+                    : (srv.online ? `局域网邀请：<code>http://${esc(srv.lanIp)}:${esc(srv.port)}</code> → 输入房号 <strong>${esc(room.code)}</strong>` : `多标签页测试：新开浏览器标签打开本页 → 进入联机大厅 → 输入房号 <strong>${esc(room.code)}</strong>`)}
                 </div>
               </div>
             </div>
@@ -363,29 +396,33 @@ window.Spire.MpUI = (function () {
                 return `
                   <div class="mp-seat-card empty">
                     <div class="mp-seat-num">席位 P${seatIdx + 1}</div>
-                    <div style="font-size:13px;color:#8e867c;margin:18px 0;">等待好友加入 (#${room.code})</div>
+                    <div style="font-size:13px;color:#8e867c;margin:18px 0;">等待好友加入 (#${esc(room.code)})</div>
                     ${isHost ? `<button class="hud-btn" data-add-bot="1">+ 填入 AI 队友</button>` : ''}
                   </div>
                 `;
               }
-              const h = DATA.HEROES[p.heroId];
+              const h = safeHero(p.heroId);
               const isMe = p.id === MP.getMyId();
+              const pName = esc(p.name);
+              const pId = esc(p.id);
+              const pAvatar = safeAsset(p.avatar, h.avatar);
+              const pSprite = safeAsset(p.sprite, h.sprite);
               return `
-                <div class="mp-seat-card filled ${isMe ? 'is-me' : ''}" data-mp-seat="${p.id}" style="border-color:${p.ready ? h.color : '#5a4e46'}">
+                <div class="mp-seat-card filled ${isMe ? 'is-me' : ''}" data-mp-seat="${pId}" style="border-color:${p.ready ? safeColor(h.color) : '#5a4e46'}">
                   <div class="mp-seat-top">
                     <span class="mp-seat-num">P${seatIdx + 1} ${seatIdx === 0 ? '👑房主' : (p.isBot ? '🤖AI' : '')}</span>
-                    ${isHost && !isMe ? `<button class="mp-kick-btn" data-kick="${p.id}">✕</button>` : ''}
+                    ${isHost && !isMe ? `<button class="mp-kick-btn" data-kick="${pId}">✕</button>` : ''}
                   </div>
-                  <div class="mp-avatar-ring" style="border-color:${h.color}">
-                    <img src="${p.avatar}" alt="${p.name}" />
+                  <div class="mp-avatar-ring" style="border-color:${safeColor(h.color)}">
+                    <img src="${pAvatar}" alt="${pName}" />
                   </div>
-                  <div class="mp-seat-name">${p.name} ${isMe ? '(你)' : ''}</div>
-                  <div class="mp-seat-hero" style="color:${h.color}">${h.name} · ♥${h.maxHp}</div>
+                  <div class="mp-seat-name">${pName} ${isMe ? '(你)' : ''}</div>
+                  <div class="mp-seat-hero" style="color:${safeColor(h.color)}">${esc(h.name)} · ♥${safeNum(h.maxHp)}</div>
                   ${isMe ? `
                     <div class="mp-mini-hero-switch">
-                      ${heroes.map(opt => `<img src="${opt.avatar}" data-sw-hero="${opt.id}" class="${opt.id === p.heroId ? 'active' : ''}" title="${opt.name}" />`).join('')}
+                      ${heroes.map(opt => `<img src="${safeAsset(opt.avatar, h.avatar)}" data-sw-hero="${esc(opt.id)}" class="${opt.id === p.heroId ? 'active' : ''}" title="${esc(opt.name)}" />`).join('')}
                     </div>
-                  ` : `<img src="${p.sprite}" class="mp-seat-sprite" alt="" />`}
+                  ` : `<img src="${pSprite}" class="mp-seat-sprite" alt="" />`}
                   <div class="mp-ready-pill ${p.ready ? 'ready' : ''}">${p.ready ? '✓ 已准备' : '等待准备'}</div>
                 </div>
               `;
@@ -437,13 +474,17 @@ window.Spire.MpUI = (function () {
     $root.innerHTML = `
       <div class="mp-vs-splash">
         <div class="mp-vs-side">
-          ${leftTeam.map(p => `
-            <div class="mp-vs-player">
-              <div class="mp-avatar-ring lg" style="border-color:${p.color}"><img src="${p.avatar}" alt="${p.name}" /></div>
-              <div class="mp-vs-pname">${p.name}</div>
-              <div style="font-size:12px;color:${p.color}">${DATA.HEROES[p.heroId].name}</div>
-            </div>
-          `).join('')}
+          ${leftTeam.map(p => {
+            const h = safeHero(p.heroId);
+            const col = safeColor(p.color, h.color);
+            return `
+              <div class="mp-vs-player">
+                <div class="mp-avatar-ring lg" style="border-color:${col}"><img src="${safeAsset(p.avatar, h.avatar)}" alt="${esc(p.name)}" /></div>
+                <div class="mp-vs-pname">${esc(p.name)}</div>
+                <div style="font-size:12px;color:${col}">${esc(h.name)}</div>
+              </div>
+            `;
+          }).join('')}
         </div>
 
         <div class="mp-vs-center">
@@ -454,17 +495,21 @@ window.Spire.MpUI = (function () {
         <div class="mp-vs-side">
           ${isCoop ? `
             <div class="mp-vs-player">
-              <img src="${boss.sprite}" alt="${boss.name}" style="width:185px;height:185px;object-fit:contain;filter:drop-shadow(0 0 22px rgba(232,65,24,0.7));" />
+              <img src="${safeAsset(boss.sprite, 'assets/enemies/cursed_golem.png')}" alt="${esc(boss.name)}" style="width:185px;height:185px;object-fit:contain;filter:drop-shadow(0 0 22px rgba(232,65,24,0.7));" />
               <div class="mp-vs-pname" style="color:#ff6b57;">深渊尖塔军团</div>
               <div style="font-size:12px;color:#d6ccba;">诅咒魔像 · 幽魂巫妖王</div>
             </div>
-          ` : rightTeam.map(p => `
-            <div class="mp-vs-player">
-              <div class="mp-avatar-ring lg" style="border-color:${p.color}"><img src="${p.avatar}" alt="${p.name}" /></div>
-              <div class="mp-vs-pname">${p.name}</div>
-              <div style="font-size:12px;color:${p.color}">${DATA.HEROES[p.heroId].name}</div>
-            </div>
-          `).join('')}
+          ` : rightTeam.map(p => {
+            const h = safeHero(p.heroId);
+            const col = safeColor(p.color, h.color);
+            return `
+              <div class="mp-vs-player">
+                <div class="mp-avatar-ring lg" style="border-color:${col}"><img src="${safeAsset(p.avatar, h.avatar)}" alt="${esc(p.name)}" /></div>
+                <div class="mp-vs-pname">${esc(p.name)}</div>
+                <div style="font-size:12px;color:${col}">${esc(h.name)}</div>
+              </div>
+            `;
+          }).join('')}
         </div>
       </div>
     `;
@@ -477,21 +522,23 @@ window.Spire.MpUI = (function () {
       <header class="mp-party-bar">
         <div class="mp-party-seats">
           ${room.players.map((p, i) => {
-            const pct = Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100));
+            const h = safeHero(p.heroId);
+            const hp = safeNum(p.hp), maxHp = Math.max(1, safeNum(p.maxHp, 80)), blk = safeNum(p.block);
+            const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
             const isMe = p.id === MP.getMyId();
             const statusFlag = room.phase === 'combat'
-              ? (p.downed ? '💀倒地' : (p.turnDone ? '✓就绪' : `⚡${p.energy}`))
-              : (room.phase === 'map' ? (p.mapVote ? '✓已投票' : '选路中') : `✦${p.gold}`);
+              ? (p.downed ? '💀倒地' : (p.turnDone ? '✓就绪' : `⚡${safeNum(p.energy)}`))
+              : (room.phase === 'map' ? (p.mapVote ? '✓已投票' : '选路中') : `✦${safeNum(p.gold)}`);
             return `
-              <div class="mp-hud-player ${isMe ? 'me' : ''} ${p.downed ? 'downed' : ''} ${p.turnDone ? 'done' : ''}" data-mp-seat="${p.id}">
-                <div class="mp-hud-av" style="border-color:${p.color}">
-                  <img src="${p.avatar}" alt="${p.name}" />
+              <div class="mp-hud-player ${isMe ? 'me' : ''} ${p.downed ? 'downed' : ''} ${p.turnDone ? 'done' : ''}" data-mp-seat="${esc(p.id)}">
+                <div class="mp-hud-av" style="border-color:${safeColor(p.color, h.color)}">
+                  <img src="${safeAsset(p.avatar, h.avatar)}" alt="${esc(p.name)}" />
                 </div>
                 <div class="mp-hud-meta">
-                  <div class="mp-hud-pname">${p.name}${isMe ? '(你)' : ''} <span class="mp-hud-flag">${statusFlag}</span></div>
+                  <div class="mp-hud-pname">${esc(p.name)}${isMe ? '(你)' : ''} <span class="mp-hud-flag">${statusFlag}</span></div>
                   <div class="mp-hud-hpbar">
                     <div class="mp-hud-hpfill" style="width:${pct}%"></div>
-                    <span>♥ ${p.hp}/${p.maxHp}${p.block > 0 ? ` 🛡${p.block}` : ''}</span>
+                    <span>♥ ${hp}/${maxHp}${blk > 0 ? ` 🛡${blk}` : ''}</span>
                   </div>
                 </div>
               </div>
@@ -501,11 +548,11 @@ window.Spire.MpUI = (function () {
 
         <div class="mp-bar-right">
           ${showTimer ? `
-            <div class="mp-timer-pill ${room.turnSecLeft <= 10 ? 'urgent' : ''}" id="mp-timer-pill">
+            <div class="mp-timer-pill ${safeNum(room.turnSecLeft) <= 10 ? 'urgent' : ''}" id="mp-timer-pill">
               <img src="assets/mp/ui_hourglass.png" alt="Timer" />
-              <span id="mp-timer-val">${room.turnSecLeft}s</span>
+              <span id="mp-timer-val">${safeNum(room.turnSecLeft)}s</span>
             </div>
-          ` : `<div class="mp-room-badge">#${room.code} · 第${room.act}幕 ${room.floor}F</div>`}
+          ` : `<div class="mp-room-badge">#${esc(room.code)} · 第${safeNum(room.act, 1)}幕 ${safeNum(room.floor)}F</div>`}
           <img src="assets/mp/ui_signal.png" alt="Signal" class="mp-signal-icon" title="联机同步正常" />
           <button class="hud-btn" id="mp-btn-perf" title="流畅模式（关闭多余粒子与晃动动画）">${VFX.isPerfMode() ? '⚡流畅' : '✨画质'}</button>
           <button class="hud-btn" id="mp-btn-bgm">${Audio.isBgmMuted() ? '🎵✕' : '🎵'}</button>
@@ -559,7 +606,7 @@ window.Spire.MpUI = (function () {
             <img class="map-roller top" src="assets/map/map_roller.png" alt="" draggable="false" />
             <div class="map-board" id="map-board" style="height:${boardH}px;">
               <div class="map-scroll-header">
-                <div class="map-scroll-act">${map.title} · 四人远征</div>
+                <div class="map-scroll-act">${esc(map.title)} · 四人远征</div>
                 <div class="map-scroll-sub">点击红圈节点投票选路 · 全员投票后共同进发！</div>
                 <div class="map-scroll-divider"></div>
               </div>
@@ -648,9 +695,9 @@ window.Spire.MpUI = (function () {
         el.style.left = (pos.x / boardW * 100) + '%';
         el.style.top = (pos.y / boardH * 100) + '%';
         el.innerHTML = `
-          <img src="${meta.icon}" alt="${meta.label}" draggable="false" />
-          <div class="map-node-label">${node.type === 'boss' ? `${map.bossName} (♥${bossEnemy.hpMax})` : meta.label}</div>
-          ${voters.length ? `<div class="mp-vote-pins">${voters.map(v => `<img src="${v.avatar}" style="border-color:${v.color}" title="${v.name}" />`).join('')}</div>` : ''}
+          <img src="${safeAsset(meta.icon, 'assets/map/node_combat.png')}" alt="${esc(meta.label)}" draggable="false" />
+          <div class="map-node-label">${node.type === 'boss' ? `${esc(map.bossName)} (♥${safeNum(bossEnemy.hpMax)})` : esc(meta.label)}</div>
+          ${voters.length ? `<div class="mp-vote-pins">${voters.map(v => `<img src="${safeAsset(v.avatar, safeHero(v.heroId).avatar)}" style="border-color:${safeColor(v.color)}" title="${esc(v.name)}" />`).join('')}</div>` : ''}
         `;
         ui().attachTooltip(el, `第 ${node.floor} 层 · ${meta.label}`, meta.desc + (isReach ? '<br><strong style="color:#f5b942">▶ 点击投票前往</strong>' : ''));
         if (isReach) {
@@ -694,30 +741,32 @@ window.Spire.MpUI = (function () {
     const isCoop = room.mode === 'coop';
     const allies = isCoop ? room.players.filter(p => p.id !== me.id) : [];
     const rivals = isCoop ? [] : room.players.filter(p => p.id !== me.id);
-    const myPct = Math.max(0, Math.min(100, (me.hp / me.maxHp) * 100));
+    const meHero = safeHero(me.heroId);
+    const myHp = safeNum(me.hp), myMaxHp = Math.max(1, safeNum(me.maxHp, 80)), myBlk = safeNum(me.block);
+    const myPct = Math.max(0, Math.min(100, (myHp / myMaxHp) * 100));
 
     $root.innerHTML = `
       ${buildPartyBarHtml(room)}
-      <div class="combat-screen mp-combat-screen" style="background-image:url('${room.bg}')">
+      <div class="combat-screen mp-combat-screen" style="background-image:url('${safeAsset(room.bg, 'assets/bg/bg_dungeon.jpg')}')">
         <!-- Live Action Feed -->
         <div class="mp-feed-box">
-          ${room.feed.slice(-4).map(line => `<div class="mp-feed-line">${line}</div>`).join('')}
+          ${(Array.isArray(room.feed) ? room.feed : []).slice(-4).map(line => `<div class="mp-feed-line">${esc(line)}</div>`).join('')}
         </div>
 
         <div class="battlefield mp-battlefield">
           <!-- Left Side: My Hero + Compact Co-op Allies -->
           <div class="mp-allies-stage">
-            <div class="unit-wrap hero-unit ${me.downed ? 'dead' : ''}" data-mp-unit="${me.id}">
+            <div class="unit-wrap hero-unit ${me.downed ? 'dead' : ''}" data-mp-unit="${esc(me.id)}">
               <div class="unit-ground-shadow"></div>
               <div class="unit-sprite-box">
-                <img class="unit-sprite" src="${me.sprite}" alt="${me.name}" />
+                <img class="unit-sprite" src="${safeAsset(me.sprite, meHero.sprite)}" alt="${esc(me.name)}" />
               </div>
-              <div class="unit-name" style="color:${me.color}">${me.name} (你)</div>
+              <div class="unit-name" style="color:${safeColor(me.color, meHero.color)}">${esc(me.name)} (你)</div>
               <div class="hp-bar-row">
-                ${me.block > 0 ? `<div class="block-shield-badge">${me.block}</div>` : ''}
-                <div class="hp-bar-track ${me.block > 0 ? 'has-block' : ''}">
+                ${myBlk > 0 ? `<div class="block-shield-badge">${myBlk}</div>` : ''}
+                <div class="hp-bar-track ${myBlk > 0 ? 'has-block' : ''}">
                   <div class="hp-bar-fill" style="width:${myPct}%"></div>
-                  <div class="hp-bar-text">${me.hp} / ${me.maxHp}</div>
+                  <div class="hp-bar-text">${myHp} / ${myMaxHp}</div>
                 </div>
               </div>
               <div class="status-row">${renderMiniStatusHtml(me.status)}</div>
@@ -726,16 +775,18 @@ window.Spire.MpUI = (function () {
             ${allies.length ? `
               <div class="mp-allies-backrow">
                 ${allies.map(al => {
-                  const ap = Math.max(0, Math.min(100, (al.hp / al.maxHp) * 100));
+                  const ah = safeHero(al.heroId);
+                  const alHp = safeNum(al.hp), alMax = Math.max(1, safeNum(al.maxHp, 80)), alBlk = safeNum(al.block);
+                  const ap = Math.max(0, Math.min(100, (alHp / alMax) * 100));
                   return `
-                    <div class="mp-ally-mini ${al.downed ? 'downed' : ''}" data-mp-unit="${al.id}">
-                      <div class="unit-sprite-box"><img class="unit-sprite" src="${al.sprite}" alt="${al.name}" /></div>
-                      <div class="unit-name" style="font-size:11.5px;color:${al.color}">${al.name}${al.turnDone ? ' ✓' : ''}</div>
+                    <div class="mp-ally-mini ${al.downed ? 'downed' : ''}" data-mp-unit="${esc(al.id)}">
+                      <div class="unit-sprite-box"><img class="unit-sprite" src="${safeAsset(al.sprite, ah.sprite)}" alt="${esc(al.name)}" /></div>
+                      <div class="unit-name" style="font-size:11.5px;color:${safeColor(al.color, ah.color)}">${esc(al.name)}${al.turnDone ? ' ✓' : ''}</div>
                       <div class="hp-bar-row" style="width:118px;">
-                        ${al.block > 0 ? `<div class="block-shield-badge" style="min-width:24px;height:24px;font-size:11px;">${al.block}</div>` : ''}
+                        ${alBlk > 0 ? `<div class="block-shield-badge" style="min-width:24px;height:24px;font-size:11px;">${alBlk}</div>` : ''}
                         <div class="hp-bar-track" style="height:16px;">
                           <div class="hp-bar-fill" style="width:${ap}%"></div>
-                          <div class="hp-bar-text" style="font-size:10.5px;">${al.hp}/${al.maxHp}</div>
+                          <div class="hp-bar-text" style="font-size:10.5px;">${alHp}/${alMax}</div>
                         </div>
                       </div>
                     </div>
@@ -793,18 +844,20 @@ window.Spire.MpUI = (function () {
         wrap.className = 'unit-wrap enemy-unit mp-targetable' + (en.dead ? ' dead' : '');
         wrap.dataset.mpUnit = en.uid;
         wrap.dataset.targetId = en.uid;
+        const enHp = safeNum(en.hp), enMax = Math.max(1, safeNum(en.maxHp, 40)), enBlk = safeNum(en.block);
+        const enScale = Math.max(0.6, Math.min(1.6, safeNum(en.scale, 1)));
         wrap.innerHTML = `
           ${intentBadge && !en.dead ? intentBadge : '<div style="height:36px"></div>'}
           <div class="unit-ground-shadow"></div>
           <div class="unit-sprite-box">
-            <img class="unit-sprite" src="${en.sprite}" alt="${en.name}" style="max-height:${Math.round(210 * (en.scale || 1))}px;max-width:${Math.round(230 * (en.scale || 1))}px;" />
+            <img class="unit-sprite" src="${safeAsset(en.sprite, 'assets/enemies/bandit.png')}" alt="${esc(en.name)}" style="max-height:${Math.round(210 * enScale)}px;max-width:${Math.round(230 * enScale)}px;" />
           </div>
-          <div class="unit-name">${en.name}</div>
+          <div class="unit-name">${esc(en.name)}</div>
           <div class="hp-bar-row">
-            ${en.block > 0 ? `<div class="block-shield-badge">${en.block}</div>` : ''}
-            <div class="hp-bar-track ${en.block > 0 ? 'has-block' : ''}">
+            ${enBlk > 0 ? `<div class="block-shield-badge">${enBlk}</div>` : ''}
+            <div class="hp-bar-track ${enBlk > 0 ? 'has-block' : ''}">
               <div class="hp-bar-fill" style="width:${pct}%"></div>
-              <div class="hp-bar-text">${en.hp} / ${en.maxHp}</div>
+              <div class="hp-bar-text">${enHp} / ${enMax}</div>
             </div>
           </div>
           <div class="status-row">${renderMiniStatusHtml(en.status)}</div>
@@ -825,21 +878,23 @@ window.Spire.MpUI = (function () {
         wrap.className = 'unit-wrap enemy-unit mp-targetable mp-pvp-rival' + (rv.downed ? ' dead' : '');
         wrap.dataset.mpUnit = rv.id;
         wrap.dataset.targetId = rv.id;
+        const rh = safeHero(rv.heroId);
+        const rvHp = safeNum(rv.hp), rvMax = Math.max(1, safeNum(rv.maxHp, 80)), rvBlk = safeNum(rv.block);
         wrap.innerHTML = `
           <div class="intent-badge intent-buff">
-            <img src="${rv.avatar}" style="border-radius:50%;" />
-            <span>${rv.turnDone ? '✓ 已出手' : `⚡${rv.energy} 思考中`}</span>
+            <img src="${safeAsset(rv.avatar, rh.avatar)}" style="border-radius:50%;" />
+            <span>${rv.turnDone ? '✓ 已出手' : `⚡${safeNum(rv.energy)} 思考中`}</span>
           </div>
           <div class="unit-ground-shadow"></div>
           <div class="unit-sprite-box">
-            <img class="unit-sprite mp-flip-left" src="${rv.sprite}" alt="${rv.name}" />
+            <img class="unit-sprite mp-flip-left" src="${safeAsset(rv.sprite, rh.sprite)}" alt="${esc(rv.name)}" />
           </div>
-          <div class="unit-name" style="color:${rv.color}">${rv.name}</div>
+          <div class="unit-name" style="color:${safeColor(rv.color, rh.color)}">${esc(rv.name)}</div>
           <div class="hp-bar-row">
-            ${rv.block > 0 ? `<div class="block-shield-badge">${rv.block}</div>` : ''}
-            <div class="hp-bar-track ${rv.block > 0 ? 'has-block' : ''}">
+            ${rvBlk > 0 ? `<div class="block-shield-badge">${rvBlk}</div>` : ''}
+            <div class="hp-bar-track ${rvBlk > 0 ? 'has-block' : ''}">
               <div class="hp-bar-fill" style="width:${pct}%"></div>
-              <div class="hp-bar-text">${rv.hp} / ${rv.maxHp}</div>
+              <div class="hp-bar-text">${rvHp} / ${rvMax}</div>
             </div>
           </div>
           <div class="status-row">${renderMiniStatusHtml(rv.status)}</div>
@@ -909,11 +964,11 @@ window.Spire.MpUI = (function () {
   function renderMiniStatusHtml(st) {
     if (!st) return '';
     let h = '';
-    if (st.strength)   h += `<div class="status-chip buff"><img src="assets/ui/icon_strength.png"/><span>${st.strength}</span></div>`;
-    if (st.dexterity)  h += `<div class="status-chip buff"><img src="assets/ui/icon_dexterity.png"/><span>${st.dexterity}</span></div>`;
-    if (st.vulnerable) h += `<div class="status-chip debuff"><img src="assets/ui/icon_vulnerable.png"/><span>${st.vulnerable}</span></div>`;
-    if (st.weak)       h += `<div class="status-chip debuff"><img src="assets/ui/icon_weak.png"/><span>${st.weak}</span></div>`;
-    if (st.poison)     h += `<div class="status-chip poison"><img src="assets/ui/icon_poison.png"/><span>${st.poison}</span></div>`;
+    if (safeNum(st.strength))   h += `<div class="status-chip buff"><img src="assets/ui/icon_strength.png"/><span>${safeNum(st.strength)}</span></div>`;
+    if (safeNum(st.dexterity))  h += `<div class="status-chip buff"><img src="assets/ui/icon_dexterity.png"/><span>${safeNum(st.dexterity)}</span></div>`;
+    if (safeNum(st.vulnerable)) h += `<div class="status-chip debuff"><img src="assets/ui/icon_vulnerable.png"/><span>${safeNum(st.vulnerable)}</span></div>`;
+    if (safeNum(st.weak))       h += `<div class="status-chip debuff"><img src="assets/ui/icon_weak.png"/><span>${safeNum(st.weak)}</span></div>`;
+    if (safeNum(st.poison))     h += `<div class="status-chip poison"><img src="assets/ui/icon_poison.png"/><span>${safeNum(st.poison)}</span></div>`;
     return h;
   }
 
@@ -922,13 +977,13 @@ window.Spire.MpUI = (function () {
     if (!it) return '';
     const whoHtml = en.targetPlayerId === 'all'
       ? `<span style="font-size:11px;color:#ffd166;">→全队</span>`
-      : (targetPlayer ? `<img src="${targetPlayer.avatar}" style="width:18px;height:18px;border-radius:50%;border:1px solid ${targetPlayer.color};" title="瞄准 ${targetPlayer.name}" />` : '');
-    if (it.damage) {
-      const hits = it.hits || 1;
-      const d = it.damage + (en.status.strength || 0);
+      : (targetPlayer ? `<img src="${safeAsset(targetPlayer.avatar, safeHero(targetPlayer.heroId).avatar)}" style="width:18px;height:18px;border-radius:50%;border:1px solid ${safeColor(targetPlayer.color)};" title="瞄准 ${esc(targetPlayer.name)}" />` : '');
+    if (safeNum(it.damage)) {
+      const hits = safeNum(it.hits, 1);
+      const d = safeNum(it.damage) + safeNum(en.status && en.status.strength);
       return `<div class="intent-badge intent-attack"><img src="assets/ui/icon_strength.png" /><span>${hits > 1 ? `${d}×${hits}` : d}</span>${whoHtml}</div>`;
     }
-    return `<div class="intent-badge intent-buff"><img src="assets/ui/icon_energy.png" /><span>${it.name || '蓄力'}</span></div>`;
+    return `<div class="intent-badge intent-buff"><img src="assets/ui/icon_energy.png" /><span>${esc(it.name || '蓄力')}</span></div>`;
   }
 
   // ==================== MP DRAG & KEYBOARD CONTROLS ====================
@@ -1106,18 +1161,22 @@ window.Spire.MpUI = (function () {
           <img src="assets/mp/ui_vs_shield.png" alt="" style="width:92px;height:92px;margin:0 auto;object-fit:contain;" />
           <div class="panel-title" style="font-size:36px;color:${win ? '#ffe08a' : '#ff5252'}">
             ${room.mode === 'pvp'
-              ? (winner ? `👑 冠军：${winner.name}！` : '⚔️ 战局终结')
+              ? (winner ? `👑 冠军：${esc(winner.name)}！` : '⚔️ 战局终结')
               : (win ? '👑 四人小队征服深渊尖塔！' : '💀 小队全员陨落')}
           </div>
           <div class="mp-seats-grid">
-            ${room.players.map(p => `
-              <div class="mp-seat-card filled" style="border-color:${p.id === room.winnerId ? '#f5b942' : p.color}">
-                <div class="mp-avatar-ring" style="border-color:${p.color}"><img src="${p.avatar}" alt="${p.name}" /></div>
-                <div class="mp-seat-name">${p.name}</div>
-                <div style="font-size:12px;color:#b8afa0;">累计输出 <strong style="color:#ff7b54">${p.dmgDealt}</strong></div>
-                <div style="font-size:12px;color:#7bed9f;">剩余生命 ${p.hp}/${p.maxHp}</div>
-              </div>
-            `).join('')}
+            ${room.players.map(p => {
+              const h = safeHero(p.heroId);
+              const col = safeColor(p.color, h.color);
+              return `
+                <div class="mp-seat-card filled" style="border-color:${p.id === room.winnerId ? '#f5b942' : col}">
+                  <div class="mp-avatar-ring" style="border-color:${col}"><img src="${safeAsset(p.avatar, h.avatar)}" alt="${esc(p.name)}" /></div>
+                  <div class="mp-seat-name">${esc(p.name)}</div>
+                  <div style="font-size:12px;color:#b8afa0;">累计输出 <strong style="color:#ff7b54">${safeNum(p.dmgDealt)}</strong></div>
+                  <div style="font-size:12px;color:#7bed9f;">剩余生命 ${safeNum(p.hp)}/${safeNum(p.maxHp)}</div>
+                </div>
+              `;
+            }).join('')}
           </div>
           <div style="display:flex;justify-content:center;gap:14px;margin-top:8px;">
             ${MP.isHost() ? `<button class="gothic-btn" id="mp-btn-rematch">⚔ 原班人马再来一局</button>` : ''}

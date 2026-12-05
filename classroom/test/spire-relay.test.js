@@ -166,3 +166,44 @@ test("教师关闭后通知所有在线成员并清理房间", t => {
   assert.equal(messages(guest.ws, "spire_room_closed").length, 1);
   assert.equal(relay.canPublish("4444", "host"), false);
 });
+
+test("中继清洗恶意事件与状态路径，并拦截超过 128KB 的超大快照", t => {
+  const { relay, connect } = harness();
+  t.after(() => relay.close());
+  const host = connect("host");
+  const guest = connect("guest");
+  publish(host, makeState("5555", "host", ["host", "guest"], {
+    bg: 'javascript:alert(1)" onclick="x',
+    players: [
+      { id: "host", name: "<img src=x onerror=alert(1)>", seat: 0, avatar: 'x" onerror="alert(1)', sprite: "../evil.png", color: 'red;background:url(x)' },
+      { id: "guest", name: "guest", seat: 1, avatar: "assets/mp/avatar_hunter.png", sprite: "assets/chars/hero_hunter.png", color: "#4cd137" }
+    ]
+  }), 1);
+  guest.send("spire_join", { requestId: "sec-1", roomCode: "5555" });
+  const syncedState = messages(guest.ws, "spire_net_in").find(m => m.payload.channel === "state").payload.payload;
+  assert.equal(syncedState.bg, "assets/bg/bg_dungeon.jpg");
+  assert.equal(syncedState.players[0].avatar, "assets/mp/avatar_warrior.png");
+  assert.equal(syncedState.players[0].sprite, "assets/chars/hero_warrior.png");
+  assert.equal(syncedState.players[0].color, "#c9973e");
+
+  guest.send("spire_net", {
+    channel: "event",
+    roomCode: "5555",
+    payload: { senderId: "guest", type: "emote", icon: '" onerror="alert(1)', playerName: "<b>fake</b>", label: "hi" }
+  });
+  const evMsg = messages(host.ws, "spire_net_in").find(m => m.payload.channel === "event");
+  assert.equal(evMsg.payload.payload.icon, "assets/mp/emote_thumbsup.png");
+  assert.equal(evMsg.payload.payload.playerName, "guest");
+
+  // Unknown event types are dropped
+  guest.send("spire_net", { channel: "event", roomCode: "5555", payload: { senderId: "guest", type: "script_inject" } });
+  assert.equal(messages(host.ws, "spire_net_in").filter(m => m.payload.channel === "event").length, 1);
+
+  // Oversized >128KB snapshot rejected
+  publish(host, makeState("5555", "host", ["host", "guest"], { junk: "A".repeat(140 * 1024) }), 2);
+  assert.ok(messages(host.ws, "spire_warning").some(m => /过大/.test(m.payload.message)));
+
+  // Only host passes hostOnly=true publish check
+  assert.equal(relay.canPublish("5555", "host", true), true);
+  assert.equal(relay.canPublish("5555", "guest", true), false);
+});

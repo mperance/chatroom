@@ -18,7 +18,7 @@ module.exports = {
       CHAT_CLOUD_MODE: '1',               // 公网必须账号登录，关闭本机免密超管
       CHAT_TEACHER_ACCOUNT: 'bitelaoshi',
       CHAT_TEACHER_DISPLAY_NAME: '比特老师',
-      CHAT_TEACHER_INITIAL_PASSWORD: '123456',
+      // 首次初始化不硬编码弱口令：未设置 CHAT_TEACHER_INITIAL_PASSWORD 时会自动生成随机 10 位口令并输出至 pm2 logs
       CHAT_TEACHER_MUST_CHANGE: '1'
     }
   }]

@@ -61,7 +61,8 @@ async function closeSocket(ws) {
     env: {
       ...process.env,
       CHAT_DATA_DIR: path.join(dataDir, "classroom"),
-      CHAT_TEST_MODE: "1"
+      CHAT_TEST_MODE: "1",
+      CHAT_TEACHER_INITIAL_PASSWORD: "123456"
     },
     stdio: "ignore"
   });

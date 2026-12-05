@@ -14,3 +14,6 @@ bit-teacher-devkit/
 personal-homepage/
 *.zip
 github-collaborator.png
+GEMINI-*.md
+*交接*.md
+publish.bat

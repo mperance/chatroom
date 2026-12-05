@@ -5536,7 +5536,7 @@ function startServer(port, remainingAttempts) {
 
       const messageType = parsed && msg && typeof msg === "object" ? String(msg.type || "") : "";
       const rawBytes = Number(raw.length) || Buffer.byteLength(raw.toString(), "utf8");
-      const isLargeSpireState = messageType === "spire_net" && msg?.payload?.channel === "state" && rawBytes <= 1500 * 1024;
+      const isLargeSpireState = messageType === "spire_net" && msg?.payload?.channel === "state" && rawBytes <= 128 * 1024;
       if (rawBytes > 16 * 1024 && !isLargeSpireState) return;
       const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
       const rateChannel =
@@ -5778,6 +5778,19 @@ function startServer(port, remainingAttempts) {
         }
 
         if (msg.type === "spire_invite" || msg.type === "spire_match_result") {
+          if (!isAdminSocket(ws) && (isGlobalMuted || mutedUsers.has(currentProfile.userId))) {
+            const verdict = connectionGuard.penalize(ws, "muted_chat");
+            if (verdict.shouldWarn && !verdict.terminated) {
+              safeSend(ws, {
+                type: "warning",
+                content: isGlobalMuted
+                  ? "当前是讲师专注时间，暂不可发送游戏卡片。"
+                  : "现在是定向静思时间，暂不可发送游戏卡片。",
+                timestamp: Date.now()
+              });
+            }
+            return;
+          }
           const payload = msg.payload || {};
           const roomCode = String(payload.roomCode || "").trim();
           const targetId = String(payload.targetId || "grp_lobby").trim();
@@ -5788,8 +5801,8 @@ function startServer(port, remainingAttempts) {
           }
 
           const isInvite = msg.type === "spire_invite";
-          if (!spireRelay.canPublish(roomCode, currentProfile.userId, isInvite)) {
-            safeSend(ws, { type: "warning", content: "只有房间成员才能分享该房间的卡片。" });
+          if (!spireRelay.canPublish(roomCode, currentProfile.userId, true)) {
+            safeSend(ws, { type: "warning", content: "只有房主才能分享该房间的邀请或战报卡片。" });
             return;
           }
           const summary = spireRelay.getRoomSummary(roomCode);

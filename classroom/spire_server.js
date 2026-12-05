@@ -9,10 +9,84 @@ function createSpireRelay(options = {}) {
   const safeSend = typeof options.safeSend === "function" ? options.safeSend : () => {};
   const now = typeof options.now === "function" ? options.now : Date.now;
   const MAX_ROOMS = Number(options.maxRooms) || 50;
-  const MAX_STATE_BYTES = Number(options.maxStateBytes) || 1500 * 1024;
+  const MAX_STATE_BYTES = Number(options.maxStateBytes) || 128 * 1024;
   const MAX_SMALL_PACKET_BYTES = 12 * 1024;
   const DISCONNECT_GRACE_MS = Number(options.disconnectGraceMs) || 5 * 60 * 1000;
   const ROOM_IDLE_MS = Number(options.roomIdleMs) || 30 * 60 * 1000;
+  const SAFE_ASSET_RE = /^assets\/[a-zA-Z0-9_./-]+\.(png|jpg|jpeg|webp|gif)(\?v=\d+)?$/;
+  const SAFE_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
+  const SAFE_IDENT_RE = /^[a-zA-Z0-9_:-]{1,48}$/;
+
+  function cleanAsset(value, fallback) {
+    const s = String(value || "").trim();
+    return SAFE_ASSET_RE.test(s) && !s.includes("..") ? s : fallback;
+  }
+
+  function cleanIdent(value, fallback = "") {
+    const s = String(value || "").trim();
+    return SAFE_IDENT_RE.test(s) ? s : fallback;
+  }
+
+  function sanitizeState(state) {
+    if (state.bg !== undefined) state.bg = cleanAsset(state.bg, "assets/bg/bg_dungeon.jpg");
+    if (Array.isArray(state.feed)) {
+      state.feed = state.feed.slice(-12).map((line) => String(line || "").slice(0, 120));
+    }
+    if (Array.isArray(state.players)) {
+      state.players.forEach((p) => {
+        if (!p || typeof p !== "object") return;
+        if (p.name !== undefined) p.name = String(p.name || "玩家").slice(0, 24);
+        if (p.avatar !== undefined) p.avatar = cleanAsset(p.avatar, "assets/mp/avatar_warrior.png");
+        if (p.sprite !== undefined) p.sprite = cleanAsset(p.sprite, "assets/chars/hero_warrior.png");
+        if (p.color !== undefined && !SAFE_HEX_RE.test(String(p.color))) p.color = "#c9973e";
+      });
+    }
+    if (Array.isArray(state.enemies)) {
+      if (state.enemies.length > 8) state.enemies = state.enemies.slice(0, 8);
+      state.enemies.forEach((en) => {
+        if (!en || typeof en !== "object") return;
+        if (en.name !== undefined) en.name = String(en.name || "敌人").slice(0, 32);
+        if (en.sprite !== undefined) en.sprite = cleanAsset(en.sprite, "assets/enemies/bandit.png");
+      });
+    }
+    return state;
+  }
+
+  function sanitizeEvent(packet, profile) {
+    const type = String(packet.type || "");
+    const senderId = String(profile.userId);
+    if (type === "emote") {
+      return {
+        type: "emote",
+        senderId,
+        playerId: senderId,
+        playerName: String(profile.username || "同学").slice(0, 24),
+        emoteId: cleanIdent(packet.emoteId, "thumbsup"),
+        icon: cleanAsset(packet.icon, "assets/mp/emote_thumbsup.png"),
+        label: String(packet.label || "").slice(0, 24)
+      };
+    }
+    if (type === "vfx") {
+      return {
+        type: "vfx",
+        senderId,
+        kind: cleanIdent(packet.kind, "slash_red"),
+        targetId: cleanIdent(packet.targetId, ""),
+        sfx: cleanIdent(packet.sfx, "")
+      };
+    }
+    if (type === "popup") {
+      return {
+        type: "popup",
+        senderId,
+        targetId: cleanIdent(packet.targetId, ""),
+        text: String(packet.text || "").slice(0, 32),
+        kind: cleanIdent(packet.kind, "damage"),
+        heavy: !!packet.heavy
+      };
+    }
+    return null;
+  }
 
   const rooms = new Map();
   const socketMembership = new Map();
@@ -181,7 +255,7 @@ function createSpireRelay(options = {}) {
       return;
     }
 
-    room.state = state;
+    room.state = sanitizeState(state);
     room.version = version;
     room.updatedAt = now();
     broadcastState(room, ws);
@@ -197,9 +271,11 @@ function createSpireRelay(options = {}) {
       return;
     }
     if (packet.senderId !== profile.userId) return;
+    const cleanEvent = sanitizeEvent(packet, profile);
+    if (!cleanEvent) return;
     broadcast(room, {
       type: "spire_net_in",
-      payload: { channel: "event", roomCode: room.code, version: room.version, payload: packet }
+      payload: { channel: "event", roomCode: room.code, version: room.version, payload: cleanEvent }
     }, ws);
   }
 
