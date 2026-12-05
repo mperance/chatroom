@@ -932,17 +932,33 @@ window.Spire.MpUI = (function () {
   }
 
   // ==================== MP DRAG & KEYBOARD CONTROLS ====================
+  function findTargetAtPoint(x, y) {
+    let bestId = null;
+    let bestDist = Infinity;
+    const pad = 24;
+    document.querySelectorAll('.mp-targetable:not(.dead)').forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
+        const cx = r.left + r.width * 0.5;
+        const cy = r.top + r.height * 0.5;
+        const d = Math.hypot(x - cx, y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = el.dataset.targetId;
+        }
+      }
+    });
+    return bestId;
+  }
+
   function onMouseMove(e) {
     if (!active) return;
     const room = MP.getRoom();
     if (!room || room.phase !== 'combat' || (!draggingCardUid && !selectedCardUid)) return;
 
-    let found = null;
+    const found = findTargetAtPoint(e.clientX, e.clientY);
     document.querySelectorAll('.mp-targetable:not(.dead)').forEach(el => {
-      const r = el.getBoundingClientRect();
-      const inside = e.clientX >= r.left - 12 && e.clientX <= r.right + 12 && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 12;
-      el.classList.toggle('target-hover', inside);
-      if (inside) found = el.dataset.targetId;
+      el.classList.toggle('target-hover', !!found && el.dataset.targetId === found);
     });
     hoveredTargetId = found;
 
@@ -975,7 +991,8 @@ window.Spire.MpUI = (function () {
 
     if (dist > 42) {
       if (card.target === 'enemy') {
-        if (hoveredTargetId) { clearTargeting(); MP.playCard(uid, hoveredTargetId); return; }
+        const targetId = findTargetAtPoint(e.clientX, e.clientY) || hoveredTargetId;
+        if (targetId) { clearTargeting(); MP.playCard(uid, targetId); return; }
         if (aliveTargets.length === 1 && e.clientY < window.innerHeight - 245) {
           clearTargeting(); MP.playCard(uid, aliveTargets[0].uid || aliveTargets[0].id); return;
         }

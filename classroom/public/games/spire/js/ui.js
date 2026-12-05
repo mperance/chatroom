@@ -263,6 +263,26 @@
     document.querySelectorAll('.potion-slot').forEach(el => el.classList.remove('active-potion'));
   }
 
+  function findEnemyAtPoint(x, y) {
+    let bestUid = null;
+    let bestDist = Infinity;
+    const pad = 24;
+    const enemyEls = document.querySelectorAll('.enemy-unit:not(.dead)');
+    enemyEls.forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
+        const cx = r.left + r.width * 0.5;
+        const cy = r.top + r.height * 0.5;
+        const d = Math.hypot(x - cx, y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          bestUid = el.dataset.uid;
+        }
+      }
+    });
+    return bestUid;
+  }
+
   function onMouseMove(e) {
     const state = Engine.getState();
     if (!state || state.screen !== 'combat' || !state.combat) return;
@@ -270,14 +290,10 @@
     const isTargeting = (draggingCardUid || selectedCardUid || activePotionSlot !== null);
     if (!isTargeting) return;
 
-    // Detect hovered enemy under pointer
-    let foundEnemy = null;
-    const enemyEls = document.querySelectorAll('.enemy-unit:not(.dead)');
-    enemyEls.forEach(el => {
-      const r = el.getBoundingClientRect();
-      const inside = e.clientX >= r.left - 12 && e.clientX <= r.right + 12 && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 12;
-      el.classList.toggle('target-hover', inside);
-      if (inside) foundEnemy = el.dataset.uid;
+    // Detect hovered enemy under pointer (nearest center if padded hitboxes overlap)
+    const foundEnemy = findEnemyAtPoint(e.clientX, e.clientY);
+    document.querySelectorAll('.enemy-unit:not(.dead)').forEach(el => {
+      el.classList.toggle('target-hover', !!foundEnemy && el.dataset.uid === foundEnemy);
     });
 
     if (hoveredEnemyUid !== foundEnemy) {
@@ -331,9 +347,10 @@
     // Case 1: Dragged card onto target / battlefield!
     if (movedDist > 42) {
       if (card.target === 'enemy') {
-        if (hoveredEnemyUid) {
+        const targetUid = findEnemyAtPoint(e.clientX, e.clientY) || hoveredEnemyUid;
+        if (targetUid) {
           clearTargeting();
-          Engine.playCard(uid, hoveredEnemyUid);
+          Engine.playCard(uid, targetUid);
           return;
         }
         // Single alive enemy convenience: releasing high in battlefield hits it!
