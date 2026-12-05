@@ -99,14 +99,14 @@ root.Spire.DATA = (function () {
 
   // Helper to resolve frame image by card metadata
   function getCardFrame(card) {
-    if (card.type === 'curse' || card.type === 'status') return 'assets/ui/frame_curse.png';
+    if (card.type === 'curse' || card.type === 'status') return 'assets/ui/frame_curse.png?v=2';
     if (card.rarity === 'rare') return 'assets/ui/frame_gold.png';
-    if (card.rarity === 'uncommon') return 'assets/ui/frame_rare.png';
+    if (card.rarity === 'uncommon') return 'assets/ui/frame_rare.png?v=2';
     if (card.hero === 'warrior') return 'assets/ui/frame_warrior.png';
     if (card.hero === 'hunter') return 'assets/ui/frame_hunter.png';
-    if (card.hero === 'warlock') return 'assets/ui/frame_curse.png';
+    if (card.hero === 'warlock') return 'assets/ui/frame_curse.png?v=2';
     if (card.hero === 'paladin') return 'assets/ui/frame_gold.png';
-    return 'assets/ui/frame_common.png';
+    return 'assets/ui/frame_common.png?v=2';
   }
 
   const CARDS = {

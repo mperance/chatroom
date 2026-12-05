@@ -234,6 +234,8 @@
     else if (o.inCombat && !playable) costCls += ' no-energy';
 
     const descHtml = formatCardDesc(card, !!o.inCombat, o.targetEnemy || null);
+    const plainDescLen = descHtml.replace(/<[^>]+>/g, '').length;
+    const descLenCls = plainDescLen >= 28 ? ' is-xlong' : (plainDescLen >= 22 ? ' is-long' : '');
 
     div.innerHTML = `
       <div class="${costCls}">${costText}</div>
@@ -241,7 +243,7 @@
         <div class="card-title">${card.name}</div>
         <div class="card-art-wrap"><img src="${card.art}" alt="${card.name}" draggable="false" decoding="async" /></div>
         <div class="card-type-pill ${card.type}">${typeLabel(card.type)}</div>
-        <div class="card-desc"><span>${descHtml}</span></div>
+        <div class="card-desc${descLenCls}"><span>${descHtml}</span></div>
       </div>
       <img class="card-frame-overlay" src="${card.frame}" alt="" draggable="false" />
       ${o.keyHint ? `<div class="card-key-hint">${o.keyHint}</div>` : ''}
