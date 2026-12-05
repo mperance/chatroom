@@ -413,6 +413,25 @@
           </div>
         </button>
 
+        <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-spire" data-game-route="spire" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true">
+            <img class="cartridge-gif" src="games/spire/assets/bg/bg_dungeon.jpg" alt="">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="games/spire/assets/mp/ui_vs_shield.png" alt="深渊尖塔图标"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-spire">运行中</span>
+            </div>
+            <h3>深渊尖塔</h3>
+            <p>暗黑卡牌 Roguelike · 单人爬塔 · 2~4 人合作与竞技场</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-spire">4 职业 · 56 张卡牌 · 24 层地图</span>
+              <span class="game-hub-play">开始游戏 →</span>
+            </div>
+          </div>
+        </button>
+
         <button type="button" class="game-hub-card tone-cases spatial-tilt-card" id="game-hub-card-cases" data-game-route="cases" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
             <img class="cartridge-gif" src="assets/previews/cases.gif" alt="">
@@ -471,6 +490,10 @@
         <button type="button" class="rail-item rail-game-shortcut" id="rail-fps3d-btn" title="打开 3D 团队死斗 (Dust2)" aria-label="3D枪战">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
           <span class="rail-label">3D枪战</span>
+        </button>
+        <button type="button" class="rail-item rail-game-shortcut" id="rail-spire-btn" title="打开深渊尖塔" aria-label="深渊尖塔">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+          <span class="rail-label">尖塔</span>
         </button>
         <button type="button" class="rail-item rail-cases-item" id="rail-cases-btn" title="CS 武器库与 1:1 开箱中心" aria-label="武器库">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
@@ -552,6 +575,10 @@
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-arena-btn" title="点击开关平台枪战服务">
                 <svg class="ui-icon pill-icon" id="admin-arena-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
                 <span class="pill-label" id="admin-arena-text">枪战运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-spire-btn" title="点击开关深渊尖塔服务">
+                <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
+                <span class="pill-label" id="admin-spire-text">尖塔运行中</span>
               </button>
               <button type="button" class="admin-pill-btn" id="admin-accounts-btn" title="学生账号管理、批量导入与密码重置">
                 <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
@@ -1000,6 +1027,35 @@
             <button type="button" class="arena-touch-btn arena-touch-jump" id="arena-touch-jump" aria-label="跳跃">跳</button>
             <button type="button" class="arena-touch-btn arena-touch-fire" id="arena-touch-fire" aria-label="按住射击">射击</button>
           </div>
+        </div>
+      </section>
+
+      <!-- 🏰 深渊尖塔 iframe 舞台 -->
+      <section id="spire-game-stage" class="spire-game-stage" style="display:none;" aria-label="深渊尖塔">
+        <div class="game-stage-header spire-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round">🏰 深渊尖塔</span>
+            <span class="game-category-tag" id="spire-stage-status">正在连接聊天室联机…</span>
+          </div>
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary" id="spire-back-games-btn">返回游戏中心</button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="spire-fullscreen-btn" title="全屏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="spire-close-btn" title="收起">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+        <div class="spire-playfield" id="spire-playfield">
+          <iframe
+            id="spire-game-frame"
+            title="深渊尖塔游戏"
+            allow="autoplay; clipboard-write"
+            data-src="/games/spire/index.html?embed=chatroom"
+          ></iframe>
         </div>
       </section>
 
@@ -2132,6 +2188,7 @@
   <script src="fps3d-map.js"></script>
   <script src="game-fullscreen.js"></script>
   <script src="app.js"></script>
+  <script src="spire.js"></script>
   <script src="arena.js"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">

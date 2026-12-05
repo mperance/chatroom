@@ -15,6 +15,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
+const { createSpireRelay } = require("./spire_server");
 const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
@@ -63,7 +64,8 @@ const gameConfig = {
   snakeEnabled: true,
   drawEnabled: true,
   arenaEnabled: true,
-  fps3dEnabled: true
+  fps3dEnabled: true,
+  spireEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
   ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
@@ -72,40 +74,47 @@ const gameGraceTimers = {
   snake: null,
   draw: null,
   arena: null,
-  fps3d: null
+  fps3d: null,
+  spire: null
 };
 const gameShutdownGenerations = {
   snake: 0,
   draw: 0,
   arena: 0,
-  fps3d: 0
+  fps3d: 0,
+  spire: 0
 };
 const gameShutdownEndsAt = {
   snake: 0,
   draw: 0,
   arena: 0,
-  fps3d: 0
+  fps3d: 0,
+  spire: 0
 };
 const gameArchives = {
   snake: null,
   draw: null,
   arena: null,
-  fps3d: null
+  fps3d: null,
+  spire: null
 };
 const GAME_CONFIG_KEYS = {
   snake: "snakeEnabled",
   draw: "drawEnabled",
   arena: "arenaEnabled",
-  fps3d: "fps3dEnabled"
+  fps3d: "fps3dEnabled",
+  spire: "spireEnabled"
 };
 const GAME_DISPLAY_NAMES = {
   snake: "多人贪吃蛇大作战",
   draw: "你画我猜趣味画板",
   arena: "平台枪战",
-  fps3d: "3D团队死斗(Dust2)"
+  fps3d: "3D团队死斗(Dust2)",
+  spire: "深渊尖塔"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
+const spireRelay = createSpireRelay({ safeSend });
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -3466,6 +3475,7 @@ function forceDisconnectUserSockets(userId, payload, closeCode = 4008, exceptWs 
     safeSend(s, { type: "session_kicked", payload });
     detachArenaController(s);
     fps3dEngine.detachController(s);
+    spireRelay.disconnect(s);
     if (s.__clientIp) releaseIpAccount(s.__clientIp, s);
     try { s.close(closeCode, payload?.code || "SESSION_REVOKED"); } catch (_) {}
   }
@@ -3528,7 +3538,8 @@ function getLiveGameCounts() {
     arena: arenaPlayers,
     snake: snakePlayers,
     drawStatus,
-    drawPlayers
+    drawPlayers,
+    ...spireRelay.getLiveCounts()
   };
 }
 
@@ -5388,12 +5399,30 @@ function finalizeFps3dShutdown(wss, generation) {
   });
 }
 
+function finalizeSpireShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.spire || gameConfig.spireEnabled) return;
+  gameGraceTimers.spire = null;
+  gameShutdownEndsAt.spire = 0;
+  spireRelay.shutdown();
+  gameArchives.spire = { game: "spire", archivedAt: Date.now() };
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "spire",
+      phase: "locked",
+      archive: gameArchives.spire
+    }
+  });
+}
+
 function finalizeGameShutdownByType(wss, gameType, generation) {
   const finalizers = {
     snake: finalizeSnakeShutdown,
     draw: finalizeDrawShutdown,
     fps3d: finalizeFps3dShutdown,
-    arena: finalizeArenaShutdown
+    arena: finalizeArenaShutdown,
+    spire: finalizeSpireShutdown
   };
   const handler = finalizers[gameType];
   if (handler) handler(wss, generation);
@@ -5468,7 +5497,8 @@ const MAX_SEARCH_DEPTH = 10;
 function startServer(port, remainingAttempts) {
   const server = http.createServer(app);
 
-  const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });
+  // 普通聊天仍限制 16KB；仅深渊尖塔房主快照允许最大 1.5MB。
+  const wss = new WebSocketServer({ server, maxPayload: 1600 * 1024 });
   activeWss = wss;
   wss.on("error", () => {});
 
@@ -5483,6 +5513,7 @@ function startServer(port, remainingAttempts) {
     ws.on("error", (err) => {
       detachArenaController(ws);
       fps3dEngine.detachController(ws);
+      spireRelay.disconnect(ws);
       releaseIpAccount(clientIP, ws);
       console.warn(`[Client Warn] 来自 IP(${clientIP}) 的专线提示: ${err.message}`);
     });
@@ -5498,10 +5529,14 @@ function startServer(port, remainingAttempts) {
       }
 
       const messageType = parsed && msg && typeof msg === "object" ? String(msg.type || "") : "";
+      const rawBytes = Number(raw.length) || Buffer.byteLength(raw.toString(), "utf8");
+      const isLargeSpireState = messageType === "spire_net" && msg?.payload?.channel === "state" && rawBytes <= 1500 * 1024;
+      if (rawBytes > 16 * 1024 && !isLargeSpireState) return;
+      const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
       const rateChannel =
-        (messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input")
+        (isSpireGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input")
           ? "game"
-          : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction")
+          : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction" || messageType === "spire_invite" || messageType === "spire_match_result")
             ? "chat"
             : "control";
       const gate = connectionGuard.consume(ws, rateChannel);
@@ -5721,6 +5756,76 @@ function startServer(port, remainingAttempts) {
           }
         });
         return;
+      }
+
+      // 深渊尖塔：房间中继、群聊邀请卡片与战报卡片。
+      if (String(msg.type || "").startsWith("spire_")) {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        if (!gameConfig.spireEnabled) {
+          if (msg.type === "spire_list") {
+            safeSend(ws, { type: "spire_room_list", payload: { requestId: String(msg.payload?.requestId || ""), rooms: [] } });
+          } else {
+            safeSend(ws, { type: "spire_warning", payload: { message: "老师已暂停深渊尖塔。" } });
+          }
+          return;
+        }
+
+        if (msg.type === "spire_invite" || msg.type === "spire_match_result") {
+          const payload = msg.payload || {};
+          const roomCode = String(payload.roomCode || "").trim();
+          const targetId = String(payload.targetId || "grp_lobby").trim();
+          const group = groups.get(targetId);
+          if (!group || (!group.isDefault && !group.members.has(currentProfile.userId) && !isAdminSocket(ws))) {
+            safeSend(ws, { type: "warning", content: "你不在该群聊中，无法分享尖塔卡片。" });
+            return;
+          }
+
+          const isInvite = msg.type === "spire_invite";
+          if (!spireRelay.canPublish(roomCode, currentProfile.userId, isInvite)) {
+            safeSend(ws, { type: "warning", content: "只有房间成员才能分享该房间的卡片。" });
+            return;
+          }
+          const summary = spireRelay.getRoomSummary(roomCode);
+          if (!summary) return;
+
+          const standardizedMsg = {
+            id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            chatType: "group",
+            targetId,
+            contentType: isInvite ? "spire_invite" : "spire_match_result",
+            content: isInvite ? `🏰 发起了深渊尖塔房间 #${roomCode}` : "深渊尖塔战报",
+            sender: {
+              userId: currentProfile.userId,
+              username: currentProfile.username,
+              avatar: currentProfile.avatar
+            },
+            timestamp: Date.now()
+          };
+          if (isInvite) {
+            standardizedMsg.spireCard = summary;
+          } else {
+            standardizedMsg.spireResult = {
+              roomCode,
+              mode: payload.mode === "pvp" ? "pvp" : "coop",
+              victory: !!payload.victory,
+              floor: Math.max(0, Math.min(999, Number(payload.floor) || 0)),
+              winnerId: payload.winnerId ? String(payload.winnerId).slice(0, 80) : null,
+              scoreboard: (Array.isArray(payload.scoreboard) ? payload.scoreboard : []).slice(0, 4).map((p) => ({
+                id: String(p?.id || "").slice(0, 80),
+                name: String(p?.name || "玩家").slice(0, 24),
+                heroId: String(p?.heroId || "warrior").slice(0, 24),
+                dmgDealt: Math.max(0, Number(p?.dmgDealt) || 0),
+                hpLeft: Math.max(0, Number(p?.hpLeft) || 0)
+              }))
+            };
+          }
+          pushMessage(getSessionKey("group", currentProfile.userId, targetId), standardizedMsg);
+          safeGroupSend(targetId, { type: "new_msg", payload: { message: standardizedMsg } });
+          return;
+        }
+
+        if (spireRelay.handleMessage(ws, currentProfile, msg)) return;
       }
 
       // 指令 3: chat 或 send_msg (含你画我猜自动答对识别 + 离线私聊支持)
@@ -7018,6 +7123,7 @@ function startServer(port, remainingAttempts) {
       ws.__arenaSnapshotQueue = null;
       detachArenaController(ws);
       fps3dEngine.detachController(ws);
+      spireRelay.disconnect(ws);
       unsubscribeSnakeViewer(ws);
       unsubscribeArenaViewer(ws);
       fps3dEngine.unsubscribeViewer(ws);
@@ -7169,5 +7275,6 @@ module.exports = {
   authStore,
   economyStore,
   taskStore,
-  fps3dEngine
+  fps3dEngine,
+  spireRelay
 };

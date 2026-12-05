@@ -30,6 +30,12 @@
       content: () => document.querySelector("#fps3d-game-stage .fps3d-playfield"),
       canvas: () => document.getElementById("fps3d-canvas"),
       ratio: 16 / 9
+    },
+    {
+      stage: document.getElementById("spire-game-stage"),
+      button: document.getElementById("spire-fullscreen-btn"),
+      content: () => document.querySelector("#spire-game-stage .spire-playfield"),
+      canvas: () => null
     }
   ].filter((config) => config.stage && config.button);
 

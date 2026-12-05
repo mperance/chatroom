@@ -73,7 +73,7 @@ async function closeSocket(ws) {
   assert(rootHtml.includes("比特老师"), "网站根入口必须正常返回云课堂页面");
   assert(rootHtml.includes('id="hub-view"'), "根入口必须包含前置路由大厅视图");
   assert(rootHtml.includes('id="games-hub-view"'), "根入口必须包含游戏中心视图");
-  for (const spaPath of ["/chat", "/games", "/games/fps3d", "/games/arena", "/games/snake", "/games/draw", "/cases"]) {
+  for (const spaPath of ["/chat", "/games", "/games/fps3d", "/games/arena", "/games/snake", "/games/draw", "/games/spire", "/cases"]) {
     const r = await fetch(base + spaPath);
     assert.equal(r.status, 200, `${spaPath} 路由应返回 200`);
     const html = await r.text();
@@ -82,6 +82,13 @@ async function closeSocket(ws) {
   }
   assert.equal((await fetch(base + "/legacy/chat")).status, 404, "旧版聊天室路由必须移除");
   assert.equal((await fetch(base + "/home.html")).status, 404, "个人主页不得混入聊天室仓库");
+  const spireFrame = await fetch(base + "/games/spire/index.html?embed=chatroom");
+  assert.equal(spireFrame.status, 200, "尖塔 iframe 入口必须可访问");
+  const spireHtml = await spireFrame.text();
+  assert(spireHtml.includes("js/chat-bridge.js"), "尖塔必须加载聊天室联机桥");
+  const spireAsset = await fetch(base + "/games/spire/assets/mp/ui_vs_shield.png");
+  assert.equal(spireAsset.status, 200, "尖塔本地图片素材必须可访问");
+  assert(Number(spireAsset.headers.get("content-length")) > 1000, "尖塔素材不得是空文件");
 
   const info = await request("/api/info");
   assert.equal(info.status, 200);

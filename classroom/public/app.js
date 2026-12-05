@@ -288,7 +288,7 @@ function updateProfileUI() {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true };
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, spireEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -297,7 +297,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0 };
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, spire: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -455,6 +455,9 @@ function connect() {
     if (typeof window.handleFps3dDisconnect === "function") {
       window.handleFps3dDisconnect();
     }
+    if (typeof window.handleSpireDisconnect === "function") {
+      window.handleSpireDisconnect();
+    }
     const code = event?.code;
     if (code === 4003 || code === 4004 || code === 4005 || code === 4006 || code === 4007 || code === 4008) {
       setNetworkStatus("disconnected");
@@ -524,6 +527,7 @@ function handleIncomingMessage(data) {
     authBlockedReason = payload;
     if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
     if (typeof window.closeArenaStage === "function") window.closeArenaStage();
+    if (typeof window.closeSpireStage === "function") window.closeSpireStage();
     if (typeof closeSnakeStage === "function") closeSnakeStage();
     if (typeof closeGameStage === "function") closeGameStage();
     resetLocalSessionState();
@@ -569,6 +573,7 @@ function handleIncomingMessage(data) {
       pendingGameShutdowns.draw = payload.gameShutdowns.draw?.active ? payload.gameShutdowns.draw.endsAt : 0;
       pendingGameShutdowns.arena = payload.gameShutdowns.arena?.active ? payload.gameShutdowns.arena.endsAt : 0;
       pendingGameShutdowns.fps3d = payload.gameShutdowns.fps3d?.active ? payload.gameShutdowns.fps3d.endsAt : 0;
+      pendingGameShutdowns.spire = payload.gameShutdowns.spire?.active ? payload.gameShutdowns.spire.endsAt : 0;
     }
     if (typeof payload.globalMuteUndoUntil === "number") {
       globalMuteUndoUntil = payload.globalMuteUndoUntil;
@@ -626,6 +631,9 @@ function handleIncomingMessage(data) {
     }
     if (typeof window.handleFps3dAuthAck === "function") {
       window.handleFps3dAuthAck();
+    }
+    if (typeof window.handleSpireAuthAck === "function") {
+      window.handleSpireAuthAck();
     }
     if (payload.economy && typeof window.syncEconomyFromAuthAck === "function") {
       window.syncEconomyFromAuthAck(payload.economy);
@@ -702,7 +710,8 @@ function handleIncomingMessage(data) {
         document.getElementById("game-shutdown-overlay")?.classList.remove("show");
         window.showFps3dArchiveModal(archive);
       } else if (game && gameConfig[`${game}Enabled`] === false) {
-        showGameShutdownOverlay(game, "locked");
+        if (game === "spire" && typeof window.closeSpireStage === "function") window.closeSpireStage();
+        else showGameShutdownOverlay(game, "locked");
       }
       updateGameControlsUI();
       updateAdminUI();
@@ -712,7 +721,7 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_phased_shutdown") {
     const game = data.payload?.game;
-    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d") {
+    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "spire") {
       pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
       showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
       updateGameControlsUI();
@@ -1061,6 +1070,12 @@ function handleIncomingMessage(data) {
     return;
   }
 
+  // 🏰 深渊尖塔客户端信令接收
+  if (data.type.startsWith("spire_")) {
+    if (typeof window.handleSpireMessage === "function") window.handleSpireMessage(data);
+    return;
+  }
+
   // ======================================================================
   // 🎯 平台枪战客户端信令接收
   // ======================================================================
@@ -1383,6 +1398,14 @@ function appendMessageToDOM(msg) {
     card.className = "msg-duel-card";
     renderDuelInviteCardContents(card, msg.duelInvite);
     body.appendChild(card);
+  } else if (msg.contentType === "spire_invite" && msg.spireCard) {
+    const card = document.createElement("div");
+    if (typeof window.renderSpireInviteCard === "function") window.renderSpireInviteCard(card, msg.spireCard);
+    body.appendChild(card);
+  } else if (msg.contentType === "spire_match_result" && msg.spireResult) {
+    const card = document.createElement("div");
+    if (typeof window.renderSpireResultCard === "function") window.renderSpireResultCard(card, msg.spireResult);
+    body.appendChild(card);
   } else if (msg.contentType === "image" && msg.attachment) {
     const imgWrap = document.createElement("div");
     imgWrap.className = "msg-image-wrap";
@@ -1450,7 +1473,7 @@ function appendMessageToDOM(msg) {
     row.dataset.msgId = msg.id;
   }
   const senderKey = String(msg.sender?.userId || msg.sender?.username || "");
-  if (senderKey && msg.contentType !== "fps3d_duel_invite" && msg.contentType !== "skin_showcase" && msg.contentType !== "classroom_task") {
+  if (senderKey && !["fps3d_duel_invite", "skin_showcase", "classroom_task", "spire_invite", "spire_match_result"].includes(msg.contentType)) {
     row.dataset.senderKey = senderKey;
     const prevRow = chatBox.lastElementChild;
     if (prevRow && prevRow.classList.contains("msg-row") && prevRow.dataset.senderKey === senderKey) {
@@ -6674,7 +6697,7 @@ if (reviewTaskDeleteBtn) {
 // 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
 // ======================================================================
 window.AppRouter = (() => {
-  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw"]);
+  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire"]);
   let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
   let hasAppliedInitialRoute = false;
   let currentRoute = "hub";
@@ -6684,7 +6707,7 @@ window.AppRouter = (() => {
   let isRoutingTransition = false;
   let latestEcoSnapshot = null;
   let pendingDuelAlert = null;
-  let latestLiveGames = { fps3d: 0, arena: 0, snake: 0, drawStatus: "idle", drawPlayers: 0 };
+  let latestLiveGames = { fps3d: 0, arena: 0, snake: 0, drawStatus: "idle", drawPlayers: 0, spireRooms: 0, spirePlayers: 0 };
   let lastLiveFetchAt = 0;
 
   async function refreshLiveGamesSummary(force = false) {
@@ -6760,6 +6783,8 @@ window.AppRouter = (() => {
     if (msg.contentType === "image") return "[图片]";
     if (msg.contentType === "file") return `[文件] ${msg.fileName || ""}`.trim();
     if (msg.contentType === "fps3d_duel_invite") return "发起了 Dust2 1v1 单挑邀请";
+    if (msg.contentType === "spire_invite") return `发起了深渊尖塔房间 #${msg.spireCard?.roomCode || ""}`;
+    if (msg.contentType === "spire_match_result") return "分享了深渊尖塔战报";
     return String(msg.content || "").trim() || "[消息]";
   }
 
@@ -6895,6 +6920,7 @@ window.AppRouter = (() => {
     if (gameId === "arena") return !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
     if (gameId === "snake") return !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
+    if (gameId === "spire") return !gameConfig.spireEnabled || pendingGameShutdowns.spire > Date.now();
     return false;
   }
 
@@ -6903,6 +6929,7 @@ window.AppRouter = (() => {
     if (gameId === "arena") return !gameConfig.arenaEnabled && pendingGameShutdowns.arena <= Date.now();
     if (gameId === "snake") return !gameConfig.snakeEnabled && pendingGameShutdowns.snake <= Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled && pendingGameShutdowns.draw <= Date.now();
+    if (gameId === "spire") return !gameConfig.spireEnabled && pendingGameShutdowns.spire <= Date.now();
     return false;
   }
 
@@ -6917,6 +6944,7 @@ window.AppRouter = (() => {
       if (typeof closeGameStage === "function") closeGameStage();
       if (typeof window.closeArenaStage === "function") window.closeArenaStage();
       if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+      if (typeof window.closeSpireStage === "function") window.closeSpireStage();
     } finally {
       isRoutingTransition = false;
     }
@@ -6929,6 +6957,8 @@ window.AppRouter = (() => {
       window.openArenaStage();
     } else if (gameId === "snake" && typeof openSnakeStage === "function") {
       openSnakeStage();
+    } else if (gameId === "spire" && typeof window.openSpireStage === "function") {
+      window.openSpireStage();
     } else if (gameId === "draw" && typeof openGameStage === "function") {
       if (typeof switchSession === "function") {
         switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
@@ -7234,6 +7264,15 @@ window.AppRouter = (() => {
         pendingGameShutdowns.draw > Date.now(),
         drawBusy ? "作画猜词中" : "画板互动猜词",
         drawBusy ? "当前对局进行中" : "附带快速猜词频道"
+      ],
+      [
+        "spire",
+        gameConfig.spireEnabled,
+        pendingGameShutdowns.spire > Date.now(),
+        latestLiveGames.spirePlayers > 0 ? `${latestLiveGames.spirePlayers} 人探索尖塔` : "卡牌构筑 · 合作爬塔",
+        latestLiveGames.spireRooms > 0
+          ? `${latestLiveGames.spireRooms} 个房间 · ${latestLiveGames.spirePlayers} 人在线`
+          : "2–4 人合作或竞技场对决"
       ]
     ];
     let runningCount = 0;
@@ -7270,7 +7309,8 @@ window.AppRouter = (() => {
       quickFpsBtn.disabled = isGameUnavailable("fps3d");
     }
     const hubGamesCount = document.getElementById("hub-games-active-count");
-    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/4 运行中`;
+    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/5 运行中`;
+    if (typeof window.syncSpireAdminUI === "function") window.syncSpireAdminUI();
 
     // Asymmetric KPI telemetry + Holographic Dock badges
     const kpiOnline = document.getElementById("hub-kpi-online");
@@ -7280,7 +7320,7 @@ window.AppRouter = (() => {
       const cnt = Math.max(1, onlineUsersMap.size || 1);
       kpiOnline.textContent = String(cnt).padStart(2, "0");
     }
-    if (kpiGames) kpiGames.textContent = `${runningCount}/4`;
+    if (kpiGames) kpiGames.textContent = `${runningCount}/5`;
     if (kpiPoints) {
       kpiPoints.textContent = latestEcoSnapshot?.unlimitedPoints ? "∞" : String(latestEcoSnapshot?.points || 0);
     }
@@ -7421,6 +7461,7 @@ window.AppRouter = (() => {
 
     document.getElementById("rail-hub-btn")?.addEventListener("click", () => navigateTo("/"));
     document.getElementById("rail-games-btn")?.addEventListener("click", () => navigateTo("/games"));
+    document.getElementById("rail-spire-btn")?.addEventListener("click", () => navigateTo("/games/spire"));
     document.getElementById("draw-back-games-btn")?.addEventListener("click", () => navigateTo("/games"));
     document.getElementById("draw-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
 

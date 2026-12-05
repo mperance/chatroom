@@ -10156,7 +10156,11 @@ body[data-app-route="games"][data-active-game="arena"] #emoji-sticker-popover,
 body[data-app-route="games"][data-active-game="snake"] .messages-container,
 body[data-app-route="games"][data-active-game="snake"] .composer-shell,
 body[data-app-route="games"][data-active-game="snake"] .input-panel,
-body[data-app-route="games"][data-active-game="snake"] #emoji-sticker-popover {
+body[data-app-route="games"][data-active-game="snake"] #emoji-sticker-popover,
+body[data-app-route="games"][data-active-game="spire"] .messages-container,
+body[data-app-route="games"][data-active-game="spire"] .composer-shell,
+body[data-app-route="games"][data-active-game="spire"] .input-panel,
+body[data-app-route="games"][data-active-game="spire"] #emoji-sticker-popover {
   display: none !important;
 }
 
@@ -13193,5 +13197,150 @@ body[data-app-route="chat"] .feishu-input::placeholder {
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none !important;
+  }
+}
+
+/* 深渊尖塔：独立 iframe 舞台与聊天室联机卡片 */
+.spire-game-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #0b0912;
+}
+
+.spire-stage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 16px;
+  color: #f4e9ff;
+  background: linear-gradient(110deg, #171125, #251331);
+  border-bottom: 1px solid rgba(199, 146, 255, 0.25);
+}
+
+.spire-stage-title,
+.spire-stage-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.spire-stage-title {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.spire-stage-title strong {
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.spire-stage-title span {
+  color: #baa6cb;
+  font-size: 12px;
+}
+
+.spire-stage-btn {
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid rgba(215, 175, 255, 0.3);
+  border-radius: 9px;
+  color: #f5ebff;
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+
+.spire-stage-btn:hover {
+  background: rgba(191, 119, 255, 0.2);
+}
+
+.spire-playfield {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#spire-game-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #100d17;
+}
+
+.spire-game-stage:fullscreen,
+.spire-game-stage.game-stage-presenting {
+  width: 100vw;
+  height: 100vh;
+  background: #0b0912;
+}
+
+.msg-spire-card {
+  display: grid;
+  gap: 7px;
+  min-width: min(310px, 100%);
+  padding: 14px;
+  border: 1px solid rgba(167, 116, 218, 0.32);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(54, 32, 74, 0.97), rgba(26, 20, 43, 0.97));
+  color: #f7efff;
+}
+
+.msg-spire-kicker {
+  color: #d7b2fb;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.msg-spire-title {
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.msg-spire-meta {
+  color: #c8b9d5;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.msg-spire-btn {
+  justify-self: start;
+  margin-top: 3px;
+  padding: 8px 15px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: linear-gradient(120deg, #8149b8, #ba5c91);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.msg-spire-card.is-result {
+  border-color: rgba(229, 190, 95, 0.35);
+  background: linear-gradient(135deg, rgba(69, 49, 43, 0.97), rgba(28, 23, 40, 0.97));
+}
+
+@media (max-width: 640px) {
+  .spire-stage-header {
+    align-items: flex-start;
+    padding: 8px 10px;
+  }
+  .spire-stage-title span {
+    display: none;
+  }
+  .spire-stage-actions {
+    gap: 5px;
+  }
+  .spire-stage-btn {
+    padding: 6px 8px;
+    font-size: 12px;
   }
 }

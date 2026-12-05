@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>深渊尖塔 · Spire of the Abyss</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Persistent Gothic HUD (hidden on Title Screen) -->
+    <header id="hud" class="hud hidden"></header>
+
+    <!-- Main Screen Mount -->
+    <main id="screen-root" class="screen-root"></main>
+
+    <!-- Floating Damage / Buff Popups Layer -->
+    <div id="popup-layer" class="popup-layer"></div>
+
+    <!-- Center Turn / Act Dramatic Banner -->
+    <div id="banner-layer" class="banner-layer hidden"></div>
+
+    <!-- Full-Screen 60fps Canvas VFX & Targeting Arrow Overlay -->
+    <canvas id="vfx-canvas"></canvas>
+
+    <!-- Modal Overlay (Deck / Piles / Upgrade / Remove / Help) -->
+    <div id="modal-root" class="modal-root hidden"></div>
+
+    <!-- Global Hover Tooltip -->
+    <div id="tooltip" class="tooltip hidden"></div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-layer" class="toast-layer"></div>
+  </div>
+
+  <!-- Zero-CORS Classic Ordered Scripts (Works on both file:// and http://!) -->
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/vfx.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/mp.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/mp-ui.js"></script>
+  <script src="js/chat-bridge.js"></script>
+</body>
+</html>

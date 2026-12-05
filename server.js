@@ -1,6 +1,6 @@
 "use strict";
 
-/** 聊天室独立入口：新版聊天室与四款课堂游戏均由 classroom 提供。 */
+/** 聊天室独立入口：新版聊天室与五款课堂游戏均由 classroom 提供。 */
 const path = require("path");
 
 function resolvePort() {
@@ -24,7 +24,7 @@ process.env.CHAT_TEACHER_MUST_CHANGE = process.env.CHAT_TEACHER_MUST_CHANGE || "
 const classroom = require("./classroom/server");
 const runtime = classroom.startServer(PUBLIC_PORT, 0);
 console.log(`聊天室入口：http://localhost:${PUBLIC_PORT}/chat`);
-console.log("课堂游戏：贪吃蛇、平台枪战、3D 团队死斗、你画我猜");
+console.log("课堂游戏：贪吃蛇、平台枪战、3D 团队死斗、你画我猜、深渊尖塔");
 
 function shutdown() {
   try { runtime.server.close(); } catch (_) {}
