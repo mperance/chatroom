@@ -70,10 +70,59 @@
     }
   }
 
+  const QUALITY_PROFILES = Object.freeze({
+    low: {
+      id: "low",
+      label: "极速流畅",
+      pixelRatioCap: 0.8,
+      previewPixelCap: 0.85,
+      bumpEnabled: false,
+      anisotropy: 1,
+      tunnelLights: false,
+      explosionLights: 0,
+      muzzleLightEnabled: false,
+      maxParticles: 48,
+      particleMult: 0.35,
+      maxCasings: 8,
+      liteSmoke: true
+    },
+    balanced: {
+      id: "balanced",
+      label: "均衡（默认）",
+      pixelRatioCap: 1.0,
+      previewPixelCap: 1.0,
+      bumpEnabled: false,
+      anisotropy: 1,
+      tunnelLights: false,
+      explosionLights: 1,
+      muzzleLightEnabled: false,
+      maxParticles: 96,
+      particleMult: 0.65,
+      maxCasings: 16,
+      liteSmoke: false
+    },
+    high: {
+      id: "high",
+      label: "高画质",
+      pixelRatioCap: 1.35,
+      previewPixelCap: 1.35,
+      bumpEnabled: true,
+      anisotropy: 4,
+      tunnelLights: true,
+      explosionLights: 2,
+      muzzleLightEnabled: true,
+      maxParticles: 160,
+      particleMult: 1.0,
+      maxCasings: 24,
+      liteSmoke: false
+    }
+  });
+
   function sanitizeSettings(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
     const sens = Number(src.sensitivity);
     const adsSens = Number(src.adsSensitivity);
+    const quality = src.quality === "low" || src.quality === "high" ? src.quality : "balanced";
     const keybinds = { ...DEFAULT_KEYBINDS };
     if (src.keybinds && typeof src.keybinds === "object") {
       for (const { action } of KEYBIND_DEFS) {
@@ -87,8 +136,19 @@
       sensitivity: Number.isFinite(sens) ? Math.max(0.2, Math.min(3.0, Math.round(sens * 100) / 100)) : 1.0,
       adsSensitivity: Number.isFinite(adsSens) ? Math.max(0.2, Math.min(1.5, Math.round(adsSens * 100) / 100)) : 0.65,
       adsMode: src.adsMode === "hold" ? "hold" : "toggle",
+      quality,
       keybinds
     };
+  }
+
+  function getQualityProfile(q) {
+    const key = q || state?.settings?.quality || "balanced";
+    return QUALITY_PROFILES[key] || QUALITY_PROFILES.balanced;
+  }
+
+  function computeTargetPixelRatio(cap) {
+    const dpr = window.devicePixelRatio || 1;
+    return cap < 1 ? cap : Math.min(dpr, cap);
   }
 
   function loadStoredSettings() {
@@ -197,6 +257,9 @@
     adsSensVal: document.getElementById("fps3d-ads-sens-val"),
     adsModeToggleBtn: document.getElementById("fps3d-ads-mode-toggle"),
     adsModeHoldBtn: document.getElementById("fps3d-ads-mode-hold"),
+    qualityLowBtn: document.getElementById("fps3d-quality-low"),
+    qualityBalancedBtn: document.getElementById("fps3d-quality-balanced"),
+    qualityHighBtn: document.getElementById("fps3d-quality-high"),
     keybindsGrid: document.getElementById("fps3d-keybinds-grid"),
     keybindTip: document.getElementById("fps3d-keybind-tip"),
     controlsHint: document.getElementById("fps3d-controls-hint"),
@@ -264,7 +327,8 @@
     predHistory: [],
     prevLocalJump: false,
     perfOverloadFrames: 0,
-    pixelRatioScale: Math.min(window.devicePixelRatio || 1, 1.35),
+    pixelRatioScale: 1.0,
+    buyBgFrozen: false,
     yaw: 0,
     pitch: 0,
     localPos: { x: 0, y: 1.25, z: 31 },
@@ -595,6 +659,9 @@
   let renderer = null;
   let scene = null;
   let camera = null;
+  let hemiLight = null;
+  let bTunnelLamp = null;
+  let aDoorsLamp = null;
   let mapGeometryGroup = null;
   let cachedMapMaterials = null;
   let weaponAnchor = null;
@@ -637,6 +704,7 @@
   const tracerPool = [];
   const remoteWeaponTemplateCache = new Map();
   let sharedMergedSmokeGeo = null;
+  let sharedLiteSmokeGeo = null;
   const unitParticleGeo = THREE ? new THREE.BoxGeometry(1, 1, 1) : null;
   const unitShockGeo = THREE ? new THREE.BoxGeometry(1, 1, 1) : null;
   const unitTracerGeo = THREE ? new THREE.BoxGeometry(0.022, 0.022, 1) : null;
@@ -885,7 +953,8 @@
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     if (renderer && renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === "function") {
-      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+      const targetAniso = getQualityProfile().anisotropy || 1;
+      tex.anisotropy = Math.min(targetAniso, renderer.capabilities.getMaxAnisotropy() || 1);
     }
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -1537,8 +1606,77 @@
       }
     }
 
+    const bumpEnabled = getQualityProfile().bumpEnabled;
+    if (set) Object.values(set).forEach((m) => applyBumpModeToMaterial(m, bumpEnabled));
     skinMaterialCache.set(cacheKey, set);
     return set;
+  }
+
+  const origBumpMapCache = new WeakMap();
+
+  function applyBumpModeToMaterial(mat, bumpEnabled) {
+    if (!mat || !mat.isMaterial) return mat;
+    if (mat.bumpMap && !origBumpMapCache.has(mat)) {
+      origBumpMapCache.set(mat, mat.bumpMap);
+    }
+    const target = bumpEnabled ? (origBumpMapCache.get(mat) || null) : null;
+    if (mat.bumpMap !== target) {
+      mat.bumpMap = target;
+      mat.needsUpdate = true;
+    }
+    return mat;
+  }
+
+  function applyQualitySettings() {
+    const prof = getQualityProfile();
+    state.pixelRatioScale = computeTargetPixelRatio(prof.pixelRatioCap);
+    state.perfOverloadFrames = 0;
+    state.buyBgFrozen = false;
+
+    if (renderer) {
+      renderer.setPixelRatio(state.pixelRatioScale);
+      resizeRenderer();
+    }
+    if (previewRenderer) {
+      previewRenderer.setPixelRatio(computeTargetPixelRatio(prof.previewPixelCap));
+      lastPreviewW = 0;
+      lastPreviewH = 0;
+    }
+
+    if (hemiLight) {
+      hemiLight.intensity = prof.tunnelLights ? 0.62 : 0.76;
+    }
+    if (scene && bTunnelLamp) {
+      if (prof.tunnelLights && !bTunnelLamp.parent) scene.add(bTunnelLamp);
+      else if (!prof.tunnelLights && bTunnelLamp.parent) scene.remove(bTunnelLamp);
+    }
+    if (scene && aDoorsLamp) {
+      if (prof.tunnelLights && !aDoorsLamp.parent) scene.add(aDoorsLamp);
+      else if (!prof.tunnelLights && aDoorsLamp.parent) scene.remove(aDoorsLamp);
+    }
+    if (scene) {
+      for (let i = 0; i < explosionLightPool.length; i++) {
+        const expLight = explosionLightPool[i];
+        const want = i < prof.explosionLights;
+        if (want && !expLight.parent) scene.add(expLight);
+        else if (!want && expLight.parent) {
+          expLight.intensity = 0;
+          scene.remove(expLight);
+        }
+      }
+    }
+    if (inspectGroup && muzzleLight) {
+      if (prof.muzzleLightEnabled && !muzzleLight.parent) inspectGroup.add(muzzleLight);
+      else if (!prof.muzzleLightEnabled && muzzleLight.parent) {
+        muzzleLight.intensity = 0;
+        inspectGroup.remove(muzzleLight);
+      }
+    }
+
+    Object.values(baseWeaponMatCache).forEach((m) => applyBumpModeToMaterial(m, prof.bumpEnabled));
+    skinMaterialCache.forEach((set) => {
+      if (set) Object.values(set).forEach((m) => applyBumpModeToMaterial(m, prof.bumpEnabled));
+    });
   }
 
   function applySkinToRig(rig, skinId, wearId = "FN") {
@@ -2571,6 +2709,8 @@
     baseWeaponMatCache.smokeBandMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
     baseWeaponMatCache.flashRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     baseWeaponMatCache.flashCyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const bumpEnabled = getQualityProfile().bumpEnabled;
+    Object.values(baseWeaponMatCache).forEach((m) => applyBumpModeToMaterial(m, bumpEnabled));
     baseWeaponMatCache.ready = true;
     return baseWeaponMatCache;
   }
@@ -3437,12 +3577,33 @@
       addSiteDecal(mapGeometryGroup, "1V1", -17.65, 3.2, 0, Math.PI / 2);
     }
     state.renderedMapId = targetMapId;
+    state.buyBgFrozen = false;
+  }
+
+  function ensureWeaponRig(wId) {
+    const safeId = SHARED?.WEAPONS?.[wId] ? wId : "";
+    if (!safeId || !inspectGroup || !THREE) return null;
+    let rig = weaponRigs.get(safeId);
+    if (!rig) {
+      rig = buildWeaponModel(safeId);
+      rig.root.visible = false;
+      applySkinToRig(rig, state.skinsMap[safeId] || "default", getEquippedWearForWeapon(safeId));
+      inspectGroup.add(rig.root);
+      weaponRigs.set(safeId, rig);
+    }
+    return rig;
   }
 
   function initThreeWorld() {
     if (renderer || !THREE || !SHARED) return true;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+      const prof = getQualityProfile();
+      state.pixelRatioScale = computeTargetPixelRatio(prof.pixelRatioCap);
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: state.settings.quality === "high",
+        powerPreference: "high-performance"
+      });
       renderer.setPixelRatio(state.pixelRatioScale);
       renderer.outputEncoding = THREE.sRGBEncoding || renderer.outputEncoding;
       renderer.shadowMap.enabled = false;
@@ -3455,9 +3616,9 @@
       camera.rotation.order = "YXZ";
       scene.add(camera);
 
-      // Desert Hemisphere Bounce + Sun Directional Light + Interior Fill Lights (no costly shadow map pass)
-      const hemi = new THREE.HemisphereLight(0xfff5e0, 0x6e553b, 0.62);
-      scene.add(hemi);
+      // Desert Hemisphere Bounce + Sun Directional Light (tunnel/explosion lights gated by quality preset)
+      hemiLight = new THREE.HemisphereLight(0xfff5e0, 0x6e553b, prof.tunnelLights ? 0.62 : 0.76);
+      scene.add(hemiLight);
 
       const sun = new THREE.DirectionalLight(0xfff0cc, 0.84);
       sun.position.set(34, 52, 26);
@@ -3468,22 +3629,18 @@
       viewRimLight.position.set(-2, 3, 2);
       camera.add(viewRimLight);
 
-      const bTunnelLamp = new THREE.PointLight(0xffd699, 0.85, 24);
+      bTunnelLamp = new THREE.PointLight(0xffd699, 0.85, 24);
       bTunnelLamp.position.set(-24, 3.7, 2);
-      scene.add(bTunnelLamp);
 
-      const aDoorsLamp = new THREE.PointLight(0xffdfb0, 0.5, 18);
+      aDoorsLamp = new THREE.PointLight(0xffdfb0, 0.5, 18);
       aDoorsLamp.position.set(24, 3.4, 13);
-      scene.add(aDoorsLamp);
 
       // Pre-allocate pooled explosion flash lights so detonations never trigger shader recompilation
       for (let i = 0; i < 2; i++) {
-        const expLight = new THREE.PointLight(0xffedd5, 0, 20);
-        scene.add(expLight);
-        explosionLightPool.push(expLight);
+        explosionLightPool.push(new THREE.PointLight(0xffedd5, 0, 20));
       }
 
-      const mats = cachedMapMaterials || (cachedMapMaterials = createDust2Materials());
+      cachedMapMaterials || (cachedMapMaterials = createDust2Materials());
       rebuildMapWorld(state.activeMapId || "dust2");
 
       weaponAnchor = new THREE.Group();
@@ -3497,13 +3654,9 @@
       inspectGroup.add(handsRig.userData.leftHand);
       weaponAnchor.add(handsRig.userData.armLimbsGroup);
 
-      Object.keys(SHARED.WEAPONS).forEach((wId) => {
-        const rig = buildWeaponModel(wId);
-        rig.root.visible = wId === "ak47";
-        applySkinToRig(rig, state.skinsMap[wId] || "default");
-        inspectGroup.add(rig.root);
-        weaponRigs.set(wId, rig);
-      });
+      // Lazy-build initial primary weapon only to avoid multi-second startup freeze on entry
+      ensureWeaponRig(state.loadout?.primary || "ak47");
+      syncActiveViewmodelWeapon("");
 
       muzzleMesh = new THREE.Group();
       const flashMatA = new THREE.MeshBasicMaterial({ color: 0xfef08a });
@@ -3517,7 +3670,7 @@
       inspectGroup.add(muzzleMesh);
 
       muzzleLight = new THREE.PointLight(0xfbbf24, 0, 7);
-      inspectGroup.add(muzzleLight);
+      applyQualitySettings();
 
       if (typeof ResizeObserver === "function") {
         resizeObserver = new ResizeObserver(() => resizeRenderer());
@@ -3539,8 +3692,13 @@
       const stageEl = ui.previewStage;
       const w = Math.max(220, stageEl?.clientWidth || 280);
       const h = Math.max(220, stageEl?.clientHeight || 280);
-      previewRenderer = new THREE.WebGLRenderer({ canvas: ui.previewCanvas, antialias: true, alpha: true });
-      previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      const prof = getQualityProfile();
+      previewRenderer = new THREE.WebGLRenderer({
+        canvas: ui.previewCanvas,
+        antialias: state.settings.quality === "high",
+        alpha: true
+      });
+      previewRenderer.setPixelRatio(computeTargetPixelRatio(prof.previewPixelCap));
       previewRenderer.outputEncoding = THREE.sRGBEncoding || previewRenderer.outputEncoding;
       previewRenderer.shadowMap.enabled = false;
       previewRenderer.setSize(w, h, false);
@@ -3637,6 +3795,7 @@
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    state.buyBgFrozen = false;
   }
 
   // ========================================================================
@@ -3886,7 +4045,13 @@
     if (ud.heldWeaponId === wId && ud.heldSkinId === fullKey) return;
 
     if (ud.heldWeaponId !== wId) {
-      if (ud.heldRig) ud.heldRig.root.visible = false;
+      if (ud.weaponRigCache) {
+        ud.weaponRigCache.forEach((cachedRig, cachedId) => {
+          if (cachedRig?.root) cachedRig.root.visible = cachedId === wId;
+        });
+      } else if (ud.heldRig?.root) {
+        ud.heldRig.root.visible = false;
+      }
       let rig = ud.weaponRigCache?.get(wId);
       if (!rig) {
         rig = instantiateRemoteWeaponRig(wId);
@@ -3914,6 +4079,9 @@
 
   function spawnVoxelParticles(x, y, z, count, opts = {}) {
     if (!scene || !THREE) return;
+    const prof = getQualityProfile();
+    const scaledCount = Math.max(2, Math.round(count * prof.particleMult));
+    const maxParticles = prof.maxParticles || 96;
     const now = performance.now();
     const colors = opts.colors || [0xd4b78c, 0xa68961, 0xfbbf24];
     const sizeMin = opts.sizeMin || 0.04;
@@ -3923,8 +4091,8 @@
     const ttl = opts.ttl || 460;
     const baseDir = opts.dir || null;
 
-    for (let i = 0; i < count; i++) {
-      if (activeParticles.length >= 160) {
+    for (let i = 0; i < scaledCount; i++) {
+      if (activeParticles.length >= maxParticles) {
         recycleParticle(activeParticles.shift());
       }
       const s = sizeMin + Math.random() * (sizeMax - sizeMin);
@@ -3968,7 +4136,8 @@
   function spawnShellCasing(wDef, rig) {
     if (!scene || !THREE || !wDef || !rig || wDef.type === "melee" || wDef.type === "grenade") return;
     if (!camera || !inspectGroup) return;
-    if (activeCasings.length >= 24) {
+    const maxCasings = getQualityProfile().maxCasings || 16;
+    if (activeCasings.length >= maxCasings) {
       recycleCasing(activeCasings.shift());
     }
     const isShell = wDef.type === "shotgun";
@@ -4066,9 +4235,10 @@
   }
 
   function claimExplosionLight(x, y, z, colorHex, peakIntensity, distance) {
-    if (explosionLightPool.length === 0) return null;
-    const light = explosionLightPool[explosionLightCursor % explosionLightPool.length];
-    explosionLightCursor = (explosionLightCursor + 1) % explosionLightPool.length;
+    const activeCount = Math.min(explosionLightPool.length, getQualityProfile().explosionLights);
+    if (activeCount <= 0) return null;
+    const light = explosionLightPool[explosionLightCursor % activeCount];
+    explosionLightCursor = (explosionLightCursor + 1) % activeCount;
     light.color.setHex(colorHex);
     light.position.set(x, y, z);
     light.distance = distance;
@@ -4130,15 +4300,22 @@
     }
   }
 
-  function getSharedSmokeGeometry() {
-    if (sharedMergedSmokeGeo) return sharedMergedSmokeGeo;
-    const voxelOffsets = [
-      [0, 1.3, 0, 2.7], [-1.7, 0.9, 1.0, 2.1], [1.7, 1.0, -0.9, 2.2],
-      [-0.9, 1.4, -1.7, 2.0], [1.2, 1.3, 1.6, 2.1], [0.2, 2.6, 0.3, 1.9],
-      [-1.3, 2.1, -0.4, 1.6], [1.4, 2.0, 0.5, 1.7], [-2.3, 0.8, -0.7, 1.6],
-      [2.3, 0.8, 0.7, 1.6], [0, 0.7, 2.3, 1.6], [0, 0.7, -2.3, 1.6],
-      [-1.1, 2.8, 1.1, 1.3], [1.1, 2.7, -1.1, 1.3], [0, 3.2, 0, 1.5], [-0.4, 0.6, -0.4, 2.0]
-    ];
+  function getSharedSmokeGeometry(lite = false) {
+    if (lite && sharedLiteSmokeGeo) return sharedLiteSmokeGeo;
+    if (!lite && sharedMergedSmokeGeo) return sharedMergedSmokeGeo;
+    const voxelOffsets = lite
+      ? [
+        [0, 1.35, 0, 3.2], [-1.8, 0.95, 1.0, 2.3], [1.8, 1.0, -0.9, 2.4],
+        [-0.9, 1.3, -1.8, 2.2], [1.2, 1.3, 1.7, 2.2], [0.1, 2.7, 0.2, 2.2],
+        [-2.2, 0.85, -0.6, 1.8], [2.2, 0.85, 0.7, 1.8]
+      ]
+      : [
+        [0, 1.3, 0, 2.7], [-1.7, 0.9, 1.0, 2.1], [1.7, 1.0, -0.9, 2.2],
+        [-0.9, 1.4, -1.7, 2.0], [1.2, 1.3, 1.6, 2.1], [0.2, 2.6, 0.3, 1.9],
+        [-1.3, 2.1, -0.4, 1.6], [1.4, 2.0, 0.5, 1.7], [-2.3, 0.8, -0.7, 1.6],
+        [2.3, 0.8, 0.7, 1.6], [0, 0.7, 2.3, 1.6], [0, 0.7, -2.3, 1.6],
+        [-1.1, 2.8, 1.1, 1.3], [1.1, 2.7, -1.1, 1.3], [0, 3.2, 0, 1.5], [-0.4, 0.6, -0.4, 2.0]
+      ];
     const entries = [];
     const dummyMat = new THREE.MeshBasicMaterial();
     for (let idx = 0; idx < voxelOffsets.length; idx++) {
@@ -4150,14 +4327,17 @@
       m.updateMatrix();
       entries.push({ mesh: m, matrix: m.matrix });
     }
-    sharedMergedSmokeGeo = mergeMeshEntriesToGeometry(entries) || unitSmokeGeo;
+    const built = mergeMeshEntriesToGeometry(entries) || unitSmokeGeo;
     dummyMat.dispose();
-    return sharedMergedSmokeGeo;
+    if (lite) sharedLiteSmokeGeo = built;
+    else sharedMergedSmokeGeo = built;
+    return built;
   }
 
   function createSmokeCloudMesh(s) {
-    const mat = new THREE.MeshLambertMaterial({ color: 0xd1d5db, transparent: true, opacity: 0.86 });
-    const mesh = new THREE.Mesh(getSharedSmokeGeometry(), mat);
+    const lite = !!getQualityProfile().liteSmoke;
+    const mat = new THREE.MeshLambertMaterial({ color: 0xd1d5db, transparent: true, opacity: lite ? 0.9 : 0.86 });
+    const mesh = new THREE.Mesh(getSharedSmokeGeometry(lite), mat);
     mesh.position.set(s.x, s.y + 0.3, s.z);
     mesh.userData = { mat, createdAt: performance.now() };
     scene.add(mesh);
@@ -4836,7 +5016,7 @@
       const showFlash = !isMelee && !isGrenade && nowMs < state.muzzleFlashUntil;
       muzzleMesh.visible = showFlash;
       if (showFlash) muzzleMesh.rotation.z = nowMs * 0.05;
-      muzzleLight.intensity = showFlash ? 2.6 : 0;
+      muzzleLight.intensity = (showFlash && getQualityProfile().muzzleLightEnabled) ? 2.6 : 0;
     }
   }
 
@@ -4847,17 +5027,17 @@
     const dt = state.lastFrameTime ? Math.min(0.05, (nowMs - state.lastFrameTime) / 1000) : 0.016;
     state.lastFrameTime = nowMs;
 
-    if (state.joined && state.pixelRatioScale > 1.05) {
-      if (dt > 0.028) {
-        state.perfOverloadFrames += 1;
-        if (state.perfOverloadFrames >= 45) {
+    if (state.joined && !state.buyOpen && state.pixelRatioScale > 0.74) {
+      if (dt > 0.026) {
+        state.perfOverloadFrames += 2;
+        if (state.perfOverloadFrames >= 40) {
           state.perfOverloadFrames = 0;
-          state.pixelRatioScale = 1.0;
-          renderer.setPixelRatio(1.0);
+          state.pixelRatioScale = state.pixelRatioScale > 1.05 ? 1.0 : (state.pixelRatioScale > 0.86 ? 0.85 : 0.72);
+          renderer.setPixelRatio(state.pixelRatioScale);
           resizeRenderer();
         }
-      } else if (state.perfOverloadFrames > 0) {
-        state.perfOverloadFrames -= 1;
+      } else if (dt < 0.020 && state.perfOverloadFrames > 0) {
+        state.perfOverloadFrames = Math.max(0, state.perfOverloadFrames - 1);
       }
     }
 
@@ -4934,7 +5114,7 @@
     state.recoilRollKick *= decay;
     state.recoilLatKick *= decay;
 
-    if (me && me.alive) {
+    if (state.joined && me && me.alive) {
       const eyeH = state.input.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT;
       camera.position.set(state.localPos.x, state.localPos.y + eyeH, state.localPos.z);
       camera.rotation.y = state.yaw + state.recoilYawKick;
@@ -4961,9 +5141,11 @@
 
     if (weaponAnchor) {
       const isScoped = Boolean(wDef?.adsType === "scope" && state.adsLevel > 0);
-      weaponAnchor.visible = Boolean(me && me.alive && !isScoped);
+      weaponAnchor.visible = Boolean(state.joined && me && me.alive && !isScoped);
       if (weaponAnchor.visible) {
-        const rig = weaponRigs.get(state.activeWeaponId);
+        const rig = hudCache.visibleWeaponId === state.activeWeaponId
+          ? weaponRigs.get(state.activeWeaponId)
+          : syncActiveViewmodelWeapon(state.activeWeaponId);
         animateViewmodel(rig, wDef, me, nowMs, dt);
       }
     }
@@ -5196,7 +5378,10 @@
       }
     }
 
-    renderer.render(scene, camera);
+    if (!state.buyOpen || !state.buyBgFrozen) {
+      renderer.render(scene, camera);
+      if (state.buyOpen) state.buyBgFrozen = true;
+    }
     if (state.buyOpen && previewRenderer && previewScene && previewCamera) {
       if (!state.previewDragging && previewOperatorMesh) {
         state.previewYaw += dt * 0.42;
@@ -5605,6 +5790,17 @@
     }
   }
 
+  function syncActiveViewmodelWeapon(weaponId) {
+    const targetId = weaponId && ensureWeaponRig(weaponId) ? weaponId : "";
+    weaponRigs.forEach((rig, wId) => {
+      if (rig && rig.root) {
+        rig.root.visible = Boolean(targetId && wId === targetId);
+      }
+    });
+    hudCache.visibleWeaponId = targetId;
+    return targetId ? weaponRigs.get(targetId) || null : null;
+  }
+
   function updateHUD() {
     const snap = state.snapshot;
     const me = getSelfPlayer();
@@ -5636,7 +5832,7 @@
     }
     setDisplayCached(ui.backDmBtn, "backDmDisplay", isDuelMode ? "inline-flex" : "none");
 
-    if (me) {
+    if (state.joined && me) {
       state.activeWeaponId = me.weaponId || state.activeWeaponId;
       if (state.lastRenderedWeaponId !== state.activeWeaponId) {
         state.lastRenderedWeaponId = state.activeWeaponId;
@@ -5652,13 +5848,7 @@
         if (rig) applySkinToRig(rig, activeSkin, activeWear);
       }
       if (hudCache.visibleWeaponId !== state.activeWeaponId) {
-        if (hudCache.visibleWeaponId) {
-          const prevRig = weaponRigs.get(hudCache.visibleWeaponId);
-          if (prevRig) prevRig.root.visible = false;
-        }
-        const curRig = weaponRigs.get(state.activeWeaponId);
-        if (curRig) curRig.root.visible = true;
-        hudCache.visibleWeaponId = state.activeWeaponId;
+        syncActiveViewmodelWeapon(state.activeWeaponId);
       }
 
       const wDef = SHARED?.WEAPONS[state.activeWeaponId];
@@ -5743,6 +5933,7 @@
         }
       }
     } else {
+      if (hudCache.visibleWeaponId) syncActiveViewmodelWeapon("");
       setDisplayCached(ui.scopeOverlay, "scopeDisplay", "none");
       setDisplayCached(ui.crosshair, "crosshairDisplay", "none");
       setDisplayCached(ui.respawnOverlay, "respawnDisplay", "none");
@@ -6341,11 +6532,21 @@
     if (ui.channelCard) ui.channelCard.classList.toggle("active", active);
   }
 
+  function setQualityMode(mode) {
+    const nextQuality = mode === "low" || mode === "high" ? mode : "balanced";
+    state.settings.quality = nextQuality;
+    saveStoredSettings(state.settings);
+    applyQualitySettings();
+    if (state.settingsOpen) syncSettingsUI();
+    return state.settings;
+  }
+
   function openBuyOverlay(mode = "loadout") {
     if (!ui.buyOverlay) return;
     if (state.settingsOpen) closeSettingsOverlay();
     state.buyMode = mode;
     state.buyOpen = true;
+    state.buyBgFrozen = false;
     ui.buyOverlay.style.display = "flex";
     if (ui.buyTitle) {
       ui.buyTitle.textContent = "Dust2 · 阵营与配装";
@@ -6360,6 +6561,7 @@
 
   function closeBuyOverlay() {
     state.buyOpen = false;
+    state.buyBgFrozen = false;
     if (ui.buyOverlay) ui.buyOverlay.style.display = "none";
     updateHUD();
   }
@@ -6415,6 +6617,17 @@
       ui.adsModeHoldBtn.classList.toggle("active", isHold);
       ui.adsModeHoldBtn.setAttribute("aria-checked", String(isHold));
     }
+    const curQuality = state.settings.quality || "balanced";
+    [
+      [ui.qualityLowBtn, "low"],
+      [ui.qualityBalancedBtn, "balanced"],
+      [ui.qualityHighBtn, "high"]
+    ].forEach(([btn, qKey]) => {
+      if (!btn) return;
+      const active = curQuality === qKey;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
     renderKeybindsGrid();
   }
 
@@ -6533,6 +6746,7 @@
     state.lastSpawnedTracerId = 0;
     state.lastKillFeedSig = "";
     hudCache.roundSig = "";
+    syncActiveViewmodelWeapon("");
     cancelInspect();
     clearDamageIndicators();
     if (ui.sbOverlay) ui.sbOverlay.style.display = "none";
@@ -6700,6 +6914,7 @@
         try { document.exitPointerLock(); } catch (_) {}
       }
       sendWs("fps3d_leave", { roomId: state.activeRoomId || FPS3D_ROOM_ID, controlToken: state.controlToken });
+      syncActiveViewmodelWeapon("");
       updateHUD();
       return;
     }
@@ -6741,9 +6956,10 @@
       state.settings = sanitizeSettings(null);
       state.listeningAction = "";
       saveStoredSettings(state.settings);
+      applyQualitySettings();
       syncSettingsUI();
       updateControlsHintBar();
-      if (ui.keybindTip) ui.keybindTip.textContent = "已恢复默认灵敏度与键位";
+      if (ui.keybindTip) ui.keybindTip.textContent = "已恢复默认灵敏度、画质与键位";
     });
   }
   if (ui.sensRange) {
@@ -6765,6 +6981,15 @@
   }
   if (ui.adsModeHoldBtn) {
     ui.adsModeHoldBtn.addEventListener("click", () => setAdsMode("hold"));
+  }
+  if (ui.qualityLowBtn) {
+    ui.qualityLowBtn.addEventListener("click", () => setQualityMode("low"));
+  }
+  if (ui.qualityBalancedBtn) {
+    ui.qualityBalancedBtn.addEventListener("click", () => setQualityMode("balanced"));
+  }
+  if (ui.qualityHighBtn) {
+    ui.qualityHighBtn.addEventListener("click", () => setQualityMode("high"));
   }
   if (ui.weaponBtn) {
     ui.weaponBtn.addEventListener("click", () => {
@@ -7888,11 +8113,13 @@
         sensitivity: state.settings.sensitivity,
         adsSensitivity: state.settings.adsSensitivity,
         adsMode: state.settings.adsMode,
+        quality: state.settings.quality,
         keybinds: { ...state.settings.keybinds }
       };
     },
     get damageIndicatorCount() { return state.damageIndicators.length; },
     setAdsMode,
+    setQualityMode,
     setSensitivity(sens, adsSens) {
       state.settings = sanitizeSettings({
         ...state.settings,
@@ -7909,6 +8136,7 @@
     resetSettings() {
       state.settings = sanitizeSettings(null);
       saveStoredSettings(state.settings);
+      applyQualitySettings();
       updateControlsHintBar();
       if (state.settingsOpen) syncSettingsUI();
       return state.settings;
@@ -7919,6 +8147,9 @@
       if (!renderer) return null;
       return {
         shadowMapEnabled: !!renderer.shadowMap.enabled,
+        pixelRatioScale: state.pixelRatioScale,
+        builtWeaponCount: weaponRigs.size,
+        quality: state.settings.quality,
         calls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
         geometries: renderer.info.memory.geometries,
@@ -7968,6 +8199,23 @@
     startInspect,
     triggerReload,
     triggerShot: triggerClientShotFeedback,
+    getVisibleViewmodelWeapons() {
+      const out = [];
+      weaponRigs.forEach((rig, wId) => {
+        if (rig?.root?.visible) out.push(wId);
+      });
+      return out;
+    },
+    getVisiblePreviewWeapons() {
+      const out = [];
+      const cache = previewOperatorMesh?.userData?.weaponRigCache;
+      if (cache) {
+        cache.forEach((rig, wId) => {
+          if (rig?.root?.visible) out.push(wId);
+        });
+      }
+      return out;
+    },
     openBuyOverlay,
     showValorantKillBanner
   };

@@ -7465,7 +7465,22 @@ window.AppRouter = (() => {
     document.getElementById("draw-back-games-btn")?.addEventListener("click", () => navigateTo("/games"));
     document.getElementById("draw-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
 
+    const BLANK_PREVIEW_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     document.querySelectorAll("#games-hub-grid .game-hub-card").forEach((card) => {
+      const previewImg = card.querySelector(".cartridge-gif[data-gif-src]");
+      const activatePreview = () => {
+        if (!previewImg) return;
+        const target = previewImg.getAttribute("data-gif-src");
+        if (target && previewImg.getAttribute("src") !== target) previewImg.setAttribute("src", target);
+      };
+      const deactivatePreview = () => {
+        if (!previewImg) return;
+        if (previewImg.getAttribute("src") !== BLANK_PREVIEW_GIF) previewImg.setAttribute("src", BLANK_PREVIEW_GIF);
+      };
+      card.addEventListener("pointerenter", activatePreview, { passive: true });
+      card.addEventListener("focus", activatePreview);
+      card.addEventListener("pointerleave", deactivatePreview, { passive: true });
+      card.addEventListener("blur", deactivatePreview);
       card.addEventListener("click", () => {
         const gRoute = card.getAttribute("data-game-route");
         if (!gRoute) return;

@@ -339,7 +339,7 @@
       <div class="games-hub-grid" id="games-hub-grid">
         <button type="button" class="game-hub-card tone-fps3d spatial-tilt-card" id="game-hub-card-fps3d" data-game-route="fps3d" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="assets/previews/fps3d.gif" alt="">
+            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="assets/previews/fps3d.gif" alt="" loading="lazy">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
@@ -358,7 +358,7 @@
 
         <button type="button" class="game-hub-card tone-arena spatial-tilt-card" id="game-hub-card-arena" data-game-route="arena" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="assets/previews/arena.gif" alt="">
+            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="assets/previews/arena.gif" alt="" loading="lazy">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
@@ -377,7 +377,7 @@
 
         <button type="button" class="game-hub-card tone-snake spatial-tilt-card" id="game-hub-card-snake" data-game-route="snake" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="assets/previews/snake.gif" alt="">
+            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="assets/previews/snake.gif" alt="" loading="lazy">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
@@ -396,7 +396,7 @@
 
         <button type="button" class="game-hub-card tone-draw spatial-tilt-card" id="game-hub-card-draw" data-game-route="draw" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="assets/previews/draw.gif" alt="">
+            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="assets/previews/draw.gif" alt="" loading="lazy">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
@@ -415,7 +415,7 @@
 
         <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-spire" data-game-route="spire" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="games/spire/assets/bg/bg_dungeon.jpg" alt="">
+            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="games/spire/assets/bg/bg_dungeon.jpg" alt="" loading="lazy">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
@@ -434,7 +434,7 @@
 
         <button type="button" class="game-hub-card tone-cases spatial-tilt-card" id="game-hub-card-cases" data-game-route="cases" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="assets/previews/cases.gif" alt="">
+            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="assets/previews/cases.gif" alt="" loading="lazy">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
@@ -1354,6 +1354,14 @@
                   <div class="fps3d-ads-mode-group" id="fps3d-ads-mode-group" role="radiogroup" aria-label="开镜操作方式">
                     <button type="button" class="fps3d-ads-mode-btn active" id="fps3d-ads-mode-toggle" data-ads-mode="toggle" aria-checked="true">切换开镜（单击右键）</button>
                     <button type="button" class="fps3d-ads-mode-btn" id="fps3d-ads-mode-hold" data-ads-mode="hold" aria-checked="false">长按开镜（按住右键）</button>
+                  </div>
+                </div>
+                <div class="fps3d-slider-row fps3d-ads-mode-row">
+                  <span class="fps3d-slider-label">画面质量档位</span>
+                  <div class="fps3d-ads-mode-group fps3d-quality-group" id="fps3d-quality-group" role="radiogroup" aria-label="画面质量档位">
+                    <button type="button" class="fps3d-ads-mode-btn" id="fps3d-quality-low" data-quality="low" aria-checked="false">极速流畅</button>
+                    <button type="button" class="fps3d-ads-mode-btn active" id="fps3d-quality-balanced" data-quality="balanced" aria-checked="true">均衡（默认）</button>
+                    <button type="button" class="fps3d-ads-mode-btn" id="fps3d-quality-high" data-quality="high" aria-checked="false">高画质</button>
                   </div>
                 </div>
               </div>

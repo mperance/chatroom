@@ -45,6 +45,10 @@ test("fps3d client enforces disabled shadow maps, underfoot fake shadow, and mer
   assert.match(fps3dSrc, /addDamageIndicator/);
   assert.match(fps3dSrc, /openSettingsOverlay/);
   assert.match(fps3dSrc, /applyKeybindChange/);
+  assert.match(fps3dSrc, /function syncActiveViewmodelWeapon/);
+  assert.match(fps3dSrc, /function ensureWeaponRig/);
+  assert.match(fps3dSrc, /function setQualityMode/);
+  assert.doesNotMatch(fps3dSrc, /rig\.root\.visible\s*=\s*wId\s*===\s*["']ak47["']/);
 });
 
 test("grouping all Dust2 solid blocks by material merges cleanly with zero invalid indices", () => {

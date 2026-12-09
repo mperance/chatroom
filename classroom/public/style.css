@@ -1123,12 +1123,15 @@ body {
   align-items: center;
   justify-content: center;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
 }
 .im-modal-overlay.active {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition: opacity 0.2s ease, visibility 0s;
 }
 .im-modal-dialog {
   background: #1e222b;
@@ -5986,13 +5989,12 @@ label:focus-visible {
   padding: 0 10px;
   border: 1px solid rgba(220, 240, 232, 0.18);
   border-radius: 7px;
-  background: rgba(10, 28, 26, 0.72);
+  background: rgba(10, 28, 26, 0.84);
   color: #e5efeb;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
   pointer-events: none;
-  backdrop-filter: blur(7px);
 }
 
 .arena-strip-dot {
@@ -6011,11 +6013,10 @@ label:focus-visible {
   overflow: hidden;
   border: 1px solid rgba(220, 240, 232, 0.16);
   border-radius: 9px;
-  background: rgba(10, 28, 26, 0.78);
+  background: rgba(10, 28, 26, 0.86);
   color: #edf5f2;
   box-shadow: 0 10px 28px rgba(5, 20, 17, 0.22);
   pointer-events: none;
-  backdrop-filter: blur(8px);
 }
 
 .arena-scoreboard-header {
@@ -6136,8 +6137,7 @@ label:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(8, 25, 22, 0.52);
-  backdrop-filter: blur(4px);
+  background: rgba(8, 25, 22, 0.72);
   z-index: 4;
 }
 
@@ -6347,7 +6347,6 @@ label:focus-visible {
   color: #f3faf7;
   box-shadow: 0 10px 26px rgba(3, 16, 14, 0.3);
   pointer-events: none;
-  backdrop-filter: blur(8px);
 }
 
 .arena-weapon-heading {
@@ -6433,7 +6432,6 @@ label:focus-visible {
   pointer-events: none;
   transform: translate(-50%, 8px);
   transition: opacity 140ms ease, transform 140ms ease;
-  backdrop-filter: blur(8px);
 }
 
 .arena-loot-toast.is-visible {
@@ -6461,7 +6459,7 @@ label:focus-visible {
   padding: 4px 8px;
   border: 1px solid rgba(191, 219, 209, 0.16);
   border-radius: 5px;
-  background: rgba(10, 30, 28, 0.76);
+  background: rgba(10, 30, 28, 0.86);
   color: #dbece6;
   font-size: 9px;
   font-weight: 700;
@@ -6469,7 +6467,6 @@ label:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   animation: arenaFeedIn 0.18s ease-out;
-  backdrop-filter: blur(6px);
 }
 
 .arena-loot-feed-entry b {
@@ -6485,12 +6482,11 @@ label:focus-visible {
   padding: 4px 7px;
   border: 1px solid rgba(220, 240, 232, 0.15);
   border-radius: 999px;
-  background: rgba(10, 28, 26, 0.68);
+  background: rgba(10, 28, 26, 0.82);
   color: #c8ddd6;
   font-size: 8px;
   font-weight: 700;
   pointer-events: none;
-  backdrop-filter: blur(6px);
 }
 
 #arena-compact-score {
@@ -6982,13 +6978,12 @@ html.has-game-presentation body {
   gap: 8px;
   padding: 5px 11px;
   border-radius: 8px;
-  background: rgba(12, 18, 24, 0.72);
+  background: rgba(12, 18, 24, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #f1f5f9;
   font-size: 12px;
   font-weight: 600;
   pointer-events: none;
-  backdrop-filter: blur(6px);
 }
 
 .fps3d-team-badge {
@@ -7541,14 +7536,13 @@ html.has-game-presentation body {
 .fps3d-scoreboard-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(10, 15, 22, 0.68);
+  background: rgba(10, 15, 22, 0.84);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding: 12px;
   overflow-y: auto;
   z-index: 10;
-  backdrop-filter: blur(4px);
 }
 
 .fps3d-buy-card,
@@ -7707,6 +7701,10 @@ html.has-game-presentation body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.fps3d-quality-group {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .fps3d-ads-mode-btn {
