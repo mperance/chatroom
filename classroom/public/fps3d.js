@@ -292,6 +292,11 @@
     roundScoreboard: document.getElementById("fps3d-round-scoreboard"),
     roundLeaveBtn: document.getElementById("fps3d-round-leave-btn"),
     restartTip: document.getElementById("fps3d-restart-tip"),
+    podiumWrap: document.getElementById("fps3d-podium-wrap"),
+    podiumStage: document.getElementById("fps3d-podium-stage"),
+    podiumCanvas: document.getElementById("fps3d-podium-canvas"),
+    podiumTops: document.getElementById("fps3d-podium-tops"),
+    podiumCards: document.getElementById("fps3d-podium-cards"),
     archiveModal: document.getElementById("fps3d-archive-modal"),
     archiveKicker: document.getElementById("fps3d-archive-kicker"),
     archiveTitle: document.getElementById("fps3d-archive-title"),
@@ -329,6 +334,12 @@
     perfOverloadFrames: 0,
     pixelRatioScale: 1.0,
     buyBgFrozen: false,
+    roundBgFrozen: false,
+    podiumYaw: 0,
+    podiumDragging: false,
+    podiumLastX: 0,
+    podiumAnimSec: 0,
+    podiumSlots: [],
     yaw: 0,
     pitch: 0,
     localPos: { x: 0, y: 1.25, z: 31 },
@@ -689,6 +700,14 @@
   let previewShadowMesh = null;
   let lastPreviewW = 0;
   let lastPreviewH = 0;
+  let podiumRenderer = null;
+  let podiumScene = null;
+  let podiumCamera = null;
+  let podiumRootGroup = null;
+  const podiumHeroMeshes = [];
+  const podiumHoloParticles = [];
+  let lastPodiumW = 0;
+  let lastPodiumH = 0;
   let silhouettesPopulated = false;
 
   // Shared Caches & Object Pools (Zero-Leak / Low-GC GPU Architecture)
@@ -3788,6 +3807,273 @@
     previewRenderer.render(previewScene, previewCamera);
   }
 
+  function applyPodiumPose(mesh, poseId, phaseSec = 0) {
+    const ud = mesh?.userData;
+    const poses = SHARED?.PODIUM_POSES;
+    if (!ud || !poses) return;
+    const pose = poses[poseId] || poses.champion;
+    const sway = Math.sin(phaseSec * 2.2) * 0.025;
+    const pulse = Math.sin(phaseSec * 3.1) * 0.05;
+
+    if (ud.leftLeg) {
+      ud.leftLeg.rotation.set(pose.leftLegX, 0, pose.leftLegZ);
+    }
+    if (ud.rightLeg) {
+      ud.rightLeg.rotation.set(pose.rightLegX, 0, pose.rightLegZ);
+    }
+    if (ud.upperBody) {
+      ud.upperBody.position.y = pose.upperY + sway * 0.4;
+      ud.upperBody.rotation.set(pose.upperPitch + sway * 0.35, pose.upperYaw, 0);
+    }
+    if (ud.headGroup) {
+      ud.headGroup.rotation.set(pose.headPitch + sway * 0.5, pose.headYaw, pose.headRoll);
+    }
+    if (ud.leftArmGroup) {
+      const armPulse = pose.id === "champion" ? pulse * 1.4 : sway * 0.6;
+      ud.leftArmGroup.rotation.set(pose.leftArmX + armPulse, 0, pose.leftArmZ);
+    }
+    if (ud.rightArmGroup) {
+      ud.rightArmGroup.rotation.set(pose.rightArmX - sway * 0.4, 0, pose.rightArmZ);
+    }
+    if (ud.gunAnchor) {
+      ud.gunAnchor.position.set(pose.gunPos[0], pose.gunPos[1], pose.gunPos[2]);
+      ud.gunAnchor.rotation.set(pose.gunRot[0], pose.gunRot[1], pose.gunRot[2]);
+    }
+  }
+
+  function initPodiumWorld() {
+    if (podiumRenderer || !THREE || !ui.podiumCanvas) return !!podiumRenderer;
+    try {
+      const stageEl = ui.podiumStage;
+      const w = Math.max(480, stageEl?.clientWidth || 840);
+      const h = Math.max(200, stageEl?.clientHeight || 260);
+      const prof = getQualityProfile();
+      podiumRenderer = new THREE.WebGLRenderer({
+        canvas: ui.podiumCanvas,
+        antialias: state.settings.quality === "high",
+        alpha: true
+      });
+      podiumRenderer.setPixelRatio(computeTargetPixelRatio(prof.previewPixelCap));
+      podiumRenderer.outputEncoding = THREE.sRGBEncoding || podiumRenderer.outputEncoding;
+      podiumRenderer.shadowMap.enabled = false;
+      podiumRenderer.setSize(w, h, false);
+      lastPodiumW = w;
+      lastPodiumH = h;
+
+      podiumScene = new THREE.Scene();
+      podiumCamera = new THREE.PerspectiveCamera(33, w / h, 0.1, 30);
+      podiumCamera.position.set(0, 1.50, 6.75);
+      podiumCamera.lookAt(0, 1.24, 0);
+
+      podiumScene.add(new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.15));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
+      keyLight.position.set(2.5, 4.8, 3.6);
+      podiumScene.add(keyLight);
+
+      const goldSpot = new THREE.PointLight(0xfbbf24, 1.35, 9);
+      goldSpot.position.set(0, 2.8, 1.6);
+      podiumScene.add(goldSpot);
+
+      const holoRim = new THREE.PointLight(0x38bdf8, 1.15, 10);
+      holoRim.position.set(-2.4, 2.0, -1.6);
+      podiumScene.add(holoRim);
+
+      podiumRootGroup = new THREE.Group();
+      podiumScene.add(podiumRootGroup);
+
+      // Holographic base disc & stepped 3-rank pedestals
+      const baseMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+      const baseDisc = new THREE.Mesh(getSharedBoxGeo(4.4, 0.08, 1.9), baseMat);
+      baseDisc.position.set(0, -0.04, 0);
+      podiumRootGroup.add(baseDisc);
+
+      const baseTrim = new THREE.Mesh(getSharedBoxGeo(4.52, 0.025, 2.02), new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }));
+      baseTrim.position.set(0, -0.08, 0);
+      podiumRootGroup.add(baseTrim);
+
+      const specs = [
+        { x: 0, h: 0.42, w: 1.08, bodyColor: 0x1e293b, trimColor: 0xfbbf24 },
+        { x: -1.72, h: 0.24, w: 0.98, bodyColor: 0x172536, trimColor: 0x94a3b8 },
+        { x: 1.72, h: 0.14, w: 0.98, bodyColor: 0x1e1b2e, trimColor: 0xd97706 }
+      ];
+      specs.forEach((sp) => {
+        const body = new THREE.Mesh(
+          getSharedBoxGeo(sp.w, sp.h, 1.02),
+          new THREE.MeshLambertMaterial({ color: sp.bodyColor })
+        );
+        body.position.set(sp.x, sp.h * 0.5, 0);
+        podiumRootGroup.add(body);
+
+        const trim = new THREE.Mesh(
+          getSharedBoxGeo(sp.w + 0.06, 0.032, 1.08),
+          new THREE.MeshBasicMaterial({ color: sp.trimColor })
+        );
+        trim.position.set(sp.x, sp.h + 0.016, 0);
+        podiumRootGroup.add(trim);
+      });
+
+      // Lightweight floating holographic particles
+      const pMatA = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 });
+      const pMatB = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.7 });
+      for (let i = 0; i < 16; i++) {
+        const pm = new THREE.Mesh(getSharedBoxGeo(0.045, 0.045, 0.045), i % 3 === 0 ? pMatB : pMatA);
+        const px = ((i * 7) % 19 - 9) * 0.23;
+        const py = 0.25 + ((i * 11) % 13) * 0.16;
+        const pz = -0.65 + ((i * 5) % 7) * 0.18;
+        pm.position.set(px, py, pz);
+        pm.userData = { baseY: py, speed: 0.9 + (i % 4) * 0.35, phase: i * 0.85 };
+        podiumRootGroup.add(pm);
+        podiumHoloParticles.push(pm);
+      }
+
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function clearPodiumHeroes() {
+    while (podiumHeroMeshes.length > 0) {
+      const m = podiumHeroMeshes.pop();
+      if (podiumRootGroup && m) podiumRootGroup.remove(m);
+      if (m?.userData?.weaponRigCache) m.userData.weaponRigCache.clear();
+    }
+  }
+
+  function cyclePodiumSlotPose(slotIdx) {
+    const slot = state.podiumSlots[slotIdx];
+    const poseOrder = Object.keys(SHARED?.PODIUM_POSES || {});
+    if (!slot || !poseOrder.length) return;
+    const curIdx = poseOrder.indexOf(slot.poseId);
+    const nextPoseId = poseOrder[(curIdx + 1) % poseOrder.length];
+    slot.poseId = nextPoseId;
+    const mesh = podiumHeroMeshes[slotIdx];
+    if (mesh) applyPodiumPose(mesh, nextPoseId, state.podiumAnimSec);
+    const btn = ui.podiumCards?.querySelector(`[data-podium-pose-idx="${slotIdx}"]`);
+    const poseDef = SHARED.PODIUM_POSES[nextPoseId];
+    if (btn && poseDef) {
+      btn.textContent = `Pose: ${poseDef.label}`;
+    }
+  }
+
+  function renderPodiumOverlayCards(slots) {
+    if (ui.podiumTops) ui.podiumTops.textContent = "";
+    if (ui.podiumCards) ui.podiumCards.textContent = "";
+    const poses = SHARED?.PODIUM_POSES || {};
+    slots.forEach((slot, idx) => {
+      if (ui.podiumTops) {
+        const top = document.createElement("div");
+        top.className = `fps3d-podium-top rank-${slot.rank}`;
+        const rankBadge = document.createElement("span");
+        rankBadge.className = "fps3d-podium-rank";
+        rankBadge.textContent = slot.rank === 1 ? "👑 #1 MVP" : (slot.rank === 2 ? "🥈 #2" : "🥉 #3");
+        const titlePill = document.createElement("span");
+        titlePill.className = `fps3d-podium-title-pill tone-${slot.tone || "cyan"}`;
+        titlePill.textContent = `「${slot.title}」`;
+        top.append(rankBadge, titlePill);
+        ui.podiumTops.appendChild(top);
+      }
+
+      if (ui.podiumCards) {
+        const col = document.createElement("div");
+        col.className = `fps3d-podium-col rank-${slot.rank}`;
+        const foot = document.createElement("div");
+        foot.className = "fps3d-podium-foot";
+        const nameRow = document.createElement("div");
+        nameRow.className = "fps3d-podium-name-row";
+        const dot = document.createElement("span");
+        dot.className = `fps3d-podium-team-dot ${slot.team}`;
+        const nm = document.createElement("span");
+        nm.className = "p-name";
+        nm.textContent = slot.username;
+        nameRow.append(dot, nm);
+
+        const wDef = SHARED?.WEAPONS?.[slot.weaponId];
+        const sDef = SHARED?.SKINS?.[slot.skinId];
+        const wLabel = wDef ? wDef.shortName : slot.weaponId;
+        const sLabel = sDef && slot.skinId !== "default" ? ` · ${sDef.name}` : "";
+        const meta = document.createElement("div");
+        meta.className = "fps3d-podium-meta";
+        meta.textContent = `${wLabel}${sLabel} · ${slot.kills}杀 ${slot.headshots}爆`;
+
+        const poseBtn = document.createElement("button");
+        poseBtn.type = "button";
+        poseBtn.className = "fps3d-podium-pose-btn";
+        poseBtn.setAttribute("data-podium-pose-idx", String(idx));
+        poseBtn.textContent = `Pose: ${poses[slot.poseId]?.label || slot.poseId}`;
+        poseBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          cyclePodiumSlotPose(idx);
+        });
+
+        foot.append(nameRow, meta, poseBtn);
+        col.appendChild(foot);
+        ui.podiumCards.appendChild(col);
+      }
+    });
+  }
+
+  function syncPodiumStage(podiumList) {
+    const container = ui.podiumWrap || ui.podiumStage;
+    if (!container) return;
+    const list = Array.isArray(podiumList) ? podiumList.slice(0, 3) : [];
+    if (list.length === 0) {
+      container.style.display = "none";
+      state.podiumSlots = [];
+      clearPodiumHeroes();
+      return;
+    }
+
+    container.style.display = "flex";
+    state.podiumSlots = list.map((s) => ({ ...s }));
+    state.podiumYaw = 0;
+    state.podiumAnimSec = 0;
+    renderPodiumOverlayCards(state.podiumSlots);
+
+    if (!THREE || (!podiumRenderer && !initPodiumWorld())) return;
+
+    const w = Math.max(480, ui.podiumStage?.clientWidth || 840);
+    const h = Math.max(180, ui.podiumStage?.clientHeight || 220);
+    if (podiumCamera && (w !== lastPodiumW || h !== lastPodiumH)) {
+      lastPodiumW = w;
+      lastPodiumH = h;
+      podiumRenderer.setSize(w, h, false);
+      podiumCamera.aspect = w / h;
+      podiumCamera.updateProjectionMatrix();
+    }
+
+    clearPodiumHeroes();
+    const coordsByRank = {
+      1: { x: 0, y: 0.45 },
+      2: { x: -1.72, y: 0.27 },
+      3: { x: 1.72, y: 0.17 }
+    };
+    state.podiumSlots.forEach((slot) => {
+      const coord = coordsByRank[slot.rank] || coordsByRank[1];
+      const hero = createRemotePlayerMesh(
+        {
+          userId: slot.userId,
+          username: slot.username,
+          team: slot.team,
+          x: 0,
+          y: 0,
+          z: 0,
+          weaponId: slot.weaponId,
+          skinId: slot.skinId
+        },
+        { skipAdd: true, skipTag: true, skipShadow: true, articulated: true }
+      );
+      hero.position.set(coord.x, coord.y, 0);
+      hero.rotation.y = Math.PI; // Face +Z camera
+      syncRemoteWeaponVisual(hero, slot.weaponId, slot.skinId, slot.skinWear || "FN");
+      applyPodiumPose(hero, slot.poseId, 0);
+      podiumRootGroup.add(hero);
+      podiumHeroMeshes.push(hero);
+    });
+    if (podiumRootGroup) podiumRootGroup.rotation.y = state.podiumYaw;
+    podiumRenderer.render(podiumScene, podiumCamera);
+  }
+
   function resizeRenderer() {
     if (!renderer || !camera || !playfield) return;
     const w = Math.max(320, playfield.clientWidth || 1280);
@@ -3961,39 +4247,63 @@
     }
 
     // Voxel Neck + Pixel-Art Textured Head + Stepped T/CT Headgear
-    addBox(upperBody, 0.16, 0.10, 0.16, 0, 0.55, 0, skinMat);
+    const headParent = opts.articulated ? new THREE.Group() : upperBody;
+    const headOffsetY = opts.articulated ? -0.56 : 0;
+    if (opts.articulated) {
+      headParent.position.set(0, 0.56, 0);
+      upperBody.add(headParent);
+    }
+    addBox(headParent, 0.16, 0.10, 0.16, 0, 0.55 + headOffsetY, 0, skinMat);
     const head = new THREE.Mesh(getSharedBoxGeo(0.36, 0.36, 0.36), headMats);
-    head.position.set(0, 0.74, 0);
-    upperBody.add(head);
+    head.position.set(0, 0.74 + headOffsetY, 0);
+    headParent.add(head);
 
     if (isRed) {
       // T-Side: Stepped Crimson Bandana Crown + Trailing Tie Voxels
-      addBox(upperBody, 0.38, 0.09, 0.38, 0, 0.88, 0, vestMat);
-      addBox(upperBody, 0.08, 0.15, 0.05, 0.11, 0.78, 0.21, vestMat, 0.35);
-      addBox(upperBody, 0.08, 0.12, 0.05, -0.02, 0.79, 0.21, vestMat, 0.22);
+      addBox(headParent, 0.38, 0.09, 0.38, 0, 0.88 + headOffsetY, 0, vestMat);
+      addBox(headParent, 0.08, 0.15, 0.05, 0.11, 0.78 + headOffsetY, 0.21, vestMat, 0.35);
+      addBox(headParent, 0.08, 0.12, 0.05, -0.02, 0.79 + headOffsetY, 0.21, vestMat, 0.22);
     } else {
       // CT-Side: Multi-Tier Voxel FAST Kevlar Helmet + Side Rails + NVG Shroud + Mic Boom
-      addBox(upperBody, 0.42, 0.13, 0.42, 0, 0.89, 0.01, armorMat);
-      addBox(upperBody, 0.34, 0.07, 0.34, 0, 0.96, 0.01, armorMat);
-      addBox(upperBody, 0.06, 0.14, 0.24, -0.22, 0.80, 0.04, armorMat);
-      addBox(upperBody, 0.06, 0.14, 0.24, 0.22, 0.80, 0.04, armorMat);
-      addBox(upperBody, 0.10, 0.07, 0.05, 0, 0.89, -0.22, steelMatSafe(vestMat, armorMat));
-      addBox(upperBody, 0.02, 0.02, 0.18, -0.21, 0.72, -0.08, armorMat, 0.22);
+      addBox(headParent, 0.42, 0.13, 0.42, 0, 0.89 + headOffsetY, 0.01, armorMat);
+      addBox(headParent, 0.34, 0.07, 0.34, 0, 0.96 + headOffsetY, 0.01, armorMat);
+      addBox(headParent, 0.06, 0.14, 0.24, -0.22, 0.80 + headOffsetY, 0.04, armorMat);
+      addBox(headParent, 0.06, 0.14, 0.24, 0.22, 0.80 + headOffsetY, 0.04, armorMat);
+      addBox(headParent, 0.10, 0.07, 0.05, 0, 0.89 + headOffsetY, -0.22, steelMatSafe(vestMat, armorMat));
+      addBox(headParent, 0.02, 0.02, 0.18, -0.21, 0.72 + headOffsetY, -0.08, armorMat, 0.22);
     }
 
     // Crisp Voxel Articulated Arms reaching forward to Held Weapon Rig
     const sleeveMat = isRed ? skinMat : vestMat;
-    addBox(upperBody, 0.13, 0.28, 0.13, 0.29, 0.39, -0.10, sleeveMat, 0.65);
-    addBox(upperBody, 0.11, 0.26, 0.11, 0.24, 0.28, -0.28, skinMat, 1.25);
-    addBox(upperBody, 0.13, 0.28, 0.13, -0.28, 0.39, -0.12, sleeveMat, 0.65);
-    addBox(upperBody, 0.11, 0.27, 0.11, -0.12, 0.28, -0.32, skinMat, 1.35, -0.35);
+    let rightArmGroup = null;
+    let leftArmGroup = null;
+    if (opts.articulated) {
+      rightArmGroup = new THREE.Group();
+      rightArmGroup.position.set(0.29, 0.46, 0);
+      addBox(rightArmGroup, 0.13, 0.28, 0.13, 0, -0.13, 0, sleeveMat);
+      addBox(rightArmGroup, 0.11, 0.26, 0.11, -0.02, -0.34, -0.05, skinMat, 0.34);
+      upperBody.add(rightArmGroup);
+
+      leftArmGroup = new THREE.Group();
+      leftArmGroup.position.set(-0.28, 0.46, 0);
+      addBox(leftArmGroup, 0.13, 0.28, 0.13, 0, -0.13, 0, sleeveMat);
+      addBox(leftArmGroup, 0.11, 0.27, 0.11, 0.03, -0.34, -0.05, skinMat, 0.34);
+      upperBody.add(leftArmGroup);
+    } else {
+      addBox(upperBody, 0.13, 0.28, 0.13, 0.29, 0.39, -0.10, sleeveMat, 0.65);
+      addBox(upperBody, 0.11, 0.26, 0.11, 0.24, 0.28, -0.28, skinMat, 1.25);
+      addBox(upperBody, 0.13, 0.28, 0.13, -0.28, 0.39, -0.12, sleeveMat, 0.65);
+      addBox(upperBody, 0.11, 0.27, 0.11, -0.12, 0.28, -0.32, skinMat, 1.35, -0.35);
+    }
 
     const gunAnchor = new THREE.Group();
     gunAnchor.position.set(0.14, 0.26, -0.36);
     upperBody.add(gunAnchor);
 
-    mergeGroupChildrenByMaterial(upperBody);
-    mergeGroupChildrenByMaterial(group);
+    if (!opts.articulated) {
+      mergeGroupChildrenByMaterial(upperBody);
+      mergeGroupChildrenByMaterial(group);
+    }
 
     let nameTag = null;
     if (!opts.skipTag) {
@@ -4013,6 +4323,9 @@
       leftLeg,
       rightLeg,
       upperBody,
+      headGroup: opts.articulated ? headParent : null,
+      rightArmGroup,
+      leftArmGroup,
       gunAnchor,
       nameTag,
       shadowMesh,
@@ -5378,9 +5691,11 @@
       }
     }
 
-    if (!state.buyOpen || !state.buyBgFrozen) {
+    const roundActive = Boolean(state.lastRoundEnded && ui.roundOverlay && ui.roundOverlay.style.display !== "none");
+    if ((!state.buyOpen || !state.buyBgFrozen) && (!roundActive || !state.roundBgFrozen)) {
       renderer.render(scene, camera);
       if (state.buyOpen) state.buyBgFrozen = true;
+      if (roundActive) state.roundBgFrozen = true;
     }
     if (state.buyOpen && previewRenderer && previewScene && previewCamera) {
       if (!state.previewDragging && previewOperatorMesh) {
@@ -5388,6 +5703,21 @@
         previewOperatorMesh.rotation.y = state.previewYaw;
       }
       previewRenderer.render(previewScene, previewCamera);
+    }
+    if (roundActive && podiumRenderer && podiumScene && podiumCamera && state.podiumSlots.length > 0) {
+      state.podiumAnimSec += dt;
+      if (!state.podiumDragging && podiumRootGroup) {
+        podiumRootGroup.rotation.y = Math.sin(state.podiumAnimSec * 0.45) * 0.14 + state.podiumYaw;
+      }
+      for (let i = 0; i < podiumHeroMeshes.length; i++) {
+        const slot = state.podiumSlots[i];
+        if (slot) applyPodiumPose(podiumHeroMeshes[i], slot.poseId, state.podiumAnimSec + i * 1.15);
+      }
+      for (let i = 0; i < podiumHoloParticles.length; i++) {
+        const pm = podiumHoloParticles[i];
+        pm.position.y = pm.userData.baseY + Math.sin(state.podiumAnimSec * pm.userData.speed + pm.userData.phase) * 0.14;
+      }
+      podiumRenderer.render(podiumScene, podiumCamera);
     }
   }
 
@@ -5945,6 +6275,7 @@
       if (ended) {
         if (!state.lastRoundEnded) {
           state.lastRoundEnded = true;
+          state.roundBgFrozen = false;
           if (document.pointerLockElement === canvas && document.exitPointerLock) {
             try { document.exitPointerLock(); } catch (_) {}
           }
@@ -5956,7 +6287,7 @@
         let roundSig = `${snap.round || 0}:${snap.winnerTeam || ""}:${redScore}:${blueScore}:${snap.roundDurationMs || 0}:${getActiveSelfUserId()}|`;
         for (let i = 0; i < roundPlayers.length; i++) {
           const p = roundPlayers[i];
-          roundSig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0}:${p.bestStreak || 0};`;
+          roundSig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0}:${p.bestStreak || 0}:${p.heDamage || 0}:${p.meleeKills || 0}:${p.shotsFired || 0};`;
         }
         if (hudCache.roundSig !== roundSig) {
           hudCache.roundSig = roundSig;
@@ -5969,7 +6300,8 @@
             highlights: ui.roundHighlights,
             scoreboard: ui.roundScoreboard
           }, {
-            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 对局战报`
+            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 全息颁奖台与战报`,
+            showPodium: true
           });
         }
         setTextCached(
@@ -5978,7 +6310,11 @@
           `${Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000))} 秒后自动开始下一局`
         );
       } else {
-        state.lastRoundEnded = false;
+        if (state.lastRoundEnded) {
+          state.lastRoundEnded = false;
+          state.roundBgFrozen = false;
+          syncPodiumStage([]);
+        }
         hudCache.roundSig = "";
       }
     }
@@ -6050,7 +6386,7 @@
     };
   }
 
-  function buildSettlementTeamBlock(teamKey, titleText, teamPlayers, teamScore, mvpUserId, selfId) {
+  function buildSettlementTeamBlock(teamKey, titleText, teamPlayers, teamScore, mvpUserId, selfId, awardsByUser = null) {
     const block = document.createElement("div");
     block.className = "fps3d-settle-team-block";
 
@@ -6090,6 +6426,13 @@
         mvpTag.className = "fps3d-tag-mini mvp";
         mvpTag.textContent = "MVP";
         nameCell.appendChild(mvpTag);
+      }
+      const awardBadge = awardsByUser?.get?.(p.userId);
+      if (awardBadge) {
+        const awTag = document.createElement("span");
+        awTag.className = "fps3d-tag-mini award";
+        awTag.textContent = awardBadge.title;
+        nameCell.appendChild(awTag);
       }
       if (isSelf) {
         const meTag = document.createElement("span");
@@ -6164,14 +6507,24 @@
       targetEls.duration.textContent = `耗时 ${formatTime(data.roundDurationMs || 0)}`;
     }
 
-    const sortedPlayers = (Array.isArray(data.players) ? data.players : [])
-      .slice()
-      .sort((a, b) => (b.kills || 0) - (a.kills || 0) || (b.damage || 0) - (a.damage || 0) || (a.deaths || 0) - (b.deaths || 0));
+    const awardsData = SHARED?.computeMatchAwardsAndPodium
+      ? SHARED.computeMatchAwardsAndPodium(data.players)
+      : {
+        sorted: (Array.isArray(data.players) ? data.players : []).slice().sort((a, b) => (b.kills || 0) - (a.kills || 0) || (b.damage || 0) - (a.damage || 0) || (a.deaths || 0) - (b.deaths || 0)),
+        podium: [],
+        awardsByUser: new Map(),
+        globalAwards: []
+      };
+    const sortedPlayers = awardsData.sorted;
     const topPlayer = sortedPlayers[0];
     const mvpUserId = data.mvpUserId || (topPlayer && ((topPlayer.kills || 0) > 0 || (topPlayer.damage || 0) > 0) ? topPlayer.userId : "");
     const mvpPlayer = mvpUserId ? sortedPlayers.find((p) => p.userId === mvpUserId) || topPlayer : null;
     const selfId = getActiveSelfUserId();
     const selfPlayer = selfId ? sortedPlayers.find((p) => p.userId === selfId) : null;
+
+    if (opts.showPodium) {
+      syncPodiumStage(awardsData.podium);
+    }
 
     if (targetEls.highlights) {
       targetEls.highlights.textContent = "";
@@ -6188,7 +6541,18 @@
         targetEls.highlights.appendChild(makeHighlightCard("全场 MVP", "暂无有效击杀", "等待下局交锋开启", true));
       }
 
-      if (selfPlayer) {
+      if (awardsData.globalAwards.length > 0) {
+        const summaryText = awardsData.globalAwards
+          .slice(0, 4)
+          .map((aw) => `${aw.title}：${aw.username}（${aw.statText}）`)
+          .join(" · ");
+        targetEls.highlights.appendChild(makeHighlightCard(
+          "趣味战地称号榜",
+          awardsData.globalAwards.slice(0, 2).map((aw) => `「${aw.title}」${aw.username}`).join("  "),
+          summaryText,
+          false
+        ));
+      } else if (selfPlayer) {
         const sm = calcPlayerMetrics(selfPlayer);
         targetEls.highlights.appendChild(makeHighlightCard(
           "我的本局战绩",
@@ -6222,12 +6586,12 @@
       } else {
         if (redPlayers.length > 0) {
           targetEls.scoreboard.appendChild(
-            buildSettlementTeamBlock("red", "红队 T 阵营", redPlayers, redScore, mvpUserId, selfId)
+            buildSettlementTeamBlock("red", "红队 T 阵营", redPlayers, redScore, mvpUserId, selfId, awardsData.awardsByUser)
           );
         }
         if (bluePlayers.length > 0) {
           targetEls.scoreboard.appendChild(
-            buildSettlementTeamBlock("blue", "蓝队 CT 阵营", bluePlayers, blueScore, mvpUserId, selfId)
+            buildSettlementTeamBlock("blue", "蓝队 CT 阵营", bluePlayers, blueScore, mvpUserId, selfId, awardsData.awardsByUser)
           );
         }
       }
@@ -6751,6 +7115,8 @@
     clearDamageIndicators();
     if (ui.sbOverlay) ui.sbOverlay.style.display = "none";
     if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
+    state.roundBgFrozen = false;
+    syncPodiumStage([]);
   }
 
   function deployIntoMatch() {
@@ -7026,6 +7392,23 @@
     });
     window.addEventListener("pointerup", () => {
       state.previewDragging = false;
+    });
+  }
+  if (ui.podiumStage) {
+    ui.podiumStage.addEventListener("pointerdown", (e) => {
+      if (e.target?.closest?.(".fps3d-podium-pose-btn")) return;
+      state.podiumDragging = true;
+      state.podiumLastX = e.clientX;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!state.podiumDragging || !state.lastRoundEnded) return;
+      const dx = e.clientX - state.podiumLastX;
+      state.podiumLastX = e.clientX;
+      state.podiumYaw += dx * 0.012;
+      if (podiumRootGroup) podiumRootGroup.rotation.y = state.podiumYaw;
+    });
+    window.addEventListener("pointerup", () => {
+      state.podiumDragging = false;
     });
   }
 
@@ -8217,6 +8600,21 @@
       return out;
     },
     openBuyOverlay,
-    showValorantKillBanner
+    showValorantKillBanner,
+    cyclePodiumSlotPose,
+    getPodiumState() {
+      return {
+        visible: (ui.podiumWrap || ui.podiumStage) ? (ui.podiumWrap || ui.podiumStage).style.display !== "none" : false,
+        hasRenderer: !!podiumRenderer,
+        heroCount: podiumHeroMeshes.length,
+        slots: state.podiumSlots.map((s) => ({ ...s }))
+      };
+    },
+    triggerPreviewEndedRound(mockSnap) {
+      if (!mockSnap) return;
+      state.snapshot = mockSnap;
+      hudCache.roundSig = "";
+      updateHUD();
+    }
   };
 })();

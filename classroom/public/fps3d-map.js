@@ -859,6 +859,217 @@
     return { positions, normals, uvs, indices };
   }
 
+  const PODIUM_POSES = Object.freeze({
+    champion: Object.freeze({
+      id: "champion",
+      label: "王者振臂",
+      upperYaw: -0.18,
+      upperPitch: 0.04,
+      upperY: 0.88,
+      headYaw: 0.14,
+      headPitch: 0.06,
+      headRoll: 0,
+      leftLegX: 0.14,
+      leftLegZ: 0.08,
+      rightLegX: -0.16,
+      rightLegZ: -0.08,
+      leftArmX: 2.42,
+      leftArmZ: 0.24,
+      rightArmX: 0.42,
+      rightArmZ: -0.14,
+      gunPos: [0.24, 0.36, -0.32],
+      gunRot: [0.38, -0.24, -0.20]
+    }),
+    aim_ready: Object.freeze({
+      id: "aim_ready",
+      label: "战术架枪",
+      upperYaw: 0.34,
+      upperPitch: -0.06,
+      upperY: 0.84,
+      headYaw: -0.28,
+      headPitch: 0.02,
+      headRoll: -0.04,
+      leftLegX: 0.24,
+      leftLegZ: 0.04,
+      rightLegX: -0.26,
+      rightLegZ: -0.06,
+      leftArmX: 0.06,
+      leftArmZ: 0.02,
+      rightArmX: 0.06,
+      rightArmZ: 0,
+      gunPos: [0.14, 0.26, -0.38],
+      gunRot: [0.02, 0.08, 0]
+    }),
+    swagger_hip: Object.freeze({
+      id: "swagger_hip",
+      label: "街头酷姿",
+      upperYaw: 0.22,
+      upperPitch: 0.03,
+      upperY: 0.88,
+      headYaw: -0.16,
+      headPitch: 0.04,
+      headRoll: 0.12,
+      leftLegX: -0.06,
+      leftLegZ: 0.06,
+      rightLegX: 0.18,
+      rightLegZ: -0.10,
+      leftArmX: -0.22,
+      leftArmZ: -0.34,
+      rightArmX: -0.42,
+      rightArmZ: -0.14,
+      gunPos: [0.28, 0.04, -0.16],
+      gunRot: [-1.02, 0.12, 0.16]
+    }),
+    assassin_crouch: Object.freeze({
+      id: "assassin_crouch",
+      label: "刺客潜行",
+      upperYaw: -0.34,
+      upperPitch: -0.18,
+      upperY: 0.78,
+      headYaw: 0.30,
+      headPitch: 0.15,
+      headRoll: -0.06,
+      leftLegX: 0.40,
+      leftLegZ: 0.10,
+      rightLegX: -0.36,
+      rightLegZ: -0.10,
+      leftArmX: -0.38,
+      leftArmZ: 0.34,
+      rightArmX: 0.46,
+      rightArmZ: -0.20,
+      gunPos: [0.22, 0.12, -0.34],
+      gunRot: [-0.26, 0.40, -0.30]
+    })
+  });
+
+  function computeMatchAwardsAndPodium(rawPlayers) {
+    const list = Array.isArray(rawPlayers) ? rawPlayers.slice() : [];
+    const sorted = list.sort((a, b) =>
+      (b.kills || 0) - (a.kills || 0) ||
+      (b.damage || 0) - (a.damage || 0) ||
+      (b.headshots || 0) - (a.headshots || 0) ||
+      (a.deaths || 0) - (b.deaths || 0)
+    );
+
+    const awardsByUser = new Map();
+    const globalAwards = [];
+    const pickAward = (key, title, desc, tone, candidates, scoreFn, formatVal) => {
+      if (!candidates.length) return null;
+      const ranked = candidates
+        .map((p) => ({ p, score: scoreFn(p) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score);
+      if (!ranked.length) return null;
+      // Prefer a player who doesn't already hold a special title so awards spread across the lobby
+      const chosen = ranked.find((x) => !awardsByUser.has(x.p.userId)) || ranked[0];
+      const badge = {
+        key,
+        title,
+        desc,
+        tone,
+        userId: chosen.p.userId,
+        username: chosen.p.username || "玩家",
+        statText: formatVal(chosen.p)
+      };
+      globalAwards.push(badge);
+      if (!awardsByUser.has(chosen.p.userId)) {
+        awardsByUser.set(chosen.p.userId, badge);
+      }
+      return badge;
+    };
+
+    pickAward(
+      "headshot_machine",
+      "爆头机器",
+      "爆头命中最多",
+      "gold",
+      sorted.filter((p) => (p.headshots || 0) >= 1),
+      (p) => (p.headshots || 0) * 1000 + ((p.kills || 0) > 0 ? Math.round(((p.headshots || 0) / p.kills) * 100) : 0),
+      (p) => `${p.headshots || 0} 次爆头`
+    );
+
+    pickAward(
+      "sneaky_assassin",
+      "老六刺客",
+      "背刺与刀杀最多",
+      "purple",
+      sorted.filter((p) => ((p.backstabKills || 0) + (p.meleeKills || 0)) >= 1),
+      (p) => (p.meleeKills || 0) * 200 + (p.backstabKills || 0) * 100,
+      (p) => `背刺 ${p.backstabKills || 0} · 刀杀 ${p.meleeKills || 0}`
+    );
+
+    pickAward(
+      "thunder_god",
+      "雷神",
+      "高爆手雷伤害最高",
+      "amber",
+      sorted.filter((p) => (p.heDamage || 0) > 0),
+      (p) => p.heDamage || 0,
+      (p) => `手雷 ${Math.round(p.heDamage || 0)} 伤`
+    );
+
+    const shooters = sorted.filter((p) => (p.shotsFired || 0) >= 5);
+    const missPool = shooters.length > 0
+      ? shooters
+      : sorted.filter((p) => (p.shotsFired || 0) >= 1 && (p.shotsHit || 0) === 0);
+    pickAward(
+      "outline_master",
+      "人体描边大师",
+      "命中率最低但最努力",
+      "cyan",
+      missPool,
+      (p) => {
+        const fired = Math.max(1, p.shotsFired || 0);
+        const acc = (p.shotsHit || 0) / fired;
+        return Math.round((1.01 - acc) * 10000) + Math.min(fired, 200);
+      },
+      (p) => {
+        const fired = Math.max(1, p.shotsFired || 0);
+        const acc = Math.round(((p.shotsHit || 0) / fired) * 100);
+        return `命中率 ${acc}% (${p.shotsHit || 0}/${fired})`;
+      }
+    );
+
+    const podium = sorted.slice(0, 3).map((p, idx) => {
+      const rank = idx + 1;
+      const earned = awardsByUser.get(p.userId) || null;
+      let title = earned ? earned.title : "";
+      let tone = earned ? earned.tone : (rank === 1 ? "gold" : (rank === 2 ? "silver" : "bronze"));
+      if (!title) {
+        if (rank === 1) title = (p.kills || 0) >= 5 ? "全场 MVP" : "沙二之王";
+        else if (rank === 2) title = (p.damage || 0) >= 200 ? "火力支柱" : "银牌尖兵";
+        else title = (p.bestStreak || 0) >= 3 ? "连杀悍将" : "铜牌锐士";
+      }
+      let poseId = rank === 1 ? "champion" : (rank === 2 ? "aim_ready" : "swagger_hip");
+      if (earned?.key === "sneaky_assassin" && rank > 1) {
+        poseId = "assassin_crouch";
+      } else if (rank === 3 && sorted[1] && awardsByUser.get(sorted[1].userId)?.key === "sneaky_assassin") {
+        poseId = "swagger_hip";
+      }
+      const weaponId = FPS3D_WEAPONS[p.topWeaponId] ? p.topWeaponId : (FPS3D_WEAPONS[p.weaponId] ? p.weaponId : "ak47");
+      const skinId = FPS3D_SKINS[p.topSkinId] ? p.topSkinId : (FPS3D_SKINS[p.skinId] ? p.skinId : "default");
+      return {
+        rank,
+        userId: p.userId,
+        username: p.username || "玩家",
+        team: p.team === "blue" ? "blue" : "red",
+        kills: p.kills || 0,
+        deaths: p.deaths || 0,
+        headshots: p.headshots || 0,
+        damage: Math.round(p.damage || 0),
+        title,
+        tone,
+        statText: earned?.statText || `${p.kills || 0} 杀 · ${Math.round(p.damage || 0)} 伤`,
+        poseId,
+        weaponId,
+        skinId,
+        skinWear: p.topSkinWear || p.skinWear || "FN"
+      };
+    });
+
+    return { sorted, podium, awardsByUser, globalAwards };
+  }
+
   return {
     MAP_BOUNDS,
     DUEL_MAP_BOUNDS,
@@ -894,6 +1105,8 @@
     getNextFusionRarity,
     canUseInFusion,
     isWeaponFreeToUse,
-    getRecycleValue
+    getRecycleValue,
+    PODIUM_POSES,
+    computeMatchAwardsAndPodium
   };
 });

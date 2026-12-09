@@ -377,6 +377,12 @@ function createFps3dEngine(deps) {
       player.headshots = 0;
       player.damageDealt = 0;
       player.bestStreak = 0;
+      player.shotsFired = 0;
+      player.shotsHit = 0;
+      player.heDamage = 0;
+      player.meleeKills = 0;
+      player.backstabKills = 0;
+      player.weaponKills = {};
     }
   }
 
@@ -440,6 +446,12 @@ function createFps3dEngine(deps) {
       deaths: 0,
       headshots: 0,
       damageDealt: 0,
+      shotsFired: 0,
+      shotsHit: 0,
+      heDamage: 0,
+      meleeKills: 0,
+      backstabKills: 0,
+      weaponKills: {},
       input: {
         forward: false,
         back: false,
@@ -557,6 +569,22 @@ function createFps3dEngine(deps) {
         killer.bestStreak = killer.streak;
       }
       if (headshot) killer.headshots += 1;
+      const wDef = SHARED.WEAPONS[weaponId];
+      if (wDef?.type === "melee") {
+        killer.meleeKills = (killer.meleeKills || 0) + 1;
+      }
+      // 检测背后偷袭（攻击者位置到受击者方向与受击者面朝方向同向，或近战偷袭）
+      const atkDx = victim.x - killer.x;
+      const atkDz = victim.z - killer.z;
+      const atkDist = Math.hypot(atkDx, atkDz);
+      const vicFwdX = -Math.sin(victim.yaw || 0);
+      const vicFwdZ = -Math.cos(victim.yaw || 0);
+      const behindDot = atkDist > 1e-4 ? (atkDx * vicFwdX + atkDz * vicFwdZ) / atkDist : 0;
+      if (behindDot > 0.35 || wDef?.type === "melee") {
+        killer.backstabKills = (killer.backstabKills || 0) + 1;
+      }
+      if (!killer.weaponKills) killer.weaponKills = {};
+      killer.weaponKills[weaponId] = (killer.weaponKills[weaponId] || 0) + 1;
       room.teamScores[killer.team] += 1;
       const wSlot = SHARED.WEAPONS[weaponId]?.slot || 0;
       const wMeta = wSlot >= 1 && wSlot <= 3 ? killer.skinMeta?.[weaponId] : null;
@@ -612,6 +640,9 @@ function createFps3dEngine(deps) {
     victim.hp = Math.max(0, victim.hp - dmg);
     if (attacker && attacker.userId !== victim.userId) {
       attacker.damageDealt += dmg;
+      if (hitMeta.grenade && weaponId === "hegrenade") {
+        attacker.heDamage = (attacker.heDamage || 0) + dmg;
+      }
     }
     const killed = victim.hp <= 0;
 
@@ -967,6 +998,7 @@ function createFps3dEngine(deps) {
 
     shooter.ammo[shooter.activeSlot] = currentAmmo - 1;
     shooter.fireCooldownUntil = now + weapon.fireIntervalMs;
+    shooter.shotsFired = (shooter.shotsFired || 0) + 1;
 
     const eyeH = shooter.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT;
     const ox = shooter.x;
@@ -1076,6 +1108,9 @@ function createFps3dEngine(deps) {
     shooter.recoilHeat = Math.min(4.0, shooter.recoilHeat + (weapon.type === "sniper" || weapon.type === "shotgun" ? 1.5 : 0.65));
     if (weapon.adsType === "scope" && shooter.adsLevel > 0) shooter.adsLevel = 0;
 
+    if (hitAgg.size > 0) {
+      shooter.shotsHit = (shooter.shotsHit || 0) + 1;
+    }
     for (const { target, dmg, headshot } of hitAgg.values()) {
       applyDamageToPlayer(room, shooter, target, dmg, weapon.shortName, weapon.id, headshot, now);
     }
@@ -1221,15 +1256,36 @@ function createFps3dEngine(deps) {
     }
   }
 
+  function resolvePlayerTopShowcase(p) {
+    let bestWeapon = p.loadout?.primary || "ak47";
+    let bestKills = 0;
+    const wk = p.weaponKills || {};
+    for (const [wId, cnt] of Object.entries(wk)) {
+      const wDef = SHARED.WEAPONS[wId];
+      if (!wDef || wDef.type === "grenade") continue;
+      if (cnt > bestKills) {
+        bestKills = cnt;
+        bestWeapon = wId;
+      }
+    }
+    if (!SHARED.WEAPONS[bestWeapon]) bestWeapon = "ak47";
+    return {
+      topWeaponId: bestWeapon,
+      topSkinId: p.skins?.[bestWeapon] || "default",
+      topSkinWear: p.skinMeta?.[bestWeapon]?.wear || "FN"
+    };
+  }
+
   function buildSnapshot(room, includeKillFeed = true) {
     const now = room.logicalNowMs;
+    const isEnded = room.status === "ended";
     const players = [];
     for (const p of room.players.values()) {
       const w = getActiveWeapon(p);
       const ammoCount = p.activeSlot === 4
         ? (p.grenades[p.activeGrenade] || 0)
         : (p.ammo[p.activeSlot] || 0);
-      players.push({
+      const entry = {
         userId: p.userId,
         username: p.username,
         team: p.team,
@@ -1267,7 +1323,19 @@ function createFps3dEngine(deps) {
         adsLevel: p.adsLevel,
         shield: p.spawnShieldUntil > now,
         respawnMs: !p.alive && p.respawnAt > now ? p.respawnAt - now : 0
-      });
+      };
+      if (isEnded) {
+        const top = resolvePlayerTopShowcase(p);
+        entry.shotsFired = p.shotsFired || 0;
+        entry.shotsHit = p.shotsHit || 0;
+        entry.heDamage = Math.round(p.heDamage || 0);
+        entry.meleeKills = p.meleeKills || 0;
+        entry.backstabKills = p.backstabKills || 0;
+        entry.topWeaponId = top.topWeaponId;
+        entry.topSkinId = top.topSkinId;
+        entry.topSkinWear = top.topSkinWear;
+      }
+      players.push(entry);
     }
 
     const payload = {
@@ -1779,16 +1847,27 @@ function createFps3dEngine(deps) {
       ? (room.endedDurationMs || 0)
       : (room.roundStartedAt > 0 ? Math.max(0, room.logicalNowMs - room.roundStartedAt) : 0);
     const players = Array.from(room.players.values())
-      .map((p) => ({
-        userId: p.userId,
-        username: p.username,
-        team: p.team,
-        kills: p.kills || 0,
-        deaths: p.deaths || 0,
-        headshots: p.headshots || 0,
-        damage: Math.round(p.damageDealt || 0),
-        bestStreak: p.bestStreak || 0
-      }))
+      .map((p) => {
+        const top = resolvePlayerTopShowcase(p);
+        return {
+          userId: p.userId,
+          username: p.username,
+          team: p.team,
+          kills: p.kills || 0,
+          deaths: p.deaths || 0,
+          headshots: p.headshots || 0,
+          damage: Math.round(p.damageDealt || 0),
+          bestStreak: p.bestStreak || 0,
+          shotsFired: p.shotsFired || 0,
+          shotsHit: p.shotsHit || 0,
+          heDamage: Math.round(p.heDamage || 0),
+          meleeKills: p.meleeKills || 0,
+          backstabKills: p.backstabKills || 0,
+          topWeaponId: top.topWeaponId,
+          topSkinId: top.topSkinId,
+          topSkinWear: top.topSkinWear
+        };
+      })
       .sort((a, b) => b.kills - a.kills || b.damage - a.damage || a.deaths - b.deaths);
     const topPlayer = players[0];
     return {

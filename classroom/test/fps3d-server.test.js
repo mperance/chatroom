@@ -553,3 +553,80 @@ test("createDuelRoom hosts isolated 1v1 duel on duel map with challenger red vs 
 
   h.engine.shutdown();
 });
+
+test("ended snapshot & buildArchive expose accuracy, heDamage, backstab/meleeKills, and top showcase weapon", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.0.0.1");
+  const wsB = h.makeSocket("10.0.0.2");
+  const profA = { userId: "a", username: "Alpha" };
+  const profB = { userId: "b", username: "Bravo" };
+
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_join",
+    payload: { team: "red", loadout: { primary: "awp", secondary: "deagle", melee: "butterfly" }, skins: { awp: "fade", butterfly: "dragon" } }
+  }, profA);
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { team: "blue" } }, profB);
+
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = room.players.get("a");
+  const pB = room.players.get("b");
+
+  // Clear spawn shields and place pA behind pB for a melee backstab
+  advanceMs(t, 2000);
+  pA.x = 0; pA.y = 0; pA.z = 11.5; pA.yaw = 0; pA.pitch = 0;
+  pB.x = 0; pB.y = 0; pB.z = 10; pB.yaw = 0; pB.hp = 50; pB.armor = 0;
+  pA.activeSlot = 3;
+
+  // First fire a miss with AWP? Wait: test shooting miss then melee kill
+  pA.activeSlot = 1;
+  pA.yaw = Math.PI; // facing away from pB -> miss
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, yaw: Math.PI, pitch: 0, inputSeq: 1 }
+  }, profA);
+  advanceMs(t, 100);
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: false, yaw: 0, pitch: 0, inputSeq: 2 }
+  }, profA);
+  advanceMs(t, 1200);
+
+  // Switch to butterfly knife and backstab pB (wait past 260ms draw cooldown)
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_select_weapon",
+    payload: { controlToken: tokA, weaponId: "butterfly" }
+  }, profA);
+  advanceMs(t, 300);
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: 0, inputSeq: 3 }
+  }, profA);
+  advanceMs(t, 100);
+
+  // Throw HE damage directly via room grenade detonation or verify running snapshot omits podium fields
+  const runningSnap = h.lastMsg(wsA, "fps3d_tick").payload;
+  assert.equal(runningSnap.status, "running");
+  assert.equal("shotsFired" in runningSnap.players[0], false);
+
+  // Trigger round end and verify ended snapshot includes podium telemetry
+  pA.heDamage = 142;
+  advanceMs(t, 300000);
+  const endedSnap = h.lastMsg(wsA, "fps3d_tick").payload;
+  assert.equal(endedSnap.status, "ended");
+  const endA = endedSnap.players.find((p) => p.userId === "a");
+  assert.equal(endA.shotsFired, 1);
+  assert.equal(endA.shotsHit, 0);
+  assert.equal(endA.meleeKills, 1);
+  assert.equal(endA.backstabKills, 1);
+  assert.equal(endA.heDamage, 142);
+  assert.equal(endA.topWeaponId, "butterfly");
+  assert.equal(endA.topSkinId, "dragon");
+
+  const arch = h.engine.buildArchive();
+  assert.equal(arch.players[0].topWeaponId, "butterfly");
+  assert.equal(arch.players[0].meleeKills, 1);
+
+  h.engine.shutdown();
+});

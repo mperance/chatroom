@@ -48,7 +48,60 @@ test("fps3d client enforces disabled shadow maps, underfoot fake shadow, and mer
   assert.match(fps3dSrc, /function syncActiveViewmodelWeapon/);
   assert.match(fps3dSrc, /function ensureWeaponRig/);
   assert.match(fps3dSrc, /function setQualityMode/);
+  assert.match(fps3dSrc, /podiumRenderer\.shadowMap\.enabled\s*=\s*false/);
+  assert.match(fps3dSrc, /function applyPodiumPose/);
+  assert.match(fps3dSrc, /function syncPodiumStage/);
   assert.doesNotMatch(fps3dSrc, /rig\.root\.visible\s*=\s*wId\s*===\s*["']ak47["']/);
+});
+
+test("computeMatchAwardsAndPodium awards fun titles and assigns distinct 3D poses to top 3", () => {
+  const SHARED = require("../public/fps3d-map.js");
+  assert.ok(SHARED.PODIUM_POSES && Object.keys(SHARED.PODIUM_POSES).length >= 4);
+
+  const res = SHARED.computeMatchAwardsAndPodium([
+    {
+      userId: "u1", username: "狙神", team: "red",
+      kills: 15, deaths: 3, headshots: 11, damage: 1850, bestStreak: 6,
+      shotsFired: 22, shotsHit: 18, heDamage: 40, meleeKills: 0, backstabKills: 0,
+      topWeaponId: "awp", topSkinId: "dragon"
+    },
+    {
+      userId: "u2", username: "老六", team: "blue",
+      kills: 11, deaths: 5, headshots: 2, damage: 1100, bestStreak: 4,
+      shotsFired: 18, shotsHit: 9, heDamage: 20, meleeKills: 3, backstabKills: 4,
+      topWeaponId: "butterfly", topSkinId: "fade"
+    },
+    {
+      userId: "u3", username: "炸弹人", team: "red",
+      kills: 8, deaths: 6, headshots: 1, damage: 980, bestStreak: 2,
+      shotsFired: 30, shotsHit: 12, heDamage: 265, meleeKills: 0, backstabKills: 0,
+      topWeaponId: "ak47", topSkinId: "asiimov"
+    },
+    {
+      userId: "u4", username: "描边哥", team: "blue",
+      kills: 2, deaths: 9, headshots: 0, damage: 210, bestStreak: 1,
+      shotsFired: 65, shotsHit: 3, heDamage: 0, meleeKills: 0, backstabKills: 0,
+      topWeaponId: "m4a1", topSkinId: "emerald"
+    }
+  ]);
+
+  assert.equal(res.podium.length, 3);
+  assert.equal(res.podium[0].title, "爆头机器");
+  assert.equal(res.podium[0].weaponId, "awp");
+  assert.equal(res.podium[0].skinId, "dragon");
+
+  assert.equal(res.podium[1].title, "老六刺客");
+  assert.equal(res.podium[1].weaponId, "butterfly");
+  assert.equal(res.podium[1].skinId, "fade");
+
+  assert.equal(res.podium[2].title, "雷神");
+  assert.equal(res.podium[2].weaponId, "ak47");
+  assert.equal(res.podium[2].skinId, "asiimov");
+
+  assert.equal(res.awardsByUser.get("u4")?.title, "人体描边大师");
+
+  const poseIds = new Set(res.podium.map((p) => p.poseId));
+  assert.equal(poseIds.size, 3, "top 3 podium heroes must have distinct poses");
 });
 
 test("grouping all Dust2 solid blocks by material merges cleanly with zero invalid indices", () => {
