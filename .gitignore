@@ -4,6 +4,7 @@ remote.py
 *.log
 .DS_Store
 data/
+!knowledge-duel/data/
 .test-data/
 .test-auth-data/
 .tmp-*/

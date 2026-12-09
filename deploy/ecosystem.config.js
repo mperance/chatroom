@@ -21,5 +21,17 @@ module.exports = {
       // 首次初始化不硬编码弱口令：未设置 CHAT_TEACHER_INITIAL_PASSWORD 时会自动生成随机 10 位口令并输出至 pm2 logs
       CHAT_TEACHER_MUST_CHANGE: '1'
     }
+  }, {
+    name: 'knowledge-duel',
+    script: 'knowledge-duel-server.js',
+    cwd: '/opt/qionglang-chat',
+    instances: 1,                         // 房间状态在内存中，必须单实例
+    exec_mode: 'fork',
+    autorestart: true,
+    max_memory_restart: '300M',
+    env: {
+      NODE_ENV: 'production',
+      PORT: 3088                          // 内部端口，由 Nginx 反代 /knowledge-duel/ 与 /ws
+    }
   }]
 };

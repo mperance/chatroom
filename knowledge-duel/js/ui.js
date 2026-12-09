@@ -1,0 +1,2193 @@
+/* 《脑力守护者：知识卡牌对决》V3.0 完整界面：三派系状态栏 / 实体卡包商店 / 15张卡组构筑 / 羊皮纸考纲 / 烈焰 1.5x 秒表 */
+(function () {
+  'use strict';
+
+  const KD = (window.KnowledgeDuel = window.KnowledgeDuel || {});
+  const DATA = KD.DATA;
+  const { esc, safeAsset } = DATA;
+
+  const dom = {};
+  let setupCfg = {
+    mode: 'ai',
+    aiPreset: 'normal',
+    deckSource: 'custom', // 'custom' | 'Math' | 'Chinese' | 'English'
+    redChar: 'boy_mage',
+    blueChar: 'boy_tech',
+    redName: '红方同学'
+  };
+
+  let builderFilter = { grade: 'all', subject: 'all', rarity: 'all' };
+  let selectedCardUid = null;
+  let dragState = null;
+  let activeQuote = { 0: '', 1: '' };
+  let quoteTimers = { 0: null, 1: null };
+  let lastUrgentBeepSec = -1;
+  let inspectorEl = null;
+
+  function cacheDom() {
+    dom.app = document.getElementById('app');
+    dom.topBar = document.getElementById('top-bar');
+    dom.stageRoot = document.getElementById('stage-root');
+    dom.duelOverlay = document.getElementById('duel-overlay');
+    dom.bannerLayer = document.getElementById('banner-layer');
+    dom.popupLayer = document.getElementById('popup-layer');
+    dom.modalRoot = document.getElementById('modal-root');
+    dom.toastLayer = document.getElementById('toast-layer');
+  }
+
+  function showToast(msg, ms) {
+    if (!dom.toastLayer) return;
+    while (dom.toastLayer.children.length >= 2) {
+      dom.toastLayer.firstElementChild.remove();
+    }
+    const el = document.createElement('div');
+    el.className = 'toast-item';
+    el.textContent = String(msg || '');
+    dom.toastLayer.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s';
+      setTimeout(() => el.remove(), 260);
+    }, ms || 2300);
+  }
+
+  function getActiveState() {
+    if (KD.MP && KD.MP.isInOnlineMatch()) return KD.MP.getViewState();
+    return KD.Engine.getState();
+  }
+
+  function getLocalSeatIdx(st) {
+    if (!st) return 0;
+    if (st.mode === 'online' && KD.MP) return KD.MP.getMySeatIdx();
+    return 0;
+  }
+
+  function canLocalControl(st) {
+    if (!st || st.phase !== 'action') return false;
+    const myIdx = getLocalSeatIdx(st);
+    const active = st.players[st.activeIdx];
+    if (!active || active.isAI) return false;
+    return st.activeIdx === myIdx;
+  }
+
+  function getHeroCenter(idx) {
+    const el = document.querySelector(`.hero-zone[data-player-idx="${idx}"] .hero-sprite-wrap`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.45 };
+    }
+    return { x: idx === 0 ? window.innerWidth * 0.24 : window.innerWidth * 0.76, y: window.innerHeight * 0.48 };
+  }
+
+  function spawnPopup(playerIdx, text, kind) {
+    const pt = getHeroCenter(playerIdx);
+    const el = document.createElement('div');
+    el.className = `float-popup ${kind || 'dmg'}`;
+    el.textContent = text;
+    el.style.left = `${pt.x + (Math.random() - 0.5) * 32}px`;
+    el.style.top = `${pt.y - 24}px`;
+    dom.popupLayer.appendChild(el);
+    setTimeout(() => el.remove(), 1150);
+  }
+
+  function triggerHeroAnim(playerIdx, cls, ms) {
+    const zone = document.querySelector(`.hero-zone[data-player-idx="${playerIdx}"]`);
+    if (!zone) return;
+    zone.classList.remove('anim-attack-right', 'anim-attack-left', 'anim-hit', 'anim-fizzle');
+    void zone.offsetWidth;
+    zone.classList.add(cls);
+    setTimeout(() => zone.classList.remove(cls), ms || 520);
+  }
+
+  function triggerScreenShake(large) {
+    if (!dom.app) return;
+    const cls = large ? 'shake-lg' : 'shake-sm';
+    dom.app.classList.remove('shake-sm', 'shake-lg');
+    void dom.app.offsetWidth;
+    dom.app.classList.add(cls);
+    setTimeout(() => dom.app.classList.remove(cls), 420);
+  }
+
+  function showHeroQuote(playerIdx, text, ms) {
+    activeQuote[playerIdx] = text;
+    if (quoteTimers[playerIdx]) clearTimeout(quoteTimers[playerIdx]);
+    const el = document.getElementById(`hero-quote-${playerIdx}`);
+    if (el) {
+      el.textContent = text;
+      el.classList.remove('hidden');
+    }
+    quoteTimers[playerIdx] = setTimeout(() => {
+      activeQuote[playerIdx] = '';
+      const qEl = document.getElementById(`hero-quote-${playerIdx}`);
+      if (qEl) qEl.classList.add('hidden');
+    }, ms || 2200);
+  }
+
+  // ==================== 标题大厅界面 ====================
+  function renderTitleScreen() {
+    selectedCardUid = null;
+    clearDrag();
+    dom.topBar.classList.add('hidden');
+    dom.duelOverlay.classList.add('hidden');
+    dom.bannerLayer.classList.add('hidden');
+    dom.bannerLayer.classList.remove('interactive');
+
+    const prof = KD.Profile.getProfile();
+    const deckSum = KD.Profile.getDeckSummary();
+    const colProg = KD.Profile.getCollectionProgress();
+    const redChar = DATA.CHARACTERS[setupCfg.redChar] || DATA.CHARACTERS.boy_mage;
+    const blueChar = setupCfg.mode === 'ai' && setupCfg.aiPreset === 'boss'
+      ? DATA.CHARACTERS.shadow_boss
+      : (DATA.CHARACTERS[setupCfg.blueChar] || DATA.CHARACTERS.boy_tech);
+
+    const charChipsHtml = (selectedId, targetKey) => DATA.PLAYABLE_CHAR_IDS.map((cid) => {
+      const ch = DATA.CHARACTERS[cid];
+      return `
+        <button type="button" class="char-chip ${selectedId === cid ? 'active' : ''}"
+          data-pick-char="${esc(cid)}" data-pick-side="${targetKey}" title="${esc(ch.name)} · ${esc(ch.title)}">
+          <img src="${safeAsset(ch.avatar)}" alt="${esc(ch.name)}" decoding="async" />
+        </button>
+      `;
+    }).join('');
+
+    let rightSetupHtml = '';
+    if (setupCfg.mode === 'ai') {
+      const aiPills = Object.values(DATA.AI_PRESETS).map((p) => `
+        <button type="button" class="opt-pill ${setupCfg.aiPreset === p.id ? 'active' : ''}" data-ai-preset="${p.id}">
+          ${esc(p.name)}
+        </button>
+      `).join('');
+      const chosenPreset = DATA.AI_PRESETS[setupCfg.aiPreset] || DATA.AI_PRESETS.normal;
+      rightSetupHtml = `
+        <div class="setup-box">
+          <div class="setup-label"><span>🤖 对手难度 / Boss 选择</span></div>
+          <div class="pill-group" style="margin-bottom:7px;">${aiPills}</div>
+          <div style="font-size:11.5px;color:#5c4938;">${esc(chosenPreset.desc)}</div>
+        </div>
+      `;
+    } else {
+      const envNote = KD.ChatBridge && KD.ChatBridge.embedded
+        ? '已接入聊天室实时 WebSocket 联机 · 独立设备携带 15 张卡组与实时抢答打断'
+        : (KD.MP && KD.MP.isLanHttpMode()
+          ? '独立设备 WebSocket 实时对抗 · 支持电脑/平板/手机一键快速匹配或房号对战！'
+          : '支持跨浏览器标签页 WebSocket/通道 1v1 联机实测 · 自动同步 15 张卡组');
+      rightSetupHtml = `
+        <div class="setup-box">
+          <div class="setup-label"><span>🌐 在线实时 PvP（独立设备 WebSocket）</span></div>
+          <div style="font-size:12px;color:#3d546e;line-height:1.5;font-weight:700;">
+            ${esc(envNote)}<br/>点击下方「进入在线对战大厅」即可一键匹配或开房 PK！
+          </div>
+        </div>
+      `;
+    }
+
+    const deckSources = [
+      { id: 'custom', label: `🎴 我的卡组 (${deckSum.total}/${deckSum.exact}张)` },
+      { id: 'Combo', label: '⚡ 20s限时连击流(15张)' },
+      { id: 'Math', label: '📐 数学连击流(15张)' },
+      { id: 'Chinese', label: '📜 语文意境流(15张)' },
+      { id: 'English', label: '🌍 英语熔炉流(15张)' }
+    ].map((s) => `
+      <button type="button" class="opt-pill ${setupCfg.deckSource === s.id ? 'active' : ''}" data-deck-src="${s.id}">
+        ${esc(s.label)}
+      </button>
+    `).join('');
+
+    const startLabel = setupCfg.mode === 'online' ? '🌐 进入在线对战大厅' : '⚡ 开始人机智斗';
+    const isTeacher = KD.Profile.isTeacher();
+    const coinText = isTeacher ? '💰 学分金币：∞ (老师)' : `💰 学分金币：${prof.coins}`;
+    const packCountLabel = isTeacher ? '∞包' : `${KD.Profile.getTotalOwnedPacks()}包`;
+
+    dom.stageRoot.innerHTML = `
+      <div class="title-screen">
+        <div class="title-econ-bar">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="coin-badge ${isTeacher ? 'is-teacher-coin' : ''}" id="title-coin-val">${coinText}</span>
+            <button type="button" class="teacher-pill ${isTeacher ? 'active' : ''}" id="btn-toggle-teacher" title="切换老师特权账号（无限金币、无限免费开启任意年级卡包备课）">
+              ${isTeacher ? '👩‍🏫 老师特权：开' : '🎓 学生模式'}
+            </button>
+            <span style="font-size:12px;color:#5c4938;font-weight:800;">
+              📚 图鉴 ${colProg.unlocked}/${colProg.total} · 胜场 ${prof.stats.wins}
+            </span>
+          </div>
+          <div class="econ-actions">
+            ${!isTeacher && KD.Profile.canClaimDaily() ? '<button type="button" class="cta-pill daily-btn" id="btn-claim-daily">✨ 领今日 +120💰</button>' : ''}
+            <button type="button" class="cta-pill ritual-btn ${(isTeacher || KD.Profile.getTotalOwnedPacks() > 0) ? 'has-packs' : ''}" id="btn-open-ritual">🕯️ 炉石开包室 (${packCountLabel})</button>
+            <button type="button" class="cta-pill deck-btn" id="btn-open-builder">🎴 我的卡组 (${deckSum.total}/${deckSum.exact})</button>
+            <button type="button" class="cta-pill pack-btn" id="btn-open-packs">🎁 买年级抽卡包</button>
+          </div>
+        </div>
+
+        <div class="title-hero-showcase">
+          <div class="title-char-wrap red-side">
+            <img class="title-char" src="${safeAsset(redChar.sprite)}" alt="${esc(redChar.name)}" decoding="async" />
+          </div>
+          <div class="title-logo-center">
+            <img class="title-vs-badge" src="${safeAsset('assets/ui_vs_logo.png')}" alt="VS" decoding="async" />
+            <h1 class="game-title">脑力守护者：知识卡牌对决</h1>
+            <p class="game-subtitle">四档品质（传说·史诗·稀有·普通）× 20s 草稿纸连击 × 实时抢答打断</p>
+          </div>
+          <div class="title-char-wrap blue-side">
+            <img class="title-char" src="${safeAsset(blueChar.sprite)}" alt="${esc(blueChar.name)}" decoding="async" />
+          </div>
+        </div>
+
+        <div class="title-panel">
+          <div class="mode-grid">
+            <button type="button" class="mode-card ${setupCfg.mode === 'ai' ? 'is-selected' : ''}" data-mode="ai">
+              <div class="mode-card-title">🤖 人机智斗 · 赚学分</div>
+              <div class="mode-card-desc">挑战各年级 AI 或「错题暗影怪 Boss」，实战练习 20s 草稿纸连击与极速抢答赢金币！</div>
+            </button>
+            <button type="button" class="mode-card ${setupCfg.mode === 'online' ? 'is-selected' : ''}" data-mode="online">
+              <div class="mode-card-title">🌐 在线实时 PvP · WebSocket 对战</div>
+              <div class="mode-card-desc">独立设备跨屏匹配 1v1，同步题目触发实时「抢答打断 INTERRUPT」与碎屏反击！</div>
+            </button>
+          </div>
+
+          <div class="setup-row">
+            <div class="setup-box">
+              <div class="setup-label"><span>🔴 我方 / 红方角色</span><span>${esc(redChar.name)} · ${esc(redChar.specialty)}</span></div>
+              <div class="char-picker">${charChipsHtml(setupCfg.redChar, 'redChar')}</div>
+            </div>
+            ${rightSetupHtml}
+          </div>
+
+          <div class="setup-box" style="margin-bottom:14px;">
+            <div class="setup-label">
+              <span>🎴 15 张精简卡组选择</span>
+              <span>数 ${deckSum.subjects.Math} · 语 ${deckSum.subjects.Chinese} · 英 ${deckSum.subjects.English}</span>
+            </div>
+            <div class="pill-group">${deckSources}</div>
+          </div>
+
+          <div class="title-actions">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="secondary-btn" id="btn-show-rules">📖 三大派系与公式</button>
+              <button type="button" class="secondary-btn" id="btn-open-banks">📚 海量题库 (200英/100语)</button>
+              <button type="button" class="secondary-btn" id="btn-title-perf">${KD.VFX.getPerfMode() === 'fast' ? '⚡ 流畅模式' : '✨ 画质模式'}</button>
+              <button type="button" class="secondary-btn" id="btn-title-bgm">${KD.Audio.isBgmMuted() ? '🔇 音乐关' : '🎵 音乐开'}</button>
+            </div>
+            <button type="button" class="primary-btn" id="btn-start-game">${startLabel}</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    bindTitleEvents();
+  }
+
+  function bindTitleEvents() {
+    document.getElementById('btn-claim-daily')?.addEventListener('click', () => {
+      const res = KD.Profile.claimDailyCoins();
+      if (res.ok) {
+        KD.Audio.playSfx('correct');
+        showToast(`✨ 领取今日学分补给 +${res.amount} 💰！`);
+        renderTitleScreen();
+      } else showToast(res.error);
+    });
+
+    document.getElementById('btn-toggle-teacher')?.addEventListener('click', () => {
+      const next = !KD.Profile.isTeacher();
+      KD.Profile.setTeacherMode(next);
+      KD.Audio.playSfx(next ? 'correct' : 'click');
+      showToast(next
+        ? '👩‍🏫 已开启老师特权：金币锁定 ∞，可无限免费开启任意年级卡包备课！'
+        : '🎓 已切回学生模式', 2600);
+      renderTitleScreen();
+    });
+
+    document.getElementById('btn-open-ritual')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      openPackRitualRoom();
+    });
+
+    document.getElementById('btn-open-builder')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      openDeckBuilderModal();
+    });
+
+    document.getElementById('btn-open-packs')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      openPackShopModal();
+    });
+
+    dom.stageRoot.querySelectorAll('[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        KD.Audio.playSfx('click');
+        setupCfg.mode = btn.dataset.mode;
+        renderTitleScreen();
+      });
+    });
+
+    dom.stageRoot.querySelectorAll('[data-pick-char]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        KD.Audio.playSfx('click');
+        setupCfg[btn.dataset.pickSide] = btn.dataset.pickChar;
+        renderTitleScreen();
+      });
+    });
+
+    dom.stageRoot.querySelectorAll('[data-ai-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        KD.Audio.playSfx('click');
+        setupCfg.aiPreset = btn.dataset.aiPreset;
+        renderTitleScreen();
+      });
+    });
+
+    dom.stageRoot.querySelectorAll('[data-deck-src]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        KD.Audio.playSfx('click');
+        setupCfg.deckSource = btn.dataset.deckSrc;
+        renderTitleScreen();
+      });
+    });
+
+    document.getElementById('btn-show-rules')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      openRulesModal();
+    });
+
+    document.getElementById('btn-open-banks')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      if (KD.ComboUI) KD.ComboUI.openBankExplorerModal(dom.modalRoot);
+    });
+
+    document.getElementById('btn-title-perf')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      const m = KD.VFX.togglePerfMode();
+      showToast(m === 'fast' ? '已切换 ⚡ 流畅模式' : '已切换 ✨ 画质模式');
+      renderTitleScreen();
+    });
+
+    document.getElementById('btn-title-bgm')?.addEventListener('click', () => {
+      KD.Audio.toggleBgm();
+      KD.Audio.playSfx('click');
+      renderTitleScreen();
+    });
+
+    document.getElementById('btn-start-game')?.addEventListener('click', () => {
+      KD.Audio.unlock();
+      KD.Audio.playSfx('cardCast');
+      KD.Audio.startBgm();
+      if (setupCfg.mode === 'online') {
+        openOnlineLobbyModal();
+        return;
+      }
+      const chatUser = KD.ChatBridge && KD.ChatBridge.getUser();
+      const redName = (chatUser && chatUser.name) || setupCfg.redName;
+      const useCustom = setupCfg.deckSource === 'custom';
+      const customDeckIds = useCustom ? KD.Profile.getActiveDeckIds() : null;
+      const focus = useCustom ? 'All' : setupCfg.deckSource;
+
+      KD.Engine.startMatch({
+        mode: 'ai',
+        aiPreset: setupCfg.aiPreset,
+        subjectFocus: focus,
+        p0: { name: redName, charId: setupCfg.redChar, customDeckIds },
+        p1: { charId: setupCfg.blueChar }
+      });
+    });
+  }
+
+  // ==================== 🎴 严格 15 张卡组构筑器（含四档品质筛选） ====================
+  function openDeckBuilderModal() {
+    const prof = KD.Profile.getProfile();
+    const isTeacher = KD.Profile.isTeacher();
+    const sum = KD.Profile.getDeckSummary();
+
+    const filteredCards = DATA.CARD_LIST.filter((c) => {
+      if (builderFilter.grade !== 'all' && c.grade !== builderFilter.grade) return false;
+      if (builderFilter.subject !== 'all' && c.subject !== builderFilter.subject) return false;
+      if (builderFilter.rarity !== 'all' && c.rarity !== builderFilter.rarity) return false;
+      return true;
+    }).sort((a, b) => {
+      const ra = (DATA.RARITIES[a.rarity]?.order || 1);
+      const rb = (DATA.RARITIES[b.rarity]?.order || 1);
+      if (rb !== ra) return rb - ra;
+      return a.cost - b.cost;
+    });
+
+    const gradeBtns = [
+      { id: 'all', label: '全部年级' },
+      ...Object.values(DATA.GRADES).map((g) => ({ id: g.id, label: `${g.badge} ${g.name}` }))
+    ].map((g) => `
+      <button type="button" class="opt-pill ${builderFilter.grade === g.id ? 'active' : ''}" data-bf-grade="${g.id}">
+        ${esc(g.label)}
+      </button>
+    `).join('');
+
+    const subjBtns = [
+      { id: 'all', label: '全派系' },
+      { id: 'Math', label: '📐 数学' },
+      { id: 'Chinese', label: '📜 语文' },
+      { id: 'English', label: '🌍 英语' }
+    ].map((s) => `
+      <button type="button" class="opt-pill ${builderFilter.subject === s.id ? 'active' : ''}" data-bf-subj="${s.id}">
+        ${esc(s.label)}
+      </button>
+    `).join('');
+
+    const rarityCounts = { legendary: 0, epic: 0, rare: 0, common: 0 };
+    DATA.CARD_LIST.forEach((c) => { rarityCounts[c.rarity] = (rarityCounts[c.rarity] || 0) + 1; });
+    const rarityBtns = [
+      { id: 'all', label: `全部品质 (${DATA.CARD_LIST.length})` },
+      ...(DATA.RARITY_ORDER || ['legendary', 'epic', 'rare', 'common']).map((rid) => {
+        const r = DATA.RARITIES[rid];
+        return { id: rid, label: `${r.badge} (${rarityCounts[rid] || 0})`, color: r.color, bg: r.gemBg };
+      })
+    ].map((rb) => `
+      <button type="button" class="opt-pill rarity-filter-pill ${builderFilter.rarity === rb.id ? 'active' : ''}"
+        data-bf-rarity="${rb.id}"
+        style="${rb.color && builderFilter.rarity !== rb.id ? `color:${rb.color};background:${rb.bg};` : ''}">
+        ${esc(rb.label)}
+      </button>
+    `).join('');
+
+    const cardsHtml = filteredCards.map((c) => {
+      const owned = KD.Profile.getOwnedCount(c.card_id);
+      const inDeck = KD.Profile.getDeckCount(c.card_id);
+      const grade = DATA.GRADES[c.grade] || DATA.GRADES.g12;
+      const rar = DATA.RARITIES[c.rarity] || DATA.RARITIES.common;
+      const subj = DATA.SUBJECTS[c.subject] || DATA.SUBJECTS.Math;
+      const canAdd = owned > inDeck && inDeck < DATA.MAX_COPIES_PER_CARD && sum.total < sum.exact;
+      return `
+        <div class="col-card ${subj.borderClass} rarity-${c.rarity} ${owned === 0 ? 'is-locked' : ''}">
+          <div class="col-card-top">
+            <span class="grade-tag" style="color:${grade.color}">${grade.badge} ${esc(grade.name)}</span>
+            <span class="rarity-badge-pill rarity-${c.rarity}" style="color:${rar.color};background:${rar.gemBg};border-color:${rar.border};">${esc(rar.badge)}</span>
+          </div>
+          <div class="col-card-art">
+            <img src="${safeAsset(c.art)}" alt="${esc(c.card_name)}" decoding="async" />
+            <span class="col-cost-pill">${c.cost}</span>
+            <span class="col-own-pill">${owned > 0 ? `拥有 ${owned}/${DATA.MAX_COPIES_PER_CARD}` : '🔒 未解锁'}</span>
+          </div>
+          <div class="col-card-name">${subj.icon} ${esc(c.card_name)}</div>
+          <div class="col-card-meta">${esc(DATA.describeCardEffect(c))} · ${esc(c.mechanic_badge || '')}</div>
+          <div class="col-card-scope">📌 ${esc(c.topic_hint)}</div>
+          <div class="col-card-btns">
+            <button type="button" class="mini-btn info" data-inspect-card="${esc(c.card_id)}">📖 法术解析</button>
+            ${owned > 0
+              ? `<button type="button" class="mini-btn add" data-deck-add="${esc(c.card_id)}" ${canAdd ? '' : 'disabled'}>${inDeck > 0 ? `已编(${inDeck}/${DATA.MAX_COPIES_PER_CARD})` : '➕ 加入'}</button>`
+              : '<button type="button" class="mini-btn" data-goto-packs="1">🎁 去抽卡</button>'}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const grouped = [];
+    const seen = new Map();
+    prof.deck.forEach((cid) => {
+      if (!DATA.CARDS[cid]) return;
+      if (seen.has(cid)) seen.get(cid).count += 1;
+      else {
+        const entry = { card: DATA.CARDS[cid], count: 1 };
+        seen.set(cid, entry);
+        grouped.push(entry);
+      }
+    });
+
+    const deckListHtml = grouped.length === 0
+      ? '<div style="font-size:12px;color:#5c4938;text-align:center;padding:24px 8px;">卡组为空，请从左侧选满 15 张卡牌！</div>'
+      : grouped.map(({ card, count }) => {
+        const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
+        const gr = DATA.GRADES[card.grade] || DATA.GRADES.g12;
+        const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
+        return `
+          <div class="deck-slot-row ${subj.borderClass}">
+            <span class="deck-slot-cost">${card.cost}</span>
+            <div class="deck-slot-name" title="${esc(card.card_name)} · ${esc(card.topic_hint)}">
+              <span style="color:${rar.color};margin-right:2px;">${rar.gem}</span>${esc(card.card_name)}
+              <div style="font-size:10px;color:#6f5a46;font-weight:700;">${esc(rar.shortName)} · ${gr.short} · ${esc(card.mechanic_badge || card.scope_label)}</div>
+            </div>
+            <span class="deck-slot-cnt">×${count}</span>
+            <button type="button" class="mini-btn info" data-inspect-card="${esc(card.card_id)}" title="查看知识考纲" style="padding:3px 6px;">📖</button>
+            <button type="button" class="mini-btn" data-deck-rm="${esc(card.card_id)}" title="移出 1 张" style="padding:3px 7px;">➖</button>
+          </div>
+        `;
+      }).join('');
+
+    dom.modalRoot.classList.remove('hidden');
+    dom.modalRoot.innerHTML = `
+      <div class="modal-card is-wide">
+        <div class="modal-title" style="margin-bottom:8px;">
+          <span>🎴 我的 15 张卡组构筑与法术图鉴（同名限 ${DATA.MAX_COPIES_PER_CARD} 张）</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="coin-badge" style="font-size:12.5px;padding:4px 10px;">💰 ${KD.Profile.formatCoins()}</span>
+            ${isTeacher ? '<button type="button" class="cta-pill ritual-btn" id="btn-teacher-unlock-all" style="padding:5px 11px;font-size:12px;">🔓 老师备课全解锁</button>' : ''}
+            <button type="button" class="secondary-btn" id="btn-builder-packs" style="padding:6px 12px;">🎁 买年级卡包</button>
+            <button type="button" class="primary-btn" id="btn-builder-done" style="padding:6px 16px;font-size:13.5px;">✅ 保存出战</button>
+          </div>
+        </div>
+
+        <div class="builder-filters">
+          <div class="pill-group">${gradeBtns}</div>
+          <div class="pill-group">${subjBtns}</div>
+          <div class="pill-group">${rarityBtns}</div>
+        </div>
+
+        <div class="builder-layout">
+          <div class="collection-scroll">${cardsHtml}</div>
+          <aside class="deck-sidebar">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:14px;color:#2b2118;">当前卡组 (${sum.total}/${sum.exact})</strong>
+              <span style="font-size:11px;color:${sum.valid ? '#236b32' : '#9c2218'};font-weight:900;">
+                ${sum.valid ? '✓ 满编15张可战' : `需正好 ${sum.exact} 张`}
+              </span>
+            </div>
+            <div class="curve-row">
+              <div class="curve-pill">1费：${sum.costCurve[1]}张</div>
+              <div class="curve-pill">2费：${sum.costCurve[2]}张</div>
+              <div class="curve-pill">3费：${sum.costCurve[3]}张</div>
+            </div>
+            ${sum.warning ? `<div class="deck-warning">⚠️ ${esc(sum.warning)}</div>` : ''}
+            <div class="deck-list-scroll">${deckListHtml}</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <button type="button" class="mini-btn add" id="btn-deck-auto" style="padding:7px;">✨ 智能配15张</button>
+              <button type="button" class="mini-btn" id="btn-deck-reset" style="padding:7px;">🔄 重置新手组</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    `;
+
+    dom.modalRoot.querySelectorAll('[data-bf-grade]').forEach((b) => {
+      b.addEventListener('click', () => { KD.Audio.playSfx('click'); builderFilter.grade = b.dataset.bfGrade; openDeckBuilderModal(); });
+    });
+    dom.modalRoot.querySelectorAll('[data-bf-subj]').forEach((b) => {
+      b.addEventListener('click', () => { KD.Audio.playSfx('click'); builderFilter.subject = b.dataset.bfSubj; openDeckBuilderModal(); });
+    });
+    dom.modalRoot.querySelectorAll('[data-bf-rarity]').forEach((b) => {
+      b.addEventListener('click', () => { KD.Audio.playSfx('click'); builderFilter.rarity = b.dataset.bfRarity; openDeckBuilderModal(); });
+    });
+    document.getElementById('btn-teacher-unlock-all')?.addEventListener('click', () => {
+      const r = KD.Profile.unlockAllCardsForTeacher();
+      if (r.ok) { KD.Audio.playSfx('victory'); showToast(`👩‍🏫 备课全解锁完成！全部 ${r.total} 张卡牌已满编！`); openDeckBuilderModal(); }
+    });
+    dom.modalRoot.querySelectorAll('[data-inspect-card]').forEach((b) => {
+      b.addEventListener('click', () => { KD.Audio.playSfx('click'); openCardInspectorModal(b.dataset.inspectCard); });
+    });
+    dom.modalRoot.querySelectorAll('[data-deck-add]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const res = KD.Profile.addCardToDeck(b.dataset.deckAdd);
+        if (!res.ok) showToast(res.error);
+        else { KD.Audio.playSfx('cardPick'); openDeckBuilderModal(); }
+      });
+    });
+    dom.modalRoot.querySelectorAll('[data-deck-rm]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (KD.Profile.removeCardFromDeck(b.dataset.deckRm).ok) { KD.Audio.playSfx('click'); openDeckBuilderModal(); }
+      });
+    });
+    dom.modalRoot.querySelectorAll('[data-goto-packs]').forEach((b) => {
+      b.addEventListener('click', () => { KD.Audio.playSfx('click'); openPackShopModal(); });
+    });
+
+    document.getElementById('btn-deck-auto')?.addEventListener('click', () => {
+      const res = KD.Profile.autoBuildDeck(builderFilter.grade);
+      if (res.ok) { KD.Audio.playSfx('correct'); showToast(`✨ 已智能配齐 ${res.count} 张派系强力卡组！`); openDeckBuilderModal(); }
+      else showToast(res.error);
+    });
+    document.getElementById('btn-deck-reset')?.addEventListener('click', () => {
+      KD.Profile.resetStarterDeck();
+      KD.Audio.playSfx('click');
+      showToast('已恢复 15 张三派系新手平衡组');
+      openDeckBuilderModal();
+    });
+    document.getElementById('btn-builder-packs')?.addEventListener('click', () => { KD.Audio.playSfx('click'); openPackShopModal(); });
+    document.getElementById('btn-builder-done')?.addEventListener('click', () => {
+      const cur = KD.Profile.getDeckSummary();
+      if (!cur.valid) {
+        showToast(`当前 ${cur.total} 张，需要正好 ${cur.exact} 张才能出战（可点「智能配15张」）`, 2800);
+        return;
+      }
+      KD.Audio.playSfx('click');
+      dom.modalRoot.classList.add('hidden');
+      renderTitleScreen();
+    });
+  }
+
+  // ==================== 📖 羊皮纸法术解析 / 知识考纲图鉴 ====================
+  function openCardInspectorModal(cardId) {
+    const card = DATA.CARDS[cardId];
+    if (!card) return;
+    closeCardInspector();
+
+    const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
+    const grade = DATA.GRADES[card.grade] || DATA.GRADES.g12;
+    const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
+    const knowledge = DATA.getCardKnowledgeItems(card);
+
+    const speedBoxes = card.no_question
+      ? `
+        <div class="speed-preview-box" style="grid-column:1 / -1;text-align:left;padding:10px 14px;">
+          <strong style="color:#255e2c;">💥 免答题终结技（消耗卡 Exhaust）</strong>：直接引爆当前累积的全部英语「词汇碎片」！
+          <div style="margin-top:4px;color:#8c4212;font-weight:800;">
+            2 层碎片 = 36 伤 · 4 层碎片 = 72 伤 · 6 层碎片 = 108 伤（肃杀意境下再翻倍 ×2！）
+          </div>
+        </div>
+      `
+      : DATA.SPEED_PREVIEW_SAMPLES.map((s) => `
+        <div class="speed-preview-box">
+          <div style="color:${s.color};font-weight:900;">${esc(s.label)}</div>
+          <div style="font-size:10.5px;color:#6f5a46;font-weight:700;">连续倍率 ×${s.mult.toFixed(2)}</div>
+          <div style="font-size:14px;font-weight:900;color:#2b2118;margin-top:2px;">
+            ${Math.round(card.calculated_damage * s.mult)}
+          </div>
+        </div>
+      `).join('');
+
+    let bodyHtml = '';
+    if (knowledge.type === 'faction_finisher') {
+      bodyHtml = `
+        <div class="knowledge-item-box" style="margin-top:10px;">
+          <div style="font-weight:900;color:#255e2c;font-size:14px;">🔥 英语「词汇熔炉流」核心终结技</div>
+          <div style="margin-top:6px;color:#3d2f22;line-height:1.65;">
+            1. 前期通过任意英语词汇卡答对不断累积 <strong>词汇碎片</strong>（每张 +1 ~ +3 层，跨回合永久保留）。<br/>
+            2. 攒够碎片后打出【单词大爆炸】，<strong>无需答题</strong>立即造成 <strong>18 × 碎片数</strong> 巨额伤害（0 层保底 15）。<br/>
+            3. 本卡为 <strong>消耗卡 (Exhaust)</strong>，打出后碎片清零且本卡移出本局牌库，请把握一击必杀时机！
+          </div>
+        </div>
+      `;
+    } else if (knowledge.type === 'math_rule') {
+      const examples = KD.Questions.getMathRuleExamples(knowledge.rule, 3);
+      bodyHtml = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+          <strong style="color:#2b598a;font-size:14px;">📐 随机计算规则：${esc(card.topic_hint)}</strong>
+          <button type="button" class="mini-btn add" id="btn-refresh-math-ex">🎲 换一批随机算式</button>
+        </div>
+        ${card.mechanic === 'math_fission' ? '<div style="font-size:12px;color:#9c4412;font-weight:800;margin-top:4px;">⚡ 指数连击表：本回合连击 n=0→12 | n=1→24 | n=2→48 | n≥3→96（最高 ×8 上限，再叠乘极速时间加成！）</div>' : ''}
+        <div class="knowledge-grid" id="math-examples-grid">
+          ${examples.map((ex, i) => `
+            <div class="knowledge-item-box">
+              <div style="font-weight:900;color:#2b2118;">示例 ${i + 1}：${esc(ex.content)}</div>
+              <div style="color:#236b32;font-weight:900;margin-top:4px;">答案：${esc(ex.answer)}</div>
+              <div style="color:#5c4938;font-size:11px;margin-top:2px;">${esc(ex.explain)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    } else if (knowledge.type === 'poems') {
+      bodyHtml = `
+        <div style="margin-top:8px;">
+          <strong style="color:#963526;font-size:14px;">📜 内含古诗共 ${knowledge.items.length} 首（X=${knowledge.items.length}，出牌随机抽上下句或作者）</strong>
+        </div>
+        <div class="knowledge-grid">
+          ${knowledge.items.map((p) => `
+            <div class="knowledge-item-box">
+              <div style="font-weight:900;color:#8c321e;">《${esc(p.title)}》 <span style="font-weight:700;color:#6f5a46;">· ${esc(p.author)}</span></div>
+              <div style="margin-top:4px;color:#2b2118;">${p.lines.map((ln) => esc(ln)).join('，<br/>')}。</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    } else if (knowledge.type === 'idioms') {
+      bodyHtml = `
+        <div style="margin-top:8px;">
+          <strong style="color:#963526;font-size:14px;">📜 内含成语典故共 ${knowledge.items.length} 则（X=${knowledge.items.length}）</strong>
+        </div>
+        <div class="knowledge-grid">
+          ${knowledge.items.map((it) => `
+            <div class="knowledge-item-box">
+              <div style="font-weight:900;color:#8c321e;">${esc(it.idiom)} <span style="font-weight:700;color:#6f5a46;">· ${esc(it.hero)}</span></div>
+              <div style="margin-top:4px;color:#2b2118;">${esc(it.meaning)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    } else if (knowledge.type === 'words') {
+      const hasTenses = knowledge.askTenses && knowledge.items.some((w) => w.past);
+      bodyHtml = `
+        <div style="margin-top:8px;">
+          <strong style="color:#255e2c;font-size:14px;">🌍 内含单词共 ${knowledge.items.length} 个（X=${knowledge.items.length}${hasTenses ? ' · 含词义与动词全时态考点' : ' · 词义互译考点'}）</strong>
+        </div>
+        <table class="word-table">
+          <thead>
+            <tr>
+              <th>单词 / 短语</th>
+              <th>词性</th>
+              <th>中文释义</th>
+              ${hasTenses ? '<th>过去式</th><th>-ing</th><th>过去分词</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${knowledge.items.map((w) => `
+              <tr>
+                <td style="font-weight:900;color:#2b2118;">${esc(w.w)}</td>
+                <td style="color:#6f5a46;font-weight:700;">${esc(w.pos || '')}</td>
+                <td style="color:#8c3d15;font-weight:800;">${esc(w.cn)}</td>
+                ${hasTenses ? `<td>${esc(w.past || '-')}</td><td>${esc(w.ing || '-')}</td><td>${esc(w.pp || '-')}</td>` : ''}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    inspectorEl = document.createElement('div');
+    inspectorEl.className = 'inspector-overlay';
+    inspectorEl.innerHTML = `
+      <div class="inspector-card grimoire-style">
+        <div class="inspector-head">
+          <img class="inspector-art" src="${safeAsset(card.art)}" alt="${esc(card.card_name)}" />
+          <div style="flex:1;">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <span style="font-size:20px;font-weight:900;color:#2b2118;">${subj.icon} ${esc(card.card_name)}</span>
+              <span class="grade-tag" style="color:${grade.color}">${grade.badge} ${esc(grade.name)}</span>
+              <span class="grade-tag" style="color:${rar.color}">${esc(rar.name)}</span>
+              <span class="grade-tag" style="color:#2b598a;">费用 ${card.cost}</span>
+              ${card.exhaust ? '<span class="grade-tag" style="color:#255e2c;background:#d7ecd0;">消耗卡</span>' : ''}
+            </div>
+            <div style="font-size:12.5px;color:#4d3b2b;font-weight:700;margin-top:6px;line-height:1.5;">${esc(card.card_desc)}</div>
+          </div>
+          <button type="button" class="secondary-btn" id="btn-close-inspector" style="padding:6px 14px;">关闭</button>
+        </div>
+
+        <div style="font-size:12px;font-weight:900;color:#8c3d15;margin-top:10px;">
+          ⚡ 连续速度加成（公式：1.0 + 剩余时间占比 × 0.5，最高 1.50x）：
+        </div>
+        <div class="speed-preview-strip">${speedBoxes}</div>
+        ${bodyHtml}
+      </div>
+    `;
+
+    inspectorEl.addEventListener('click', (e) => { if (e.target === inspectorEl) closeCardInspector(); });
+    document.body.appendChild(inspectorEl);
+
+    inspectorEl.querySelector('#btn-close-inspector')?.addEventListener('click', closeCardInspector);
+    inspectorEl.querySelector('#btn-refresh-math-ex')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      const fresh = KD.Questions.getMathRuleExamples(knowledge.rule, 3);
+      const grid = inspectorEl.querySelector('#math-examples-grid');
+      if (grid) {
+        grid.innerHTML = fresh.map((ex, i) => `
+          <div class="knowledge-item-box">
+            <div style="font-weight:900;color:#2b2118;">示例 ${i + 1}：${esc(ex.content)}</div>
+            <div style="color:#236b32;font-weight:900;margin-top:4px;">答案：${esc(ex.answer)}</div>
+            <div style="color:#5c4938;font-size:11px;margin-top:2px;">${esc(ex.explain)}</div>
+          </div>
+        `).join('');
+      }
+    });
+  }
+
+  function closeCardInspector() {
+    if (inspectorEl) {
+      inspectorEl.remove();
+      inspectorEl = null;
+    }
+  }
+
+  // ==================== 🎁 分年级立体卡包商店与翻牌揭晓 ====================
+  function openPackShopModal(revealResult) {
+    const prof = KD.Profile.getProfile();
+    dom.modalRoot.classList.remove('hidden');
+
+    if (revealResult) {
+      const pullsHtml = revealResult.pulls.map((item, idx) => {
+        const c = item.card;
+        const subj = DATA.SUBJECTS[c.subject] || DATA.SUBJECTS.Math;
+        const grade = DATA.GRADES[c.grade] || DATA.GRADES.g12;
+        const rar = DATA.RARITIES[c.rarity] || DATA.RARITIES.common;
+        const inDeck = KD.Profile.getDeckCount(c.card_id);
+        const canAdd = item.ownedAfter > inDeck && inDeck < DATA.MAX_COPIES_PER_CARD && KD.Profile.getDeckSummary().total < DATA.DECK_EXACT_SIZE;
+        return `
+          <div class="col-card reveal-item ${subj.borderClass} rarity-${c.rarity}" style="animation-delay:${idx * 0.11}s;">
+            ${item.isNew ? '<span class="new-ribbon">NEW!</span>' : ''}
+            ${item.convertedCoins > 0 ? `<span class="new-ribbon" style="background:#0ea5e9;">满编 +${item.convertedCoins}💰</span>` : ''}
+            <div class="col-card-top">
+              <span class="grade-tag" style="color:${grade.color}">${grade.badge} ${esc(grade.name)}</span>
+              <span class="rarity-dot" style="color:${rar.color}">${esc(rar.name)}</span>
+            </div>
+            <div class="col-card-art">
+              <img src="${safeAsset(c.art)}" alt="${esc(c.card_name)}" />
+              <span class="col-cost-pill">${c.cost}</span>
+              <span class="col-own-pill">现有 ${item.ownedAfter}/${DATA.MAX_COPIES_PER_CARD}</span>
+            </div>
+            <div class="col-card-name">${subj.icon} ${esc(c.card_name)}</div>
+            <div class="col-card-meta">${esc(DATA.describeCardEffect(c))} · ${esc(c.mechanic_badge || '')}</div>
+            <div class="col-card-scope">📌 ${esc(c.topic_hint)}</div>
+            <div class="col-card-btns">
+              <button type="button" class="mini-btn info" data-rev-inspect="${esc(c.card_id)}">📖 解析</button>
+              <button type="button" class="mini-btn add" data-rev-add="${esc(c.card_id)}" ${canAdd ? '' : 'disabled'}>${canAdd ? '➕ 编入组' : '去替换编组'}</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      dom.modalRoot.innerHTML = `
+        <div class="modal-card is-wide">
+          <div class="modal-title">
+            <span>🎉 开启【${esc(revealResult.pack.name)}】成功！</span>
+            <span class="coin-badge" style="font-size:13px;">💰 剩余：${prof.coins}</span>
+          </div>
+          ${revealResult.totalRefund > 0 ? `<div style="font-size:12.5px;color:#2b598a;font-weight:800;">💎 已满 ${DATA.MAX_COPIES_PER_CARD} 张的重复卡自动分解返还 +${revealResult.totalRefund} 💰！</div>` : ''}
+          <div class="reveal-grid">${pullsHtml}</div>
+          <div style="display:flex;justify-content:center;gap:12px;margin-top:8px;flex-wrap:wrap;">
+            <button type="button" class="secondary-btn" id="btn-rev-back">返回卡包商店</button>
+            <button type="button" class="cta-pill deck-btn" id="btn-rev-builder">🎴 去编辑 15 张卡组</button>
+            <button type="button" class="primary-btn" id="btn-rev-again" style="padding:9px 22px;font-size:14px;">
+              再抽一包（${revealResult.pack.price} 💰）
+            </button>
+          </div>
+        </div>
+      `;
+
+      dom.modalRoot.querySelectorAll('[data-rev-inspect]').forEach((b) => {
+        b.addEventListener('click', () => openCardInspectorModal(b.dataset.revInspect));
+      });
+      dom.modalRoot.querySelectorAll('[data-rev-add]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const res = KD.Profile.addCardToDeck(b.dataset.revAdd);
+          if (res.ok) { KD.Audio.playSfx('cardPick'); showToast('已加入我的卡组！'); b.disabled = true; b.textContent = '✓ 已入组'; }
+          else showToast(res.error);
+        });
+      });
+      document.getElementById('btn-rev-back')?.addEventListener('click', () => openPackShopModal());
+      document.getElementById('btn-rev-builder')?.addEventListener('click', () => openDeckBuilderModal());
+      document.getElementById('btn-rev-again')?.addEventListener('click', () => handleBuyPack(revealResult.pack.id));
+      return;
+    }
+
+    const isTeacher = KD.Profile.isTeacher();
+    const ownedBag = KD.Profile.getOwnedPacks();
+    const totalOwnedPacks = KD.Profile.getTotalOwnedPacks();
+    const packsHtml = DATA.CARD_PACKS.map((pk) => {
+      const canBuy = isTeacher || prof.coins >= pk.price;
+      const inBagCnt = ownedBag[pk.id] || 0;
+      const maxOrder = (DATA.GRADES[pk.maxGrade] || DATA.GRADES.g79).order;
+      const poolCount = DATA.CARD_LIST.filter((c) => (DATA.GRADES[c.grade]?.order || 1) <= maxOrder).length;
+      const tintCls = pk.id === 'pack_g12' ? 'tint-green' : (pk.id === 'pack_g56' ? 'tint-purple' : '');
+      const isoLabel = pk.focusGrade === 'all'
+        ? `全年级 ${poolCount} 种 · 保底 ✦史诗 / 👑传说`
+        : `仅含 ${(DATA.GRADES[pk.maxGrade] || DATA.GRADES.g12).name} 及以下（${poolCount}种）`;
+      return `
+        <div class="pack-card" style="border-color:${pk.color};">
+          <div class="pack-head">
+            <span style="color:${pk.color};">${pk.badge} ${esc(pk.name)}</span>
+            ${isTeacher ? '<span class="pack-bag-pill">∞ 无限免费</span>' : (inBagCnt > 0 ? `<span class="pack-bag-pill">袋中 ${inBagCnt} 包</span>` : '')}
+          </div>
+          <div class="pack-art-wrap ${tintCls}">
+            <img src="${safeAsset(pk.art)}" alt="${esc(pk.name)}" decoding="async" />
+          </div>
+          <div class="pack-isolation-tag">${esc(isoLabel)} · 开 ${pk.count} 张</div>
+          <div class="pack-desc">${esc(pk.desc)}</div>
+          <div class="pack-shop-btn-row">
+            <button type="button" class="primary-btn" data-buy-open-ritual="${esc(pk.id)}"
+              style="padding:8px 10px;font-size:13px;${canBuy ? '' : 'opacity:0.45;filter:grayscale(0.5);'}">
+              ${isTeacher ? '🕯️ 免费开启仪式 (∞)' : `🕯️ 买并开包 (${pk.price}💰)`}
+            </button>
+            <button type="button" class="secondary-btn" data-buy-to-bag="${esc(pk.id)}"
+              title="购入并放入皮袋，稍后在开包仪式室一起撕开"
+              style="padding:8px 10px;font-size:12px;${canBuy ? '' : 'opacity:0.45;'}">
+              ${isTeacher ? '🎒 +1备课' : '🎒 囤包'}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const rarityLegendHtml = (DATA.RARITY_ORDER || ['legendary', 'epic', 'rare', 'common']).map((rid) => {
+      const r = DATA.RARITIES[rid];
+      return `<span class="rarity-badge-pill rarity-${rid}" style="color:${r.color};background:${r.gemBg};border-color:${r.border};">${esc(r.badge)} ${r.dropPct}</span>`;
+    }).join('');
+
+    dom.modalRoot.innerHTML = `
+      <div class="modal-card is-wide">
+        <div class="modal-title">
+          <span>🎁 魔法学院 · 年级卡包集市（四档品质 · 难度隔离）</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="coin-badge ${isTeacher ? 'is-teacher-coin' : ''}" style="font-size:13px;">
+              ${isTeacher ? '👩‍🏫 老师特权 · 💰 ∞' : `💰 学分金币：${prof.coins}`}
+            </span>
+            <button type="button" class="cta-pill ritual-btn ${(isTeacher || totalOwnedPacks > 0) ? 'has-packs' : ''}" id="btn-shop-ritual" style="padding:6px 13px;">
+              🕯️ 开包仪式室 (${isTeacher ? '∞无限' : `${totalOwnedPacks}包`})
+            </button>
+            <button type="button" class="secondary-btn" id="btn-shop-builder" style="padding:6px 12px;">🎴 15张卡组</button>
+            <button type="button" class="secondary-btn" id="btn-shop-close" style="padding:6px 12px;">关闭</button>
+          </div>
+        </div>
+        <div class="rarity-legend-strip">
+          <span style="font-size:12px;font-weight:900;color:#4a3827;">卡牌品质梯度：</span>
+          ${rarityLegendHtml}
+          <span style="font-size:11.5px;color:#5c4938;font-weight:700;">（${isTeacher ? '老师账号跳过货币检查，可无限次免费拆任意年级包测试题库！' : '满编重复卡自动返还金币！'}）</span>
+        </div>
+        <div class="pack-grid">${packsHtml}</div>
+      </div>
+    `;
+
+    dom.modalRoot.querySelectorAll('[data-buy-open-ritual]').forEach((btn) => {
+      btn.addEventListener('click', () => handleBuyAndOpenRitual(btn.dataset.buyOpenRitual));
+    });
+    dom.modalRoot.querySelectorAll('[data-buy-to-bag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = KD.Profile.purchasePackToBag(btn.dataset.buyToBag, 1);
+        if (!res.ok) {
+          KD.Audio.playSfx('wrong');
+          showToast(res.error);
+          return;
+        }
+        KD.Audio.playSfx('packGrab');
+        showToast(`🎒 已将 1 包【${res.pack.name}】放入皮袋（当前 ${res.ownedCount} 包）！`);
+        openPackShopModal();
+      });
+    });
+    document.getElementById('btn-shop-ritual')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      dom.modalRoot.classList.add('hidden');
+      openPackRitualRoom();
+    });
+    document.getElementById('btn-shop-builder')?.addEventListener('click', () => openDeckBuilderModal());
+    document.getElementById('btn-shop-close')?.addEventListener('click', () => {
+      dom.modalRoot.classList.add('hidden');
+      renderTitleScreen();
+    });
+  }
+
+  function openPackRitualRoom(autoOpenPackId) {
+    if (!KD.PackRitual) {
+      openPackShopModal();
+      return;
+    }
+    dom.modalRoot.classList.add('hidden');
+    KD.PackRitual.open({
+      autoOpenPackId: autoOpenPackId || null,
+      onClose: () => {
+        if (!KD.Engine.getState()) renderTitleScreen();
+      },
+      onOpenMarket: () => openPackShopModal(),
+      onOpenCollection: () => openDeckBuilderModal(),
+      onInspectCard: (cid) => openCardInspectorModal(cid)
+    });
+  }
+
+  function handleBuyAndOpenRitual(packId) {
+    const res = KD.Profile.purchasePackToBag(packId, 1);
+    if (!res.ok) {
+      KD.Audio.playSfx('wrong');
+      showToast(res.error);
+      return;
+    }
+    KD.Audio.playSfx('packGrab');
+    openPackRitualRoom(packId);
+  }
+
+  function handleBuyPack(packId) {
+    const res = KD.Profile.buyPack(packId);
+    if (!res.ok) {
+      KD.Audio.playSfx('wrong');
+      showToast(res.error);
+      return;
+    }
+    const hasHigh = res.pulls.some((x) => x.card.rarity === 'epic' || x.card.rarity === 'legendary');
+    KD.Audio.playSfx(hasHigh ? 'victory' : 'correct');
+    if (hasHigh) KD.VFX.playVictoryConfetti();
+    openPackShopModal(res);
+  }
+
+  // ==================== 顶部状态栏渲染 ====================
+  function renderTopBar(st) {
+    if (!st) return;
+    dom.topBar.classList.remove('hidden');
+
+    const renderSide = (p, side) => {
+      const ch = DATA.CHARACTERS[p.charId] || DATA.CHARACTERS.boy_mage;
+      const pct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
+      const isAct = st.activeIdx === p.idx && st.phase !== 'gameover';
+      const bannerImg = safeAsset(side === 'red' ? 'assets/ui_banner_red.png' : 'assets/ui_banner_blue.png');
+      return `
+        <div class="hud-player side-${side} ${isAct ? 'is-active' : ''}">
+          <img class="hud-banner-icon" src="${bannerImg}" alt="${side}" decoding="async" />
+          <div class="hud-avatar-wrap">
+            <img src="${safeAsset(ch.avatar)}" alt="${esc(p.name)}" decoding="async" />
+          </div>
+          <div class="hud-info">
+            <div class="hud-name-row">
+              <span class="hud-name">${esc(p.name)}</span>
+              ${isAct ? '<span class="hud-turn-tag">⚡ 行动中</span>' : ''}
+              ${p.stats.streak >= 2 ? `<span class="hud-turn-tag">🔥 ${p.stats.streak}连对</span>` : ''}
+            </div>
+            <div class="hud-bars-row">
+              <div class="hp-track">
+                <div class="hp-fill" style="width:${pct.toFixed(1)}%"></div>
+                <div class="hp-text">${p.hp} / ${p.maxHp}</div>
+              </div>
+              ${p.shield > 0 ? `
+                <div class="shield-badge" title="当前护盾 ${p.shield}">
+                  <img src="${safeAsset('assets/ui_shield.png')}" alt="护盾" decoding="async" />
+                  <span>${p.shield}</span>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const secLeft = st.phase === 'duel' && st.activeDuel
+      ? Math.max(0, Math.ceil((st.activeDuel.endsAt - Date.now()) / 1000))
+      : Math.max(0, Math.ceil((st.turnTimeLeftMs || 0) / 1000));
+
+    dom.topBar.innerHTML = `
+      ${renderSide(st.players[0], 'red')}
+      <div class="hud-center">
+        <div class="hud-vs-block">
+          <img class="hud-vs-img" src="${safeAsset('assets/ui_vs_logo.png')}" alt="VS" decoding="async" />
+          <div class="hud-clock-pill ${secLeft <= 10 && st.phase === 'action' ? 'urgent' : ''}" id="top-timer-pill">
+            <span>第 ${st.round} 回合</span>
+            <span>·</span>
+            <span id="top-timer-val">⏱ ${secLeft}s</span>
+          </div>
+        </div>
+      </div>
+      ${renderSide(st.players[1], 'blue')}
+    `;
+  }
+
+  function updateTimerDisplay(tick) {
+    const valEl = document.getElementById('top-timer-val');
+    const pillEl = document.getElementById('top-timer-pill');
+    if (valEl && tick.kind === 'turn') {
+      valEl.textContent = `⏱ ${tick.secLeft}s`;
+      if (pillEl) pillEl.classList.toggle('urgent', tick.secLeft <= 10);
+    }
+    if (tick.kind === 'duel') {
+      const dNum = document.getElementById('duel-timer-val');
+      const dBar = document.getElementById('duel-progress-fill');
+      const sBadge = document.getElementById('duel-speed-tier');
+      const sPower = document.getElementById('duel-speed-power');
+      if (dNum) {
+        dNum.textContent = `${tick.secLeft}s`;
+        dNum.classList.toggle('urgent', tick.msLeft <= 4500);
+      }
+      if (dBar && tick.totalMs > 0) {
+        const pct = Math.max(0, Math.min(100, (tick.msLeft / tick.totalMs) * 100));
+        dBar.style.width = `${pct.toFixed(1)}%`;
+      }
+      if (tick.speedBonus && sBadge) {
+        sBadge.textContent = `${tick.speedBonus.label} ×${tick.speedBonus.mult.toFixed(2)}`;
+        sBadge.style.color = tick.speedBonus.color;
+      }
+      if (tick.projectedPower != null && sPower) {
+        sPower.textContent = `预计威力：${tick.projectedPower}`;
+      }
+      if (tick.isCombo && KD.ComboUI) {
+        KD.ComboUI.updateClashBeamVisual(tick);
+      }
+      const intSec = Math.ceil(tick.msLeft / 1000);
+      if (intSec > 0 && intSec <= (tick.isCombo ? 6 : 4) && intSec !== lastUrgentBeepSec) {
+        lastUrgentBeepSec = intSec;
+        KD.Audio.playSfx(tick.isCombo ? 'fuseTick' : 'tickUrgent');
+      }
+    }
+  }
+
+  // ==================== 战斗主舞台渲染（含三大派系状态徽章 + 动态卡面数值） ====================
+  function renderFactionStatusHtml(p) {
+    const pills = [];
+    if ((p.vocabShards || 0) > 0) {
+      pills.push(`
+        <span class="faction-pill shard" title="英语词汇碎片：打出【单词大爆炸】引爆 18×层数 伤害">
+          <img src="assets/icon_vocab_shard.png" alt="碎片" />
+          碎片 ×${p.vocabShards}
+        </span>
+      `);
+    }
+    if (p.stance === 'fierce') {
+      pills.push(`
+        <span class="faction-pill fierce" title="语文【肃杀】意境：全攻击伤害×2，但答题限时减半！">
+          <img src="assets/icon_stance_fierce.png" alt="肃杀" />
+          肃杀 (伤×2/限时半)
+        </span>
+      `);
+    } else if (p.stance === 'serene') {
+      pills.push(`
+        <span class="faction-pill serene" title="语文【空灵】意境：每次答对额外获得 +12 护盾">
+          <img src="assets/icon_stance_serene.png" alt="空灵" />
+          空灵 (答对+12盾)
+        </span>
+      `);
+    }
+    if ((p.mathChain || 0) > 0) {
+      pills.push(`
+        <span class="faction-pill math-chain" title="本回合数学算子连击层数，驱动【几何裂变】2^n 爆发">
+          📐 连击 ×${p.mathChain}
+        </span>
+      `);
+    }
+    if (p.mathMulNext) {
+      pills.push(`
+        <span class="faction-pill math-mul" title="本回合下一张数学卡牌威力翻倍！">
+          ✖️ 下张数学×2
+        </span>
+      `);
+    }
+    return `<div class="faction-status-row">${pills.join('')}</div>`;
+  }
+
+  function renderBattleScreen(st) {
+    if (!st) return;
+    renderTopBar(st);
+
+    const myIdx = getLocalSeatIdx(st);
+    const myPlayer = st.players[myIdx];
+    const isMyTurn = canLocalControl(st);
+    const isCasting0 = st.phase === 'duel' && st.activeDuel && st.activeDuel.casterIdx === 0;
+    const isCasting1 = st.phase === 'duel' && st.activeDuel && st.activeDuel.casterIdx === 1;
+
+    const renderHero = (p, side, isCasting) => {
+      const ch = DATA.CHARACTERS[p.charId] || DATA.CHARACTERS.boy_mage;
+      const quote = activeQuote[p.idx] || '';
+      const stanceCls = p.stance === 'fierce' ? 'stance-fierce' : (p.stance === 'serene' ? 'stance-serene' : '');
+      return `
+        <div class="hero-zone side-${side} ${stanceCls} ${isCasting ? 'is-casting' : ''}" data-player-idx="${p.idx}">
+          <div class="hero-quote ${quote ? '' : 'hidden'}" id="hero-quote-${p.idx}">${esc(quote)}</div>
+          <div class="magic-circle"></div>
+          <div class="hero-sprite-wrap">
+            <img class="hero-sprite" src="${safeAsset(ch.sprite)}" alt="${esc(ch.name)}" decoding="async" />
+          </div>
+          <div class="hero-plate">
+            <span>${side === 'red' ? '🔴' : '🔵'} ${esc(ch.name)}</span>
+            <span style="opacity:.65">·</span>
+            <span style="color:#8c3d15">答对 ${p.stats.correctCount}</span>
+          </div>
+          ${renderFactionStatusHtml(p)}
+        </div>
+      `;
+    };
+
+    const latestLog = st.log && st.log[0] ? st.log[0].text : '拖拽卡牌至目标，巧用三派系连招与极速抢答！';
+
+    let handHtml = '';
+    if (!isMyTurn && myPlayer.hand.length === 0) {
+      handHtml = `<div class="hand-waiting-msg">等待对方行动中…</div>`;
+    } else {
+      const cards = myPlayer.hand || [];
+      handHtml = cards.length === 0
+        ? `<div class="hand-waiting-msg">本回合手牌已全部打出！</div>`
+        : cards.map((card) => renderCardHtml(card, myPlayer, isMyTurn && myPlayer.energy >= card.cost)).join('');
+    }
+
+    const pipsHtml = [];
+    for (let i = 0; i < DATA.MAX_ENERGY_CAP; i += 1) {
+      const isUnlocked = i < myPlayer.energyMax;
+      const isFilled = i < myPlayer.energy;
+      pipsHtml.push(`<span class="energy-pip ${isFilled ? 'filled' : ''}" style="${isUnlocked ? '' : 'opacity:0.25'}"></span>`);
+    }
+
+    const noPlayable = isMyTurn && !DATA.hasPlayableCardFallback(myPlayer);
+    const perfLabel = KD.VFX.getPerfMode() === 'fast' ? '⚡流畅' : '✨画质';
+    const exCnt = (myPlayer.exhaustPile || []).length;
+
+    dom.stageRoot.innerHTML = `
+      <div class="hud-tools">
+        <button type="button" class="tool-pill" id="btn-perf-mode">${perfLabel}</button>
+        <button type="button" class="tool-pill ${KD.Audio.isBgmMuted() ? 'is-muted' : ''}" id="btn-toggle-bgm">${KD.Audio.isBgmMuted() ? '🔇音乐' : '🎵音乐'}</button>
+        <button type="button" class="tool-pill ${KD.Audio.isSfxMuted() ? 'is-muted' : ''}" id="btn-toggle-sfx">${KD.Audio.isSfxMuted() ? '🔇音效' : '🔊音效'}</button>
+        <button type="button" class="tool-pill" id="btn-battle-rules">❓派系</button>
+        <button type="button" class="tool-pill" id="btn-exit-battle">🚪返回</button>
+      </div>
+
+      <div class="battle-layout">
+        <section class="arena-stage" id="arena-stage">
+          ${renderHero(st.players[0], 'red', isCasting0)}
+          <div class="arena-mid-column">
+            <div class="mid-log-pill">${esc(latestLog)}</div>
+          </div>
+          ${renderHero(st.players[1], 'blue', isCasting1)}
+        </section>
+
+        <section class="action-dock" id="action-dock">
+          <div class="energy-panel">
+            <div class="energy-orb ${myPlayer.energy <= 0 ? 'is-empty' : ''}">
+              <div class="energy-val">${myPlayer.energy}/${myPlayer.energyMax}</div>
+              <div class="energy-sub">能量球</div>
+            </div>
+            <div class="energy-pips">${pipsHtml.join('')}</div>
+            <div class="deck-counters">牌库 ${myPlayer.deck.length} · 弃牌 ${myPlayer.discard.length}${exCnt > 0 ? ` · 消耗 ${exCnt}` : ''}</div>
+          </div>
+
+          <div class="hand-zone" id="hand-zone">
+            ${handHtml}
+          </div>
+
+          <div class="end-turn-panel">
+            <button type="button" class="end-turn-btn ${noPlayable ? 'highlight' : ''}" id="btn-end-turn" ${isMyTurn ? '' : 'disabled'}>
+              结束回合
+            </button>
+            <div class="action-tip">
+              ${isMyTurn
+                ? (selectedCardUid ? '点击目标或再点出牌' : '拖牌释放 · 点 i 查法术解析')
+                : (st.players[st.activeIdx].isAI ? '对手 AI 思考中…' : '等待对手行动…')}
+            </div>
+          </div>
+        </section>
+      </div>
+    `;
+
+    bindBattleEvents(st);
+    renderDuelOverlay(st);
+  }
+
+  function renderCardHtml(card, owner, playable) {
+    const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
+    const grade = DATA.GRADES[card.grade] || DATA.GRADES.g12;
+    const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
+    const livePower = KD.Engine.previewCardBasePower(card, owner);
+    const boosted = livePower > card.calculated_damage;
+    const isSel = selectedCardUid === card.uid;
+    const isDef = DATA.isDefensiveCard(card);
+
+    let effLabel = '';
+    if (card.is_combo || card.mechanic === 'math_time_combo') {
+      effLabel = `⚡ 20s连击 ×${livePower}`;
+    } else if (card.mechanic === 'vocab_explosion') {
+      effLabel = `💥 免答题 ${livePower} 伤害`;
+    } else if (card.mechanic === 'math_fission') {
+      effLabel = `💥 裂变 ${livePower} 伤害`;
+    } else if (card.action_type === 'shield') {
+      effLabel = `🛡️ 护盾 ${livePower}`;
+    } else if (card.action_type === 'heal') {
+      effLabel = `💚 生命 +${livePower}`;
+    } else if (card.action_type === 'heal_shield') {
+      const h = Math.round(livePower * 0.7);
+      effLabel = `💚 回${h}+盾${livePower - h}`;
+    } else {
+      effLabel = `${isDef ? '✨' : '⚔️'} 伤害 ${livePower}${boosted ? '↑' : ''}`;
+    }
+
+    return `
+      <div class="duel-card ${subj.borderClass} rarity-${card.rarity || 'common'} ${playable ? 'playable' : 'unplayable'} ${isSel ? 'is-selected' : ''} ${boosted ? 'is-boosted' : ''}"
+           data-card-uid="${esc(card.uid)}" data-card-id="${esc(card.card_id)}"
+           title="${esc(card.card_name)}（${esc(rar.name)} · ${esc(grade.name)}）：${esc(card.topic_hint)}">
+        <div class="card-cost">${card.cost}</div>
+        <div class="card-stars">${esc(grade.short)}</div>
+        <div class="card-subject-tag">${subj.icon} ${esc(subj.name)}</div>
+        <div class="card-art-frame">
+          <img src="${safeAsset(card.art)}" alt="${esc(card.card_name)}" decoding="async" draggable="false" />
+          <span class="card-rarity-gem rarity-${card.rarity || 'common'}" style="color:${rar.color};background:${rar.gemBg};border-color:${rar.border};">${esc(rar.badge)}</span>
+          ${card.exhaust ? '<span class="card-exhaust-pill">消耗</span>' : ''}
+          <button type="button" class="card-info-btn" data-hand-inspect="${esc(card.card_id)}" title="查看法术解析/古诗/单词表">i</button>
+        </div>
+        <div class="card-title">${esc(card.card_name)}</div>
+        <div class="card-effect-pill">${esc(effLabel)}</div>
+        <div class="card-topic-box">${esc(card.mechanic_badge || card.scope_label || card.topic_hint)}</div>
+      </div>
+    `;
+  }
+
+  function bindBattleEvents(st) {
+    document.getElementById('btn-perf-mode')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      const m = KD.VFX.togglePerfMode();
+      showToast(m === 'fast' ? '已切换 ⚡流畅模式' : '已切换 ✨画质模式');
+      renderBattleScreen(getActiveState());
+    });
+    document.getElementById('btn-toggle-bgm')?.addEventListener('click', () => {
+      KD.Audio.toggleBgm();
+      KD.Audio.playSfx('click');
+      renderBattleScreen(getActiveState());
+    });
+    document.getElementById('btn-toggle-sfx')?.addEventListener('click', () => {
+      KD.Audio.toggleSfx();
+      renderBattleScreen(getActiveState());
+    });
+    document.getElementById('btn-battle-rules')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      openRulesModal();
+    });
+    document.getElementById('btn-exit-battle')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      if (KD.MP && KD.MP.isInRoom()) KD.MP.leaveRoom();
+      KD.Engine.stopMatch();
+      KD.Audio.stopBgm();
+      dom.modalRoot.classList.add('hidden');
+      closeCardInspector();
+      renderTitleScreen();
+    });
+    document.getElementById('btn-end-turn')?.addEventListener('click', () => {
+      if (!canLocalControl(st)) return;
+      KD.Audio.playSfx('click');
+      selectedCardUid = null;
+      dispatchEndTurn();
+    });
+
+    dom.stageRoot.querySelectorAll('[data-hand-inspect]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        KD.Audio.playSfx('click');
+        openCardInspectorModal(btn.dataset.handInspect);
+      });
+    });
+
+    dom.stageRoot.querySelectorAll('.hero-zone').forEach((zone) => {
+      zone.addEventListener('click', () => {
+        if (!selectedCardUid || !canLocalControl(st)) return;
+        const myIdx = getLocalSeatIdx(st);
+        const card = st.players[myIdx].hand.find((c) => c.uid === selectedCardUid);
+        if (!card) return;
+        const clickedIdx = Number(zone.dataset.playerIdx);
+        const expectedIdx = DATA.isDefensiveCard(card) ? myIdx : (1 - myIdx);
+        if (clickedIdx === expectedIdx) {
+          const uid = selectedCardUid;
+          selectedCardUid = null;
+          dispatchPlayCard(uid);
+        }
+      });
+    });
+
+    dom.stageRoot.querySelectorAll('.duel-card.playable').forEach((cardEl) => {
+      cardEl.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openCardInspectorModal(cardEl.dataset.cardId);
+      });
+      cardEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (e.target && e.target.closest && e.target.closest('[data-hand-inspect]')) return;
+        const curState = getActiveState();
+        if (!canLocalControl(curState)) return;
+        const myIdx = getLocalSeatIdx(curState);
+        const uid = cardEl.dataset.cardUid;
+        const card = curState.players[myIdx].hand.find((c) => c.uid === uid);
+        if (!card || curState.players[myIdx].energy < card.cost) return;
+
+        e.preventDefault();
+        KD.Audio.playSfx('cardPick');
+        const rect = cardEl.getBoundingClientRect();
+        dragState = {
+          card,
+          cardEl,
+          myIdx,
+          expectedTargetIdx: DATA.isDefensiveCard(card) ? myIdx : (1 - myIdx),
+          startX: rect.left + rect.width * 0.5,
+          startY: rect.top + 18,
+          downX: e.clientX,
+          downY: e.clientY,
+          curX: e.clientX,
+          curY: e.clientY,
+          moved: false,
+          validTargetIdx: null
+        };
+      });
+    });
+  }
+
+  function findDropTarget(x, y, ds) {
+    if (!ds) return null;
+    const dock = document.getElementById('action-dock');
+    const dockTop = dock ? dock.getBoundingClientRect().top : window.innerHeight - 210;
+    if (y > dockTop + 12) return null;
+
+    const targetZone = document.querySelector(`.hero-zone[data-player-idx="${ds.expectedTargetIdx}"]`);
+    if (targetZone) {
+      const r = targetZone.getBoundingClientRect();
+      const pad = 56;
+      if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
+        return ds.expectedTargetIdx;
+      }
+    }
+    if (y < dockTop - 36) return ds.expectedTargetIdx;
+    return null;
+  }
+
+  function updateDropZoneHighlight(validIdx, isDef, isInstant) {
+    document.querySelectorAll('.hero-zone').forEach((z) => {
+      z.classList.remove('drop-valid-attack', 'drop-valid-defend');
+      const oldBadge = z.querySelector('.drop-hint-badge');
+      if (oldBadge) oldBadge.remove();
+    });
+    if (validIdx == null) return;
+    const zone = document.querySelector(`.hero-zone[data-player-idx="${validIdx}"]`);
+    if (!zone) return;
+    zone.classList.add(isDef ? 'drop-valid-defend' : 'drop-valid-attack');
+    const badge = document.createElement('div');
+    badge.className = 'drop-hint-badge';
+    badge.textContent = isInstant
+      ? '💥 松手免答题引爆全部碎片！'
+      : (isDef ? '✨ 松手答题强化！' : '🎯 松手发起极速知识攻击！');
+    zone.appendChild(badge);
+  }
+
+  function clearDrag() {
+    if (dragState && dragState.cardEl) dragState.cardEl.classList.remove('is-dragging');
+    dragState = null;
+    KD.VFX.setDragArrow(null);
+    updateDropZoneHighlight(null, false, false);
+  }
+
+  function onGlobalPointerMove(e) {
+    if (!dragState) return;
+    dragState.curX = e.clientX;
+    dragState.curY = e.clientY;
+    const dist = Math.hypot(e.clientX - dragState.downX, e.clientY - dragState.downY);
+    if (!dragState.moved && dist > 10) {
+      dragState.moved = true;
+      dragState.cardEl.classList.add('is-dragging');
+    }
+    if (!dragState.moved) return;
+
+    const targetIdx = findDropTarget(e.clientX, e.clientY, dragState);
+    dragState.validTargetIdx = targetIdx;
+    const isDef = DATA.isDefensiveCard(dragState.card);
+    const subj = DATA.SUBJECTS[dragState.card.subject] || DATA.SUBJECTS.Math;
+
+    updateDropZoneHighlight(targetIdx, isDef, !!dragState.card.no_question);
+    KD.VFX.setDragArrow({
+      sx: dragState.startX,
+      sy: dragState.startY,
+      ex: e.clientX,
+      ey: e.clientY,
+      color: isDef ? '#4f824b' : subj.color,
+      valid: targetIdx != null
+    });
+  }
+
+  function onGlobalPointerUp(e) {
+    if (!dragState) return;
+    const ds = dragState;
+    const resolvedTarget = ds.moved ? findDropTarget(e.clientX, e.clientY, ds) : null;
+    clearDrag();
+
+    if (ds.moved) {
+      if (resolvedTarget != null) {
+        selectedCardUid = null;
+        dispatchPlayCard(ds.card.uid);
+      }
+      return;
+    }
+
+    if (selectedCardUid === ds.card.uid) {
+      selectedCardUid = null;
+      dispatchPlayCard(ds.card.uid);
+    } else {
+      selectedCardUid = ds.card.uid;
+      renderBattleScreen(getActiveState());
+    }
+  }
+
+  function dispatchPlayCard(cardUid) {
+    KD.Audio.playSfx('cardCast');
+    if (KD.MP && KD.MP.isInOnlineMatch()) KD.MP.sendPlayCard(cardUid);
+    else KD.Engine.playCard(cardUid);
+  }
+
+  function dispatchSubmitAnswer(optionIdx) {
+    if (KD.MP && KD.MP.isInOnlineMatch()) KD.MP.sendSubmitAnswer(optionIdx);
+    else KD.Engine.submitAnswer(optionIdx, false);
+  }
+
+  function dispatchComboSubmit(answerVal, questionSeq) {
+    if (KD.MP && KD.MP.isInOnlineMatch()) KD.MP.sendSubmitCombo(answerVal, questionSeq);
+    else KD.Engine.submitComboAnswer(answerVal, false, questionSeq);
+  }
+
+  function dispatchInterrupt(answerVal, questionSeq) {
+    const st = getActiveState();
+    const myIdx = getLocalSeatIdx(st);
+    if (KD.MP && KD.MP.isInOnlineMatch()) KD.MP.sendInterruptCombo(answerVal, questionSeq);
+    else KD.Engine.attemptInterrupt(myIdx, answerVal, questionSeq);
+  }
+
+  function dispatchEndTurn() {
+    if (KD.MP && KD.MP.isInOnlineMatch()) KD.MP.sendEndTurn();
+    else KD.Engine.endTurn(false);
+  }
+
+  // ==================== 中央答题决斗面板（含 20s 连击草稿纸 / 抢答打断 / 诗词碎片拼接） ====================
+  function renderDuelOverlay(st) {
+    if (!st || (st.phase !== 'duel' && st.phase !== 'resolving') || !st.activeDuel) {
+      dom.duelOverlay.classList.add('hidden');
+      dom.duelOverlay.innerHTML = '';
+      lastUrgentBeepSec = -1;
+      if (KD.ComboUI) KD.ComboUI.resetComboKey();
+      return;
+    }
+
+    closeCardInspector();
+    if (dom.bannerLayer && !dom.bannerLayer.classList.contains('interactive')) {
+      dom.bannerLayer.classList.add('hidden');
+    }
+
+    // 20 秒限时连击牌：切入场景 A（草稿纸连刷）或场景 B（对手实时抢答打断对决）
+    if (st.activeDuel.isCombo && KD.ComboUI) {
+      KD.ComboUI.renderComboOverlay(dom.duelOverlay, st, {
+        myIdx: getLocalSeatIdx(st),
+        getActiveState,
+        showToast,
+        dispatchComboSubmit,
+        dispatchInterrupt
+      });
+      return;
+    }
+    if (KD.ComboUI) KD.ComboUI.resetComboKey();
+
+    const duel = st.activeDuel;
+    const card = duel.card;
+    const q = duel.question;
+    const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
+    const grade = DATA.GRADES[card.grade] || DATA.GRADES.g12;
+    const caster = st.players[duel.casterIdx];
+    const myIdx = getLocalSeatIdx(st);
+    const isMyDuel = !caster.isAI && duel.casterIdx === myIdx;
+    const res = st.phase === 'resolving' ? st.lastResolution : null;
+
+    const remMs = duel.answered ? 0 : Math.max(0, duel.endsAt - Date.now());
+    const secLeft = Number((remMs / 1000).toFixed(remMs < 5000 ? 1 : 0));
+    const pct = duel.answered ? 0 : Math.max(0, Math.min(100, (remMs / (duel.timeLimitSec * 1000)) * 100));
+    const elapsedSec = duel.startedAt ? Math.max(0.1, (Date.now() - duel.startedAt) / 1000) : 0.1;
+    const curSpeed = res && res.speedInfo ? res.speedInfo : DATA.calcSpeedBonus(elapsedSec, duel.timeLimitSec);
+    const basePrev = duel.previewBasePower || card.calculated_damage;
+    const projPower = res ? res.finalPower : Math.round(basePrev * curSpeed.mult);
+    const keys = ['A', 'B', 'C', 'D'];
+
+    const optionsHtml = (q.options || []).map((optText, i) => {
+      let cls = '';
+      if (res) {
+        if (i === res.correctIndex) cls = 'is-correct';
+        else if (i === res.chosenIndex && !res.isCorrect) cls = 'is-wrong';
+      }
+      const disabled = !isMyDuel || duel.answered || !!res;
+      return `
+        <button type="button" class="duel-opt-btn ${cls}" data-opt-idx="${i}" ${disabled ? 'disabled' : ''}>
+          <span class="opt-key">${keys[i]}</span>
+          <span>${esc(optText)}</span>
+        </button>
+      `;
+    }).join('');
+
+    let bottomHtml = '';
+    if (res) {
+      const notesHtml = (res.factionNotes && res.factionNotes.length > 0)
+        ? `<div class="faction-notes-strip">${res.factionNotes.map((n) => `<span class="faction-note-chip">${esc(n)}</span>`).join('')}</div>`
+        : '';
+      bottomHtml = `
+        <div class="duel-feedback ${res.isCorrect ? 'ok' : 'fail'}">
+          <div style="flex:1;">
+            <div class="duel-feedback-title">
+              ${res.isCorrect ? `✨ ${esc(res.effectText)}` : `💨 ${esc(res.effectText)}`}
+            </div>
+            <div class="duel-feedback-explain">
+              ${!res.isCorrect && res.correctText ? `<strong>正确答案：${esc(res.correctText)}</strong> · ` : ''}
+              ${esc(res.explain || '知识就是力量，继续加油！')}
+            </div>
+            ${notesHtml}
+          </div>
+          ${st.mode !== 'online' ? '<button type="button" class="secondary-btn" id="btn-duel-continue">继续</button>' : ''}
+        </div>
+      `;
+    } else if (!isMyDuel) {
+      bottomHtml = `
+        <div class="duel-spectator-bar">
+          ⚡ ${esc(caster.name)} 正在蓄力施法【${esc(card.card_name)}】并限时抢答中…
+        </div>
+      `;
+    } else {
+      bottomHtml = `
+        <div style="margin-top:10px;text-align:center;font-size:12px;color:#5c4938;font-weight:700;">
+          💡 键盘 <strong>1-4</strong> 或 <strong>A-D</strong> 极速抢答 · 答题越快连续倍率越高（最高 <strong>1.50x</strong>）！
+        </div>
+      `;
+    }
+
+    dom.duelOverlay.classList.remove('hidden');
+    dom.duelOverlay.innerHTML = `
+      <div class="duel-board ${subj.borderClass}">
+        <div class="duel-header">
+          <div class="duel-card-meta">
+            <img class="duel-prop-img" src="${safeAsset(subj.prop)}" alt="${esc(subj.name)}" decoding="async" />
+            <div>
+              <div class="duel-card-title">
+                ${esc(caster.name)} 施放【${esc(card.card_name)}】
+                <span class="grade-tag" style="color:${grade.color};vertical-align:middle;">${esc(grade.name)}</span>
+              </div>
+              <div class="duel-formula">
+                ${esc(subj.name)}·${esc(subj.faction)} · ${esc(card.scope_label || card.topic_hint)} · 当前基础 ${basePrev}
+              </div>
+            </div>
+          </div>
+          <div class="duel-timer-box">
+            <div class="duel-timer-num ${remMs <= 4500 && !res ? 'urgent' : ''}" id="duel-timer-val">
+              ${res ? (res.isCorrect ? '✓' : '✕') : `${secLeft}s`}
+            </div>
+          </div>
+        </div>
+
+        <div class="duel-progress-wrap">
+          <span>快</span>
+          <div class="duel-progress-track">
+            <div class="duel-progress-fill" id="duel-progress-fill" style="width:${pct.toFixed(1)}%"></div>
+          </div>
+          <span>慢</span>
+        </div>
+
+        ${duel.fierceActive ? `
+          <div class="duel-fierce-alert">
+            <img src="assets/icon_stance_fierce.png" alt="肃杀" />
+            <span>⚔️ 肃杀意境生效中：攻击伤害 ×2，答题限时减半（${duel.timeLimitSec}s）！</span>
+          </div>
+        ` : ''}
+
+        <div class="duel-speed-bar">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <img class="speed-stopwatch-img" src="${safeAsset('assets/ui_speed_bonus.png')}" alt="1.5x Speed Bonus" decoding="async" />
+            <span class="speed-tier-pill" id="duel-speed-tier" style="color:${curSpeed.color}">
+              ${esc(curSpeed.label)} ×${curSpeed.mult.toFixed(2)}
+            </span>
+          </div>
+          <span id="duel-speed-power" style="color:#9c2c16;font-size:15px;">预计威力：${projPower}</span>
+        </div>
+
+        <div class="duel-question-text">${esc(q.content)}</div>
+        ${q.isAssemble && Array.isArray(q.fragments) && isMyDuel && !duel.answered && !res ? `
+          <div class="poem-assemble-box" id="poem-assemble-box">
+            <div class="poem-assemble-tray">
+              <span class="assemble-label">🧩 依次点击下方诗句碎片拼接：</span>
+              <span class="assemble-preview" id="assemble-preview">（点击碎片组合完整诗句）</span>
+              <button type="button" class="sp-tool-btn" id="btn-assemble-reset">↩ 重排</button>
+            </div>
+            <div class="poem-frag-chips" id="poem-frag-chips">
+              ${q.fragments.map((frag, fi) => `<button type="button" class="poem-frag-chip" data-frag-idx="${fi}">${esc(frag)}</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+        <div class="duel-options">${optionsHtml}</div>
+        ${bottomHtml}
+      </div>
+    `;
+
+    // 绑定诗词碎片拼接交互
+    const asmBox = dom.duelOverlay.querySelector('#poem-assemble-box');
+    if (asmBox && Array.isArray(q.fragments)) {
+      const picked = [];
+      const prevEl = asmBox.querySelector('#assemble-preview');
+      const chips = Array.from(asmBox.querySelectorAll('.poem-frag-chip'));
+      const updatePreview = () => {
+        if (prevEl) prevEl.textContent = picked.length ? picked.map((i) => q.fragments[i]).join(' ') : '（点击碎片组合完整诗句）';
+      };
+      chips.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const fi = Number(btn.dataset.fragIdx);
+          if (picked.includes(fi) || duel.answered) return;
+          KD.Audio.playSfx('cardPick');
+          picked.push(fi);
+          btn.disabled = true;
+          btn.classList.add('is-used');
+          updatePreview();
+          if (picked.length === q.fragments.length) {
+            const joined = picked.map((i) => q.fragments[i]).join('');
+            const matchIdx = (q.options || []).findIndex((o) => String(o) === joined);
+            if (matchIdx !== -1) {
+              dispatchSubmitAnswer(matchIdx);
+            } else {
+              // 顺序拼错：提交一个错误项触发错题反馈
+              const wrongIdx = (q.options || []).findIndex((o, idx) => idx !== q.correct_index);
+              dispatchSubmitAnswer(wrongIdx >= 0 ? wrongIdx : 0);
+            }
+          }
+        });
+      });
+      asmBox.querySelector('#btn-assemble-reset')?.addEventListener('click', () => {
+        picked.length = 0;
+        chips.forEach((b) => { b.disabled = false; b.classList.remove('is-used'); });
+        updatePreview();
+      });
+    }
+
+    dom.duelOverlay.querySelectorAll('[data-opt-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!isMyDuel || duel.answered) return;
+        KD.Audio.playSfx('click');
+        dispatchSubmitAnswer(Number(btn.dataset.optIdx));
+      });
+    });
+
+    document.getElementById('btn-duel-continue')?.addEventListener('click', () => {
+      KD.Engine.finishResolution();
+    });
+  }
+
+  function showTurnBanner(title, sub) {
+    if (dom.bannerLayer.classList.contains('interactive')) return;
+    dom.bannerLayer.classList.remove('hidden');
+    dom.bannerLayer.innerHTML = `
+      <div class="turn-banner-card">
+        <div class="turn-banner-title">${esc(title)}</div>
+        <div class="turn-banner-sub">${esc(sub)}</div>
+      </div>
+    `;
+    setTimeout(() => {
+      if (!dom.bannerLayer.classList.contains('interactive')) dom.bannerLayer.classList.add('hidden');
+    }, 950);
+  }
+
+  // ==================== 结算弹窗 ====================
+  function showMatchResultModal(st) {
+    if (!st) return;
+    const winner = st.players[st.winnerIdx];
+    const myIdx = getLocalSeatIdx(st);
+    const iWon = st.winnerIdx === myIdx;
+    KD.Audio.playSfx(iWon ? 'victory' : 'defeat');
+    if (iWon) KD.VFX.playVictoryConfetti();
+
+    const pCard = (p) => {
+      const totalAns = p.stats.correctCount + p.stats.wrongCount;
+      const acc = totalAns > 0 ? Math.round((p.stats.correctCount / totalAns) * 100) : 0;
+      const isWin = p.idx === st.winnerIdx;
+      return `
+        <div class="result-player-card ${isWin ? 'winner' : ''}">
+          <div style="font-size:16px;font-weight:900;margin-bottom:6px;">
+            ${isWin ? '🏆 ' : ''}${esc(p.name)}
+          </div>
+          <div class="stat-line"><span>剩余生命</span><strong>${p.hp} / ${p.maxHp}</strong></div>
+          <div class="stat-line"><span>累计伤害</span><strong>${p.stats.dmgDealt}</strong></div>
+          <div class="stat-line"><span>答题正确率</span><strong>${acc}% (${p.stats.correctCount}/${totalAns})</strong></div>
+          <div class="stat-line"><span>极速抢答次数</span><strong>⚡ ${p.stats.fastAnswers || 0} 次</strong></div>
+        </div>
+      `;
+    };
+
+    const rw = st.rewardInfo;
+    const rewardHtml = rw ? `
+      <div class="reward-banner">
+        <div>
+          <strong>💰 本局获得 +${rw.total} 学分金币！</strong>
+          <span style="font-size:12px;color:#6b3b10;font-weight:700;margin-left:6px;">
+            （对局 +${rw.baseCoins} · 答对 +${rw.correctCoins} · 极速 +${rw.speedCoins}）
+          </span>
+        </div>
+        <strong>当前余额：${rw.coinsAfter} 💰</strong>
+      </div>
+    ` : '';
+
+    dom.modalRoot.classList.remove('hidden');
+    dom.modalRoot.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-title">
+          <span>${winner.side === 'red' ? '🔴' : '🔵'} ${esc(winner.name)} 获胜！</span>
+          <span style="font-size:14px;color:#5c4938;">共 ${st.round} 回合</span>
+        </div>
+        <div class="result-grid">
+          ${pCard(st.players[0])}
+          ${pCard(st.players[1])}
+        </div>
+        ${rewardHtml}
+        <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="secondary-btn" id="btn-res-home">返回大厅</button>
+          <button type="button" class="cta-pill pack-btn" id="btn-res-packs">🎁 买年级卡包</button>
+          ${st.mode !== 'online' ? '<button type="button" class="primary-btn" id="btn-res-rematch" style="padding:9px 20px;font-size:14px;">再来一局</button>' : ''}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-res-home')?.addEventListener('click', () => {
+      dom.modalRoot.classList.add('hidden');
+      if (KD.MP && KD.MP.isInRoom()) KD.MP.leaveRoom();
+      KD.Engine.stopMatch();
+      KD.Audio.stopBgm();
+      renderTitleScreen();
+    });
+    document.getElementById('btn-res-packs')?.addEventListener('click', () => {
+      if (KD.MP && KD.MP.isInRoom()) KD.MP.leaveRoom();
+      KD.Engine.stopMatch();
+      KD.Audio.stopBgm();
+      renderTitleScreen();
+      openPackShopModal();
+    });
+    document.getElementById('btn-res-rematch')?.addEventListener('click', () => {
+      dom.modalRoot.classList.add('hidden');
+      const useCustom = setupCfg.deckSource === 'custom';
+      const customDeckIds = useCustom ? KD.Profile.getActiveDeckIds() : null;
+      KD.Engine.startMatch({
+        mode: st.mode,
+        aiPreset: st.aiPresetId,
+        subjectFocus: st.subjectFocus,
+        p0: { name: st.players[0].name, charId: st.players[0].charId, customDeckIds },
+        p1: {
+          name: st.players[1].name,
+          charId: st.players[1].charId,
+          customDeckIds: st.mode === 'hotseat' && useCustom ? customDeckIds : null
+        }
+      });
+    });
+  }
+
+  // ==================== 规则与三大派系说明书 ====================
+  function openRulesModal() {
+    dom.modalRoot.classList.remove('hidden');
+    dom.modalRoot.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-title">
+          <span>📖 三大派系流派与战斗公式</span>
+          <button type="button" class="secondary-btn" id="btn-close-modal" style="padding:5px 12px;">关闭</button>
+        </div>
+        <div style="font-size:13.5px;line-height:1.7;color:#2b2118;display:flex;flex-direction:column;gap:10px;">
+          <div><strong>📐 数学派系 · 算子连击流：</strong><br/>
+            每张数学卡答对叠 <code>算子连击 +1</code>；乘法卡额外激活 <strong>下张数学卡威力 ×2</strong>；终结技<strong>【几何裂变】</strong>按连击数触发指数爆发 <code>12 × 2^n</code>（最高 <code>×8 = 96</code> 基础伤）！
+          </div>
+          <div><strong>📜 语文派系 · 诗词意境流：</strong><br/>
+            • <strong>⚔️ 肃杀意境</strong>（边塞/豪放诗）：所有攻击伤害 <strong>×2</strong>，但答题限时<strong>减半至 7.5 秒</strong>！<br/>
+            • <strong>🪷 空灵意境</strong>（山水/田园诗）：每次答对题目额外获得 <strong>+12 护盾</strong>！<br/>
+            • 终结技<strong>【千古绝唱】</strong>：肃杀下造成 <strong>2倍穿盾真实伤害</strong>，空灵下造成伤害同时<strong>回血 50%</strong>！
+          </div>
+          <div><strong>🌍 英语派系 · 词汇熔炉流：</strong><br/>
+            英语卡答对持续叠加 <strong>💎 词汇碎片</strong>；终结技<strong>【单词大爆炸】</strong>为<strong>免答题消耗卡 (Exhaust)</strong>，直接引爆全部碎片造成 <code>18 × 碎片数</code> 巨额伤害！
+          </div>
+          <div><strong>⚡ 连续速度加成：</strong>
+            <code>TimeBonus = 1.0 + (剩余时间 / 总限时) × 0.5</code>，答题越快倍率越高（最高 <strong>1.50x</strong>）！
+          </div>
+          <div><strong>🎴 15 张精简卡组：</strong>严格固定 15 张出战（同名限 2 张），抽牌轮转飞快；商店按年级段严格隔离难度！</div>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-close-modal')?.addEventListener('click', () => {
+      dom.modalRoot.classList.add('hidden');
+    });
+  }
+
+  // ==================== 联机房间大厅 ====================
+  function openOnlineLobbyModal() {
+    if (!KD.MP) return;
+    renderOnlineLobbyModal();
+    KD.MP.refreshRooms().then(() => renderOnlineLobbyModal());
+  }
+
+  function renderOnlineLobbyModal() {
+    if (!KD.MP) return;
+    const room = KD.MP.getRoom();
+    const rooms = KD.MP.getAvailableRooms();
+    const chatUser = KD.ChatBridge && KD.ChatBridge.getUser();
+    const defaultNick = (chatUser && chatUser.name) || setupCfg.redName;
+    const myDeckLen = KD.Profile.getActiveDeckIds().length;
+
+    dom.modalRoot.classList.remove('hidden');
+
+    if (room) {
+      const isHost = KD.MP.isHost();
+      const seatHtml = [0, 1].map((idx) => {
+        const p = room.seats[idx];
+        if (!p) {
+          return `
+            <div class="result-player-card" style="opacity:0.75;text-align:center;padding:24px 12px;">
+              <div style="font-size:15px;font-weight:800;">${idx === 0 ? '🔴 红方席位' : '🔵 蓝方席位'}</div>
+              <div style="font-size:12px;color:#5c4938;margin-top:6px;">等待同学输入房号 #${esc(room.code)} 加入…</div>
+            </div>
+          `;
+        }
+        const ch = DATA.CHARACTERS[p.charId] || DATA.CHARACTERS.boy_mage;
+        return `
+          <div class="result-player-card">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <img src="${safeAsset(ch.avatar)}" style="width:48px;height:48px;border-radius:50%;border:2px solid #fde047;" />
+              <div>
+                <div style="font-weight:900;font-size:15px;">${idx === 0 ? '🔴' : '🔵'} ${esc(p.name)}</div>
+                <div style="font-size:12px;color:#5c4938;">${esc(ch.name)} · 15张卡组已就绪</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const canStart = isHost && room.seats[0] && room.seats[1];
+      dom.modalRoot.innerHTML = `
+        <div class="modal-card">
+          <div class="modal-title">
+            <span>🌐 对战房间 #${esc(room.code)}</span>
+            <button type="button" class="secondary-btn" id="btn-mp-leave" style="padding:5px 12px;">离开房间</button>
+          </div>
+          <div class="result-grid">${seatHtml}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${KD.ChatBridge && KD.ChatBridge.embedded && isHost
+              ? '<button type="button" class="secondary-btn" id="btn-mp-invite">📨 发送邀请卡到聊天室</button>'
+              : `<span style="font-size:12px;color:#5c4938;">将 4 位房号 <strong>#${esc(room.code)}</strong> 发给同学即可加入</span>`}
+            ${isHost
+              ? `<button type="button" class="primary-btn" id="btn-mp-start" ${canStart ? '' : 'disabled style="opacity:.45;cursor:not-allowed;"'}>⚔️ 开始 1v1 知识对决</button>`
+              : '<span style="font-size:13px;color:#8c3d15;font-weight:900;">等待房主开始对战…</span>'}
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btn-mp-leave')?.addEventListener('click', () => {
+        KD.MP.leaveRoom();
+        dom.modalRoot.classList.add('hidden');
+      });
+      document.getElementById('btn-mp-invite')?.addEventListener('click', () => {
+        KD.ChatBridge.sendInvite(room);
+        showToast('已向聊天室发送对战邀请卡！');
+      });
+      document.getElementById('btn-mp-start')?.addEventListener('click', () => {
+        if (!canStart) return;
+        dom.modalRoot.classList.add('hidden');
+        KD.MP.startOnlineMatch('All');
+      });
+      return;
+    }
+
+    const listHtml = rooms.length === 0
+      ? '<div style="font-size:12.5px;color:#5c4938;text-align:center;padding:12px;">暂无公开等待中的房间，点击上方创建一个吧！</div>'
+      : rooms.map((r) => `
+          <div class="room-row">
+            <div>
+              <strong>#${esc(r.code)}</strong> · ${esc(r.hostName || '同学')} 的房间
+              <span style="font-size:12px;color:#6f5a46;margin-left:6px;">${r.players || 1}/2 人</span>
+            </div>
+            <button type="button" class="secondary-btn" data-join-code="${esc(r.code)}" style="padding:6px 14px;">加入</button>
+          </div>
+        `).join('');
+
+    dom.modalRoot.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-title">
+          <span>🌐 在线实时 PvP 对战大厅（独立设备 WebSocket）</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="grade-tag" style="color:#236b32;">${esc(KD.MP.getTransportLabel ? KD.MP.getTransportLabel() : 'WebSocket')}</span>
+            <button type="button" class="secondary-btn" id="btn-close-lobby" style="padding:5px 12px;">关闭</button>
+          </div>
+        </div>
+        <div style="font-size:12.5px;color:#4d3b2b;font-weight:700;margin-bottom:8px;">
+          昵称：<input class="text-input" id="mp-nick-input" value="${esc(defaultNick)}" maxlength="16" style="width:170px;padding:6px 10px;margin-left:6px;" />
+          <span style="margin-left:8px;color:#8c3d15;font-weight:900;">携带我的卡组 (${myDeckLen}张)</span>
+        </div>
+        <div class="room-input-row">
+          <button type="button" class="primary-btn" id="btn-mp-quick" style="padding:10px 16px;font-size:14px;">⚡ 一键快速匹配</button>
+          <button type="button" class="secondary-btn" id="btn-mp-create" style="padding:10px 14px;">➕ 建房</button>
+          <input class="text-input" id="mp-code-input" placeholder="4位房号…" maxlength="6" />
+          <button type="button" class="secondary-btn" id="btn-mp-join">加入</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+          <span style="font-size:12.5px;font-weight:900;color:#2b2118;">活跃等待房间（支持跨设备实时抢答打断 INTERRUPT）</span>
+          <button type="button" class="secondary-btn" id="btn-mp-refresh" style="padding:4px 10px;font-size:12px;">🔄 刷新</button>
+        </div>
+        <div class="room-list">${listHtml}</div>
+      </div>
+    `;
+
+    const getNick = () => (document.getElementById('mp-nick-input')?.value || defaultNick).trim().slice(0, 16) || '同学';
+    document.getElementById('btn-close-lobby')?.addEventListener('click', () => dom.modalRoot.classList.add('hidden'));
+    document.getElementById('btn-mp-quick')?.addEventListener('click', () => {
+      KD.MP.quickMatch(getNick(), setupCfg.redChar).then((res) => {
+        if (!res.ok) showToast(res.error || '匹配失败'); else renderOnlineLobbyModal();
+      });
+    });
+    document.getElementById('btn-mp-create')?.addEventListener('click', () => {
+      KD.MP.createRoom(getNick(), setupCfg.redChar, 'All').then((res) => {
+        if (!res.ok) showToast(res.error || '创建失败'); else renderOnlineLobbyModal();
+      });
+    });
+    document.getElementById('btn-mp-join')?.addEventListener('click', () => {
+      const code = (document.getElementById('mp-code-input')?.value || '').trim();
+      if (!/^\d{4,6}$/.test(code)) { showToast('请输入 4-6 位数字房间号'); return; }
+      KD.MP.joinRoom(code, getNick(), setupCfg.redChar).then((res) => {
+        if (!res.ok) showToast(res.error || '加入失败'); else renderOnlineLobbyModal();
+      });
+    });
+    document.getElementById('btn-mp-refresh')?.addEventListener('click', () => {
+      KD.MP.refreshRooms().then(() => renderOnlineLobbyModal());
+    });
+    dom.modalRoot.querySelectorAll('[data-join-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        KD.MP.joinRoom(btn.dataset.joinCode, getNick(), setupCfg.redChar).then((res) => {
+          if (!res.ok) showToast(res.error || '加入失败'); else renderOnlineLobbyModal();
+        });
+      });
+    });
+  }
+
+  // ==================== 引擎事件联动动画、音效与特效 ====================
+  function handleResolutionFeedback(res) {
+    if (!res) return;
+    const fromPt = getHeroCenter(res.casterIdx);
+    const toPt = getHeroCenter(res.targetIdx);
+    const isFastCrit = res.speedInfo && res.speedInfo.mult >= 1.24;
+    const speedPrefix = res.instantFinisher
+      ? '💥 大爆炸 '
+      : (res.isCombo ? `⚡${res.comboCount}连击 ` : (isFastCrit ? (res.speedInfo.mult >= 1.38 ? '⚡神速 ' : '🔥疾风 ') : ''));
+
+    // 实时抢答打断触发碎屏特效 + 反噬伤害 + 旅店老板配音！
+    if (res.interrupted) {
+      KD.Audio.playSfx('interruptClash');
+      KD.VFX.playShatterInterrupt({ x: window.innerWidth * 0.5, y: window.innerHeight * 0.45 });
+      triggerScreenShake(true);
+      triggerHeroAnim(res.casterIdx, 'anim-hit', 520);
+      spawnPopup(res.casterIdx, `💥 被打断! -${res.backlashDmg || 12}`, 'dmg');
+      showToast(`💥 ${res.interrupterName || '对手'} 抢答打断成功！反噬 ${res.backlashDmg || 12} 伤！`, 2400);
+      return;
+    }
+
+    if (res.isCorrect) {
+      KD.Audio.playSfx(res.instantFinisher ? 'victory' : 'correct');
+      if (res.instantFinisher) {
+        showToast(res.effectText, 2400);
+      }
+
+      if (res.card.action_type === 'shield') {
+        KD.Audio.playSfx('shieldUp');
+        KD.VFX.playShieldBurst(fromPt);
+        spawnPopup(res.casterIdx, `${speedPrefix}+${res.shieldAmt} 护盾`, 'shield');
+      } else if (res.card.action_type === 'heal') {
+        KD.Audio.playSfx('healUp');
+        KD.VFX.playHealBurst(fromPt);
+        spawnPopup(res.casterIdx, `${speedPrefix}+${res.healAmt} HP`, 'heal');
+        if (res.shieldAmt > 0) spawnPopup(res.casterIdx, `+${res.shieldAmt} 盾`, 'shield');
+      } else if (res.card.action_type === 'heal_shield') {
+        KD.Audio.playSfx('healUp');
+        KD.VFX.playHealBurst(fromPt);
+        KD.VFX.playShieldBurst(fromPt);
+        spawnPopup(res.casterIdx, `${speedPrefix}+${res.healAmt}HP/+${res.shieldAmt}盾`, 'heal');
+      } else {
+        triggerHeroAnim(res.casterIdx, res.casterIdx === 0 ? 'anim-attack-right' : 'anim-attack-left', 480);
+        KD.VFX.playSpellProjectile(fromPt, toPt, res.card.subject, () => {
+          const hitSfx = res.card.subject === 'Math' ? 'hitMath'
+            : (res.card.subject === 'Chinese' ? 'hitChinese' : 'hitEnglish');
+          KD.Audio.playSfx(hitSfx);
+          triggerHeroAnim(res.targetIdx, 'anim-hit', 460);
+          triggerScreenShake(res.finalPower >= 40 || isFastCrit || res.instantFinisher);
+          const totalHit = res.dmgToHp + res.dmgToShield;
+          const tag = res.pierceShield ? ' (穿盾真伤!)' : (res.dmgToShield > 0 ? ' (破盾)' : '');
+          spawnPopup(res.targetIdx, `${speedPrefix}-${totalHit}${tag}`, 'dmg');
+        });
+        if (res.healAmt > 0) {
+          KD.VFX.playHealBurst(fromPt);
+          spawnPopup(res.casterIdx, `+${res.healAmt} 吸血`, 'heal');
+        }
+        if (res.shieldAmt > 0) {
+          KD.VFX.playShieldBurst(fromPt);
+          spawnPopup(res.casterIdx, `🪷 +${res.shieldAmt} 空灵盾`, 'shield');
+        }
+      }
+    } else {
+      KD.Audio.playSfx('wrong');
+      triggerHeroAnim(res.casterIdx, 'anim-fizzle', 560);
+      KD.VFX.playFizzleAsh(fromPt);
+      spawnPopup(res.casterIdx, res.timedOut ? '⏱ 超时失效!' : '💨 施法失败!', 'fizzle');
+    }
+  }
+
+  function bindEngineEvents() {
+    KD.Engine.on('matchStarted', (st) => {
+      dom.modalRoot.classList.add('hidden');
+      closeCardInspector();
+      renderBattleScreen(st);
+      const p0Char = DATA.CHARACTERS[st.players[0].charId];
+      const p1Char = DATA.CHARACTERS[st.players[1].charId];
+      if (p0Char) showHeroQuote(0, p0Char.quote, 2600);
+      if (p1Char) setTimeout(() => showHeroQuote(1, p1Char.quote, 2600), 600);
+    });
+
+    KD.Engine.on('turnStarted', (info, st) => {
+      if (KD.MP && KD.MP.isInOnlineMatch()) return;
+      if (!info.hotseatGate) {
+        KD.Audio.playSfx('turnStart');
+        const p = st.players[info.playerIdx];
+        showTurnBanner(`第 ${st.round} 回合 · ${p.name}`, `能量恢复至 ${p.energy}/${p.energyMax}，手牌已补满！`);
+      }
+    });
+
+    KD.Engine.on('duelStarted', () => {
+      KD.Audio.playSfx('duelOpen');
+      lastUrgentBeepSec = -1;
+    });
+
+    KD.Engine.on('duelResolved', (res) => { handleResolutionFeedback(res); });
+
+    KD.Engine.on('comboProgress', (info) => {
+      KD.Audio.playComboHit(info.comboCorrectCount);
+    });
+
+    KD.Engine.on('interruptMissed', () => {
+      KD.Audio.playSfx('wrong');
+      if (KD.ComboUI) KD.ComboUI.markInterruptCooldown();
+      showToast('❌ 抢答答错！冷却 1.4 秒后可再抢答', 1300);
+    });
+
+    KD.Engine.on('autoEndTurn', (info, st) => {
+      const p = st.players[info.playerIdx];
+      showToast(`${p.name} 能量耗尽，自动切换回合`, 1500);
+    });
+
+    KD.Engine.on('timerTick', (tick) => { updateTimerDisplay(tick); });
+
+    KD.Engine.on('stateChanged', (st) => {
+      if (KD.MP && KD.MP.isInOnlineMatch()) return;
+      renderBattleScreen(st);
+    });
+
+    KD.Engine.on('matchEnded', (_info, st) => {
+      if (KD.MP && KD.MP.isInOnlineMatch()) return;
+      setTimeout(() => showMatchResultModal(st), 750);
+    });
+  }
+
+  function onGlobalKeyDown(e) {
+    if (e.key === 'Escape' && inspectorEl) { closeCardInspector(); return; }
+    const st = getActiveState();
+    if (!st) return;
+
+    if (st.phase === 'duel' && st.activeDuel && !st.activeDuel.answered) {
+      if (st.activeDuel.isCombo) return;
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      const caster = st.players[st.activeDuel.casterIdx];
+      const myIdx = getLocalSeatIdx(st);
+      if (caster.isAI || (st.mode === 'online' && st.activeDuel.casterIdx !== myIdx)) return;
+
+      const keyMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
+      const idx = keyMap[String(e.key || '').toLowerCase()];
+      if (idx != null) {
+        e.preventDefault();
+        KD.Audio.playSfx('click');
+        dispatchSubmitAnswer(idx);
+      }
+      return;
+    }
+
+    if (st.phase === 'resolving' && st.mode !== 'online' && (e.key === ' ' || e.key === 'Enter')) {
+      e.preventDefault();
+      KD.Engine.finishResolution();
+    }
+  }
+
+  DATA.hasPlayableCardFallback = function (player) {
+    return !!(player && player.hand && player.hand.some((c) => c.cost <= player.energy));
+  };
+
+  function init() {
+    cacheDom();
+    KD.VFX.init();
+    bindEngineEvents();
+    window.addEventListener('pointermove', onGlobalPointerMove);
+    window.addEventListener('pointerup', onGlobalPointerUp);
+    window.addEventListener('pointercancel', clearDrag);
+    window.addEventListener('keydown', onGlobalKeyDown);
+    renderTitleScreen();
+  }
+
+  KD.UI = {
+    init,
+    showToast,
+    renderTitleScreen,
+    renderBattleScreen,
+    openDeckBuilderModal,
+    openCardInspectorModal,
+    openPackShopModal,
+    renderOnlineLobbyModal,
+    openOnlineLobbyModal,
+    showMatchResultModal,
+    showTurnBanner,
+    updateTimerDisplay,
+    handleResolutionFeedback,
+    setDefaultIdentity(user) {
+      if (user && user.name) setupCfg.redName = String(user.name).slice(0, 16);
+    },
+    destroyAll() {
+      KD.Engine.stopMatch();
+      KD.Audio.stopBgm();
+      KD.VFX.pause();
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

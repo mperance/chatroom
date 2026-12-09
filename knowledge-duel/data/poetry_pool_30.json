@@ -1,0 +1,422 @@
+[
+  {
+    "id": "pb_01",
+    "title": "登鹳雀楼",
+    "author": "王之涣",
+    "full_text": "白日依山尽，黄河入海流。欲穷千里目，更上一层楼。",
+    "question_blank": "____，黄河入海流。",
+    "correct_answer": "白日依山尽",
+    "wrong_answers": [
+      "落日照大旗",
+      "大漠孤烟直",
+      "白日放歌须"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_02",
+    "title": "静夜思",
+    "author": "李白",
+    "full_text": "床前明月光，疑是地上霜。举头望明月，低头思故乡。",
+    "question_blank": "举头望明月，____。",
+    "correct_answer": "低头思故乡",
+    "wrong_answers": [
+      "低头望故乡",
+      "抬头思故乡",
+      "千里共婵娟"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_03",
+    "title": "春晓",
+    "author": "孟浩然",
+    "full_text": "春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。",
+    "question_blank": "夜来风雨声，____。",
+    "correct_answer": "花落知多少",
+    "wrong_answers": [
+      "花开知多少",
+      "落花知多少",
+      "处处闻啼鸟"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_04",
+    "title": "悯农",
+    "author": "李绅",
+    "full_text": "锄禾日当午，汗滴禾下土。谁知盘中餐，粒粒皆辛苦。",
+    "question_blank": "谁知盘中餐，____。",
+    "correct_answer": "粒粒皆辛苦",
+    "wrong_answers": [
+      "颗颗皆辛苦",
+      "日日皆辛苦",
+      "汗滴禾下土"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_05",
+    "title": "望庐山瀑布",
+    "author": "李白",
+    "full_text": "日照香炉生紫烟，遥看瀑布挂前川。飞流直下三千尺，疑是银河落九天。",
+    "question_blank": "飞流直下三千尺，____。",
+    "correct_answer": "疑是银河落九天",
+    "wrong_answers": [
+      "疑是银河下九天",
+      "疑是天河落九天",
+      "遥看瀑布挂前川"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_06",
+    "title": "绝句",
+    "author": "杜甫",
+    "full_text": "两个黄鹂鸣翠柳，一行白鹭上青天。窗含西岭千秋雪，门泊东吴万里船。",
+    "question_blank": "窗含西岭千秋雪，____。",
+    "correct_answer": "门泊东吴万里船",
+    "wrong_answers": [
+      "门泊江南万里船",
+      "门泊西吴万里船",
+      "一行白鹭上青天"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_07",
+    "title": "赋得古原草送别",
+    "author": "白居易",
+    "full_text": "离离原上草，一岁一枯荣。野火烧不尽，春风吹又生。",
+    "question_blank": "野火烧不尽，____。",
+    "correct_answer": "春风吹又生",
+    "wrong_answers": [
+      "东风吹又生",
+      "春风吹再生",
+      "一岁一枯荣"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_08",
+    "title": "咏柳",
+    "author": "贺知章",
+    "full_text": "碧玉妆成一树高，万条垂下绿丝绦。不知细叶谁裁出，二月春风似剪刀。",
+    "question_blank": "不知细叶谁裁出，____。",
+    "correct_answer": "二月春风似剪刀",
+    "wrong_answers": [
+      "三月春风似剪刀",
+      "二月东风似剪刀",
+      "万条垂下绿丝绦"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_09",
+    "title": "山行",
+    "author": "杜牧",
+    "full_text": "远上寒山石径斜，白云生处有人家。停车坐爱枫林晚，霜叶红于二月花。",
+    "question_blank": "停车坐爱枫林晚，____。",
+    "correct_answer": "霜叶红于二月花",
+    "wrong_answers": [
+      "枫叶红于二月花",
+      "霜叶红似二月花",
+      "白云生处有人家"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_10",
+    "title": "游子吟",
+    "author": "孟郊",
+    "full_text": "慈母手中线，游子身上衣。临行密密缝，意恐迟迟归。谁言寸草心，报得三春晖。",
+    "question_blank": "谁言寸草心，____。",
+    "correct_answer": "报得三春晖",
+    "wrong_answers": [
+      "报答三春晖",
+      "报得二春晖",
+      "意恐迟迟归"
+    ],
+    "difficulty": 1
+  },
+  {
+    "id": "pb_11",
+    "title": "望天门山",
+    "author": "李白",
+    "full_text": "天门中断楚江开，碧水东流至此回。两岸青山相对出，孤帆一片日边来。",
+    "question_blank": "两岸青山相对出，____。",
+    "correct_answer": "孤帆一片日边来",
+    "wrong_answers": [
+      "孤帆一点日边来",
+      "轻舟一片日边来",
+      "碧水东流至此回"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_12",
+    "title": "早发白帝城",
+    "author": "李白",
+    "full_text": "朝辞白帝彩云间，千里江陵一日还。两岸猿声啼不住，轻舟已过万重山。",
+    "question_blank": "两岸猿声啼不住，____。",
+    "correct_answer": "轻舟已过万重山",
+    "wrong_answers": [
+      "轻舟已过千重山",
+      "孤舟已过万重山",
+      "千里江陵一日还"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_13",
+    "title": "惠崇春江晚景",
+    "author": "苏轼",
+    "full_text": "竹外桃花三两枝，春江水暖鸭先知。蒌蒿满地芦芽短，正是河豚欲上时。",
+    "question_blank": "竹外桃花三两枝，____。",
+    "correct_answer": "春江水暖鸭先知",
+    "wrong_answers": [
+      "春江水暖雁先知",
+      "长江水暖鸭先知",
+      "正是河豚欲上时"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_14",
+    "title": "饮湖上初晴后雨",
+    "author": "苏轼",
+    "full_text": "水光潋滟晴方好，山色空蒙雨亦奇。欲把西湖比西子，淡妆浓抹总相宜。",
+    "question_blank": "欲把西湖比西子，____。",
+    "correct_answer": "淡妆浓抹总相宜",
+    "wrong_answers": [
+      "浓妆淡抹总相宜",
+      "淡妆浓抹皆相宜",
+      "山色空蒙雨亦奇"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_15",
+    "title": "题西林壁",
+    "author": "苏轼",
+    "full_text": "横看成岭侧成峰，远近高低各不同。不识庐山真面目，只缘身在此山中。",
+    "question_blank": "不识庐山真面目，____。",
+    "correct_answer": "只缘身在此山中",
+    "wrong_answers": [
+      "只因身在此山中",
+      "只缘身在深山中",
+      "远近高低各不同"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_16",
+    "title": "别董大",
+    "author": "高适",
+    "full_text": "千里黄云白日曛，北风吹雁雪纷纷。莫愁前路无知己，天下谁人不识君。",
+    "question_blank": "莫愁前路无知己，____。",
+    "correct_answer": "天下谁人不识君",
+    "wrong_answers": [
+      "天涯谁人不识君",
+      "天下何人不识君",
+      "北风吹雁雪纷纷"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_17",
+    "title": "出塞",
+    "author": "王昌龄",
+    "full_text": "秦时明月汉时关，万里长征人未还。但使龙城飞将在，不教胡马度阴山。",
+    "question_blank": "但使龙城飞将在，____。",
+    "correct_answer": "不教胡马度阴山",
+    "wrong_answers": [
+      "不教胡马过阴山",
+      "不许胡马度阴山",
+      "万里长征人未还"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_18",
+    "title": "凉州词",
+    "author": "王翰",
+    "full_text": "葡萄美酒夜光杯，欲饮琵琶马上催。醉卧沙场君莫笑，古来征战几人回。",
+    "question_blank": "醉卧沙场君莫笑，____。",
+    "correct_answer": "古来征战几人回",
+    "wrong_answers": [
+      "自古征战几人回",
+      "古来沙场几人回",
+      "欲饮琵琶马上催"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_19",
+    "title": "泊船瓜洲",
+    "author": "王安石",
+    "full_text": "京口瓜洲一水间，钟山只隔数重山。春风又绿江南岸，明月何时照我还。",
+    "question_blank": "____，明月何时照我还。",
+    "correct_answer": "春风又绿江南岸",
+    "wrong_answers": [
+      "春风又到江南岸",
+      "东风又绿江南岸",
+      "钟山只隔数重山"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_20",
+    "title": "游山西村",
+    "author": "陆游",
+    "full_text": "莫笑农家腊酒浑，丰年留客足鸡豚。山重水复疑无路，柳暗花明又一村。",
+    "question_blank": "山重水复疑无路，____。",
+    "correct_answer": "柳暗花明又一村",
+    "wrong_answers": [
+      "柳暗花明见一村",
+      "花明柳暗又一村",
+      "丰年留客足鸡豚"
+    ],
+    "difficulty": 2
+  },
+  {
+    "id": "pb_21",
+    "title": "使至塞上",
+    "author": "王维",
+    "full_text": "单车欲问边，属国过居延。征蓬出汉塞，归雁入胡天。大漠孤烟直，长河落日圆。",
+    "question_blank": "____，长河落日圆。",
+    "correct_answer": "大漠孤烟直",
+    "wrong_answers": [
+      "大漠残烟直",
+      "塞外孤烟直",
+      "归雁入胡天"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_22",
+    "title": "望岳",
+    "author": "杜甫",
+    "full_text": "岱宗夫如何？齐鲁青未了。造化钟神秀，阴阳割昏晓。会当凌绝顶，一览众山小。",
+    "question_blank": "会当凌绝顶，____。",
+    "correct_answer": "一览众山小",
+    "wrong_answers": [
+      "一望众山小",
+      "一览群山小",
+      "阴阳割昏晓"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_23",
+    "title": "春望",
+    "author": "杜甫",
+    "full_text": "国破山河在，城春草木深。感时花溅泪，恨别鸟惊心。",
+    "question_blank": "____，恨别鸟惊心。",
+    "correct_answer": "感时花溅泪",
+    "wrong_answers": [
+      "伤时花溅泪",
+      "感时花落泪",
+      "城春草木深"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_24",
+    "title": "行路难",
+    "author": "李白",
+    "full_text": "停杯投箸不能食，拔剑四顾心茫然。长风破浪会有时，直挂云帆济沧海。",
+    "question_blank": "长风破浪会有时，____。",
+    "correct_answer": "直挂云帆济沧海",
+    "wrong_answers": [
+      "直挂孤帆济沧海",
+      "高挂云帆济沧海",
+      "拔剑四顾心茫然"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_25",
+    "title": "水调歌头",
+    "author": "苏轼",
+    "full_text": "明月几时有？把酒问青天。但愿人长久，千里共婵娟。",
+    "question_blank": "但愿人长久，____。",
+    "correct_answer": "千里共婵娟",
+    "wrong_answers": [
+      "万里共婵娟",
+      "千里共明月",
+      "把酒问青天"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_26",
+    "title": "白雪歌送武判官归京",
+    "author": "岑参",
+    "full_text": "北风卷地白草折，胡天八月即飞雪。忽如一夜春风来，千树万树梨花开。",
+    "question_blank": "忽如一夜春风来，____。",
+    "correct_answer": "千树万树梨花开",
+    "wrong_answers": [
+      "千树万树梅花开",
+      "千山万树梨花开",
+      "胡天八月即飞雪"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_27",
+    "title": "送杜少府之任蜀州",
+    "author": "王勃",
+    "full_text": "城阙辅三秦，风烟望五津。与君离别意，同是宦游人。海内存知己，天涯若比邻。",
+    "question_blank": "____，天涯若比邻。",
+    "correct_answer": "海内存知己",
+    "wrong_answers": [
+      "四海存知己",
+      "天下存知己",
+      "风烟望五津"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_28",
+    "title": "雁门太守行",
+    "author": "李贺",
+    "full_text": "黑云压城城欲摧，甲光向日金鳞开。报君黄金台上意，提携玉龙为君死。",
+    "question_blank": "____，甲光向日金鳞开。",
+    "correct_answer": "黑云压城城欲摧",
+    "wrong_answers": [
+      "乌云压城城欲摧",
+      "黑云压城城将摧",
+      "报君黄金台上意"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_29",
+    "title": "破阵子",
+    "author": "辛弃疾",
+    "full_text": "醉里挑灯看剑，梦回吹角连营。了却君王天下事，赢得生前身后名。",
+    "question_blank": "了却君王天下事，____。",
+    "correct_answer": "赢得生前身后名",
+    "wrong_answers": [
+      "换得生前身后名",
+      "赢得千秋万世名",
+      "梦回吹角连营"
+    ],
+    "difficulty": 3
+  },
+  {
+    "id": "pb_30",
+    "title": "钱塘湖春行",
+    "author": "白居易",
+    "full_text": "几处早莺争暖树，谁家新燕啄春泥。乱花渐欲迷人眼，浅草才能没马蹄。",
+    "question_blank": "____，浅草才能没马蹄。",
+    "correct_answer": "乱花渐欲迷人眼",
+    "wrong_answers": [
+      "百花渐欲迷人眼",
+      "乱花渐入迷人眼",
+      "谁家新燕啄春泥"
+    ],
+    "difficulty": 3
+  }
+]

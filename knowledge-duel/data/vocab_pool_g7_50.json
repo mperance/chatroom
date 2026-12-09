@@ -1,0 +1,702 @@
+[
+  {
+    "id": "g7v_01",
+    "word": "achieve",
+    "translation": "实现；达成",
+    "tense_prompt": "过去式",
+    "correct_tense": "achieved",
+    "tense_options": [
+      "achived",
+      "achieved",
+      "achieveed",
+      "achieving"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_02",
+    "word": "admire",
+    "translation": "钦佩；欣赏",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "admiring",
+    "tense_options": [
+      "admireing",
+      "admirring",
+      "admiring",
+      "admired"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_03",
+    "word": "advise",
+    "translation": "建议；劝告",
+    "tense_prompt": "过去式",
+    "correct_tense": "advised",
+    "tense_options": [
+      "adviced",
+      "adviseed",
+      "advising",
+      "advised"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_04",
+    "word": "afford",
+    "translation": "买得起；承担得起",
+    "tense_prompt": "过去式",
+    "correct_tense": "afforded",
+    "tense_options": [
+      "afforded",
+      "affort",
+      "affored",
+      "affording"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_05",
+    "word": "attend",
+    "translation": "出席；参加",
+    "tense_prompt": "过去式",
+    "correct_tense": "attended",
+    "tense_options": [
+      "attented",
+      "attended",
+      "attendd",
+      "attending"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_06",
+    "word": "behave",
+    "translation": "表现；举止得体",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "behaving",
+    "tense_options": [
+      "behaveing",
+      "behavving",
+      "behaving",
+      "behaved"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_07",
+    "word": "cancel",
+    "translation": "取消",
+    "tense_prompt": "过去式",
+    "correct_tense": "canceled",
+    "tense_options": [
+      "canceld",
+      "canceleed",
+      "cancelling",
+      "canceled"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_08",
+    "word": "communicate",
+    "translation": "交流；沟通",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "communicating",
+    "tense_options": [
+      "communicating",
+      "communicateing",
+      "communicated",
+      "communicats"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_09",
+    "word": "consider",
+    "translation": "考虑；认为",
+    "tense_prompt": "过去式",
+    "correct_tense": "considered",
+    "tense_options": [
+      "considred",
+      "considered",
+      "considereed",
+      "considering"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_10",
+    "word": "describe",
+    "translation": "描述；形容",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "describing",
+    "tense_options": [
+      "describeing",
+      "describbed",
+      "describing",
+      "described"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_11",
+    "word": "expect",
+    "translation": "期待；预料",
+    "tense_prompt": "过去式",
+    "correct_tense": "expected",
+    "tense_options": [
+      "expectt",
+      "expectd",
+      "expecting",
+      "expected"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_12",
+    "word": "improve",
+    "translation": "提高；改善",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "improving",
+    "tense_options": [
+      "improving",
+      "improveing",
+      "improvved",
+      "improved"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_13",
+    "word": "manage",
+    "translation": "设法做到；管理",
+    "tense_prompt": "过去式",
+    "correct_tense": "managed",
+    "tense_options": [
+      "manageed",
+      "managed",
+      "managd",
+      "managing"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_14",
+    "word": "mention",
+    "translation": "提到；说起",
+    "tense_prompt": "过去式",
+    "correct_tense": "mentioned",
+    "tense_options": [
+      "mentiond",
+      "mentioneed",
+      "mentioned",
+      "mentioning"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_15",
+    "word": "persuade",
+    "translation": "说服；劝说",
+    "tense_prompt": "过去式",
+    "correct_tense": "persuaded",
+    "tense_options": [
+      "persuadeed",
+      "persuadd",
+      "persuading",
+      "persuaded"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_16",
+    "word": "regret",
+    "translation": "后悔；遗憾",
+    "tense_prompt": "过去式",
+    "correct_tense": "regretted",
+    "tense_options": [
+      "regretted",
+      "regreted",
+      "regreting",
+      "regrets"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_17",
+    "word": "volunteer",
+    "translation": "自愿做；志愿服务",
+    "tense_prompt": "过去式",
+    "correct_tense": "volunteered",
+    "tense_options": [
+      "volunteerd",
+      "volunteered",
+      "voluntered",
+      "volunteering"
+    ],
+    "category": "日常对话"
+  },
+  {
+    "id": "g7v_18",
+    "word": "ambush",
+    "translation": "伏击；埋伏",
+    "tense_prompt": "过去式",
+    "correct_tense": "ambushed",
+    "tense_options": [
+      "ambushd",
+      "ambushhed",
+      "ambushed",
+      "ambushing"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_19",
+    "word": "conjure",
+    "translation": "变出；施法召唤",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "conjuring",
+    "tense_options": [
+      "conjureing",
+      "conjurring",
+      "conjured",
+      "conjuring"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_20",
+    "word": "descend",
+    "translation": "下降；走下",
+    "tense_prompt": "过去式",
+    "correct_tense": "descended",
+    "tense_options": [
+      "descended",
+      "descented",
+      "descendd",
+      "descending"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_21",
+    "word": "devour",
+    "translation": "吞噬；狼吞虎咽",
+    "tense_prompt": "过去式",
+    "correct_tense": "devoured",
+    "tense_options": [
+      "devourd",
+      "devoured",
+      "devoureed",
+      "devouring"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_22",
+    "word": "embark",
+    "translation": "启程；踏上冒险",
+    "tense_prompt": "过去式",
+    "correct_tense": "embarked",
+    "tense_options": [
+      "embarkt",
+      "embarkked",
+      "embarked",
+      "embarking"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_23",
+    "word": "emerge",
+    "translation": "浮现；出现",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "emerging",
+    "tense_options": [
+      "emergeing",
+      "emergging",
+      "emerged",
+      "emerging"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_24",
+    "word": "endure",
+    "translation": "忍耐；经受住",
+    "tense_prompt": "过去式",
+    "correct_tense": "endured",
+    "tense_options": [
+      "endured",
+      "endureed",
+      "endurd",
+      "enduring"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_25",
+    "word": "flee",
+    "translation": "逃离；逃跑",
+    "tense_prompt": "过去式",
+    "correct_tense": "fled",
+    "tense_options": [
+      "fleed",
+      "fled",
+      "flied",
+      "fleeing"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_26",
+    "word": "forbid",
+    "translation": "禁止；不许",
+    "tense_prompt": "过去式",
+    "correct_tense": "forbade",
+    "tense_options": [
+      "forbided",
+      "forbidded",
+      "forbade",
+      "forbidding"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_27",
+    "word": "kneel",
+    "translation": "跪下",
+    "tense_prompt": "过去式",
+    "correct_tense": "knelt",
+    "tense_options": [
+      "kneeled",
+      "knelled",
+      "kneeling",
+      "knelt"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_28",
+    "word": "linger",
+    "translation": "徘徊；逗留",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "lingering",
+    "tense_options": [
+      "lingering",
+      "lingerring",
+      "lingered",
+      "lingers"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_29",
+    "word": "pledge",
+    "translation": "发誓；立誓",
+    "tense_prompt": "过去式",
+    "correct_tense": "pledged",
+    "tense_options": [
+      "pledgeed",
+      "pledged",
+      "pledgd",
+      "pledging"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_30",
+    "word": "reclaim",
+    "translation": "收复；取回",
+    "tense_prompt": "过去式",
+    "correct_tense": "reclaimed",
+    "tense_options": [
+      "reclaimd",
+      "reclamed",
+      "reclaimed",
+      "reclaiming"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_31",
+    "word": "slay",
+    "translation": "斩杀；击败",
+    "tense_prompt": "过去式",
+    "correct_tense": "slew",
+    "tense_options": [
+      "slayed",
+      "slain",
+      "slaying",
+      "slew"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_32",
+    "word": "stride",
+    "translation": "大步迈进",
+    "tense_prompt": "过去式",
+    "correct_tense": "strode",
+    "tense_options": [
+      "strode",
+      "strided",
+      "stridden",
+      "striding"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_33",
+    "word": "swear",
+    "translation": "起誓；宣誓",
+    "tense_prompt": "过去式",
+    "correct_tense": "swore",
+    "tense_options": [
+      "sweared",
+      "swore",
+      "sworn",
+      "swearing"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_34",
+    "word": "unleash",
+    "translation": "释放（力量）",
+    "tense_prompt": "过去式",
+    "correct_tense": "unleashed",
+    "tense_options": [
+      "unleashd",
+      "unleasheed",
+      "unleashed",
+      "unleashing"
+    ],
+    "category": "奇幻故事"
+  },
+  {
+    "id": "g7v_35",
+    "word": "accumulate",
+    "translation": "积累；聚积",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "accumulating",
+    "tense_options": [
+      "accumulateing",
+      "accumulatted",
+      "accumulated",
+      "accumulating"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_36",
+    "word": "calibrate",
+    "translation": "校准；标定",
+    "tense_prompt": "过去式",
+    "correct_tense": "calibrated",
+    "tense_options": [
+      "calibrated",
+      "calibrateed",
+      "calibratd",
+      "calibrating"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_37",
+    "word": "circulate",
+    "translation": "循环；环流",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "circulating",
+    "tense_options": [
+      "circulateing",
+      "circulating",
+      "circulatted",
+      "circulated"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_38",
+    "word": "collide",
+    "translation": "碰撞；相撞",
+    "tense_prompt": "过去式",
+    "correct_tense": "collided",
+    "tense_options": [
+      "collideed",
+      "collidd",
+      "collided",
+      "colliding"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_39",
+    "word": "convert",
+    "translation": "转换；转化",
+    "tense_prompt": "过去式",
+    "correct_tense": "converted",
+    "tense_options": [
+      "convertted",
+      "convertd",
+      "converting",
+      "converted"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_40",
+    "word": "derive",
+    "translation": "推导；源于",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "deriving",
+    "tense_options": [
+      "deriving",
+      "deriveing",
+      "derivving",
+      "derived"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_41",
+    "word": "emit",
+    "translation": "发射；散发（光/热）",
+    "tense_prompt": "过去式",
+    "correct_tense": "emitted",
+    "tense_options": [
+      "emited",
+      "emitted",
+      "emitd",
+      "emitting"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_42",
+    "word": "estimate",
+    "translation": "估算；估计",
+    "tense_prompt": "过去式",
+    "correct_tense": "estimated",
+    "tense_options": [
+      "estimateed",
+      "estimatd",
+      "estimated",
+      "estimating"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_43",
+    "word": "extract",
+    "translation": "提取；萃取",
+    "tense_prompt": "过去式",
+    "correct_tense": "extracted",
+    "tense_options": [
+      "extractt",
+      "extractd",
+      "extracting",
+      "extracted"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_44",
+    "word": "fluctuate",
+    "translation": "波动；起伏",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "fluctuating",
+    "tense_options": [
+      "fluctuating",
+      "fluctuateing",
+      "fluctuatted",
+      "fluctuated"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_45",
+    "word": "identify",
+    "translation": "识别；鉴定",
+    "tense_prompt": "过去式",
+    "correct_tense": "identified",
+    "tense_options": [
+      "identifyed",
+      "identified",
+      "identifed",
+      "identifying"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_46",
+    "word": "penetrate",
+    "translation": "穿透；渗透",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "penetrating",
+    "tense_options": [
+      "penetrateing",
+      "penetrated",
+      "penetrating",
+      "penetrats"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_47",
+    "word": "purify",
+    "translation": "提纯；净化",
+    "tense_prompt": "过去式",
+    "correct_tense": "purified",
+    "tense_options": [
+      "purifyed",
+      "purifed",
+      "purifying",
+      "purified"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_48",
+    "word": "radiate",
+    "translation": "辐射；发散",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "radiating",
+    "tense_options": [
+      "radiating",
+      "radiateing",
+      "radiatted",
+      "radiated"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_49",
+    "word": "stabilize",
+    "translation": "使稳定",
+    "tense_prompt": "过去式",
+    "correct_tense": "stabilized",
+    "tense_options": [
+      "stabilizeed",
+      "stabilized",
+      "stabilizd",
+      "stabilizing"
+    ],
+    "category": "科学探索"
+  },
+  {
+    "id": "g7v_50",
+    "word": "synthesize",
+    "translation": "合成；综合",
+    "tense_prompt": "现在分词(-ing)",
+    "correct_tense": "synthesizing",
+    "tense_options": [
+      "synthesizeing",
+      "synthesized",
+      "synthesizing",
+      "synthesizs"
+    ],
+    "category": "科学探索"
+  }
+]

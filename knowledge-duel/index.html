@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>脑力守护者：知识卡牌对决 · 知识大乱斗</title>
+  <link rel="icon" type="image/png" href="assets/ui_vs_logo.png?v=hd7" />
+  <link rel="stylesheet" href="css/style.css?v=hd7" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Persistent Top Battle / Lobby Header -->
+    <header id="top-bar" class="top-bar hidden"></header>
+
+    <!-- Main Dynamic Stage (Title / Lobby / Battle / Result) -->
+    <main id="stage-root" class="stage-root"></main>
+
+    <!-- Center Duel Question Board Overlay -->
+    <div id="duel-overlay" class="duel-overlay hidden" role="dialog" aria-modal="true"></div>
+
+    <!-- Turn / Hotseat / Round Transition Banner -->
+    <div id="banner-layer" class="banner-layer hidden"></div>
+
+    <!-- Floating Damage / Shield / Heal / Status Popups -->
+    <div id="popup-layer" class="popup-layer"></div>
+
+    <!-- Full-Screen Canvas VFX & Drag Targeting Arrow -->
+    <canvas id="vfx-canvas"></canvas>
+
+    <!-- Modal Overlay (Rules / Deck / Settings / Room Lobby) -->
+    <div id="modal-root" class="modal-root hidden"></div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-layer" class="toast-layer"></div>
+  </div>
+
+  <!-- Zero-Build, Zero-CDN Classic Ordered Scripts (Works on file:// and chatroom iframe) -->
+  <script src="js/bank-en.js?v=hd7"></script>
+  <script src="js/bank-cn.js?v=hd7"></script>
+  <script src="js/bank-ai-pools.js?v=hd7"></script>
+  <script src="js/data.js?v=hd7"></script>
+  <script src="js/questions.js?v=hd7"></script>
+  <script src="js/profile.js?v=hd7"></script>
+  <script src="js/audio.js?v=hd7"></script>
+  <script src="js/vfx.js?v=hd7"></script>
+  <script src="js/engine.js?v=hd7"></script>
+  <script src="js/mp.js?v=hd7"></script>
+  <script src="js/pack-ritual.js?v=hd7"></script>
+  <script src="js/combo-ui.js?v=hd7"></script>
+  <script src="js/ui.js?v=hd7"></script>
+  <script src="js/chat-bridge.js?v=hd7"></script>
+</body>
+</html>
