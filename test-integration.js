@@ -133,6 +133,18 @@ async function closeSocket(ws) {
 
   const accountsFile = fs.readFileSync(path.join(dataDir, "classroom", "accounts.json"), "utf8");
   assert(!accountsFile.includes('"password": "123456"'), "密码不得以明文保存");
+
+  // 回归校验：Nginx 不得劫持主站 /ws，知识大乱斗使用 /knowledge-duel/ws
+  const nginxFinal = fs.readFileSync(path.join(root, "deploy", "nginx-final.conf"), "utf8");
+  assert(!/location\s+\/ws\s*\{/.test(nginxFinal), "Nginx 配置不得抢占主站 /ws");
+  assert(/location\s+\/knowledge-duel\/[\s\S]*proxy_set_header\s+Upgrade/.test(nginxFinal), "Nginx /knowledge-duel/ 必须支持 WebSocket 升级");
+  const kdMp = fs.readFileSync(path.join(root, "knowledge-duel", "js", "mp.js"), "utf8");
+  assert(kdMp.includes("/knowledge-duel/ws"), "知识大乱斗客户端在子路径下应连接 /knowledge-duel/ws");
+  const kdSrv = fs.readFileSync(path.join(root, "knowledge-duel-server.js"), "utf8");
+  assert(kdSrv.includes("'/knowledge-duel/ws'"), "知识大乱斗服务端应同时接受 /knowledge-duel/ws");
+  const dockCss = fs.readFileSync(path.join(root, "classroom", "public", "style.css"), "utf8");
+  assert(!dockCss.includes(".spatial-dock:hover .spatial-dock-drawer"), "底部 Dock 抽屉不得由 :hover 强制展开导致无法点击收起");
+
   console.log("✓ 聊天室根入口、独立路由与经典游戏移除正常");
   console.log("✓ 比特老师超管、学生导入、云端禁免密与密码加密正常");
   console.log("✓ 新版 WebSocket 与同 IP 多账号登录正常");

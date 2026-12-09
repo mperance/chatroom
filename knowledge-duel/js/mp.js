@@ -86,7 +86,8 @@
     wsConnecting = new Promise((resolve) => {
       try {
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const sock = new WebSocket(`${proto}//${location.host}/ws`);
+        const wsPath = location.pathname.startsWith('/knowledge-duel') ? '/knowledge-duel/ws' : '/ws';
+        const sock = new WebSocket(`${proto}//${location.host}${wsPath}`);
         const timeout = setTimeout(() => {
           if (sock.readyState !== WebSocket.OPEN) {
             try { sock.close(); } catch (_e) {}

@@ -373,7 +373,7 @@ const server = http.createServer((req, res) => {
 server.on('upgrade', (req, socket) => {
   const urlPath = (req.url || '').split('?')[0];
   const key = req.headers['sec-websocket-key'];
-  if (urlPath !== '/ws' || !key) {
+  if ((urlPath !== '/ws' && urlPath !== '/knowledge-duel/ws') || !key) {
     socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
     socket.destroy();
     return;

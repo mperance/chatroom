@@ -7507,23 +7507,42 @@ window.AppRouter = (() => {
     });
 
     // Holographic Dock navigation + Alt+D toggle
+    const dockEl = document.getElementById("spatial-dock");
+    const dockToggleBtn = document.getElementById("spatial-dock-toggle-btn");
+    const setDockExpanded = (nextExpanded) => {
+      if (!dockEl) return false;
+      const expanded = dockEl.classList.toggle("is-expanded", !!nextExpanded);
+      if (dockToggleBtn) dockToggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+      return expanded;
+    };
+    const toggleDockExpand = () => {
+      if (!dockEl) return;
+      setDockExpanded(!dockEl.classList.contains("is-expanded"));
+    };
+
     document.querySelectorAll("#spatial-dock .dock-nav-btn[data-dock-route]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = btn.getAttribute("data-dock-route");
+        setDockExpanded(false);
         if (target) navigateTo(target);
       });
     });
 
-    const dockEl = document.getElementById("spatial-dock");
-    const dockToggleBtn = document.getElementById("spatial-dock-toggle-btn");
-    const toggleDockExpand = () => {
-      if (!dockEl) return;
-      const expanded = dockEl.classList.toggle("is-expanded");
-      if (dockToggleBtn) dockToggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
-    };
-    dockToggleBtn?.addEventListener("click", toggleDockExpand);
+    dockToggleBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleDockExpand();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!dockEl || !dockEl.classList.contains("is-expanded")) return;
+      if (!dockEl.contains(e.target)) setDockExpanded(false);
+    });
 
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && dockEl?.classList.contains("is-expanded")) {
+        setDockExpanded(false);
+        return;
+      }
       if (e.altKey && (e.key === "d" || e.key === "D")) {
         e.preventDefault();
         if (currentRoute === "chat") {
