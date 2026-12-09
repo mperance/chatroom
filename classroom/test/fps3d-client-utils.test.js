@@ -48,15 +48,15 @@ test("fps3d client enforces disabled shadow maps, underfoot fake shadow, and mer
   assert.match(fps3dSrc, /function syncActiveViewmodelWeapon/);
   assert.match(fps3dSrc, /function ensureWeaponRig/);
   assert.match(fps3dSrc, /function setQualityMode/);
-  assert.match(fps3dSrc, /podiumRenderer\.shadowMap\.enabled\s*=\s*false/);
   assert.match(fps3dSrc, /function applyPodiumPose/);
-  assert.match(fps3dSrc, /function syncPodiumStage/);
+  assert.match(fps3dSrc, /function syncEndLineupStage/);
+  assert.match(fps3dSrc, /function updateEndLineupFrame/);
   assert.doesNotMatch(fps3dSrc, /rig\.root\.visible\s*=\s*wId\s*===\s*["']ak47["']/);
 });
 
-test("computeMatchAwardsAndPodium awards fun titles and assigns distinct 3D poses to top 3", () => {
+test("computeMatchAwardsAndPodium awards fun titles and assigns distinct 3D poses per team", () => {
   const SHARED = require("../public/fps3d-map.js");
-  assert.ok(SHARED.PODIUM_POSES && Object.keys(SHARED.PODIUM_POSES).length >= 4);
+  assert.ok(SHARED.PODIUM_POSES && Object.keys(SHARED.PODIUM_POSES).length >= 6);
 
   const res = SHARED.computeMatchAwardsAndPodium([
     {
@@ -85,23 +85,26 @@ test("computeMatchAwardsAndPodium awards fun titles and assigns distinct 3D pose
     }
   ]);
 
-  assert.equal(res.podium.length, 3);
-  assert.equal(res.podium[0].title, "爆头机器");
-  assert.equal(res.podium[0].weaponId, "awp");
-  assert.equal(res.podium[0].skinId, "dragon");
+  assert.equal(res.allRanked.length, 4);
+  assert.equal(res.allRanked[0].title, "爆头机器");
+  assert.equal(res.allRanked[0].weaponId, "awp");
+  assert.equal(res.allRanked[0].skinId, "dragon");
 
-  assert.equal(res.podium[1].title, "老六刺客");
-  assert.equal(res.podium[1].weaponId, "butterfly");
-  assert.equal(res.podium[1].skinId, "fade");
+  assert.equal(res.allRanked[1].title, "老六刺客");
+  assert.equal(res.allRanked[1].weaponId, "butterfly");
+  assert.equal(res.allRanked[1].skinId, "fade");
 
-  assert.equal(res.podium[2].title, "雷神");
-  assert.equal(res.podium[2].weaponId, "ak47");
-  assert.equal(res.podium[2].skinId, "asiimov");
+  assert.equal(res.allRanked[2].title, "雷神");
+  assert.equal(res.allRanked[2].weaponId, "ak47");
+  assert.equal(res.allRanked[2].skinId, "asiimov");
 
-  assert.equal(res.awardsByUser.get("u4")?.title, "人体描边大师");
+  assert.equal(res.allRanked[3].title, "人体描边大师");
+  assert.ok(res.allRanked[3].comment.length > 0);
 
-  const poseIds = new Set(res.podium.map((p) => p.poseId));
-  assert.equal(poseIds.size, 3, "top 3 podium heroes must have distinct poses");
+  const redPoses = new Set(res.allRanked.filter((p) => p.team === "red").map((p) => p.poseId));
+  const bluePoses = new Set(res.allRanked.filter((p) => p.team === "blue").map((p) => p.poseId));
+  assert.equal(redPoses.size, 2, "each team member must get a distinct pose");
+  assert.equal(bluePoses.size, 2, "each team member must get a distinct pose");
 });
 
 test("grouping all Dust2 solid blocks by material merges cleanly with zero invalid indices", () => {

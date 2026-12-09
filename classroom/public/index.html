@@ -1406,7 +1406,37 @@
             </div>
           </div>
 
-          <!-- 回合结算遮罩 -->
+          <!-- CS2 风格实景战后结算 HUD（直接悬浮于 Dust2 3D 地图队伍队列前方） -->
+          <div class="fps3d-cs2-end-hud" id="fps3d-cs2-end-hud" style="display:none;">
+            <div class="fps3d-cs2-banner">
+              <div class="fps3d-cs2-banner-left">
+                <span class="fps3d-round-kicker" id="fps3d-cs2-kicker">第 1 局结束 · 赛后实景结算</span>
+                <strong class="fps3d-round-title" id="fps3d-cs2-title">红队 T 获胜！</strong>
+              </div>
+              <div class="fps3d-cs2-banner-center">
+                <div class="fps3d-round-scorebox">
+                  <span class="fps3d-score-chip red" id="fps3d-cs2-red-score">红队 0</span>
+                  <span class="fps3d-score-sep">:</span>
+                  <span class="fps3d-score-chip blue" id="fps3d-cs2-blue-score">0 蓝队</span>
+                  <span class="fps3d-round-duration" id="fps3d-cs2-duration">00:00</span>
+                </div>
+                <div class="fps3d-cs2-view-tabs" id="fps3d-cs2-view-tabs" role="tablist" aria-label="队伍视角切换">
+                  <button type="button" class="fps3d-cs2-tab active" data-cs2-view="both" id="fps3d-cs2-tab-both">双队同框</button>
+                  <button type="button" class="fps3d-cs2-tab" data-cs2-view="red" id="fps3d-cs2-tab-red">红队 T</button>
+                  <button type="button" class="fps3d-cs2-tab" data-cs2-view="blue" id="fps3d-cs2-tab-blue">蓝队 CT</button>
+                </div>
+              </div>
+              <div class="fps3d-cs2-banner-right">
+                <span class="fps3d-cs2-timer" id="fps3d-cs2-restart-tip">8 秒后下一局</span>
+                <button type="button" class="fps3d-round-btn" id="fps3d-cs2-detail-btn">详细战报</button>
+                <button type="button" class="fps3d-round-btn" id="fps3d-cs2-leave-btn">收起并退出</button>
+              </div>
+            </div>
+            <div class="fps3d-cs2-cards" id="fps3d-cs2-cards"></div>
+            <div class="fps3d-cs2-hint" id="fps3d-cs2-hint">左右拖拽微调机位 · 点击卡片底部切换角色 Pose</div>
+          </div>
+
+          <!-- 回合详细战报弹窗（可由赛后顶栏「详细战报」切换打开） -->
           <div class="arena-status-overlay fps3d-round-overlay" id="fps3d-round-overlay" style="display:none;">
             <div class="arena-status-card fps3d-round-card">
               <div class="fps3d-round-head">
@@ -1421,20 +1451,12 @@
                   <span class="fps3d-round-duration" id="fps3d-round-duration">00:00</span>
                 </div>
               </div>
-              <div class="fps3d-podium-wrap" id="fps3d-podium-wrap" style="display:none;">
-                <div class="fps3d-podium-stage" id="fps3d-podium-stage">
-                  <canvas id="fps3d-podium-canvas" width="840" height="230"></canvas>
-                  <div class="fps3d-podium-holo-grid" aria-hidden="true"></div>
-                  <div class="fps3d-podium-tops" id="fps3d-podium-tops"></div>
-                  <div class="fps3d-podium-hint">拖拽旋转 · 点击下方切换 Pose</div>
-                </div>
-                <div class="fps3d-podium-cards" id="fps3d-podium-cards"></div>
-              </div>
               <div class="fps3d-round-highlights" id="fps3d-round-highlights"></div>
               <div class="fps3d-round-scoreboard" id="fps3d-round-scoreboard"></div>
               <div class="fps3d-round-footer">
                 <span class="arena-restart-tip" id="fps3d-restart-tip">8 秒后自动开始下一局</span>
                 <div class="fps3d-round-actions">
+                  <button type="button" class="fps3d-round-btn" id="fps3d-round-back-btn">返回实景队列</button>
                   <button type="button" class="fps3d-round-btn" id="fps3d-round-leave-btn">收起并退出</button>
                 </div>
               </div>

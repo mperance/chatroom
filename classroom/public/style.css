@@ -7802,12 +7802,12 @@ html.has-game-presentation body {
 }
 
 .fps3d-round-card {
-  width: min(880px, 96%);
+  width: min(820px, 95%);
   max-height: calc(100% - 10px);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 13px 18px;
+  gap: 10px;
+  padding: 15px 19px;
   overflow-y: auto;
   border-radius: 14px;
   background: linear-gradient(160deg, #151e2a, #0c121b);
@@ -7817,233 +7817,281 @@ html.has-game-presentation body {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
-.fps3d-podium-wrap {
+/* CS2 风格实景地图战后结算 HUD */
+.fps3d-cs2-end-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(6, 10, 18, 0.55) 0%, rgba(6, 10, 18, 0) 24%, rgba(6, 10, 18, 0.28) 100%);
+}
+
+.fps3d-cs2-banner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 14px 0;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(11, 17, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.fps3d-cs2-banner-left {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  flex: 0 0 auto;
+  gap: 1px;
 }
 
-.fps3d-podium-stage {
-  position: relative;
-  width: 100%;
-  height: clamp(185px, 26vh, 218px);
-  flex: 0 0 auto;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(56, 189, 248, 0.32);
-  background:
-    radial-gradient(ellipse at 50% 25%, rgba(56, 189, 248, 0.2), transparent 62%),
-    radial-gradient(ellipse at 50% 85%, rgba(251, 191, 36, 0.16), transparent 68%),
-    linear-gradient(180deg, rgba(10, 19, 34, 0.96), rgba(6, 12, 24, 0.98));
-  box-shadow:
-    inset 0 0 32px rgba(56, 189, 248, 0.14),
-    0 10px 24px rgba(0, 0, 0, 0.32);
-  cursor: grab;
-  user-select: none;
+.fps3d-cs2-banner-center {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
-.fps3d-podium-stage:active {
-  cursor: grabbing;
+.fps3d-cs2-view-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-#fps3d-podium-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
+.fps3d-cs2-tab {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
 }
 
-.fps3d-podium-holo-grid {
+.fps3d-cs2-tab:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.fps3d-cs2-tab.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+
+.fps3d-cs2-banner-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fps3d-cs2-timer {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.fps3d-cs2-cards {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image:
-    linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.85));
 }
 
-.fps3d-podium-tops {
+.fps3d-cs2-card {
   position: absolute;
-  inset: 6px 15.5% auto 15.5%;
-  pointer-events: none;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.fps3d-podium-top {
+  left: 0;
+  top: 0;
+  width: 172px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: linear-gradient(175deg, rgba(14, 21, 34, 0.9), rgba(9, 14, 24, 0.94));
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-top: 3px solid #ef4444;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.56);
+  color: #f8fafc;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
+  gap: 4px;
+  pointer-events: auto;
+  will-change: transform;
 }
 
-.fps3d-podium-top.rank-2 { grid-column: 1; grid-row: 1; margin-top: 16px; }
-.fps3d-podium-top.rank-1 { grid-column: 2; grid-row: 1; margin-top: 0; }
-.fps3d-podium-top.rank-3 { grid-column: 3; grid-row: 1; margin-top: 22px; }
-
-.fps3d-podium-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+.fps3d-cs2-card.team-blue {
+  border-top-color: #3b82f6;
 }
 
-.fps3d-podium-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
+.fps3d-cs2-card.is-mvp {
+  border-color: rgba(251, 191, 36, 0.6);
+  border-top: 3px solid #fbbf24;
+  box-shadow: 0 0 24px rgba(251, 191, 36, 0.24), 0 14px 32px rgba(0, 0, 0, 0.6);
 }
 
-.fps3d-podium-col.rank-2 { grid-column: 1; grid-row: 1; }
-.fps3d-podium-col.rank-1 { grid-column: 2; grid-row: 1; }
-.fps3d-podium-col.rank-3 { grid-column: 3; grid-row: 1; }
-
-.fps3d-podium-rank {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #e2e8f0;
+.fps3d-cs2-card.is-compact {
+  width: 146px;
+  padding: 6px 7px;
 }
 
-.fps3d-podium-top.rank-1 .fps3d-podium-rank {
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.34), rgba(245, 158, 11, 0.22));
-  border-color: rgba(251, 191, 36, 0.65);
-  color: #fef08a;
-  box-shadow: 0 0 14px rgba(251, 191, 36, 0.32);
-}
-
-.fps3d-podium-title-pill {
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  background: rgba(8, 47, 73, 0.84);
-  color: #7dd3fc;
-}
-
-.fps3d-podium-title-pill.tone-gold {
-  border-color: rgba(251, 191, 36, 0.65);
-  background: rgba(120, 53, 15, 0.84);
-  color: #fde68a;
-}
-
-.fps3d-podium-title-pill.tone-purple {
-  border-color: rgba(192, 132, 252, 0.65);
-  background: rgba(88, 28, 135, 0.84);
-  color: #e9d5ff;
-}
-
-.fps3d-podium-title-pill.tone-amber {
-  border-color: rgba(251, 146, 60, 0.7);
-  background: rgba(124, 45, 18, 0.84);
-  color: #fed7aa;
-}
-
-.fps3d-podium-title-pill.tone-cyan {
-  border-color: rgba(34, 211, 238, 0.65);
-  background: rgba(14, 116, 144, 0.84);
-  color: #a5f3fc;
-}
-
-.fps3d-podium-foot {
-  width: 100%;
-  padding: 5px 8px;
-  border-radius: 9px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  text-align: center;
-}
-
-.fps3d-podium-col.rank-1 .fps3d-podium-foot {
-  border-color: rgba(251, 191, 36, 0.48);
-  background: linear-gradient(180deg, rgba(30, 27, 20, 0.92), rgba(15, 23, 42, 0.92));
-}
-
-.fps3d-podium-name-row {
+.fps3d-cs2-head {
   display: flex;
   align-items: center;
-  gap: 5px;
-  max-width: 100%;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.fps3d-cs2-name {
   font-size: 12px;
   font-weight: 800;
   color: #f8fafc;
-}
-
-.fps3d-podium-name-row .p-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.fps3d-podium-team-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.fps3d-cs2-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   flex: 0 0 auto;
 }
 
-.fps3d-podium-team-dot.red { background: #f87171; box-shadow: 0 0 6px #ef4444; }
-.fps3d-podium-team-dot.blue { background: #60a5fa; box-shadow: 0 0 6px #3b82f6; }
+.fps3d-cs2-eval {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
 
-.fps3d-podium-meta {
+.fps3d-cs2-title-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
   font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(8, 47, 73, 0.85);
+  color: #7dd3fc;
+}
+
+.fps3d-cs2-title-pill.tone-gold {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(120, 53, 15, 0.85);
+  color: #fde68a;
+}
+
+.fps3d-cs2-title-pill.tone-purple {
+  border-color: rgba(192, 132, 252, 0.65);
+  background: rgba(88, 28, 135, 0.85);
+  color: #e9d5ff;
+}
+
+.fps3d-cs2-title-pill.tone-amber {
+  border-color: rgba(251, 146, 60, 0.7);
+  background: rgba(124, 45, 18, 0.85);
+  color: #fed7aa;
+}
+
+.fps3d-cs2-title-pill.tone-cyan {
+  border-color: rgba(34, 211, 238, 0.65);
+  background: rgba(14, 116, 144, 0.85);
+  color: #a5f3fc;
+}
+
+.fps3d-cs2-comment {
+  font-size: 10px;
+  color: #cbd5e1;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.fps3d-cs2-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 6px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fps3d-cs2-stat {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.fps3d-cs2-stat span {
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.fps3d-cs2-stat strong {
+  font-size: 11px;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+
+.fps3d-cs2-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.fps3d-cs2-weapon {
+  font-size: 9.5px;
   color: #cbd5e1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 100%;
 }
 
-.fps3d-podium-pose-btn {
-  pointer-events: auto;
-  margin-top: 2px;
-  padding: 1px 8px;
+.fps3d-cs2-pose-btn {
+  flex: 0 0 auto;
+  padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(30, 41, 59, 0.9);
   color: #bae6fd;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.fps3d-podium-pose-btn:hover {
-  background: rgba(14, 116, 144, 0.55);
-  border-color: rgba(125, 211, 252, 0.75);
+.fps3d-cs2-pose-btn:hover {
+  background: rgba(14, 116, 144, 0.65);
+  border-color: rgba(125, 211, 252, 0.8);
 }
 
-.fps3d-podium-hint {
+.fps3d-cs2-hint {
   position: absolute;
-  right: 10px;
-  top: 7px;
-  padding: 2px 7px;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 2px 10px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(56, 189, 248, 0.22);
-  font-size: 9.5px;
-  color: rgba(186, 230, 253, 0.82);
-  letter-spacing: 0.03em;
-  pointer-events: none;
+  background: rgba(10, 16, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 10px;
+  color: #cbd5e1;
   white-space: nowrap;
+  pointer-events: none;
 }
 
 .fps3d-tag-mini.award {

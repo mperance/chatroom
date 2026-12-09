@@ -939,6 +939,46 @@
       rightArmZ: -0.20,
       gunPos: [0.22, 0.12, -0.34],
       gunRot: [-0.26, 0.40, -0.30]
+    }),
+    hero_kneel: Object.freeze({
+      id: "hero_kneel",
+      label: "低姿警戒",
+      upperYaw: -0.24,
+      upperPitch: -0.10,
+      upperY: 0.76,
+      headYaw: 0.22,
+      headPitch: 0.08,
+      headRoll: 0.04,
+      leftLegX: 0.56,
+      leftLegZ: 0.06,
+      rightLegX: -0.48,
+      rightLegZ: -0.08,
+      leftArmX: 0.62,
+      leftArmZ: 0.12,
+      rightArmX: 0.54,
+      rightArmZ: -0.06,
+      gunPos: [0.10, 0.22, -0.36],
+      gunRot: [0.10, -0.18, 0.06]
+    }),
+    salute_ready: Object.freeze({
+      id: "salute_ready",
+      label: "傲然立枪",
+      upperYaw: 0.12,
+      upperPitch: 0.05,
+      upperY: 0.88,
+      headYaw: -0.10,
+      headPitch: 0.05,
+      headRoll: -0.05,
+      leftLegX: 0.08,
+      leftLegZ: 0.07,
+      rightLegX: -0.08,
+      rightLegZ: -0.07,
+      leftArmX: -0.14,
+      leftArmZ: -0.28,
+      rightArmX: 0.92,
+      rightArmZ: -0.10,
+      gunPos: [0.24, 0.40, -0.22],
+      gunRot: [1.08, 0.08, -0.12]
     })
   });
 
@@ -953,19 +993,19 @@
 
     const awardsByUser = new Map();
     const globalAwards = [];
-    const pickAward = (key, title, desc, tone, candidates, scoreFn, formatVal) => {
+    const pickAward = (key, title, desc, comment, tone, candidates, scoreFn, formatVal) => {
       if (!candidates.length) return null;
       const ranked = candidates
         .map((p) => ({ p, score: scoreFn(p) }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score);
       if (!ranked.length) return null;
-      // Prefer a player who doesn't already hold a special title so awards spread across the lobby
       const chosen = ranked.find((x) => !awardsByUser.has(x.p.userId)) || ranked[0];
       const badge = {
         key,
         title,
         desc,
+        comment,
         tone,
         userId: chosen.p.userId,
         username: chosen.p.username || "玩家",
@@ -982,6 +1022,7 @@
       "headshot_machine",
       "爆头机器",
       "爆头命中最多",
+      "枪口自带锁头",
       "gold",
       sorted.filter((p) => (p.headshots || 0) >= 1),
       (p) => (p.headshots || 0) * 1000 + ((p.kills || 0) > 0 ? Math.round(((p.headshots || 0) / p.kills) * 100) : 0),
@@ -992,6 +1033,7 @@
       "sneaky_assassin",
       "老六刺客",
       "背刺与刀杀最多",
+      "背后总有一双眼睛",
       "purple",
       sorted.filter((p) => ((p.backstabKills || 0) + (p.meleeKills || 0)) >= 1),
       (p) => (p.meleeKills || 0) * 200 + (p.backstabKills || 0) * 100,
@@ -1002,6 +1044,7 @@
       "thunder_god",
       "雷神",
       "高爆手雷伤害最高",
+      "艺术就是爆炸",
       "amber",
       sorted.filter((p) => (p.heDamage || 0) > 0),
       (p) => p.heDamage || 0,
@@ -1016,6 +1059,7 @@
       "outline_master",
       "人体描边大师",
       "命中率最低但最努力",
+      "子弹全给空气做按摩",
       "cyan",
       missPool,
       (p) => {
@@ -1030,44 +1074,106 @@
       }
     );
 
-    const podium = sorted.slice(0, 3).map((p, idx) => {
+    const topCandidate = sorted[0];
+    const mvpUserId = topCandidate && ((topCandidate.kills || 0) > 0 || (topCandidate.damage || 0) > 0) ? topCandidate.userId : "";
+    const posePool = Object.keys(PODIUM_POSES);
+    const usedPosesByTeam = { red: new Set(), blue: new Set() };
+    const teamCounters = { red: 0, blue: 0 };
+
+    const allRanked = sorted.map((p, idx) => {
       const rank = idx + 1;
+      const team = p.team === "blue" ? "blue" : "red";
+      teamCounters[team] += 1;
+      const teamRank = teamCounters[team];
       const earned = awardsByUser.get(p.userId) || null;
+      const kills = Number(p.kills || 0);
+      const deaths = Number(p.deaths || 0);
+      const headshots = Number(p.headshots || 0);
+      const damage = Math.round(Number(p.damage || 0));
+      const bestStreak = Number(p.bestStreak || p.streak || 0);
+      const shotsFired = Number(p.shotsFired || 0);
+      const shotsHit = Number(p.shotsHit || 0);
+      const accuracy = shotsFired > 0 ? Math.round((shotsHit / shotsFired) * 100) : null;
+      const hsRate = kills > 0 ? Math.round((headshots / kills) * 100) : 0;
+
       let title = earned ? earned.title : "";
+      let comment = earned ? earned.comment : "";
       let tone = earned ? earned.tone : (rank === 1 ? "gold" : (rank === 2 ? "silver" : "bronze"));
       if (!title) {
-        if (rank === 1) title = (p.kills || 0) >= 5 ? "全场 MVP" : "沙二之王";
-        else if (rank === 2) title = (p.damage || 0) >= 200 ? "火力支柱" : "银牌尖兵";
-        else title = (p.bestStreak || 0) >= 3 ? "连杀悍将" : "铜牌锐士";
+        if (p.userId === mvpUserId) {
+          title = kills >= 5 ? "全场 MVP" : "沙二之王";
+          comment = "一人镇守半张地图";
+        } else if (damage >= 200) {
+          title = "火力支柱";
+          comment = "输出拉满的团队脊梁";
+          tone = "amber";
+        } else if (bestStreak >= 3) {
+          title = "连杀悍将";
+          comment = "手感滚烫停不下来";
+          tone = "gold";
+        } else if (deaths > kills * 2 && deaths >= 3) {
+          title = "冲锋敢死队";
+          comment = "用生命为队友探点";
+          tone = "cyan";
+        } else {
+          title = "沙二锐士";
+          comment = "稳健发挥，下局可期";
+          tone = team === "red" ? "amber" : "cyan";
+        }
       }
-      let poseId = rank === 1 ? "champion" : (rank === 2 ? "aim_ready" : "swagger_hip");
-      if (earned?.key === "sneaky_assassin" && rank > 1) {
-        poseId = "assassin_crouch";
-      } else if (rank === 3 && sorted[1] && awardsByUser.get(sorted[1].userId)?.key === "sneaky_assassin") {
-        poseId = "swagger_hip";
+
+      // Assign distinct pose per team member so every hero in the lineup has a unique stance
+      const usedSet = usedPosesByTeam[team];
+      let preferredPose = teamRank === 1 ? "champion" : (teamRank === 2 ? "aim_ready" : (teamRank === 3 ? "swagger_hip" : posePool[(teamRank - 1) % posePool.length]));
+      if (earned?.key === "sneaky_assassin") preferredPose = "assassin_crouch";
+      else if (earned?.key === "thunder_god" && !usedSet.has("salute_ready")) preferredPose = "salute_ready";
+      if (usedSet.has(preferredPose)) {
+        preferredPose = posePool.find((pid) => !usedSet.has(pid)) || preferredPose;
       }
+      usedSet.add(preferredPose);
+
       const weaponId = FPS3D_WEAPONS[p.topWeaponId] ? p.topWeaponId : (FPS3D_WEAPONS[p.weaponId] ? p.weaponId : "ak47");
       const skinId = FPS3D_SKINS[p.topSkinId] ? p.topSkinId : (FPS3D_SKINS[p.skinId] ? p.skinId : "default");
+
       return {
         rank,
+        teamRank,
+        isMvp: p.userId === mvpUserId,
         userId: p.userId,
         username: p.username || "玩家",
-        team: p.team === "blue" ? "blue" : "red",
-        kills: p.kills || 0,
-        deaths: p.deaths || 0,
-        headshots: p.headshots || 0,
-        damage: Math.round(p.damage || 0),
+        team,
+        kills,
+        deaths,
+        headshots,
+        hsRate,
+        damage,
+        bestStreak,
+        shotsFired,
+        shotsHit,
+        accuracy,
         title,
+        comment,
         tone,
-        statText: earned?.statText || `${p.kills || 0} 杀 · ${Math.round(p.damage || 0)} 伤`,
-        poseId,
+        statText: earned?.statText || `${kills} 杀 · ${damage} 伤`,
+        poseId: preferredPose,
         weaponId,
         skinId,
         skinWear: p.topSkinWear || p.skinWear || "FN"
       };
     });
 
-    return { sorted, podium, awardsByUser, globalAwards };
+    // Keep global rank distinct poses for podium top 3 slice as well
+    const usedTopPoses = new Set();
+    const podium = allRanked.slice(0, 3).map((item, idx) => {
+      let poseId = item.poseId;
+      if (usedTopPoses.has(poseId)) {
+        poseId = posePool.find((pid) => !usedTopPoses.has(pid)) || poseId;
+      }
+      usedTopPoses.add(poseId);
+      return { ...item, rank: idx + 1, poseId };
+    });
+
+    return { sorted, allRanked, podium, awardsByUser, globalAwards };
   }
 
   return {

@@ -243,6 +243,9 @@
     hurtVignette: document.getElementById("fps3d-hurt-vignette"),
     damageIndicators: document.getElementById("fps3d-damage-indicators"),
     damageFloats: document.getElementById("fps3d-damage-floats"),
+    vitalsHud: document.getElementById("fps3d-vitals-hud"),
+    weaponHud: document.getElementById("fps3d-weapon-hud"),
+    topHud: playfield?.querySelector(".fps3d-top-hud") || null,
     scopeOverlay: document.getElementById("fps3d-scope-overlay"),
     scopeZoom: document.getElementById("fps3d-scope-zoom"),
     flashOverlay: document.getElementById("fps3d-flash-overlay"),
@@ -291,12 +294,21 @@
     roundHighlights: document.getElementById("fps3d-round-highlights"),
     roundScoreboard: document.getElementById("fps3d-round-scoreboard"),
     roundLeaveBtn: document.getElementById("fps3d-round-leave-btn"),
+    roundBackBtn: document.getElementById("fps3d-round-back-btn"),
     restartTip: document.getElementById("fps3d-restart-tip"),
-    podiumWrap: document.getElementById("fps3d-podium-wrap"),
-    podiumStage: document.getElementById("fps3d-podium-stage"),
-    podiumCanvas: document.getElementById("fps3d-podium-canvas"),
-    podiumTops: document.getElementById("fps3d-podium-tops"),
-    podiumCards: document.getElementById("fps3d-podium-cards"),
+    cs2EndHud: document.getElementById("fps3d-cs2-end-hud"),
+    cs2Kicker: document.getElementById("fps3d-cs2-kicker"),
+    cs2Title: document.getElementById("fps3d-cs2-title"),
+    cs2RedScore: document.getElementById("fps3d-cs2-red-score"),
+    cs2BlueScore: document.getElementById("fps3d-cs2-blue-score"),
+    cs2Duration: document.getElementById("fps3d-cs2-duration"),
+    cs2RestartTip: document.getElementById("fps3d-cs2-restart-tip"),
+    cs2TabBoth: document.getElementById("fps3d-cs2-tab-both"),
+    cs2TabRed: document.getElementById("fps3d-cs2-tab-red"),
+    cs2TabBlue: document.getElementById("fps3d-cs2-tab-blue"),
+    cs2DetailBtn: document.getElementById("fps3d-cs2-detail-btn"),
+    cs2LeaveBtn: document.getElementById("fps3d-cs2-leave-btn"),
+    cs2Cards: document.getElementById("fps3d-cs2-cards"),
     archiveModal: document.getElementById("fps3d-archive-modal"),
     archiveKicker: document.getElementById("fps3d-archive-kicker"),
     archiveTitle: document.getElementById("fps3d-archive-title"),
@@ -334,12 +346,14 @@
     perfOverloadFrames: 0,
     pixelRatioScale: 1.0,
     buyBgFrozen: false,
-    roundBgFrozen: false,
-    podiumYaw: 0,
-    podiumDragging: false,
-    podiumLastX: 0,
-    podiumAnimSec: 0,
-    podiumSlots: [],
+    endViewMode: "both",
+    endShowDetail: false,
+    endCamSnapNext: true,
+    endCamOrbitYaw: 0,
+    endDragging: false,
+    endLastX: 0,
+    endLineupAnimSec: 0,
+    endLineupEntries: [],
     yaw: 0,
     pitch: 0,
     localPos: { x: 0, y: 1.25, z: 31 },
@@ -700,14 +714,11 @@
   let previewShadowMesh = null;
   let lastPreviewW = 0;
   let lastPreviewH = 0;
-  let podiumRenderer = null;
-  let podiumScene = null;
-  let podiumCamera = null;
-  let podiumRootGroup = null;
-  const podiumHeroMeshes = [];
-  const podiumHoloParticles = [];
-  let lastPodiumW = 0;
-  let lastPodiumH = 0;
+  let endLineupGroup = null;
+  const _projVec = THREE ? new THREE.Vector3() : null;
+  const _endCamGoal = THREE ? new THREE.Vector3() : null;
+  const _endLookGoal = THREE ? new THREE.Vector3() : null;
+  const _endLookCur = THREE ? new THREE.Vector3() : null;
   let silhouettesPopulated = false;
 
   // Shared Caches & Object Pools (Zero-Leak / Low-GC GPU Architecture)
@@ -3841,237 +3852,311 @@
     }
   }
 
-  function initPodiumWorld() {
-    if (podiumRenderer || !THREE || !ui.podiumCanvas) return !!podiumRenderer;
-    try {
-      const stageEl = ui.podiumStage;
-      const w = Math.max(480, stageEl?.clientWidth || 840);
-      const h = Math.max(200, stageEl?.clientHeight || 260);
-      const prof = getQualityProfile();
-      podiumRenderer = new THREE.WebGLRenderer({
-        canvas: ui.podiumCanvas,
-        antialias: state.settings.quality === "high",
-        alpha: true
-      });
-      podiumRenderer.setPixelRatio(computeTargetPixelRatio(prof.previewPixelCap));
-      podiumRenderer.outputEncoding = THREE.sRGBEncoding || podiumRenderer.outputEncoding;
-      podiumRenderer.shadowMap.enabled = false;
-      podiumRenderer.setSize(w, h, false);
-      lastPodiumW = w;
-      lastPodiumH = h;
+  function clearEndLineup() {
+    if (ui.cs2Cards) ui.cs2Cards.textContent = "";
+    while (state.endLineupEntries.length > 0) {
+      const entry = state.endLineupEntries.pop();
+      if (endLineupGroup && entry?.mesh) endLineupGroup.remove(entry.mesh);
+      if (endLineupGroup && entry?.shadowMesh) endLineupGroup.remove(entry.shadowMesh);
+      if (entry?.mesh?.userData?.weaponRigCache) entry.mesh.userData.weaponRigCache.clear();
+    }
+    if (endLineupGroup) endLineupGroup.visible = false;
+  }
 
-      podiumScene = new THREE.Scene();
-      podiumCamera = new THREE.PerspectiveCamera(33, w / h, 0.1, 30);
-      podiumCamera.position.set(0, 1.50, 6.75);
-      podiumCamera.lookAt(0, 1.24, 0);
+  function setEndLineupView(viewMode) {
+    const hasRed = state.endLineupEntries.some((e) => e.player.team === "red");
+    const hasBlue = state.endLineupEntries.some((e) => e.player.team === "blue");
+    let next = viewMode === "red" || viewMode === "blue" ? viewMode : "both";
+    if (next === "red" && !hasRed) next = hasBlue ? "blue" : "both";
+    if (next === "blue" && !hasBlue) next = hasRed ? "red" : "both";
+    state.endViewMode = next;
+    state.endCamOrbitYaw = 0;
+    [
+      [ui.cs2TabBoth, "both"],
+      [ui.cs2TabRed, "red"],
+      [ui.cs2TabBlue, "blue"]
+    ].forEach(([btn, key]) => {
+      if (btn) btn.classList.toggle("active", next === key);
+    });
+    updateEndLineupCardVisibility();
+  }
 
-      podiumScene.add(new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.15));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
-      keyLight.position.set(2.5, 4.8, 3.6);
-      podiumScene.add(keyLight);
-
-      const goldSpot = new THREE.PointLight(0xfbbf24, 1.35, 9);
-      goldSpot.position.set(0, 2.8, 1.6);
-      podiumScene.add(goldSpot);
-
-      const holoRim = new THREE.PointLight(0x38bdf8, 1.15, 10);
-      holoRim.position.set(-2.4, 2.0, -1.6);
-      podiumScene.add(holoRim);
-
-      podiumRootGroup = new THREE.Group();
-      podiumScene.add(podiumRootGroup);
-
-      // Holographic base disc & stepped 3-rank pedestals
-      const baseMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
-      const baseDisc = new THREE.Mesh(getSharedBoxGeo(4.4, 0.08, 1.9), baseMat);
-      baseDisc.position.set(0, -0.04, 0);
-      podiumRootGroup.add(baseDisc);
-
-      const baseTrim = new THREE.Mesh(getSharedBoxGeo(4.52, 0.025, 2.02), new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }));
-      baseTrim.position.set(0, -0.08, 0);
-      podiumRootGroup.add(baseTrim);
-
-      const specs = [
-        { x: 0, h: 0.42, w: 1.08, bodyColor: 0x1e293b, trimColor: 0xfbbf24 },
-        { x: -1.72, h: 0.24, w: 0.98, bodyColor: 0x172536, trimColor: 0x94a3b8 },
-        { x: 1.72, h: 0.14, w: 0.98, bodyColor: 0x1e1b2e, trimColor: 0xd97706 }
-      ];
-      specs.forEach((sp) => {
-        const body = new THREE.Mesh(
-          getSharedBoxGeo(sp.w, sp.h, 1.02),
-          new THREE.MeshLambertMaterial({ color: sp.bodyColor })
-        );
-        body.position.set(sp.x, sp.h * 0.5, 0);
-        podiumRootGroup.add(body);
-
-        const trim = new THREE.Mesh(
-          getSharedBoxGeo(sp.w + 0.06, 0.032, 1.08),
-          new THREE.MeshBasicMaterial({ color: sp.trimColor })
-        );
-        trim.position.set(sp.x, sp.h + 0.016, 0);
-        podiumRootGroup.add(trim);
-      });
-
-      // Lightweight floating holographic particles
-      const pMatA = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 });
-      const pMatB = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.7 });
-      for (let i = 0; i < 16; i++) {
-        const pm = new THREE.Mesh(getSharedBoxGeo(0.045, 0.045, 0.045), i % 3 === 0 ? pMatB : pMatA);
-        const px = ((i * 7) % 19 - 9) * 0.23;
-        const py = 0.25 + ((i * 11) % 13) * 0.16;
-        const pz = -0.65 + ((i * 5) % 7) * 0.18;
-        pm.position.set(px, py, pz);
-        pm.userData = { baseY: py, speed: 0.9 + (i % 4) * 0.35, phase: i * 0.85 };
-        podiumRootGroup.add(pm);
-        podiumHoloParticles.push(pm);
-      }
-
-      return true;
-    } catch (_) {
-      return false;
+  function updateEndLineupCardVisibility() {
+    const view = state.endViewMode;
+    for (let i = 0; i < state.endLineupEntries.length; i++) {
+      const entry = state.endLineupEntries[i];
+      if (!entry.cardEl) continue;
+      const show = view === "both" || entry.player.team === view;
+      entry.cardEl.style.display = show ? "flex" : "none";
     }
   }
 
-  function clearPodiumHeroes() {
-    while (podiumHeroMeshes.length > 0) {
-      const m = podiumHeroMeshes.pop();
-      if (podiumRootGroup && m) podiumRootGroup.remove(m);
-      if (m?.userData?.weaponRigCache) m.userData.weaponRigCache.clear();
-    }
-  }
-
-  function cyclePodiumSlotPose(slotIdx) {
-    const slot = state.podiumSlots[slotIdx];
+  function cycleEndLineupPose(entryIdx) {
+    const entry = state.endLineupEntries[entryIdx];
     const poseOrder = Object.keys(SHARED?.PODIUM_POSES || {});
-    if (!slot || !poseOrder.length) return;
-    const curIdx = poseOrder.indexOf(slot.poseId);
+    if (!entry || !poseOrder.length) return;
+    const curIdx = poseOrder.indexOf(entry.player.poseId);
     const nextPoseId = poseOrder[(curIdx + 1) % poseOrder.length];
-    slot.poseId = nextPoseId;
-    const mesh = podiumHeroMeshes[slotIdx];
-    if (mesh) applyPodiumPose(mesh, nextPoseId, state.podiumAnimSec);
-    const btn = ui.podiumCards?.querySelector(`[data-podium-pose-idx="${slotIdx}"]`);
-    const poseDef = SHARED.PODIUM_POSES[nextPoseId];
-    if (btn && poseDef) {
-      btn.textContent = `Pose: ${poseDef.label}`;
+    entry.player.poseId = nextPoseId;
+    if (entry.mesh) applyPodiumPose(entry.mesh, nextPoseId, state.endLineupAnimSec);
+    if (entry.poseBtn) {
+      const poseDef = SHARED.PODIUM_POSES[nextPoseId];
+      entry.poseBtn.textContent = `Pose: ${poseDef ? poseDef.label : nextPoseId}`;
     }
   }
 
-  function renderPodiumOverlayCards(slots) {
-    if (ui.podiumTops) ui.podiumTops.textContent = "";
-    if (ui.podiumCards) ui.podiumCards.textContent = "";
-    const poses = SHARED?.PODIUM_POSES || {};
-    slots.forEach((slot, idx) => {
-      if (ui.podiumTops) {
-        const top = document.createElement("div");
-        top.className = `fps3d-podium-top rank-${slot.rank}`;
-        const rankBadge = document.createElement("span");
-        rankBadge.className = "fps3d-podium-rank";
-        rankBadge.textContent = slot.rank === 1 ? "👑 #1 MVP" : (slot.rank === 2 ? "🥈 #2" : "🥉 #3");
-        const titlePill = document.createElement("span");
-        titlePill.className = `fps3d-podium-title-pill tone-${slot.tone || "cyan"}`;
-        titlePill.textContent = `「${slot.title}」`;
-        top.append(rankBadge, titlePill);
-        ui.podiumTops.appendChild(top);
-      }
+  function buildCs2PlayerCard(entry, entryIdx, selfId, isCompact) {
+    const p = entry.player;
+    const card = document.createElement("div");
+    card.className = `fps3d-cs2-card team-${p.team}${p.isMvp ? " is-mvp" : ""}${isCompact ? " is-compact" : ""}`;
 
-      if (ui.podiumCards) {
-        const col = document.createElement("div");
-        col.className = `fps3d-podium-col rank-${slot.rank}`;
-        const foot = document.createElement("div");
-        foot.className = "fps3d-podium-foot";
-        const nameRow = document.createElement("div");
-        nameRow.className = "fps3d-podium-name-row";
-        const dot = document.createElement("span");
-        dot.className = `fps3d-podium-team-dot ${slot.team}`;
-        const nm = document.createElement("span");
-        nm.className = "p-name";
-        nm.textContent = slot.username;
-        nameRow.append(dot, nm);
+    const head = document.createElement("div");
+    head.className = "fps3d-cs2-head";
+    const nm = document.createElement("span");
+    nm.className = "fps3d-cs2-name";
+    nm.textContent = p.username;
+    const badges = document.createElement("div");
+    badges.className = "fps3d-cs2-badges";
+    if (p.isMvp) {
+      const mvp = document.createElement("span");
+      mvp.className = "fps3d-tag-mini mvp";
+      mvp.textContent = "MVP";
+      badges.appendChild(mvp);
+    }
+    if (selfId && p.userId === selfId) {
+      const me = document.createElement("span");
+      me.className = "fps3d-tag-mini me";
+      me.textContent = "我";
+      badges.appendChild(me);
+    }
+    head.append(nm, badges);
 
-        const wDef = SHARED?.WEAPONS?.[slot.weaponId];
-        const sDef = SHARED?.SKINS?.[slot.skinId];
-        const wLabel = wDef ? wDef.shortName : slot.weaponId;
-        const sLabel = sDef && slot.skinId !== "default" ? ` · ${sDef.name}` : "";
-        const meta = document.createElement("div");
-        meta.className = "fps3d-podium-meta";
-        meta.textContent = `${wLabel}${sLabel} · ${slot.kills}杀 ${slot.headshots}爆`;
+    const evalBox = document.createElement("div");
+    evalBox.className = "fps3d-cs2-eval";
+    const titlePill = document.createElement("span");
+    titlePill.className = `fps3d-cs2-title-pill tone-${p.tone || "cyan"}`;
+    titlePill.textContent = `「${p.title}」`;
+    const comment = document.createElement("div");
+    comment.className = "fps3d-cs2-comment";
+    comment.textContent = p.comment || "稳健发挥";
+    evalBox.append(titlePill, comment);
 
-        const poseBtn = document.createElement("button");
-        poseBtn.type = "button";
-        poseBtn.className = "fps3d-podium-pose-btn";
-        poseBtn.setAttribute("data-podium-pose-idx", String(idx));
-        poseBtn.textContent = `Pose: ${poses[slot.poseId]?.label || slot.poseId}`;
-        poseBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          cyclePodiumSlotPose(idx);
-        });
-
-        foot.append(nameRow, meta, poseBtn);
-        col.appendChild(foot);
-        ui.podiumCards.appendChild(col);
-      }
+    const stats = document.createElement("div");
+    stats.className = "fps3d-cs2-stats";
+    const kdVal = p.deaths > 0 ? (p.kills / p.deaths).toFixed(2) : Number(p.kills).toFixed(2);
+    const statItems = [
+      ["击杀 / 死亡", `${p.kills}/${p.deaths} (${kdVal})`],
+      ["总伤害", String(p.damage)],
+      ["爆头", `${p.headshots} (${p.hsRate}%)`],
+      [p.accuracy !== null ? "命中率" : "最高连杀", p.accuracy !== null ? `${p.accuracy}%` : `${p.bestStreak} 连杀`]
+    ];
+    statItems.forEach(([label, val]) => {
+      const cell = document.createElement("div");
+      cell.className = "fps3d-cs2-stat";
+      const sp = document.createElement("span");
+      sp.textContent = label;
+      const st = document.createElement("strong");
+      st.textContent = val;
+      cell.append(sp, st);
+      stats.appendChild(cell);
     });
+
+    const foot = document.createElement("div");
+    foot.className = "fps3d-cs2-foot";
+    const wDef = SHARED?.WEAPONS?.[p.weaponId];
+    const sDef = SHARED?.SKINS?.[p.skinId];
+    const wLabel = wDef ? wDef.shortName : p.weaponId;
+    const sLabel = sDef && p.skinId !== "default" ? `·${sDef.name}` : "";
+    const wpn = document.createElement("span");
+    wpn.className = "fps3d-cs2-weapon";
+    wpn.textContent = `${wLabel}${sLabel}`;
+
+    const poseBtn = document.createElement("button");
+    poseBtn.type = "button";
+    poseBtn.className = "fps3d-cs2-pose-btn";
+    poseBtn.setAttribute("data-cs2-pose-idx", String(entryIdx));
+    const poseLabel = SHARED?.PODIUM_POSES?.[p.poseId]?.label || p.poseId;
+    poseBtn.textContent = `Pose: ${poseLabel}`;
+    poseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cycleEndLineupPose(entryIdx);
+    });
+    foot.append(wpn, poseBtn);
+
+    card.append(head, evalBox, stats, foot);
+    entry.cardEl = card;
+    entry.poseBtn = poseBtn;
+    return card;
   }
 
-  function syncPodiumStage(podiumList) {
-    const container = ui.podiumWrap || ui.podiumStage;
-    if (!container) return;
-    const list = Array.isArray(podiumList) ? podiumList.slice(0, 3) : [];
-    if (list.length === 0) {
-      container.style.display = "none";
-      state.podiumSlots = [];
-      clearPodiumHeroes();
-      return;
+  function syncEndLineupStage(snap) {
+    clearEndLineup();
+    if (!snap || !THREE || !scene || !SHARED?.computeMatchAwardsAndPodium) return;
+
+    if (!endLineupGroup) {
+      endLineupGroup = new THREE.Group();
+      scene.add(endLineupGroup);
     }
+    endLineupGroup.visible = true;
 
-    container.style.display = "flex";
-    state.podiumSlots = list.map((s) => ({ ...s }));
-    state.podiumYaw = 0;
-    state.podiumAnimSec = 0;
-    renderPodiumOverlayCards(state.podiumSlots);
+    const awardsData = SHARED.computeMatchAwardsAndPodium(snap.players);
+    const allRanked = awardsData.allRanked || [];
+    const redList = allRanked.filter((p) => p.team === "red");
+    const blueList = allRanked.filter((p) => p.team === "blue");
+    const isDuel = (snap.mapId || state.activeMapId) === "duel";
+    const zBase = isDuel ? 5.6 : 14.0;
+    const bothTeamsPresent = redList.length > 0 && blueList.length > 0;
+    const totalCount = allRanked.length;
+    const selfId = getActiveSelfUserId();
 
-    if (!THREE || (!podiumRenderer && !initPodiumWorld())) return;
+    const layoutRow = (teamList, centerX, maxSpan, yawAngle) => {
+      const n = teamList.length;
+      if (n === 0) return;
+      const step = n <= 1 ? 0 : Math.min(2.15, maxSpan / (n - 1));
+      const startX = centerX - (step * (n - 1)) * 0.5;
+      teamList.forEach((player, i) => {
+        const px = startX + i * step;
+        const py = SHARED.getSupportingGroundY(px, 0.5, zBase, SHARED.PLAYER_RADIUS, state.activeMapId);
+        const mesh = createRemotePlayerMesh(
+          {
+            userId: player.userId,
+            username: player.username,
+            team: player.team,
+            x: px,
+            y: py,
+            z: zBase,
+            weaponId: player.weaponId,
+            skinId: player.skinId
+          },
+          { skipAdd: true, skipTag: true, skipShadow: true, articulated: true }
+        );
+        mesh.position.set(px, py, zBase);
+        mesh.rotation.y = yawAngle;
+        syncRemoteWeaponVisual(mesh, player.weaponId, player.skinId, player.skinWear || "FN");
+        applyPodiumPose(mesh, player.poseId, 0);
+        endLineupGroup.add(mesh);
 
-    const w = Math.max(480, ui.podiumStage?.clientWidth || 840);
-    const h = Math.max(180, ui.podiumStage?.clientHeight || 220);
-    if (podiumCamera && (w !== lastPodiumW || h !== lastPodiumH)) {
-      lastPodiumW = w;
-      lastPodiumH = h;
-      podiumRenderer.setSize(w, h, false);
-      podiumCamera.aspect = w / h;
-      podiumCamera.updateProjectionMatrix();
-    }
+        const shadowMesh = createBlobShadowMesh(0.96);
+        shadowMesh.position.set(px, py + 0.025, zBase);
+        endLineupGroup.add(shadowMesh);
 
-    clearPodiumHeroes();
-    const coordsByRank = {
-      1: { x: 0, y: 0.45 },
-      2: { x: -1.72, y: 0.27 },
-      3: { x: 1.72, y: 0.17 }
+        const entry = {
+          player: { ...player },
+          mesh,
+          shadowMesh,
+          x: px,
+          y: py,
+          z: zBase,
+          lastSx: -9999,
+          lastSy: -9999,
+          cardEl: null,
+          poseBtn: null
+        };
+        const idx = state.endLineupEntries.length;
+        state.endLineupEntries.push(entry);
+        if (ui.cs2Cards) {
+          const card = buildCs2PlayerCard(entry, idx, selfId, totalCount > 5);
+          ui.cs2Cards.appendChild(card);
+        }
+      });
     };
-    state.podiumSlots.forEach((slot) => {
-      const coord = coordsByRank[slot.rank] || coordsByRank[1];
-      const hero = createRemotePlayerMesh(
-        {
-          userId: slot.userId,
-          username: slot.username,
-          team: slot.team,
-          x: 0,
-          y: 0,
-          z: 0,
-          weaponId: slot.weaponId,
-          skinId: slot.skinId
-        },
-        { skipAdd: true, skipTag: true, skipShadow: true, articulated: true }
-      );
-      hero.position.set(coord.x, coord.y, 0);
-      hero.rotation.y = Math.PI; // Face +Z camera
-      syncRemoteWeaponVisual(hero, slot.weaponId, slot.skinId, slot.skinWear || "FN");
-      applyPodiumPose(hero, slot.poseId, 0);
-      podiumRootGroup.add(hero);
-      podiumHeroMeshes.push(hero);
-    });
-    if (podiumRootGroup) podiumRootGroup.rotation.y = state.podiumYaw;
-    podiumRenderer.render(podiumScene, podiumCamera);
+
+    if (bothTeamsPresent) {
+      const halfSpan = isDuel ? 3.2 : 6.4;
+      const offset = isDuel ? 2.4 : 4.25;
+      layoutRow(redList, -offset, halfSpan, Math.PI + 0.08);
+      layoutRow(blueList, offset, halfSpan, Math.PI - 0.08);
+    } else if (redList.length > 0) {
+      layoutRow(redList, 0, isDuel ? 6.0 : 12.0, Math.PI);
+    } else if (blueList.length > 0) {
+      layoutRow(blueList, 0, isDuel ? 6.0 : 12.0, Math.PI);
+    }
+
+    if (ui.cs2TabBoth) ui.cs2TabBoth.style.display = bothTeamsPresent ? "inline-flex" : "none";
+    if (ui.cs2TabRed) ui.cs2TabRed.style.display = redList.length > 0 ? "inline-flex" : "none";
+    if (ui.cs2TabBlue) ui.cs2TabBlue.style.display = blueList.length > 0 ? "inline-flex" : "none";
+
+    const winnerTeam = snap.winnerTeam || "red";
+    const defaultView = !bothTeamsPresent
+      ? (redList.length > 0 ? "red" : "blue")
+      : (totalCount <= 6 ? "both" : (winnerTeam === "blue" ? "blue" : "red"));
+    state.endCamSnapNext = true;
+    state.endLineupAnimSec = 0;
+    setEndLineupView(defaultView);
+  }
+
+  function updateEndLineupFrame(dt) {
+    if (!camera || !playfield || state.endLineupEntries.length === 0) return;
+    state.endLineupAnimSec += dt;
+
+    for (let i = 0; i < state.endLineupEntries.length; i++) {
+      const entry = state.endLineupEntries[i];
+      if (entry.mesh) applyPodiumPose(entry.mesh, entry.player.poseId, state.endLineupAnimSec + i * 0.95);
+    }
+
+    const view = state.endViewMode;
+    const activeEntries = state.endLineupEntries.filter((e) => view === "both" || e.player.team === view);
+    const list = activeEntries.length > 0 ? activeEntries : state.endLineupEntries;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let sumY = 0;
+    let zBase = 14.0;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.x < minX) minX = e.x;
+      if (e.x > maxX) maxX = e.x;
+      sumY += e.y;
+      zBase = e.z;
+    }
+    const centerX = (minX + maxX) * 0.5;
+    const avgY = sumY / list.length;
+    const spanX = Math.max(2.2, maxX - minX);
+    const aspect = Math.max(1.1, (playfield.clientWidth || 1280) / Math.max(360, playfield.clientHeight || 720));
+    const fovRad = (44 * Math.PI) / 180;
+    const distForWidth = (spanX * 0.5 + 1.55) / (Math.tan(fovRad * 0.5) * aspect);
+    const dist = clamp(Math.max(5.5, distForWidth), 5.5, 11.4);
+
+    const autoDrift = state.endDragging ? 0 : Math.sin(state.endLineupAnimSec * 0.35) * 0.045;
+    const orbit = clamp(state.endCamOrbitYaw + autoDrift, -0.45, 0.45);
+    _endCamGoal.set(
+      centerX + Math.sin(orbit) * dist,
+      avgY + 1.56,
+      zBase + Math.cos(orbit) * dist
+    );
+    _endLookGoal.set(centerX, avgY + 0.66, zBase);
+
+    if (state.endCamSnapNext) {
+      camera.position.copy(_endCamGoal);
+      _endLookCur.copy(_endLookGoal);
+      state.endCamSnapNext = false;
+    } else {
+      const lerpAmt = Math.min(1, dt * 6.5);
+      camera.position.lerp(_endCamGoal, lerpAmt);
+      _endLookCur.lerp(_endLookGoal, lerpAmt);
+    }
+    camera.lookAt(_endLookCur);
+    camera.rotation.z = 0;
+    camera.updateMatrixWorld();
+
+    const pw = playfield.clientWidth || 1280;
+    const ph = playfield.clientHeight || 720;
+    for (let i = 0; i < state.endLineupEntries.length; i++) {
+      const entry = state.endLineupEntries[i];
+      if (!entry.cardEl || entry.cardEl.style.display === "none") continue;
+      _projVec.set(entry.x, entry.y + 0.06, entry.z + 0.54);
+      _projVec.project(camera);
+      const rawSx = (_projVec.x * 0.5 + 0.5) * pw;
+      const rawSy = (-_projVec.y * 0.5 + 0.5) * ph;
+      const cardW = entry.cardEl.offsetWidth || 172;
+      const cardH = entry.cardEl.offsetHeight || 168;
+      const sx = clamp(rawSx - cardW * 0.5, 8, Math.max(8, pw - cardW - 8));
+      const sy = clamp(rawSy, 74, Math.max(74, ph - cardH - 26));
+      if (Math.abs(sx - entry.lastSx) >= 0.5 || Math.abs(sy - entry.lastSy) >= 0.5) {
+        entry.lastSx = sx;
+        entry.lastSy = sy;
+        entry.cardEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+      }
+    }
   }
 
   function resizeRenderer() {
@@ -5427,34 +5512,44 @@
     state.recoilRollKick *= decay;
     state.recoilLatKick *= decay;
 
-    if (state.joined && me && me.alive) {
-      const eyeH = state.input.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT;
-      camera.position.set(state.localPos.x, state.localPos.y + eyeH, state.localPos.z);
-      camera.rotation.y = state.yaw + state.recoilYawKick;
-      camera.rotation.x = clamp(state.pitch + state.recoilPitchKick, -1.48, 1.48);
-      camera.rotation.z = state.recoilRollKick;
-    } else {
-      const angle = nowMs * 0.00018;
-      camera.position.set(Math.sin(angle) * 26, 15, Math.cos(angle) * 26);
-      camera.lookAt(0, 1.5, -5);
-      camera.rotation.z = 0;
-    }
-
-    const adsTarget = state.adsLevel > 0 ? 1 : 0;
-    state.adsBlend += (adsTarget - state.adsBlend) * Math.min(1, dt * 14);
-
+    const isRoundEnded = Boolean(state.snapshot && state.snapshot.status === "ended");
     let targetFov = 75;
-    if (me && me.alive && state.adsLevel > 0 && wDef && wDef.adsFovs) {
-      targetFov = wDef.adsFovs[Math.min(state.adsLevel - 1, wDef.adsFovs.length - 1)] || 56;
-    }
-    if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 15);
-      camera.updateProjectionMatrix();
+    if (isRoundEnded && state.endLineupEntries.length > 0) {
+      targetFov = 44;
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov = targetFov;
+        camera.updateProjectionMatrix();
+      }
+      updateEndLineupFrame(dt);
+    } else {
+      if (state.joined && me && me.alive) {
+        const eyeH = state.input.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT;
+        camera.position.set(state.localPos.x, state.localPos.y + eyeH, state.localPos.z);
+        camera.rotation.y = state.yaw + state.recoilYawKick;
+        camera.rotation.x = clamp(state.pitch + state.recoilPitchKick, -1.48, 1.48);
+        camera.rotation.z = state.recoilRollKick;
+      } else {
+        const angle = nowMs * 0.00018;
+        camera.position.set(Math.sin(angle) * 26, 15, Math.cos(angle) * 26);
+        camera.lookAt(0, 1.5, -5);
+        camera.rotation.z = 0;
+      }
+
+      const adsTarget = state.adsLevel > 0 ? 1 : 0;
+      state.adsBlend += (adsTarget - state.adsBlend) * Math.min(1, dt * 14);
+
+      if (me && me.alive && state.adsLevel > 0 && wDef && wDef.adsFovs) {
+        targetFov = wDef.adsFovs[Math.min(state.adsLevel - 1, wDef.adsFovs.length - 1)] || 56;
+      }
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 15);
+        camera.updateProjectionMatrix();
+      }
     }
 
     if (weaponAnchor) {
       const isScoped = Boolean(wDef?.adsType === "scope" && state.adsLevel > 0);
-      weaponAnchor.visible = Boolean(state.joined && me && me.alive && !isScoped);
+      weaponAnchor.visible = Boolean(!isRoundEnded && state.joined && me && me.alive && !isScoped);
       if (weaponAnchor.visible) {
         const rig = hudCache.visibleWeaponId === state.activeWeaponId
           ? weaponRigs.get(state.activeWeaponId)
@@ -5691,11 +5786,9 @@
       }
     }
 
-    const roundActive = Boolean(state.lastRoundEnded && ui.roundOverlay && ui.roundOverlay.style.display !== "none");
-    if ((!state.buyOpen || !state.buyBgFrozen) && (!roundActive || !state.roundBgFrozen)) {
+    if (!state.buyOpen || !state.buyBgFrozen) {
       renderer.render(scene, camera);
       if (state.buyOpen) state.buyBgFrozen = true;
-      if (roundActive) state.roundBgFrozen = true;
     }
     if (state.buyOpen && previewRenderer && previewScene && previewCamera) {
       if (!state.previewDragging && previewOperatorMesh) {
@@ -5703,21 +5796,6 @@
         previewOperatorMesh.rotation.y = state.previewYaw;
       }
       previewRenderer.render(previewScene, previewCamera);
-    }
-    if (roundActive && podiumRenderer && podiumScene && podiumCamera && state.podiumSlots.length > 0) {
-      state.podiumAnimSec += dt;
-      if (!state.podiumDragging && podiumRootGroup) {
-        podiumRootGroup.rotation.y = Math.sin(state.podiumAnimSec * 0.45) * 0.14 + state.podiumYaw;
-      }
-      for (let i = 0; i < podiumHeroMeshes.length; i++) {
-        const slot = state.podiumSlots[i];
-        if (slot) applyPodiumPose(podiumHeroMeshes[i], slot.poseId, state.podiumAnimSec + i * 1.15);
-      }
-      for (let i = 0; i < podiumHoloParticles.length; i++) {
-        const pm = podiumHoloParticles[i];
-        pm.position.y = pm.userData.baseY + Math.sin(state.podiumAnimSec * pm.userData.speed + pm.userData.phase) * 0.14;
-      }
-      podiumRenderer.render(podiumScene, podiumCamera);
     }
   }
 
@@ -6269,18 +6347,23 @@
       setDisplayCached(ui.respawnOverlay, "respawnDisplay", "none");
     }
 
-    if (ui.roundOverlay && snap) {
+    if (snap && (ui.cs2EndHud || ui.roundOverlay)) {
       const ended = snap.status === "ended";
-      setDisplayCached(ui.roundOverlay, "roundDisplay", ended ? "flex" : "none");
+      setDisplayCached(ui.vitalsHud, "vitalsDisplay", ended ? "none" : "flex");
+      setDisplayCached(ui.weaponHud, "weaponHudDisplay", ended ? "none" : "flex");
+      setDisplayCached(ui.topHud, "topHudDisplay", ended ? "none" : "flex");
       if (ended) {
         if (!state.lastRoundEnded) {
           state.lastRoundEnded = true;
-          state.roundBgFrozen = false;
+          state.endShowDetail = false;
           if (document.pointerLockElement === canvas && document.exitPointerLock) {
             try { document.exitPointerLock(); } catch (_) {}
           }
           if (state.buyOpen) closeBuyOverlay();
         }
+        setDisplayCached(ui.cs2EndHud, "cs2EndDisplay", state.endShowDetail ? "none" : "block");
+        setDisplayCached(ui.roundOverlay, "roundDisplay", state.endShowDetail ? "flex" : "none");
+
         const redScore = snap.teamScores?.red || 0;
         const blueScore = snap.teamScores?.blue || 0;
         const roundPlayers = Array.isArray(snap.players) ? snap.players : [];
@@ -6291,6 +6374,16 @@
         }
         if (hudCache.roundSig !== roundSig) {
           hudCache.roundSig = roundSig;
+          syncEndLineupStage(snap);
+          renderSettlementPanel(snap, {
+            kicker: ui.cs2Kicker,
+            title: ui.cs2Title,
+            redScore: ui.cs2RedScore,
+            blueScore: ui.cs2BlueScore,
+            duration: ui.cs2Duration
+          }, {
+            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 赛后实景队列`
+          });
           renderSettlementPanel(snap, {
             kicker: ui.roundKicker,
             title: ui.roundTitle,
@@ -6300,21 +6393,20 @@
             highlights: ui.roundHighlights,
             scoreboard: ui.roundScoreboard
           }, {
-            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 全息颁奖台与战报`,
-            showPodium: true
+            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 详细战报`
           });
         }
-        setTextCached(
-          ui.restartTip,
-          "restartTip",
-          `${Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000))} 秒后自动开始下一局`
-        );
+        const countdownText = `${Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000))} 秒后自动开始下一局`;
+        setTextCached(ui.restartTip, "restartTip", countdownText);
+        setTextCached(ui.cs2RestartTip, "cs2RestartTip", `${Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000))}s 后下一局`);
       } else {
         if (state.lastRoundEnded) {
           state.lastRoundEnded = false;
-          state.roundBgFrozen = false;
-          syncPodiumStage([]);
+          state.endShowDetail = false;
+          clearEndLineup();
         }
+        setDisplayCached(ui.cs2EndHud, "cs2EndDisplay", "none");
+        setDisplayCached(ui.roundOverlay, "roundDisplay", "none");
         hudCache.roundSig = "";
       }
     }
@@ -6521,10 +6613,6 @@
     const mvpPlayer = mvpUserId ? sortedPlayers.find((p) => p.userId === mvpUserId) || topPlayer : null;
     const selfId = getActiveSelfUserId();
     const selfPlayer = selfId ? sortedPlayers.find((p) => p.userId === selfId) : null;
-
-    if (opts.showPodium) {
-      syncPodiumStage(awardsData.podium);
-    }
 
     if (targetEls.highlights) {
       targetEls.highlights.textContent = "";
@@ -7115,8 +7203,9 @@
     clearDamageIndicators();
     if (ui.sbOverlay) ui.sbOverlay.style.display = "none";
     if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
-    state.roundBgFrozen = false;
-    syncPodiumStage([]);
+    if (ui.cs2EndHud) ui.cs2EndHud.style.display = "none";
+    state.endShowDetail = false;
+    clearEndLineup();
   }
 
   function deployIntoMatch() {
@@ -7297,6 +7386,22 @@
   if (ui.backDmBtn) ui.backDmBtn.addEventListener("click", returnToDeathmatchRoom);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeFps3dStage);
   if (ui.roundLeaveBtn) ui.roundLeaveBtn.addEventListener("click", closeFps3dStage);
+  if (ui.cs2LeaveBtn) ui.cs2LeaveBtn.addEventListener("click", closeFps3dStage);
+  if (ui.cs2DetailBtn) {
+    ui.cs2DetailBtn.addEventListener("click", () => {
+      state.endShowDetail = true;
+      updateHUD();
+    });
+  }
+  if (ui.roundBackBtn) {
+    ui.roundBackBtn.addEventListener("click", () => {
+      state.endShowDetail = false;
+      updateHUD();
+    });
+  }
+  if (ui.cs2TabBoth) ui.cs2TabBoth.addEventListener("click", () => setEndLineupView("both"));
+  if (ui.cs2TabRed) ui.cs2TabRed.addEventListener("click", () => setEndLineupView("red"));
+  if (ui.cs2TabBlue) ui.cs2TabBlue.addEventListener("click", () => setEndLineupView("blue"));
   if (ui.archiveCloseBtn) ui.archiveCloseBtn.addEventListener("click", closeFps3dArchiveModal);
   if (ui.archiveModal) {
     ui.archiveModal.addEventListener("click", (e) => {
@@ -7394,21 +7499,21 @@
       state.previewDragging = false;
     });
   }
-  if (ui.podiumStage) {
-    ui.podiumStage.addEventListener("pointerdown", (e) => {
-      if (e.target?.closest?.(".fps3d-podium-pose-btn")) return;
-      state.podiumDragging = true;
-      state.podiumLastX = e.clientX;
+  if (playfield) {
+    playfield.addEventListener("pointerdown", (e) => {
+      if (!state.lastRoundEnded || state.endShowDetail) return;
+      if (e.target?.closest?.("button, .fps3d-cs2-banner")) return;
+      state.endDragging = true;
+      state.endLastX = e.clientX;
     });
     window.addEventListener("pointermove", (e) => {
-      if (!state.podiumDragging || !state.lastRoundEnded) return;
-      const dx = e.clientX - state.podiumLastX;
-      state.podiumLastX = e.clientX;
-      state.podiumYaw += dx * 0.012;
-      if (podiumRootGroup) podiumRootGroup.rotation.y = state.podiumYaw;
+      if (!state.endDragging || !state.lastRoundEnded) return;
+      const dx = e.clientX - state.endLastX;
+      state.endLastX = e.clientX;
+      state.endCamOrbitYaw = clamp(state.endCamOrbitYaw + dx * 0.0055, -0.45, 0.45);
     });
     window.addEventListener("pointerup", () => {
-      state.podiumDragging = false;
+      state.endDragging = false;
     });
   }
 
@@ -8601,13 +8706,28 @@
     },
     openBuyOverlay,
     showValorantKillBanner,
-    cyclePodiumSlotPose,
-    getPodiumState() {
+    setEndLineupView,
+    cycleEndLineupPose,
+    getEndLineupState() {
       return {
-        visible: (ui.podiumWrap || ui.podiumStage) ? (ui.podiumWrap || ui.podiumStage).style.display !== "none" : false,
-        hasRenderer: !!podiumRenderer,
-        heroCount: podiumHeroMeshes.length,
-        slots: state.podiumSlots.map((s) => ({ ...s }))
+        visible: ui.cs2EndHud ? ui.cs2EndHud.style.display !== "none" : false,
+        viewMode: state.endViewMode,
+        heroCount: state.endLineupEntries.length,
+        entries: state.endLineupEntries.map((e) => ({
+          userId: e.player.userId,
+          username: e.player.username,
+          team: e.player.team,
+          title: e.player.title,
+          comment: e.player.comment,
+          poseId: e.player.poseId,
+          weaponId: e.player.weaponId,
+          skinId: e.player.skinId,
+          x: e.x,
+          y: e.y,
+          z: e.z,
+          cardVisible: e.cardEl ? e.cardEl.style.display !== "none" : false,
+          cardTransform: e.cardEl ? e.cardEl.style.transform : ""
+        }))
       };
     },
     triggerPreviewEndedRound(mockSnap) {
