@@ -3858,9 +3858,175 @@
       const entry = state.endLineupEntries.pop();
       if (endLineupGroup && entry?.mesh) endLineupGroup.remove(entry.mesh);
       if (endLineupGroup && entry?.shadowMesh) endLineupGroup.remove(entry.shadowMesh);
+      if (entry?.mvpFx) {
+        if (endLineupGroup && entry.mvpFx.group) endLineupGroup.remove(entry.mvpFx.group);
+        entry.mvpFx.disposables.forEach((d) => { try { d.dispose(); } catch (_) {} });
+      }
       if (entry?.mesh?.userData?.weaponRigCache) entry.mesh.userData.weaponRigCache.clear();
     }
     if (endLineupGroup) endLineupGroup.visible = false;
+  }
+
+  function createMvpGoldenFx(px, py, pz) {
+    if (!THREE || !endLineupGroup) return null;
+    const fxGroup = new THREE.Group();
+    fxGroup.position.set(px, py, pz);
+    const disposables = [];
+
+    // 1. Floor golden rings (additive glow)
+    const innerRingGeo = new THREE.RingGeometry(0.42, 0.72, 28);
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.032;
+    fxGroup.add(innerRing);
+    disposables.push(innerRingGeo, innerRingMat);
+
+    const outerRingGeo = new THREE.RingGeometry(0.78, 1.06, 28);
+    const outerRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.034;
+    fxGroup.add(outerRing);
+    disposables.push(outerRingGeo, outerRingMat);
+
+    // 2. Rotating segmented golden rune orbit at feet
+    const runeOrbit = new THREE.Group();
+    runeOrbit.position.y = 0.05;
+    const runeMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending
+    });
+    disposables.push(runeMat);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const bar = new THREE.Mesh(getSharedBoxGeo(0.24, 0.03, 0.06), runeMat);
+      bar.position.set(Math.cos(ang) * 0.88, 0, Math.sin(ang) * 0.88);
+      bar.rotation.y = -ang + Math.PI / 2;
+      runeOrbit.add(bar);
+    }
+    fxGroup.add(runeOrbit);
+
+    // 3. Soft open-ended golden aura column & light beams
+    const auraGeo = new THREE.CylinderGeometry(0.68, 0.92, 2.5, 24, 1, true);
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+    auraMesh.position.y = 1.26;
+    fxGroup.add(auraMesh);
+    disposables.push(auraGeo, auraMat);
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    disposables.push(beamMat);
+    const beams = [];
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const beam = new THREE.Mesh(getSharedBoxGeo(0.08, 2.55, 0.08), beamMat);
+      beam.position.set(Math.cos(ang) * 0.72, 1.28, Math.sin(ang) * 0.72);
+      fxGroup.add(beam);
+      beams.push(beam);
+    }
+
+    // 4. Floating golden diamond-crown emblem above MVP's head
+    const crownGroup = new THREE.Group();
+    crownGroup.position.set(0, 2.18, 0);
+    const crownMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+    disposables.push(crownMat, coreMat);
+    const crownBase = new THREE.Mesh(getSharedBoxGeo(0.32, 0.06, 0.32), crownMat);
+    crownGroup.add(crownBase);
+    [[-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12], [0.12, 0.12], [0, 0]].forEach(([cx, cz], idx) => {
+      const spike = new THREE.Mesh(
+        getSharedBoxGeo(idx === 4 ? 0.10 : 0.07, idx === 4 ? 0.16 : 0.11, idx === 4 ? 0.10 : 0.07),
+        idx === 4 ? coreMat : crownMat
+      );
+      spike.position.set(cx, idx === 4 ? 0.10 : 0.07, cz);
+      crownGroup.add(spike);
+    });
+    fxGroup.add(crownGroup);
+
+    // 5. Rising golden voxel sparkles
+    const sparkleMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending
+    });
+    disposables.push(sparkleMat);
+    const sparkles = [];
+    for (let i = 0; i < 12; i++) {
+      const sp = new THREE.Mesh(getSharedBoxGeo(0.055, 0.055, 0.055), sparkleMat);
+      const radius = 0.52 + (i % 3) * 0.18;
+      const angle = (i / 12) * Math.PI * 2;
+      sp.userData = { radius, angle, speed: 0.55 + (i % 4) * 0.16, offset: i / 12 };
+      fxGroup.add(sp);
+      sparkles.push(sp);
+    }
+
+    // 6. Warm golden highlight light on MVP operator
+    const light = new THREE.PointLight(0xfbbf24, 1.9, 4.6);
+    light.position.set(0, 1.95, 0.85);
+    fxGroup.add(light);
+
+    endLineupGroup.add(fxGroup);
+    return { group: fxGroup, runeOrbit, auraMesh, auraMat, innerRingMat, outerRingMat, crownGroup, sparkles, light, disposables };
+  }
+
+  function animateMvpGoldenFx(fx, sec) {
+    if (!fx) return;
+    const pulse = 0.5 + 0.5 * Math.sin(sec * 3.4);
+    if (fx.runeOrbit) fx.runeOrbit.rotation.y = sec * 0.85;
+    if (fx.auraMesh) fx.auraMesh.rotation.y = -sec * 0.4;
+    if (fx.auraMat) fx.auraMat.opacity = 0.10 + pulse * 0.08;
+    if (fx.innerRingMat) fx.innerRingMat.opacity = 0.62 + pulse * 0.28;
+    if (fx.outerRingMat) fx.outerRingMat.opacity = 0.24 + pulse * 0.20;
+    if (fx.crownGroup) {
+      fx.crownGroup.rotation.y = sec * 1.45;
+      fx.crownGroup.position.y = 2.16 + Math.sin(sec * 2.8) * 0.055;
+    }
+    if (fx.light) fx.light.intensity = 1.65 + pulse * 0.6;
+    for (let i = 0; i < fx.sparkles.length; i++) {
+      const sp = fx.sparkles[i];
+      const u = sp.userData;
+      const cycle = (sec * u.speed + u.offset) % 1;
+      const ang = u.angle + sec * 1.1;
+      sp.position.set(
+        Math.cos(ang) * u.radius,
+        0.12 + cycle * 2.25,
+        Math.sin(ang) * u.radius
+      );
+      const sc = Math.sin(cycle * Math.PI) * 1.15;
+      sp.scale.setScalar(Math.max(0.05, sc));
+      sp.rotation.y = sec * 3.0 + i;
+    }
   }
 
   function setEndLineupView(viewMode) {
@@ -4040,10 +4206,14 @@
         shadowMesh.position.set(px, py + 0.025, zBase);
         endLineupGroup.add(shadowMesh);
 
+        const mvpFx = player.isMvp ? createMvpGoldenFx(px, py, zBase) : null;
+        if (mvpFx) animateMvpGoldenFx(mvpFx, 0);
+
         const entry = {
           player: { ...player },
           mesh,
           shadowMesh,
+          mvpFx,
           x: px,
           y: py,
           z: zBase,
@@ -4092,6 +4262,7 @@
     for (let i = 0; i < state.endLineupEntries.length; i++) {
       const entry = state.endLineupEntries[i];
       if (entry.mesh) applyPodiumPose(entry.mesh, entry.player.poseId, state.endLineupAnimSec + i * 0.95);
+      if (entry.mvpFx) animateMvpGoldenFx(entry.mvpFx, state.endLineupAnimSec);
     }
 
     const view = state.endViewMode;

@@ -7931,9 +7931,13 @@ html.has-game-presentation body {
 }
 
 .fps3d-cs2-card.is-mvp {
-  border-color: rgba(251, 191, 36, 0.6);
+  border-color: rgba(251, 191, 36, 0.78);
   border-top: 3px solid #fbbf24;
-  box-shadow: 0 0 24px rgba(251, 191, 36, 0.24), 0 14px 32px rgba(0, 0, 0, 0.6);
+  background: linear-gradient(175deg, rgba(44, 32, 12, 0.92), rgba(14, 16, 26, 0.96));
+  box-shadow:
+    0 0 28px rgba(251, 191, 36, 0.34),
+    inset 0 0 18px rgba(251, 191, 36, 0.12),
+    0 14px 32px rgba(0, 0, 0, 0.62);
 }
 
 .fps3d-cs2-card.is-compact {

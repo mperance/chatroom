@@ -51,6 +51,7 @@ test("fps3d client enforces disabled shadow maps, underfoot fake shadow, and mer
   assert.match(fps3dSrc, /function applyPodiumPose/);
   assert.match(fps3dSrc, /function syncEndLineupStage/);
   assert.match(fps3dSrc, /function updateEndLineupFrame/);
+  assert.match(fps3dSrc, /function createMvpGoldenFx/);
   assert.doesNotMatch(fps3dSrc, /rig\.root\.visible\s*=\s*wId\s*===\s*["']ak47["']/);
 });
 
