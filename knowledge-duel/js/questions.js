@@ -64,19 +64,19 @@
     return out.slice(0, 3);
   }
 
-  // ==================== 1. 数学按规则纯随机动态生成（含 5 大 20s 连击题型） ====================
-  function makeComboNumericQ(tag, expr, ans, deltas, explain, timeLimit) {
-    const q = shuffleOptions(
-      `${tag} ${expr}`,
-      String(ans),
-      numDistractors(ans, deltas, false).map(String),
-      explain,
-      timeLimit || DATA.COMBO_TIME_LIMIT_SEC
-    );
-    q.equation = expr;
-    q.numericAnswer = String(ans);
-    q.isComboQuestion = true;
-    return q;
+  // ==================== 1. 数学按规则纯随机动态生成（含 5 大纯计算限时连击题型，无选择题选项） ====================
+  function makeComboNumericQ(tag, expr, ans, _deltas, explain, timeLimit) {
+    return {
+      type: 'numeric_input',
+      content: `${tag} ${expr}`,
+      equation: expr,
+      options: [],
+      correct_index: -1,
+      numericAnswer: String(ans),
+      isComboQuestion: true,
+      time_limit_sec: timeLimit || DATA.COMBO_TIME_LIMIT_SEC,
+      explain: explain || ''
+    };
   }
 
   function generateMathByRule(rule, timeLimit) {
@@ -905,7 +905,7 @@
     const cardDef = DATA.CARDS[card.card_id] || card;
     const timeLimit = cardDef.time_limit_sec || DATA.QUESTION_TIME_LIMIT_SEC;
 
-    if (typeof externalFetcher === 'function') {
+    if (!cardDef.is_combo && typeof externalFetcher === 'function') {
       try {
         const res = await externalFetcher(cardDef);
         if (
@@ -952,7 +952,7 @@
       const q = generateMathByRule(rule, 15);
       list.push({
         content: q.content,
-        answer: q.options[q.correct_index],
+        answer: q.numericAnswer != null ? String(q.numericAnswer) : (q.options && q.options[q.correct_index] != null ? q.options[q.correct_index] : ''),
         explain: q.explain
       });
     }
@@ -969,7 +969,7 @@
     getBankStats() {
       const totalWords = Object.values(DATA.WORD_GROUPS).reduce((s, g) => s + g.length, 0) + (DATA.ENGLISH_200 ? DATA.ENGLISH_200.length : 0);
       return {
-        math: '13 大数学规则（含 5 大 20s 限时连击题型）· 无限随机生成',
+        math: '13 大数学规则（含 5 大纯计算限时连击题型）· 无限随机生成',
         chinese: `${DATA.POEM_LIBRARY.length} 首古诗词（含碎片拼接） + ${DATA.IDIOM_LIBRARY.length} 则成语故事片段`,
         english: `${totalWords} 词汇（含 200 情景词库：日常对话/奇幻故事/科学探索）`
       };

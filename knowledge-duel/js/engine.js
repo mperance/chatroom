@@ -462,8 +462,10 @@
     const isAiBattle = state.mode === 'ai' || state.mode === 'campaign';
     const activePreset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
     const aiInterruptMap = { easy: 9200, normal: 7000, boss: 5600 };
+    const comboTimeScale = isCombo ? Math.max(1, timeLimitSec / DATA.COMBO_TIME_LIMIT_SEC) : 1;
+    const rawAiInterruptMs = activePreset.interruptMs || aiInterruptMap[state.aiPresetId] || 7000;
     const aiInterruptDurationMs = (isCombo && isAiBattle && !caster.isAI)
-      ? (activePreset.interruptMs || aiInterruptMap[state.aiPresetId] || 7000)
+      ? Math.round(rawAiInterruptMs * comboTimeScale)
       : 0;
 
     clearDuelTimers();
@@ -526,6 +528,12 @@
 
   function matchesQuestionAnswer(q, val) {
     if (!q || val == null || val === '') return false;
+    // 纯计算连击题：严格按数值答案比对，绝不按选择题下标判定
+    if (q.isComboQuestion || q.type === 'numeric_input') {
+      const clean = String(val).trim();
+      if (!clean) return false;
+      return q.numericAnswer != null && clean === String(q.numericAnswer).trim();
+    }
     if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 3) {
       return val === q.correct_index;
     }
@@ -566,7 +574,9 @@
     if (!state || state.phase !== 'duel' || !state.activeDuel || !state.activeDuel.isCombo || state.activeDuel.answered) return;
     const duel = state.activeDuel;
     const preset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
-    const stepMs = preset.id === 'boss' ? 2800 : (preset.id === 'normal' ? 3400 : 4100);
+    const baseStepMs = preset.id === 'boss' ? 2800 : (preset.id === 'normal' ? 3400 : 4100);
+    const timeScale = Math.max(1, (duel.timeLimitSec || DATA.COMBO_TIME_LIMIT_SEC) / DATA.COMBO_TIME_LIMIT_SEC);
+    const stepMs = Math.round(baseStepMs * timeScale);
     const seqSnap = duel.questionSeq;
     scheduleDuel(() => {
       if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) return;
@@ -604,7 +614,7 @@
     const caster = state.players[duel.casterIdx];
     duel.comboCorrectCount += 1;
     duel.questionSeq += 1;
-    duel.lastHit = { expr: q.equation || q.content, ans: q.numericAnswer || q.options[q.correct_index], count: duel.comboCorrectCount };
+    duel.lastHit = { expr: q.equation || q.content, ans: q.numericAnswer || (q.options && q.options[q.correct_index]) || '', count: duel.comboCorrectCount };
     caster.stats.correctCount += 1;
     caster.stats.streak += 1;
     if (caster.stats.streak > caster.stats.maxStreak) caster.stats.maxStreak = caster.stats.streak;
@@ -655,7 +665,7 @@
     let traitInfo = { power: finalPower, immuneBlocked: false, weaknessMult: 1, resistedMult: 1 };
 
     if (isSuccess) {
-      factionNotes.push(`⚡ 20s 连击答对 ${count} 题（计伤 ${scoredHits} 题）× ${duel.comboBaseMult} = ${finalPower}`);
+      factionNotes.push(`⚡ ${duel.timeLimitSec}s 连击答对 ${count} 题（计伤 ${scoredHits} 题）× ${duel.comboBaseMult} = ${finalPower}`);
       if (caster.mathMulNext) {
         finalPower = Math.round(finalPower * (DATA.MATH_MUL_COMBO_FACTOR || 1.4));
         caster.mathMulNext = false;
@@ -687,7 +697,7 @@
       timedOut: reason === 'timeout',
       chosenIndex: -1,
       correctIndex: q.correct_index,
-      correctText: q.numericAnswer || q.options[q.correct_index] || '',
+      correctText: q.numericAnswer || (q.options && q.options[q.correct_index]) || '',
       explain: q.explain || '',
       basePower: scoredHits * duel.comboBaseMult,
       finalPower,
@@ -727,7 +737,7 @@
       pushLog(`${caster.name}【${card.card_name}】连对 ${count} 题，造成 ${finalPower} 点连击伤害！`);
     } else {
       resolution.effectText = reason === 'timeout'
-        ? '⏱ 20 秒耗尽未答对任何题目，连击牌化为灰烬！'
+        ? `⏱ ${duel.timeLimitSec} 秒耗尽未答对任何题目，连击牌化为灰烬！`
         : `❌ 首题答错（答案：${resolution.correctText}），连击未能启动！`;
       pushLog(`${caster.name} 使用【${card.card_name}】0 连击失效。`);
     }
@@ -797,7 +807,7 @@
       timedOut: false,
       chosenIndex: -1,
       correctIndex: q.correct_index,
-      correctText: q.numericAnswer || q.options[q.correct_index] || '',
+      correctText: q.numericAnswer || (q.options && q.options[q.correct_index]) || '',
       explain: q.explain || '',
       basePower: 0,
       finalPower: 0,
@@ -807,7 +817,7 @@
       healAmt: 0,
       shieldAmt: 0,
       factionNotes: [
-        `💥 ${interrupter.name} 抢先答出 ${q.numericAnswer || q.options[q.correct_index]}！`,
+        `💥 ${interrupter.name} 抢先答出 ${q.numericAnswer || (q.options && q.options[q.correct_index]) || ''}！`,
         `⚡ 原连击（${duel.comboCorrectCount} 题）瞬间归零，${caster.name} 受到 ${backlash} 点反噬伤害！`
       ],
       effectText: `💥 打断成功！${interrupter.name} 抢先解题，${caster.name} 连击归零并受到 ${backlash} 点反噬！`

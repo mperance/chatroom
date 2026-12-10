@@ -240,7 +240,7 @@
           <div class="title-logo-center">
             <img class="title-vs-badge" src="${safeAsset('assets/ui_vs_logo.png')}" alt="VS" decoding="async" />
             <h1 class="game-title">脑力守护者：知识卡牌对决</h1>
-            <p class="game-subtitle">手绘百关大冒险 × 学科免疫与特攻 × 佛山 40 单元英语 × 20s 实时抢答打断</p>
+            <p class="game-subtitle">手绘百关大冒险 × 学科免疫与特攻 × 佛山 40 单元英语 × 纯计算限时连击</p>
           </div>
           <div class="title-char-wrap blue-side">
             <img class="title-char" src="${safeAsset(blueChar.sprite)}" alt="${esc(blueChar.name)}" decoding="async" />
@@ -1455,7 +1455,8 @@
 
     let effLabel = '';
     if (card.is_combo || card.mechanic === 'math_time_combo') {
-      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `⚡ 20s连击 ×${livePower}`;
+      const cSec = card.time_limit_sec || DATA.COMBO_TIME_LIMIT_SEC;
+      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `⚡ ${cSec}s连击 ×${livePower}`;
     } else if (card.mechanic === 'vocab_explosion') {
       effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `💥 免答题 ${livePower} 伤害`;
     } else if (card.mechanic === 'math_fission') {
@@ -2181,7 +2182,7 @@
         </div>
         <div style="font-size:13.5px;line-height:1.7;color:#2b2118;display:flex;flex-direction:column;gap:10px;">
           <div><strong>📐 数学派系 · 算子连击流：</strong><br/>
-            每张数学卡答对叠 <code>算子连击 +1</code>；乘法卡激活 <strong>下张数学卡威力 ×1.6</strong>（连击牌 ×1.4）；终结技<strong>【几何裂变】</strong>按连击阶梯触发 <code>14 → 24 → 40 → 64</code> 平衡爆发！
+            每张数学卡答对叠 <code>算子连击 +1</code>；乘法卡激活 <strong>下张数学卡威力 ×1.6</strong>（连击牌 ×1.4）；<strong>纯计算限时连击牌</strong>无选择题选项，需结合右侧草稿纸手算输入（百位加减 <strong>35s</strong>、千位加减 <strong>45s</strong>）；终结技<strong>【几何裂变】</strong>按连击阶梯触发 <code>14 → 24 → 40 → 64</code> 平衡爆发！
           </div>
           <div><strong>📜 语文派系 · 诗词意境流：</strong><br/>
             • <strong>⚔️ 肃杀意境</strong>（边塞/豪放诗）：攻击伤害 <strong>×1.6</strong>，答题限时缩短至 <strong>9 秒</strong>！<br/>

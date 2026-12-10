@@ -20,6 +20,8 @@
   const TURN_TIME_LIMIT_SEC = 45;
   const QUESTION_TIME_LIMIT_SEC = 15;
   const COMBO_TIME_LIMIT_SEC = 20;
+  const COMBO_TIME_LIMIT_1000_SEC = 35;  // 百位/三位数加减法延长限时
+  const COMBO_TIME_LIMIT_10000_SEC = 45; // 千位/四位数加减法延长限时
   const COMBO_MAX_HITS_CAP = 8;
   const INTERRUPT_BACKLASH_BASE = 12;
 
@@ -514,7 +516,7 @@
 
   // ==================== 平衡版数学/语文/连击核心卡 + 40 单元佛山英语卡 + 单词大爆炸 ====================
   const CORE_CARD_LIST = [
-    // ---------- ⚡ 5 张数学 20 秒限时连击牌（自带草稿纸 + 实时抢答打断，已做单题倍率与 8 题封顶平衡！） ----------
+    // ---------- ⚡ 5 张数学纯计算限时连击牌（无选项手算 + 草稿纸 + 实时抢答打断，百位 35s / 千位 45s 延长限时） ----------
     {
       card_id: 'MATH_COMBO_MULDIV10',
       card_name: '10内乘除连击',
@@ -523,9 +525,9 @@
       art: 'assets/art_math_combo.jpg',
       is_combo: true, combo_base_mult: 6, time_limit_sec: COMBO_TIME_LIMIT_SEC,
       mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×6',
-      topic_hint: '10以内乘除 · 20s连刷',
-      card_desc: '【限时连击牌】20 秒内连续刷新「10 以内乘除」口算题并展开右侧草稿纸！总伤害 = 答对题数(≤8) × 6，小心对手实时抢答打断！',
-      pool_type: 'math_rule', math_rule: 'combo_muldiv_10', scope_label: '20s连击×6·草稿纸'
+      topic_hint: '10以内乘除 · 20s纯计算',
+      card_desc: '【纯计算连击牌】20 秒内连续刷新「10 以内乘除」口算计算题（无选项直接输入答案）并展开右侧草稿纸！总伤害 = 答对题数(≤8) × 6，小心对手实时抢答打断！',
+      pool_type: 'math_rule', math_rule: 'combo_muldiv_10', scope_label: '20s纯计算×6·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_ADD100',
@@ -535,9 +537,9 @@
       art: 'assets/art_math_beam.jpg',
       is_combo: true, combo_base_mult: 7, time_limit_sec: COMBO_TIME_LIMIT_SEC,
       mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×7',
-      topic_hint: '100以内加减 · 20s连刷',
-      card_desc: '【限时连击牌】20 秒内连续刷新「100 以内加减法」并展开草稿纸！总伤害 = 答对题数(≤8) × 7，题题可被对手抢答打断！',
-      pool_type: 'math_rule', math_rule: 'combo_addsub_100', scope_label: '20s连击×7·草稿纸'
+      topic_hint: '100以内加减 · 20s纯计算',
+      card_desc: '【纯计算连击牌】20 秒内连续刷新「100 以内加减法」计算题（无选项直接输入答案）并展开草稿纸！总伤害 = 答对题数(≤8) × 7，题题可被对手抢答打断！',
+      pool_type: 'math_rule', math_rule: 'combo_addsub_100', scope_label: '20s纯计算×7·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_MULDIV100',
@@ -547,9 +549,9 @@
       art: 'assets/art_math_wave.jpg',
       is_combo: true, combo_base_mult: 9, time_limit_sec: COMBO_TIME_LIMIT_SEC,
       mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×9',
-      topic_hint: '100以内乘除 · 20s连刷',
-      card_desc: '【史诗连击牌】20 秒内连续刷新「100 以内乘除法」并开启羊皮纸草稿纸！总伤害 = 答对题数(≤8) × 9，速算封神！',
-      pool_type: 'math_rule', math_rule: 'combo_muldiv_100', scope_label: '20s连击×9·草稿纸'
+      topic_hint: '100以内乘除 · 20s纯计算',
+      card_desc: '【史诗纯计算连击】20 秒内连续刷新「100 以内乘除法」计算题（无选项手算）并开启羊皮纸草稿纸！总伤害 = 答对题数(≤8) × 9，速算封神！',
+      pool_type: 'math_rule', math_rule: 'combo_muldiv_100', scope_label: '20s纯计算×9·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_ADD1000',
@@ -557,11 +559,11 @@
       subject: 'Math', grade: 'g56', rarity: 'epic', action_type: 'attack',
       cost: 2, difficulty_multiplier: 1.85, base_damage: BASE_DAMAGE, calculated_damage: 10,
       art: 'assets/art_math_beam.jpg',
-      is_combo: true, combo_base_mult: 10, time_limit_sec: COMBO_TIME_LIMIT_SEC,
-      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×10',
-      topic_hint: '1000以内加减 · 20s连刷',
-      card_desc: '【史诗连击牌】20 秒三位数加减法（如 134+278）连刷，右侧草稿纸助你列竖式！总伤害 = 答对题数(≤8) × 10！',
-      pool_type: 'math_rule', math_rule: 'combo_addsub_1000', scope_label: '20s连击×10·草稿纸'
+      is_combo: true, combo_base_mult: 10, time_limit_sec: COMBO_TIME_LIMIT_1000_SEC,
+      mechanic: 'math_time_combo', mechanic_badge: '⚡35s连击×10',
+      topic_hint: '百位加减(1000内) · 35s纯计算',
+      card_desc: '【史诗纯计算连击】限时延长至 35 秒！三位数百位加减法（如 134+278）纯计算连刷（无选项），右侧草稿纸助你列竖式！总伤害 = 答对题数(≤8) × 10！',
+      pool_type: 'math_rule', math_rule: 'combo_addsub_1000', scope_label: '35s纯计算×10·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_ADD10000',
@@ -569,11 +571,11 @@
       subject: 'Math', grade: 'g79', rarity: 'legendary', action_type: 'attack',
       cost: 3, difficulty_multiplier: 2.05, base_damage: BASE_DAMAGE, calculated_damage: 12,
       art: 'assets/art_math_wave.jpg',
-      is_combo: true, combo_base_mult: 12, time_limit_sec: COMBO_TIME_LIMIT_SEC,
-      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×12',
-      topic_hint: '10000以内加减 · 20s连刷',
-      card_desc: '【传说连击牌】20 秒四位数大数加减法极限连击，用草稿纸快速列竖式！总伤害 = 答对题数(≤8) × 12，稳健爆发！',
-      pool_type: 'math_rule', math_rule: 'combo_addsub_10000', scope_label: '20s连击×12·草稿纸'
+      is_combo: true, combo_base_mult: 12, time_limit_sec: COMBO_TIME_LIMIT_10000_SEC,
+      mechanic: 'math_time_combo', mechanic_badge: '⚡45s连击×12',
+      topic_hint: '千位加减(10000内) · 45s纯计算',
+      card_desc: '【传说纯计算连击】限时延长至 45 秒！四位数千位大数加减法纯计算连击（无选项），用草稿纸快速列竖式！总伤害 = 答对题数(≤8) × 12，稳健爆发！',
+      pool_type: 'math_rule', math_rule: 'combo_addsub_10000', scope_label: '45s纯计算×12·草稿纸'
     },
 
     // ---------- 🌱 1-2年级 数学 & 语文 ----------
@@ -846,7 +848,10 @@
   ];
 
   function describeCardEffect(card) {
-    if (card.is_combo || card.mechanic === 'math_time_combo') return `20s连击 题数×${card.combo_base_mult || card.calculated_damage}`;
+    if (card.is_combo || card.mechanic === 'math_time_combo') {
+      const sec = card.time_limit_sec || COMBO_TIME_LIMIT_SEC;
+      return `${sec}s连击 题数×${card.combo_base_mult || card.calculated_damage}`;
+    }
     if (card.mechanic === 'vocab_explosion') return `引爆碎片(${VOCAB_EXPLOSION_PER_SHARD}×层数)`;
     if (card.mechanic === 'math_fission') return `阶梯裂变 14→64`;
     const val = card.calculated_damage;
@@ -998,7 +1003,8 @@
 
   KD.DATA = {
     BASE_DAMAGE, DEFAULT_MAX_HP, BOSS_MAX_HP, MAX_SHIELD_CAP, MAX_HAND_SIZE, MAX_ENERGY_CAP,
-    TURN_TIME_LIMIT_SEC, QUESTION_TIME_LIMIT_SEC, COMBO_TIME_LIMIT_SEC, COMBO_MAX_HITS_CAP, INTERRUPT_BACKLASH_BASE,
+    TURN_TIME_LIMIT_SEC, QUESTION_TIME_LIMIT_SEC, COMBO_TIME_LIMIT_SEC,
+    COMBO_TIME_LIMIT_1000_SEC, COMBO_TIME_LIMIT_10000_SEC, COMBO_MAX_HITS_CAP, INTERRUPT_BACKLASH_BASE,
     DECK_EXACT_SIZE, DECK_MIN_SIZE, DECK_MAX_SIZE, MAX_COPIES_PER_CARD,
     MATH_FISSION_STEPS, MATH_FISSION_BASE, MATH_FISSION_MAX_CHAIN, MATH_MUL_FACTOR, MATH_MUL_COMBO_FACTOR,
     FIERCE_DMG_MULT, FIERCE_TIME_RATIO, SERENE_BONUS_SHIELD,

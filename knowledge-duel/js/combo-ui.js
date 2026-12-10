@@ -9,6 +9,44 @@
   let activeComboDuelKey = '';
   let scratchpadApi = null;
   let interruptCooldownUntil = 0;
+  let globalComboKeyBound = false;
+
+  function ensureGlobalComboKeyboard() {
+    if (globalComboKeyBound) return;
+    globalComboKeyBound = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const overlay = document.getElementById('duel-overlay');
+      if (!overlay || overlay.classList.contains('hidden')) return;
+      const inp = overlay.querySelector('#combo-num-input');
+      if (!inp || inp.disabled) return;
+      const ae = document.activeElement;
+      if (ae === inp) return;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        if (inp.value.length < 7) inp.value += e.key;
+        try { inp.focus(); } catch (_e) {}
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        inp.value = inp.value.slice(0, -1);
+        try { inp.focus(); } catch (_e) {}
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        overlay.querySelector('#btn-combo-submit')?.click();
+      }
+    });
+  }
+
+  function calcLiveComboDmg(duel, caster) {
+    const DATA = KD.DATA;
+    const scored = Math.min(DATA.COMBO_MAX_HITS_CAP || 8, duel.comboCorrectCount || 0);
+    let dmg = scored * (duel.comboBaseMult || 0);
+    if (caster && caster.mathMulNext) dmg = Math.round(dmg * (DATA.MATH_MUL_COMBO_FACTOR || 1.4));
+    if (duel.fierceActive) dmg = Math.round(dmg * (DATA.FIERCE_DMG_MULT || 1.6));
+    return dmg;
+  }
 
   // ==================== 羊皮纸自由手写草稿纸 <canvas> 控制器 ====================
   function mountScratchpad(canvas, toolbar) {
@@ -185,16 +223,8 @@
     const remMs = duel.answered ? 0 : Math.max(0, duel.endsAt - Date.now());
     const secLeft = Number((remMs / 1000).toFixed(remMs < 5000 ? 1 : 0));
     const pct = duel.answered ? 0 : Math.max(0, Math.min(100, (remMs / (duel.timeLimitSec * 1000)) * 100));
-    const curDmg = duel.comboCorrectCount * duel.comboBaseMult * (duel.fierceActive ? 2 : 1) * (caster.mathMulNext ? 2 : 1);
+    const curDmg = calcLiveComboDmg(duel, caster);
     const eqText = q.equation || q.content;
-    const keys = ['A', 'B', 'C', 'D'];
-
-    const optionsHtml = (q.options || []).map((optText, i) => `
-      <button type="button" class="combo-opt-btn ${isDefenderInterrupt ? 'is-interrupt-opt' : ''}" data-combo-opt="${i}" ${duel.answered || !!res ? 'disabled' : ''}>
-        <span class="opt-key">${keys[i]}</span>
-        <span>${esc(optText)}</span>
-      </button>
-    `).join('');
 
     let feedbackHtml = '';
     if (res) {
@@ -222,15 +252,16 @@
     const numpadDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'];
     const numpadHtml = !res ? `
       <div class="combo-input-row">
-        <input type="text" inputmode="numeric" autocomplete="off" class="combo-num-input" id="combo-num-input"
-          placeholder="${isDefenderInterrupt ? '输入答案抢答打断…' : '输入数字后回车…'}" />
+        <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="combo-num-input" id="combo-num-input"
+          placeholder="${isDefenderInterrupt ? '直接算出数字抢答打断…' : '直接输入计算结果后回车…'}" />
         <button type="button" class="primary-btn combo-submit-btn ${isDefenderInterrupt ? 'is-interrupt-btn' : ''}" id="btn-combo-submit">
-          ${isDefenderInterrupt ? '⚡ 抢答打断!' : '✓ 提交'}
+          ${isDefenderInterrupt ? '⚡ 抢答打断!' : '✓ 提交答案'}
         </button>
       </div>
-      <div class="combo-numpad">
-        ${numpadDigits.map((d) => `<button type="button" class="numpad-key ${d === '✓' ? 'is-ok' : (d === '⌫' ? 'is-del' : '')}" data-numpad="${d}">${d}</button>`).join('')}
+      <div class="combo-numpad combo-numpad-pure">
+        ${numpadDigits.map((d) => `<button type="button" class="numpad-key ${d === '✓' ? 'is-ok' : (d === '⌫' ? 'is-del' : '')}" data-numpad="${d}">${d === '✓' ? '✓ 提交' : d}</button>`).join('')}
       </div>
+      <div class="combo-pure-hint">⌨️ 纯计算连击（无选择题）：可用键盘直接输数字按回车，或点数字键作答</div>
     ` : '';
 
     const interruptBannerHtml = res && res.interrupted ? `
@@ -248,14 +279,14 @@
             <div>
               <div class="combo-badge-row">
                 <span class="combo-mode-pill ${isDefenderInterrupt ? 'is-interrupt' : ''}">
-                  ${isDefenderInterrupt ? '⚡ 实时抢答打断对决' : '🔥 20s 限时连击 · 草稿纸模式'}
+                  ${isDefenderInterrupt ? '⚡ 实时抢答打断 · 纯计算' : `🔥 ${duel.timeLimitSec}s 纯计算连击 · 草稿纸模式`}
                 </span>
                 <span class="combo-card-tag">【${esc(card.card_name)}】</span>
               </div>
               <div class="combo-sub-line">
                 ${isDefenderInterrupt
-                  ? `抢在 ${esc(caster.name)} 之前答对本题，立刻<strong>打断其连击</strong>并反噬！`
-                  : `${esc(caster.name)} 连续答题 · 伤害 = 答对题数 × ${duel.comboBaseMult}${duel.fierceActive ? ' × 肃杀2' : ''}`}
+                  ? `抢在 ${esc(caster.name)} 之前算出本题答案，立刻<strong>打断其连击</strong>并反噬！`
+                  : `${esc(caster.name)} 连续心算/草稿计算 · 伤害 = 答对题数 × ${duel.comboBaseMult}${duel.fierceActive ? ' × 肃杀1.6' : ''}`}
               </div>
             </div>
             <div class="combo-hourglass-box">
@@ -310,8 +341,6 @@
 
           ${numpadHtml}
 
-          <div class="combo-opt-grid" id="combo-opt-grid">${optionsHtml}</div>
-
           ${feedbackHtml}
         </div>
 
@@ -341,6 +370,7 @@
       duelOverlay.querySelector('#scratchpad-tools')
     );
 
+    ensureGlobalComboKeyboard();
     bindComboInputs(duelOverlay, st, isDefenderInterrupt, ctxInfo);
 
     duelOverlay.querySelector('#btn-duel-continue')?.addEventListener('click', () => {
@@ -381,6 +411,10 @@
 
     if (subBtn) subBtn.addEventListener('click', doInputSubmit);
     if (inp) {
+      inp.addEventListener('input', () => {
+        const digits = inp.value.replace(/[^\d]/g, '').slice(0, 7);
+        if (inp.value !== digits) inp.value = digits;
+      });
       inp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -400,30 +434,17 @@
         inp.focus();
       });
     });
-
-    bindOptionButtons(duelOverlay, submitValue, ctxInfo);
-  }
-
-  function bindOptionButtons(duelOverlay, submitValue) {
-    duelOverlay.querySelectorAll('[data-combo-opt]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        submitValue(Number(btn.dataset.comboOpt));
-      });
-    });
   }
 
   // 局部刷新下一题（完全保留右侧草稿纸笔迹！）
   function patchComboQuestion(duelOverlay, duel, isDefenderInterrupt, ctxInfo) {
-    const { esc } = KD.DATA;
     const q = duel.question;
-    const keys = ['A', 'B', 'C', 'D'];
     const caster = ctxInfo.getActiveState()?.players[duel.casterIdx];
 
     const tagEl = duelOverlay.querySelector('#combo-eq-tag');
     const eqEl = duelOverlay.querySelector('#combo-eq-text');
     const cntEl = duelOverlay.querySelector('#combo-count-val');
     const powEl = duelOverlay.querySelector('#combo-power-val');
-    const optGrid = duelOverlay.querySelector('#combo-opt-grid');
     const flashEl = duelOverlay.querySelector('#combo-plus-flash');
     const inp = duelOverlay.querySelector('#combo-num-input');
 
@@ -431,8 +452,7 @@
     if (eqEl) eqEl.textContent = q.equation || q.content;
     if (cntEl) cntEl.textContent = String(duel.comboCorrectCount);
     if (powEl) {
-      const dmg = duel.comboCorrectCount * duel.comboBaseMult * (duel.fierceActive ? 2 : 1) * (caster?.mathMulNext ? 2 : 1);
-      powEl.textContent = String(dmg);
+      powEl.textContent = String(calcLiveComboDmg(duel, caster));
     }
 
     if (flashEl && duel.comboCorrectCount > 0) {
@@ -441,23 +461,6 @@
       void flashEl.offsetWidth;
       flashEl.classList.add('pop');
     }
-
-    if (optGrid) {
-      optGrid.innerHTML = (q.options || []).map((optText, i) => `
-        <button type="button" class="combo-opt-btn ${isDefenderInterrupt ? 'is-interrupt-opt' : ''}" data-combo-opt="${i}">
-          <span class="opt-key">${keys[i]}</span>
-          <span>${esc(optText)}</span>
-        </button>
-      `).join('');
-    }
-
-    const submitValue = (val) => {
-      const curSt = ctxInfo.getActiveState();
-      if (!curSt || !curSt.activeDuel || curSt.activeDuel.answered) return;
-      if (isDefenderInterrupt) ctxInfo.dispatchInterrupt(val, curSt.activeDuel.questionSeq);
-      else ctxInfo.dispatchComboSubmit(val, curSt.activeDuel.questionSeq);
-    };
-    bindOptionButtons(duelOverlay, submitValue);
 
     if (inp) {
       inp.value = '';
