@@ -4412,6 +4412,142 @@ app.get("/api/economy/showcase/:userId", (req, res) => {
   });
 });
 
+app.get("/api/economy/market", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const market = economyStore.getMarketSnapshot(auth.account.userId, {
+    resolveUserName: (uid) => authStore.getAccountByUserId(uid)?.username || ""
+  });
+  res.json({ status: "ok", market });
+});
+
+app.post("/api/economy/market/list", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const itemId = String(req.body?.itemId || "").trim();
+  const price = req.body?.price;
+  const note = req.body?.note ? String(req.body.note) : "";
+  const result = economyStore.listMarketItem(auth.account.userId, itemId, price, {
+    sellerName: auth.account.username,
+    note
+  });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "listed",
+        listingId: result.listing.listingId,
+        sellerId: auth.account.userId
+      }
+    });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/market/reprice", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const listingId = String(req.body?.listingId || "").trim();
+  const result = economyStore.updateMarketListingPrice(auth.account.userId, listingId, req.body?.price);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "repriced",
+        listingId: result.listing.listingId,
+        sellerId: auth.account.userId
+      }
+    });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/market/cancel", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const listingId = String(req.body?.listingId || "").trim();
+  const result = economyStore.cancelMarketListing(auth.account.userId, listingId, {
+    asAdmin: !!auth.isSuperAdmin
+  });
+  if (!result.ok) {
+    const statusCode = result.code === "FORBIDDEN" ? 403 : 400;
+    return res.status(statusCode).json({ status: "error", code: result.code, message: result.message });
+  }
+  if (result.sellerId && result.sellerId !== auth.account.userId && result.sellerSnapshot) {
+    safeSendUser(result.sellerId, {
+      type: "economy_sync",
+      payload: {
+        snapshot: result.sellerSnapshot,
+        notice: "你的交易市场挂单已由超管下架并退回仓库。"
+      }
+    });
+  }
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "cancelled",
+        listingId,
+        sellerId: result.sellerId
+      }
+    });
+  }
+  res.json({
+    status: "ok",
+    listing: result.listing,
+    restoredItem: result.restoredItem,
+    snapshot: result.snapshot
+  });
+});
+
+app.post("/api/economy/market/buy", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const listingId = String(req.body?.listingId || "").trim();
+  const result = economyStore.buyMarketListing(auth.account.userId, listingId, {
+    buyerName: auth.account.username
+  });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  const wName = FPS3D_SHARED.WEAPONS[result.purchasedItem.weaponId]?.shortName || result.purchasedItem.weaponId;
+  const sName = FPS3D_SHARED.SKINS[result.purchasedItem.skinId]?.name || result.purchasedItem.skinId;
+  safeSendUser(result.sellerId, {
+    type: "economy_sync",
+    payload: {
+      snapshot: result.sellerSnapshot,
+      notice: `🎉 你的「${wName} | ${sName}」已被【${auth.account.username}】以 ${result.sellerGain} 积分购入！`
+    }
+  });
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "sold",
+        listingId,
+        sellerId: result.sellerId,
+        buyerId: auth.account.userId,
+        trade: result.trade
+      }
+    });
+  }
+  res.json({
+    status: "ok",
+    listing: result.listing,
+    purchasedItem: result.purchasedItem,
+    trade: result.trade,
+    buyerCost: result.buyerCost,
+    sellerGain: result.sellerGain,
+    snapshot: result.buyerSnapshot
+  });
+});
+
 app.post("/api/admin/messages/clear", (req, res) => {
   const admin = requireSuperAdminSession(req, res);
   if (!admin) return;

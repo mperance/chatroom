@@ -2458,6 +2458,10 @@
         <button type="button" class="cases-tab-btn active" data-cases-tab="cases">开启武器箱</button>
         <button type="button" class="cases-tab-btn" data-cases-tab="inventory">我的仓库</button>
         <button type="button" class="cases-tab-btn" data-cases-tab="fusion">皮肤融合</button>
+        <button type="button" class="cases-tab-btn" data-cases-tab="market">
+          交易市场
+          <span class="cases-tab-badge is-market" id="cases-market-tab-badge" style="display:none;">0</span>
+        </button>
         <button type="button" class="cases-tab-btn" data-cases-tab="shop">积分商店</button>
         <button type="button" class="cases-tab-btn" data-cases-tab="drops">
           课后积分
@@ -2570,6 +2574,49 @@
           <div class="cases-inventory-grid" id="cases-fusion-grid"></div>
         </div>
 
+        <div id="cases-panel-market" class="cases-tab-panel" style="display:none;">
+          <div class="cases-market-subbar">
+            <div class="cases-market-subtabs">
+              <button type="button" class="cases-market-subbtn active" data-market-view="all">全部在售</button>
+              <button type="button" class="cases-market-subbtn" data-market-view="mine">我的摊位</button>
+              <button type="button" class="cases-market-subbtn" data-market-view="sell">上架皮肤</button>
+              <button type="button" class="cases-market-subbtn" data-market-view="history">成交记录</button>
+            </div>
+            <div class="cases-market-stats" id="cases-market-stats">全服在售 0 件 · 我的摊位 0/20</div>
+          </div>
+          <div class="cases-inv-toolbar" id="cases-market-toolbar">
+            <input type="text" id="cases-market-search" class="cases-market-search" placeholder="搜索武器 / 皮肤 / 卖家..." maxlength="32">
+            <select id="cases-market-rarity-filter" class="cases-select">
+              <option value="all">全部品质</option>
+              <option value="exceedingly_rare">★ 罕见金</option>
+              <option value="covert">隐秘红</option>
+              <option value="classified">保密粉</option>
+              <option value="restricted">受限紫</option>
+              <option value="milspec">军规蓝</option>
+            </select>
+            <select id="cases-market-type-filter" class="cases-select">
+              <option value="all">全部武器</option>
+              <option value="knife">近战刀具</option>
+              <option value="rifle">步枪 / 狙击枪</option>
+              <option value="pistol">手枪</option>
+              <option value="smg">冲锋枪 / 霰弹枪</option>
+            </select>
+            <select id="cases-market-sort" class="cases-select">
+              <option value="newest">最新发布</option>
+              <option value="price_asc">价格从低到高</option>
+              <option value="price_desc">价格从高到低</option>
+              <option value="float_asc">磨损最低</option>
+              <option value="rarity_desc">品质最高</option>
+            </select>
+            <label class="cases-st-filter-label">
+              <input type="checkbox" id="cases-market-st-filter">
+              <span>仅 StatTrak™</span>
+            </label>
+            <button type="button" class="cases-market-refresh-btn" id="cases-market-refresh-btn">刷新市场</button>
+          </div>
+          <div class="cases-inventory-grid" id="cases-market-grid"></div>
+        </div>
+
         <div id="cases-panel-shop" class="cases-tab-panel" style="display:none;">
           <div class="cases-shop-card">
             <div class="cases-shop-key-icon">🔑</div>
@@ -2634,9 +2681,47 @@
       </div>
       <div class="cases-inspect-actions">
         <button type="button" class="cases-unlock-btn" id="inspect-equip-btn">立即装备到 Dust2</button>
+        <button type="button" class="cases-market-list-action-btn" id="inspect-list-market-btn" style="display:none;">挂到交易市场</button>
+        <button type="button" class="cases-unlock-btn" id="inspect-buy-market-btn" style="display:none;">立即购买</button>
+        <button type="button" class="cases-recycle-btn" id="inspect-cancel-market-btn" style="display:none;">下架取回</button>
         <button type="button" class="cases-buy-btn" id="inspect-share-btn">分享到聊天室</button>
         <button type="button" class="cases-recycle-btn" id="inspect-recycle-btn">回收换积分</button>
         <button type="button" class="im-btn im-btn-secondary" id="inspect-close-btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🏷️ 交易市场上架 / 改价弹窗 -->
+  <div id="cases-market-list-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="market-list-modal-title">
+    <div class="im-modal-card cases-market-list-card">
+      <div class="im-modal-header">
+        <div>
+          <h3 class="im-modal-title" id="market-list-modal-title">上架武器皮肤到交易市场</h3>
+          <div id="market-list-modal-sub" style="font-size:12px;color:#94a3b8;margin-top:2px;">0 手续费 · 成交后积分实时到账</div>
+        </div>
+        <button type="button" class="im-modal-close" id="market-list-modal-x" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+      <div class="cases-market-list-body">
+        <div class="cases-market-item-brief">
+          <strong id="market-list-item-name">AK-47 | 火蛇</strong>
+          <span id="market-list-item-meta">崭新出厂 (FN) · 0.0321 · 回收底价 100 积分</span>
+        </div>
+        <label class="cases-market-field">
+          <span>期望售价（积分，范围 10 ~ 50,000）</span>
+          <input type="number" id="market-list-price-input" min="10" max="50000" step="1" placeholder="输入积分价格">
+        </label>
+        <div class="cases-market-presets" id="market-list-presets"></div>
+        <label class="cases-market-field" id="market-list-note-wrap">
+          <span>摊位备注（选填，最多 40 字）</span>
+          <input type="text" id="market-list-note-input" maxlength="40" placeholder="例如：极品低磨损 / 急出回血">
+        </label>
+        <div id="market-list-modal-err" class="cases-market-modal-err" style="display:none;"></div>
+        <div class="cases-market-modal-actions">
+          <button type="button" class="im-btn im-btn-secondary" id="market-list-cancel-btn">取消</button>
+          <button type="button" class="cases-unlock-btn" id="market-list-submit-btn">确认上架</button>
+        </div>
       </div>
     </div>
   </div>

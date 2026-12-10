@@ -918,6 +918,9 @@ function handleIncomingMessage(data) {
   if (typeof window.handleEconomyWsMessage === "function" && window.handleEconomyWsMessage(data)) {
     if (data.type === "economy_drop_available") {
       sound.playChime();
+    } else if (data.type === "economy_sync" && data.payload?.notice) {
+      showToast(data.payload.notice, "success", 5200);
+      sound.playChime();
     }
     return;
   }

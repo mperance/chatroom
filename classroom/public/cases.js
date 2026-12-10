@@ -11,13 +11,17 @@
   const CARD_STRIDE = CARD_WIDTH + CARD_GAP;
 
   let ecoState = null;
+  let marketState = null;
   let activeTab = "cases";
+  let activeMarketView = "all";
   let selectedCaseId = "case_dust2_classic";
   let isOpeningAnimation = false;
   let caseStageViewer = null;
   let lastStageCaseId = "";
   let inspectViewer = null;
   let currentInspectItem = null;
+  let currentInspectMarketListing = null;
+  let marketListDraft = null;
   let selectedRecycleIds = new Set();
   let selectedFusionIds = [];
 
@@ -230,8 +234,29 @@
       dropsTabBadge.textContent = String(pendingCount);
       dropsTabBadge.style.display = pendingCount > 0 ? "inline-flex" : "none";
     }
+    const marketTabBadge = getEl("cases-market-tab-badge");
+    const mktCount = marketState?.stats?.totalCount ?? 0;
+    if (marketTabBadge) {
+      marketTabBadge.textContent = String(mktCount);
+      marketTabBadge.style.display = mktCount > 0 ? "inline-flex" : "none";
+    }
     const caseCountPill = getEl("cases-header-cases");
     if (caseCountPill) caseCountPill.textContent = String(totalCases);
+  }
+
+  async function refreshMarketState() {
+    try {
+      const res = await apiFetch("/api/economy/market");
+      const data = await readJsonSafe(res);
+      if (res.ok && data.status === "ok" && data.market) {
+        marketState = data.market;
+        updateTopBadges();
+        const modal = getEl("cases-center-modal");
+        if (modal && modal.classList.contains("active") && activeTab === "market") {
+          renderMarketTab();
+        }
+      }
+    } catch (_) {}
   }
 
   function renderHeaderStats() {
@@ -299,6 +324,7 @@
     if (activeTab === "cases") renderCasesTab();
     else if (activeTab === "inventory") renderInventoryTab();
     else if (activeTab === "fusion") renderFusionTab();
+    else if (activeTab === "market") renderMarketTab();
     else if (activeTab === "shop") renderShopTab();
     else if (activeTab === "drops") renderDropsTab();
   }
@@ -685,7 +711,19 @@
       floatLine.className = "cases-inv-float";
       floatLine.textContent = `${getWearInfo(item.wear).name} · ${Number(item.floatValue || 0).toFixed(4)}`;
 
-      card.append(bar, top, sw, name, floatLine);
+      const actRow = document.createElement("div");
+      actRow.className = "cases-inv-card-actions";
+      const listBtn = document.createElement("button");
+      listBtn.type = "button";
+      listBtn.className = "cases-inv-mini-list-btn";
+      listBtn.textContent = "上架交易";
+      listBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMarketPriceModal({ mode: "list", item });
+      });
+      actRow.appendChild(listBtn);
+
+      card.append(bar, top, sw, name, floatLine, actRow);
       card.addEventListener("click", () => openInspectModal(item, { fromUnbox: false }));
       grid.appendChild(card);
     });
@@ -950,6 +988,473 @@
     }
   }
 
+  function matchesMarketItemFilters(item, sellerName = "", note = "") {
+    const raritySel = getEl("cases-market-rarity-filter")?.value || "all";
+    const typeSel = getEl("cases-market-type-filter")?.value || "all";
+    const stOnly = !!getEl("cases-market-st-filter")?.checked;
+    const query = String(getEl("cases-market-search")?.value || "").trim().toLowerCase();
+
+    if (raritySel !== "all" && item.rarity !== raritySel) return false;
+    if (stOnly && !item.statTrak) return false;
+    const wType = SHARED?.WEAPONS?.[item.weaponId]?.type;
+    if (typeSel === "knife" && !SHARED?.isKnifeWeapon?.(item.weaponId)) return false;
+    if (typeSel === "rifle" && wType !== "rifle" && wType !== "sniper") return false;
+    if (typeSel === "pistol" && wType !== "pistol") return false;
+    if (typeSel === "smg" && !["smg", "shotgun"].includes(wType)) return false;
+    if (query) {
+      const hay = `${getWeaponName(item.weaponId)} ${getWeaponShort(item.weaponId)} ${getSkinInfo(item.skinId).name} ${sellerName} ${note}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  }
+
+  function renderMarketTab() {
+    const grid = getEl("cases-market-grid");
+    const statsEl = getEl("cases-market-stats");
+    const toolbar = getEl("cases-market-toolbar");
+    const sortSel = getEl("cases-market-sort");
+    if (!grid) return;
+
+    document.querySelectorAll("[data-market-view]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.marketView === activeMarketView);
+    });
+    if (toolbar) toolbar.style.display = activeMarketView === "history" ? "none" : "flex";
+    if (sortSel) sortSel.style.display = activeMarketView === "sell" ? "none" : "";
+
+    const stats = marketState?.stats || { totalCount: 0, myCount: 0, maxPerUser: 20 };
+    if (statsEl) {
+      statsEl.textContent = `全服在售 ${stats.totalCount || 0} 件 · 我的摊位 ${stats.myCount || 0}/${stats.maxPerUser || 20}`;
+    }
+
+    grid.textContent = "";
+
+    if (activeMarketView === "history") {
+      const trades = marketState?.recentTrades || [];
+      if (trades.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "cases-empty-box";
+        empty.textContent = "暂无成交记录，去上架或淘一件心仪武器皮肤吧！";
+        grid.appendChild(empty);
+        return;
+      }
+      const list = document.createElement("div");
+      list.className = "cases-history-list";
+      trades.forEach((tr) => {
+        const row = document.createElement("div");
+        row.className = "cases-history-row";
+        const dt = new Date(tr.soldAt || Date.now());
+        const timeStr = `${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+
+        const tSpan = document.createElement("span");
+        tSpan.style.color = "#94a3b8";
+        tSpan.textContent = timeStr;
+
+        const nameSpan = document.createElement("strong");
+        nameSpan.textContent = `${getDisplayItemName(tr.item)} (${tr.item.wear})`;
+        nameSpan.style.color = getRarityInfo(tr.item.rarity).color;
+
+        const peerSpan = document.createElement("span");
+        peerSpan.textContent = `${tr.sellerName} → ${tr.buyerName}`;
+
+        const priceSpan = document.createElement("span");
+        priceSpan.className = "cases-history-price";
+        priceSpan.textContent = `${tr.price} 积分`;
+
+        row.append(tSpan, nameSpan, peerSpan, priceSpan);
+        row.addEventListener("click", () => openInspectModal(tr.item, { fromUnbox: false }));
+        list.appendChild(row);
+      });
+      grid.appendChild(list);
+      return;
+    }
+
+    if (activeMarketView === "sell") {
+      const inv = (ecoState?.inventory || []).filter((it) => matchesMarketItemFilters(it));
+      const eqSet = new Set(Object.values(ecoState?.equipped || {}));
+      if (inv.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "cases-empty-box";
+        empty.textContent = (ecoState?.inventory?.length || 0) === 0
+          ? "仓库暂无可上架皮肤，请先开箱或前往市场购买。"
+          : "没有符合筛选条件的可上架皮肤";
+        grid.appendChild(empty);
+        return;
+      }
+      inv.forEach((item) => {
+        const rarity = getRarityInfo(item.rarity);
+        const recyclePts = SHARED?.getRecycleValue?.(item.rarity, item.wear, item.statTrak) || 25;
+        const card = document.createElement("div");
+        card.className = "cases-market-card";
+        card.style.setProperty("--rarity-color", rarity.color);
+
+        const bar = document.createElement("div");
+        bar.className = "cases-tile-bar";
+        bar.style.background = rarity.color;
+
+        const top = document.createElement("div");
+        top.className = "cases-inv-top";
+        const badges = document.createElement("div");
+        badges.className = "cases-inv-badges";
+        if (item.statTrak) {
+          const st = document.createElement("span");
+          st.className = "cases-st-pill";
+          st.textContent = `ST™ ${item.statTrakKills || 0}`;
+          badges.appendChild(st);
+        }
+        const wearPill = document.createElement("span");
+        wearPill.className = "cases-wear-pill";
+        wearPill.textContent = item.wear;
+        badges.appendChild(wearPill);
+        if (eqSet.has(item.itemId)) {
+          const eqPill = document.createElement("span");
+          eqPill.className = "cases-eq-pill";
+          eqPill.textContent = "已装备";
+          badges.appendChild(eqPill);
+        }
+        top.appendChild(badges);
+
+        const sw = document.createElement("div");
+        sw.className = "cases-inv-swatch";
+        sw.style.background = getSkinInfo(item.skinId).swatch;
+
+        const nm = document.createElement("div");
+        nm.className = "cases-inv-name";
+        nm.textContent = getDisplayItemName(item);
+
+        const metaRow = document.createElement("div");
+        metaRow.className = "cases-market-meta-row";
+        metaRow.textContent = `${getWearInfo(item.wear).name} · 回收底价 ${recyclePts}`;
+
+        const act = document.createElement("div");
+        act.className = "cases-market-card-actions";
+        const listBtn = document.createElement("button");
+        listBtn.type = "button";
+        listBtn.className = "cases-market-btn-list";
+        listBtn.textContent = "挂单出售";
+        listBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openMarketPriceModal({ mode: "list", item });
+        });
+        act.appendChild(listBtn);
+
+        card.append(bar, top, sw, nm, metaRow, act);
+        card.addEventListener("click", () => openInspectModal(item, { fromUnbox: false }));
+        grid.appendChild(card);
+      });
+      return;
+    }
+
+    const baseList = activeMarketView === "mine"
+      ? (marketState?.myListings || [])
+      : (marketState?.listings || []);
+    const filtered = baseList.filter((l) => matchesMarketItemFilters(l.item, l.sellerName, l.note));
+    const sortMode = sortSel?.value || "newest";
+    filtered.sort((a, b) => {
+      if (sortMode === "price_asc") return a.price - b.price;
+      if (sortMode === "price_desc") return b.price - a.price;
+      if (sortMode === "float_asc") return (a.item.floatValue || 0) - (b.item.floatValue || 0);
+      if (sortMode === "rarity_desc") {
+        const ra = SHARED?.RARITIES?.[a.item.rarity]?.order || 0;
+        const rb = SHARED?.RARITIES?.[b.item.rarity]?.order || 0;
+        if (rb !== ra) return rb - ra;
+        return a.price - b.price;
+      }
+      return (b.listedAt || 0) - (a.listedAt || 0);
+    });
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "cases-empty-box";
+      empty.textContent = activeMarketView === "mine"
+        ? "你当前没有正在出售的皮肤，点击「上架皮肤」即可挂单交易！"
+        : "当前市场暂无符合条件的在售武器皮肤";
+      grid.appendChild(empty);
+      return;
+    }
+
+    const myPoints = ecoState?.points ?? 0;
+    const isUnlimited = !!ecoState?.unlimitedPoints;
+
+    filtered.forEach((listing) => {
+      const item = listing.item;
+      const rarity = getRarityInfo(item.rarity);
+      const card = document.createElement("div");
+      card.className = `cases-market-card${listing.isMine ? " is-mine" : ""}`;
+      card.style.setProperty("--rarity-color", rarity.color);
+
+      const bar = document.createElement("div");
+      bar.className = "cases-tile-bar";
+      bar.style.background = rarity.color;
+
+      const top = document.createElement("div");
+      top.className = "cases-inv-top";
+      const badges = document.createElement("div");
+      badges.className = "cases-inv-badges";
+      if (item.statTrak) {
+        const st = document.createElement("span");
+        st.className = "cases-st-pill";
+        st.textContent = `ST™ ${item.statTrakKills || 0}`;
+        badges.appendChild(st);
+      }
+      const wearPill = document.createElement("span");
+      wearPill.className = "cases-wear-pill";
+      wearPill.textContent = item.wear;
+      badges.appendChild(wearPill);
+      if (listing.isMine) {
+        const minePill = document.createElement("span");
+        minePill.className = "cases-eq-pill";
+        minePill.textContent = "我的挂单";
+        badges.appendChild(minePill);
+      }
+      top.appendChild(badges);
+
+      const sw = document.createElement("div");
+      sw.className = "cases-inv-swatch";
+      sw.style.background = getSkinInfo(item.skinId).swatch;
+
+      const nm = document.createElement("div");
+      nm.className = "cases-inv-name";
+      nm.textContent = getDisplayItemName(item);
+
+      const floatLine = document.createElement("div");
+      floatLine.className = "cases-inv-float";
+      floatLine.textContent = `${getWearInfo(item.wear).name} · ${Number(item.floatValue || 0).toFixed(4)}`;
+
+      const metaRow = document.createElement("div");
+      metaRow.className = "cases-market-meta-row";
+      const sellerSpan = document.createElement("span");
+      sellerSpan.className = "cases-market-seller";
+      sellerSpan.textContent = `卖家：${listing.sellerName || listing.sellerId}`;
+      const priceSpan = document.createElement("strong");
+      priceSpan.className = "cases-market-price";
+      priceSpan.textContent = `${listing.price} 积分`;
+      metaRow.append(sellerSpan, priceSpan);
+
+      card.append(bar, top, sw, nm, floatLine, metaRow);
+
+      if (listing.note) {
+        const noteEl = document.createElement("div");
+        noteEl.className = "cases-market-note";
+        noteEl.textContent = listing.note;
+        card.appendChild(noteEl);
+      }
+
+      const act = document.createElement("div");
+      act.className = "cases-market-card-actions";
+      if (listing.isMine) {
+        const repriceBtn = document.createElement("button");
+        repriceBtn.type = "button";
+        repriceBtn.className = "cases-market-btn-reprice";
+        repriceBtn.textContent = "改价";
+        repriceBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openMarketPriceModal({
+            mode: "reprice",
+            item,
+            listingId: listing.listingId,
+            currentPrice: listing.price,
+            currentNote: listing.note
+          });
+        });
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "cases-market-btn-cancel";
+        cancelBtn.textContent = "下架取回";
+        cancelBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handleCancelMarketListing(listing.listingId);
+        });
+        act.append(repriceBtn, cancelBtn);
+      } else {
+        const canAfford = isUnlimited || myPoints >= listing.price;
+        const buyBtn = document.createElement("button");
+        buyBtn.type = "button";
+        buyBtn.className = "cases-market-btn-buy";
+        buyBtn.disabled = !canAfford;
+        buyBtn.textContent = canAfford ? `购买 (${listing.price})` : `积分不足 (${listing.price})`;
+        buyBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handleBuyMarketListing(listing);
+        });
+        act.appendChild(buyBtn);
+      }
+      card.appendChild(act);
+      card.addEventListener("click", () => openInspectModal(item, { marketListing: listing }));
+      grid.appendChild(card);
+    });
+  }
+
+  function openMarketPriceModal(draft) {
+    const modal = getEl("cases-market-list-modal");
+    if (!modal || !draft?.item) return;
+    marketListDraft = draft;
+    const item = draft.item;
+    const isReprice = draft.mode === "reprice";
+    const recyclePts = SHARED?.getRecycleValue?.(item.rarity, item.wear, item.statTrak) || 25;
+    const suggested = isReprice
+      ? Number(draft.currentPrice || recyclePts)
+      : Math.min(50000, Math.max(20, Math.round(recyclePts * 2 / 5) * 5));
+
+    const titleEl = getEl("market-list-modal-title");
+    const nameEl = getEl("market-list-item-name");
+    const metaEl = getEl("market-list-item-meta");
+    const priceInput = getEl("market-list-price-input");
+    const noteWrap = getEl("market-list-note-wrap");
+    const noteInput = getEl("market-list-note-input");
+    const errEl = getEl("market-list-modal-err");
+    const submitBtn = getEl("market-list-submit-btn");
+    const presetsEl = getEl("market-list-presets");
+
+    if (titleEl) titleEl.textContent = isReprice ? "修改交易挂单价格" : "上架武器皮肤到交易市场";
+    if (nameEl) nameEl.textContent = getDisplayItemName(item);
+    if (metaEl) metaEl.textContent = `${getWearInfo(item.wear).name} (${item.wear}) · ${Number(item.floatValue || 0).toFixed(4)} · 系统回收底价 ${recyclePts} 积分`;
+    if (priceInput) priceInput.value = String(suggested);
+    if (noteWrap) noteWrap.style.display = isReprice ? "none" : "flex";
+    if (noteInput) noteInput.value = draft.currentNote || "";
+    if (errEl) {
+      errEl.style.display = "none";
+      errEl.textContent = "";
+    }
+    if (submitBtn) submitBtn.textContent = isReprice ? "保存新价格" : "确认上架";
+
+    if (presetsEl && priceInput) {
+      presetsEl.textContent = "";
+      [
+        { label: `1.5×底价 (${Math.max(10, Math.round(recyclePts * 1.5))})`, val: Math.max(10, Math.round(recyclePts * 1.5)) },
+        { label: `2×底价 (${Math.max(20, recyclePts * 2)})`, val: Math.max(20, recyclePts * 2) },
+        { label: "+50", delta: 50 },
+        { label: "+100", delta: 100 }
+      ].forEach((preset) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "cases-market-preset-chip";
+        chip.textContent = preset.label;
+        chip.addEventListener("click", () => {
+          const cur = Math.max(10, Math.floor(Number(priceInput.value) || suggested));
+          priceInput.value = String(Math.min(50000, preset.delta ? cur + preset.delta : preset.val));
+        });
+        presetsEl.appendChild(chip);
+      });
+    }
+
+    modal.classList.add("active");
+    if (priceInput) setTimeout(() => priceInput.focus(), 30);
+  }
+
+  function closeMarketPriceModal() {
+    const modal = getEl("cases-market-list-modal");
+    if (modal) modal.classList.remove("active");
+    marketListDraft = null;
+  }
+
+  async function submitMarketPriceModal() {
+    if (!marketListDraft) return;
+    const priceInput = getEl("market-list-price-input");
+    const noteInput = getEl("market-list-note-input");
+    const errEl = getEl("market-list-modal-err");
+    const price = Number(priceInput?.value);
+    if (!Number.isFinite(price) || Math.floor(price) !== price || price < 10 || price > 50000) {
+      if (errEl) {
+        errEl.textContent = "请输入 10 ~ 50,000 之间的整数积分价格";
+        errEl.style.display = "block";
+      }
+      return;
+    }
+
+    const isReprice = marketListDraft.mode === "reprice";
+    const endpoint = isReprice ? "/api/economy/market/reprice" : "/api/economy/market/list";
+    const payload = isReprice
+      ? { listingId: marketListDraft.listingId, price }
+      : { itemId: marketListDraft.item.itemId, price, note: noteInput?.value || "" };
+
+    try {
+      const res = await apiFetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || data.status !== "ok") {
+        if (errEl) {
+          errEl.textContent = data.message || "操作失败";
+          errEl.style.display = "block";
+        }
+        return;
+      }
+      const listedName = getDisplayItemName(marketListDraft.item);
+      closeMarketPriceModal();
+      closeInspectModal();
+      if (data.snapshot) updateGlobalEconomyState(data.snapshot);
+      await refreshMarketState();
+      CaseAudio.playReveal("restricted");
+      setFeedback(
+        isReprice
+          ? `已将「${listedName}」售价修改为 ${price} 积分！`
+          : `已成功上架「${listedName}」，标价 ${price} 积分！`,
+        false
+      );
+      if (!isReprice && activeTab === "market") {
+        activeMarketView = "mine";
+        renderMarketTab();
+      }
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = `请求失败：${err.message}`;
+        errEl.style.display = "block";
+      }
+    }
+  }
+
+  async function handleCancelMarketListing(listingId) {
+    try {
+      const res = await apiFetch("/api/economy/market/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ listingId })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || data.status !== "ok") {
+        setFeedback(data.message || "下架失败", true);
+        return false;
+      }
+      if (data.snapshot) updateGlobalEconomyState(data.snapshot);
+      await refreshMarketState();
+      setFeedback(`已下架「${getDisplayItemName(data.restoredItem)}」并退回我的仓库！`, false);
+      return true;
+    } catch (err) {
+      setFeedback(`下架失败：${err.message}`, true);
+      return false;
+    }
+  }
+
+  async function handleBuyMarketListing(listing) {
+    if (!listing) return false;
+    try {
+      const res = await apiFetch("/api/economy/market/buy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ listingId: listing.listingId })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || data.status !== "ok") {
+        setFeedback(data.message || "购买失败", true);
+        await refreshMarketState();
+        return false;
+      }
+      if (data.snapshot) updateGlobalEconomyState(data.snapshot);
+      await refreshMarketState();
+      CaseAudio.playReveal(data.purchasedItem.rarity);
+      setFeedback(
+        `交易成功！已购入「${getDisplayItemName(data.purchasedItem)}」（花费 ${data.buyerCost} 积分），已存入你的仓库！`,
+        false
+      );
+      return true;
+    } catch (err) {
+      setFeedback(`购买失败：${err.message}`, true);
+      return false;
+    }
+  }
+
   function renderShopTab() {
     const keyPrice = ecoState?.config?.keyPricePoints || 100;
     const isUnlimited = !!ecoState?.unlimitedPoints;
@@ -1157,6 +1662,7 @@
     const modal = getEl("cases-inspect-modal");
     if (!modal || !item) return;
     currentInspectItem = item;
+    currentInspectMarketListing = opts.marketListing || null;
     const rarity = getRarityInfo(item.rarity);
     const wearInfo = getWearInfo(item.wear);
     const recyclePts = SHARED?.getRecycleValue?.(item.rarity, item.wear, item.statTrak) || 25;
@@ -1212,6 +1718,31 @@
       shareBtn.style.display = ownedByMe ? "" : "none";
     }
 
+    const listMarketBtn = getEl("inspect-list-market-btn");
+    if (listMarketBtn) {
+      listMarketBtn.style.display = ownedByMe ? "" : "none";
+    }
+
+    const buyMarketBtn = getEl("inspect-buy-market-btn");
+    const cancelMarketBtn = getEl("inspect-cancel-market-btn");
+    if (currentInspectMarketListing && !ownedByMe) {
+      const isMineListing = !!currentInspectMarketListing.isMine;
+      if (cancelMarketBtn) {
+        cancelMarketBtn.style.display = isMineListing ? "" : "none";
+      }
+      if (buyMarketBtn) {
+        buyMarketBtn.style.display = isMineListing ? "none" : "";
+        const canAfford = !!ecoState?.unlimitedPoints || (ecoState?.points ?? 0) >= currentInspectMarketListing.price;
+        buyMarketBtn.disabled = !canAfford;
+        buyMarketBtn.textContent = canAfford
+          ? `立即购买 (${currentInspectMarketListing.price} 积分)`
+          : `积分不足 (${currentInspectMarketListing.price})`;
+      }
+    } else {
+      if (buyMarketBtn) buyMarketBtn.style.display = "none";
+      if (cancelMarketBtn) cancelMarketBtn.style.display = "none";
+    }
+
     modal.classList.add("active");
 
     const canvas = getEl("cases-inspect-canvas");
@@ -1235,6 +1766,7 @@
       inspectViewer = null;
     }
     currentInspectItem = null;
+    currentInspectMarketListing = null;
   }
 
   async function openCasesModal(initialTab = "") {
@@ -1249,7 +1781,7 @@
     lastStageCaseId = "";
     modal.classList.add("active");
     switchCasesTab(activeTab);
-    await refreshEconomyMe();
+    await Promise.all([refreshEconomyMe(), refreshMarketState()]);
   }
 
   function closeCasesModal() {
@@ -1423,6 +1955,72 @@
       });
     }
 
+    const inspectListMarketBtn = getEl("inspect-list-market-btn");
+    if (inspectListMarketBtn) {
+      inspectListMarketBtn.addEventListener("click", () => {
+        if (!currentInspectItem) return;
+        openMarketPriceModal({ mode: "list", item: currentInspectItem });
+      });
+    }
+
+    const inspectBuyMarketBtn = getEl("inspect-buy-market-btn");
+    if (inspectBuyMarketBtn) {
+      inspectBuyMarketBtn.addEventListener("click", async () => {
+        if (!currentInspectMarketListing) return;
+        const ok = await handleBuyMarketListing(currentInspectMarketListing);
+        if (ok) closeInspectModal();
+      });
+    }
+
+    const inspectCancelMarketBtn = getEl("inspect-cancel-market-btn");
+    if (inspectCancelMarketBtn) {
+      inspectCancelMarketBtn.addEventListener("click", async () => {
+        if (!currentInspectMarketListing) return;
+        const ok = await handleCancelMarketListing(currentInspectMarketListing.listingId);
+        if (ok) closeInspectModal();
+      });
+    }
+
+    document.querySelectorAll("[data-market-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeMarketView = btn.dataset.marketView || "all";
+        renderMarketTab();
+      });
+    });
+
+    ["cases-market-rarity-filter", "cases-market-type-filter", "cases-market-sort", "cases-market-st-filter"].forEach((id) => {
+      const el = getEl(id);
+      if (el) el.addEventListener("change", renderMarketTab);
+    });
+    const mktSearch = getEl("cases-market-search");
+    if (mktSearch) mktSearch.addEventListener("input", renderMarketTab);
+    const mktRefreshBtn = getEl("cases-market-refresh-btn");
+    if (mktRefreshBtn) mktRefreshBtn.addEventListener("click", refreshMarketState);
+
+    const mktListCancel = getEl("market-list-cancel-btn");
+    const mktListX = getEl("market-list-modal-x");
+    const mktListSubmit = getEl("market-list-submit-btn");
+    const mktListModal = getEl("cases-market-list-modal");
+    if (mktListCancel) mktListCancel.addEventListener("click", closeMarketPriceModal);
+    if (mktListX) mktListX.addEventListener("click", closeMarketPriceModal);
+    if (mktListSubmit) mktListSubmit.addEventListener("click", submitMarketPriceModal);
+    ["market-list-price-input", "market-list-note-input"].forEach((id) => {
+      const inp = getEl(id);
+      if (inp) {
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submitMarketPriceModal();
+          }
+        });
+      }
+    });
+    if (mktListModal) {
+      mktListModal.addEventListener("click", (e) => {
+        if (e.target === mktListModal) closeMarketPriceModal();
+      });
+    }
+
     const showcaseClose = getEl("showcase-modal-close");
     if (showcaseClose) showcaseClose.addEventListener("click", closeShowcaseModal);
     const showcaseModal = getEl("cases-showcase-modal");
@@ -1452,6 +2050,10 @@
       if (data.payload?.snapshot) {
         updateGlobalEconomyState(data.payload.snapshot);
       }
+      return true;
+    }
+    if (data.type === "economy_market_update") {
+      refreshMarketState();
       return true;
     }
     if (data.type === "economy_stattrak_tick") {
