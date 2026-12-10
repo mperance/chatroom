@@ -653,6 +653,73 @@ test("account system enforces HTTP/WS auth, single-IP switch, offline DM history
   const sellerSoldSync = await waitForMsg(connSun2.messages, (m) => m.type === "economy_sync" && m.payload?.notice?.includes("95"), 800);
   assert.ok(sellerSoldSync);
 
+  // Cloud mode: super_admin login grants full super-admin permission (can add teachers), while regular teacher uses control panel for students/points only
+  const prevCloudMode = process.env.CHAT_CLOUD_MODE;
+  process.env.CHAT_CLOUD_MODE = "1";
+  try {
+    const cloudSuperLogin = await requestJson(
+      baseUrl,
+      "POST",
+      "/api/auth/login",
+      { account: "teacher", password: masterInitialPw },
+      remoteProxyHeaders
+    );
+    assert.equal(cloudSuperLogin.status, 200);
+    assert.equal(cloudSuperLogin.data.self.isAdmin, true);
+    assert.equal(cloudSuperLogin.data.self.isSuperAdmin, true);
+    const cloudSuperHeaders = { Authorization: `Bearer ${cloudSuperLogin.data.sessionToken}`, ...remoteProxyHeaders };
+
+    const cloudCreateTeacher = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+      account: "t_cloud",
+      username: "李老师",
+      password: "cloudPass88",
+      role: "teacher"
+    }, cloudSuperHeaders);
+    assert.equal(cloudCreateTeacher.status, 200);
+    assert.equal(cloudCreateTeacher.data.account.role, "teacher");
+
+    const cloudTeacherLogin = await requestJson(
+      baseUrl,
+      "POST",
+      "/api/auth/login",
+      { account: "t_cloud", password: "cloudPass88" },
+      remoteProxyHeaders
+    );
+    assert.equal(cloudTeacherLogin.status, 200);
+    assert.equal(cloudTeacherLogin.data.self.isAdmin, true);
+    assert.equal(cloudTeacherLogin.data.self.isSuperAdmin, false);
+    const cloudTeacherHeaders = { Authorization: `Bearer ${cloudTeacherLogin.data.sessionToken}`, ...remoteProxyHeaders };
+
+    const tRoster = await requestJson(baseUrl, "GET", "/api/admin/accounts", null, cloudTeacherHeaders);
+    assert.equal(tRoster.status, 200);
+    assert.equal(tRoster.data.viewerIsSuperAdmin, false);
+
+    const tCreateStu = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+      account: "202509",
+      username: "钱九",
+      role: "student"
+    }, cloudTeacherHeaders);
+    assert.equal(tCreateStu.status, 200);
+
+    const tGrantPts = await requestJson(baseUrl, "POST", "/api/admin/points/adjust", {
+      userId: tCreateStu.data.account.userId,
+      delta: 60
+    }, cloudTeacherHeaders);
+    assert.equal(tGrantPts.status, 200);
+    assert.equal(tGrantPts.data.points, 60);
+
+    const tCreateTeacherDenied = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+      account: "t_nested",
+      username: "越权老师",
+      role: "teacher"
+    }, cloudTeacherHeaders);
+    assert.equal(tCreateTeacherDenied.status, 403);
+    assert.equal(tCreateTeacherDenied.data.code, "SUPER_ADMIN_ONLY");
+  } finally {
+    if (prevCloudMode === undefined) delete process.env.CHAT_CLOUD_MODE;
+    else process.env.CHAT_CLOUD_MODE = prevCloudMode;
+  }
+
   try { connBuyerB.ws.close(); } catch (_) {}
   try { connSun2.ws.close(); } catch (_) {}
 });

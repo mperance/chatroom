@@ -3566,7 +3566,7 @@ function requireSuperAdminSession(req, res) {
     res.status(403).json({
       status: "error",
       code: "SUPER_ADMIN_ONLY",
-      message: "仅本机超级管理员可执行该操作"
+      message: "仅超级管理员可执行该操作"
     });
     return null;
   }
@@ -3749,7 +3749,10 @@ app.post("/api/auth/login", (req, res) => {
     message: "你的账号已在其他电脑登录，当前连接已自动下线。"
   }, 4005);
 
-  const session = authStore.issueSessionToken(acct, clientIP, { isHostOrigin });
+  const session = authStore.issueSessionToken(acct, clientIP, {
+    isHostOrigin,
+    allowRemoteSuperAdmin: process.env.CHAT_CLOUD_MODE === "1"
+  });
   setChatSessionCookie(res, session.token, req);
   return res.json({
     status: "ok",
@@ -3790,7 +3793,7 @@ app.get("/api/auth/me", (req, res) => {
   setChatSessionCookie(res, auth.session.token, req);
   syncUserCache(auth.account);
   const isTeacher = isAdminRole(auth.account.role);
-  const isSuperAdmin = isSuperAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
   return res.json({
     status: "ok",
     self: {
@@ -3841,7 +3844,7 @@ app.get("/api/knowledge-duel/profile", (req, res) => {
   setChatSessionCookie(res, auth.session.token, req);
   syncUserCache(auth.account);
   const isTeacher = isAdminRole(auth.account.role);
-  const isSuperAdmin = isSuperAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
   const self = serializeUser(auth.account, {
     isAdmin: isTeacher,
     isSuperAdmin

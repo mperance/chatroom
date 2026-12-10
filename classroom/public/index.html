@@ -145,8 +145,13 @@
         </div>
       </header>
 
-      <!-- 学生提醒条：待领空投奖励 / 专注模式指引 -->
+      <!-- 学生提醒条：待领空投奖励 / 专注模式指引 / 教师控制面板快捷入口 -->
       <div class="hub-alert-row" id="hub-alert-row">
+        <button type="button" class="hub-drops-banner hub-admin-quick-btn" id="hub-quick-admin-btn" style="display:none;">
+          <span class="hub-banner-badge">控制面板</span>
+          <span class="hub-banner-text" id="hub-quick-admin-text">打开控制面板：给学生发积分、创建管理学生账号</span>
+          <span class="hub-banner-cta">打开控制面板 →</span>
+        </button>
         <button type="button" class="hub-drops-banner" id="hub-drops-banner" style="display:none;">
           <span class="hub-banner-badge">空投奖励</span>
           <span class="hub-banner-text" id="hub-drops-banner-text">老师发放了课堂奖励待领取</span>
@@ -530,6 +535,10 @@
       </nav>
 
       <div class="rail-bottom">
+        <button type="button" class="rail-item rail-admin-shortcut" id="rail-admin-btn" title="教师控制面板：给学生发积分、创建与管理账号" aria-label="控制台" style="display:none;">
+          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
+          <span class="rail-label">控制台</span>
+        </button>
         <button type="button" class="rail-item" id="audio-toggle-btn" title="提示声音效开关" aria-label="音效">
           <svg class="ui-icon rail-icon" id="audio-icon" aria-hidden="true"><use href="assets/icons.svg#icon-volume-2"></use></svg>
           <span class="rail-label">音效</span>
@@ -2135,7 +2144,7 @@
       <div class="im-modal-header">
         <h3 class="im-modal-title" id="admin-accounts-title">
           <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
-          学生账号管理与课堂安全后台
+          <span id="admin-accounts-title-text">教师控制面板 · 账号与积分管理</span>
         </h3>
         <button type="button" class="im-modal-close" id="admin-accounts-close" aria-label="关闭">
           <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
@@ -2162,6 +2171,9 @@
             <input type="text" id="admin-drop-reason-input" class="form-input" style="flex:1;min-width:150px;" maxlength="48" placeholder="完课奖励说明（默认：课堂完课奖励）">
             <button type="button" class="im-btn im-btn-primary" id="admin-grant-drop-selected-btn">给选中发积分</button>
             <button type="button" class="im-btn admin-btn-gold" id="admin-grant-drop-all-btn">🎓 全班下课发积分</button>
+          </div>
+          <div id="admin-role-banner" class="admin-role-banner">
+            当前身份：教师管理员（可给学生发积分、创建与管理学生账号；仅超级管理员可添加教师账号）
           </div>
           <div id="admin-quick-create-grid" class="admin-quick-create-grid">
             <select id="admin-new-role" class="form-input" style="display:none;" aria-label="账号类型">
