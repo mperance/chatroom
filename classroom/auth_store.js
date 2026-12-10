@@ -576,7 +576,7 @@ function createAuthStore(options = {}) {
       return { ok: false, code: "INVALID_ROLE", message: "不支持的账号角色类型" };
     }
     if (role === ROLE_TEACHER && !actor?.isSuperAdmin) {
-      return { ok: false, code: "SUPER_ADMIN_ONLY", message: "仅本机超级管理员可创建普通管理员教师账号" };
+      return { ok: false, code: "SUPER_ADMIN_ONLY", message: "仅超级管理员可添加或创建教师管理员账号" };
     }
 
     const { account, accountKey } = normalizeAccountInput(rawAccount);
@@ -875,7 +875,7 @@ function createAuthStore(options = {}) {
     const token = crypto.randomBytes(32).toString("hex");
     const now = Date.now();
     const isAdmin = isAdminRole(accountRecord.role);
-    const isSuperAdmin = isSuperAdminRole(accountRecord.role) && !!options.isHostOrigin;
+    const isSuperAdmin = isSuperAdminRole(accountRecord.role) && (!!options.isHostOrigin || !!options.allowRemoteSuperAdmin);
     const session = {
       token,
       userId: accountRecord.userId,

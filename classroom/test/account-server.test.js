@@ -593,8 +593,133 @@ test("account system enforces HTTP/WS auth, single-IP switch, offline DM history
   assert.equal(duelAckSun.payload.team, "red");
   assert.equal(duelAckMaster.payload.team, "blue");
 
+  // End-to-end HTTP + WS skin trading market between students
   connSun.ws.send(JSON.stringify({ type: "fps3d_leave", payload: { roomId: duelRoomId, controlToken: duelAckSun.payload.controlToken } }));
   connMasterDuel.ws.send(JSON.stringify({ type: "fps3d_leave", payload: { roomId: duelRoomId, controlToken: duelAckMaster.payload.controlToken } }));
   try { connMasterDuel.ws.close(); } catch (_) {}
   try { connSun.ws.close(); } catch (_) {}
+  await new Promise((r) => setTimeout(r, 40));
+
+  const connSun2 = await connectWsAndAuth(wsUrl, stuSunLogin.data.sessionToken, { localAddress: "127.0.0.4" });
+  assert.ok(connSun2.authAck);
+
+  const createBuyerD = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+    account: "202504",
+    username: "周八",
+    password: "mktPass88",
+    role: "student"
+  }, remoteMasterHeaders);
+  assert.equal(createBuyerD.status, 200);
+  const buyerDId = createBuyerD.data.account.userId;
+
+  await requestJson(baseUrl, "POST", "/api/admin/points/adjust", { userId: stuSunId, delta: 220 }, remoteMasterHeaders);
+  await requestJson(baseUrl, "POST", "/api/admin/points/adjust", { userId: buyerDId, delta: 300 }, remoteMasterHeaders);
+  await requestJson(baseUrl, "POST", "/api/economy/shop/buy-case", { caseId: "case_dust2_classic", quantity: 1 }, stuSunHeaders);
+  const openForMarket = await requestJson(baseUrl, "POST", "/api/economy/cases/open", { caseId: "case_dust2_classic", autoBuyKey: true }, stuSunHeaders);
+  assert.equal(openForMarket.status, 200);
+  const marketItem = openForMarket.data.wonItem;
+
+  const loginBuyerB = await requestJson(baseUrl, "POST", "/api/auth/login", { account: "202504", password: "mktPass88" });
+  assert.equal(loginBuyerB.status, 200);
+  const buyerBHeaders = { Authorization: `Bearer ${loginBuyerB.data.sessionToken}` };
+  const connBuyerB = await connectWsAndAuth(wsUrl, loginBuyerB.data.sessionToken, { localAddress: "127.0.0.3" });
+  assert.ok(connBuyerB.authAck);
+
+  const mktListRes = await requestJson(baseUrl, "POST", "/api/economy/market/list", {
+    itemId: marketItem.itemId,
+    price: 120,
+    note: "好价速收"
+  }, stuSunHeaders);
+  assert.equal(mktListRes.status, 200);
+  const mktListingId = mktListRes.data.listing.listingId;
+  assert.equal(mktListRes.data.snapshot.activeListingCount, 1);
+
+  const wsMktUpdate = await waitForMsg(connBuyerB.messages, (m) => m.type === "economy_market_update" && m.payload?.listingId === mktListingId, 800);
+  assert.equal(wsMktUpdate.payload.action, "listed");
+
+  const mktBrowse = await requestJson(baseUrl, "GET", "/api/economy/market", null, buyerBHeaders);
+  assert.equal(mktBrowse.status, 200);
+  assert.equal(mktBrowse.data.market.listings.some((l) => l.listingId === mktListingId && l.note === "好价速收"), true);
+
+  const mktReprice = await requestJson(baseUrl, "POST", "/api/economy/market/reprice", { listingId: mktListingId, price: 95 }, stuSunHeaders);
+  assert.equal(mktReprice.status, 200);
+  assert.equal(mktReprice.data.listing.price, 95);
+
+  const mktBuy = await requestJson(baseUrl, "POST", "/api/economy/market/buy", { listingId: mktListingId }, buyerBHeaders);
+  assert.equal(mktBuy.status, 200);
+  assert.equal(mktBuy.data.sellerGain, 95);
+  assert.equal(mktBuy.data.snapshot.inventory.some((it) => it.itemId === marketItem.itemId), true);
+
+  const sellerSoldSync = await waitForMsg(connSun2.messages, (m) => m.type === "economy_sync" && m.payload?.notice?.includes("95"), 800);
+  assert.ok(sellerSoldSync);
+
+  // Cloud mode: super_admin login grants full super-admin permission (can add teachers), while regular teacher uses control panel for students/points only
+  const prevCloudMode = process.env.CHAT_CLOUD_MODE;
+  process.env.CHAT_CLOUD_MODE = "1";
+  try {
+    const cloudSuperLogin = await requestJson(
+      baseUrl,
+      "POST",
+      "/api/auth/login",
+      { account: "teacher", password: masterInitialPw },
+      remoteProxyHeaders
+    );
+    assert.equal(cloudSuperLogin.status, 200);
+    assert.equal(cloudSuperLogin.data.self.isAdmin, true);
+    assert.equal(cloudSuperLogin.data.self.isSuperAdmin, true);
+    const cloudSuperHeaders = { Authorization: `Bearer ${cloudSuperLogin.data.sessionToken}`, ...remoteProxyHeaders };
+
+    const cloudCreateTeacher = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+      account: "t_cloud",
+      username: "李老师",
+      password: "cloudPass88",
+      role: "teacher"
+    }, cloudSuperHeaders);
+    assert.equal(cloudCreateTeacher.status, 200);
+    assert.equal(cloudCreateTeacher.data.account.role, "teacher");
+
+    const cloudTeacherLogin = await requestJson(
+      baseUrl,
+      "POST",
+      "/api/auth/login",
+      { account: "t_cloud", password: "cloudPass88" },
+      remoteProxyHeaders
+    );
+    assert.equal(cloudTeacherLogin.status, 200);
+    assert.equal(cloudTeacherLogin.data.self.isAdmin, true);
+    assert.equal(cloudTeacherLogin.data.self.isSuperAdmin, false);
+    const cloudTeacherHeaders = { Authorization: `Bearer ${cloudTeacherLogin.data.sessionToken}`, ...remoteProxyHeaders };
+
+    const tRoster = await requestJson(baseUrl, "GET", "/api/admin/accounts", null, cloudTeacherHeaders);
+    assert.equal(tRoster.status, 200);
+    assert.equal(tRoster.data.viewerIsSuperAdmin, false);
+
+    const tCreateStu = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+      account: "202509",
+      username: "钱九",
+      role: "student"
+    }, cloudTeacherHeaders);
+    assert.equal(tCreateStu.status, 200);
+
+    const tGrantPts = await requestJson(baseUrl, "POST", "/api/admin/points/adjust", {
+      userId: tCreateStu.data.account.userId,
+      delta: 60
+    }, cloudTeacherHeaders);
+    assert.equal(tGrantPts.status, 200);
+    assert.equal(tGrantPts.data.points, 60);
+
+    const tCreateTeacherDenied = await requestJson(baseUrl, "POST", "/api/admin/accounts", {
+      account: "t_nested",
+      username: "越权老师",
+      role: "teacher"
+    }, cloudTeacherHeaders);
+    assert.equal(tCreateTeacherDenied.status, 403);
+    assert.equal(tCreateTeacherDenied.data.code, "SUPER_ADMIN_ONLY");
+  } finally {
+    if (prevCloudMode === undefined) delete process.env.CHAT_CLOUD_MODE;
+    else process.env.CHAT_CLOUD_MODE = prevCloudMode;
+  }
+
+  try { connBuyerB.ws.close(); } catch (_) {}
+  try { connSun2.ws.close(); } catch (_) {}
 });

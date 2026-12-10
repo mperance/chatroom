@@ -294,3 +294,84 @@ test("fuseSkins performs 5-in-1 tier upgrades and blocks covert/knife fusion", (
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("skin market supports escrow listing, reprice, cancel restore, persistence reload, and atomic P2P purchase", () => {
+  const dir = makeTempDir();
+  const store1 = createEconomyStore({ dataDir: dir, writeDebounceMs: 0, rng: () => 0.5 });
+  store1.loadInitialState();
+
+  store1.adjustPoints("stu_seller", 500);
+  store1.adjustPoints("stu_buyer", 300);
+  store1.buyCases("stu_seller", "case_dust2_classic", 1);
+  store1.buyKeys("stu_seller", 1);
+  const opened = store1.openCase("stu_seller", "case_dust2_classic");
+  assert.equal(opened.ok, true);
+  const item = opened.wonItem;
+
+  // Equip item before listing, verify listing puts it in escrow and clears equipped slot
+  const eqRes = store1.equipItem("stu_seller", { itemId: item.itemId });
+  assert.equal(eqRes.ok, true);
+  assert.equal(eqRes.snapshot.equipped[item.weaponId], item.itemId);
+
+  // Invalid prices rejected
+  assert.equal(store1.listMarketItem("stu_seller", item.itemId, 5).code, "PRICE_OUT_OF_RANGE");
+  assert.equal(store1.listMarketItem("stu_seller", item.itemId, 99.5).code, "INVALID_PRICE");
+
+  const listRes = store1.listMarketItem("stu_seller", item.itemId, 180, { sellerName: "卖家甲", note: "极品低磨" });
+  assert.equal(listRes.ok, true);
+  assert.equal(listRes.snapshot.inventory.length, 0);
+  assert.equal(listRes.snapshot.equipped[item.weaponId], undefined);
+  assert.equal(listRes.snapshot.activeListingCount, 1);
+  const listingId = listRes.listing.listingId;
+
+  // While escrowed, seller cannot recycle or double-list the same item
+  assert.equal(store1.recycleItems("stu_seller", [item.itemId]).code, "ITEM_NOT_FOUND");
+  assert.equal(store1.listMarketItem("stu_seller", item.itemId, 200).code, "ITEM_NOT_FOUND");
+
+  // Non-owner cannot reprice or cancel; owner can reprice and cancel back to inventory
+  assert.equal(store1.updateMarketListingPrice("stu_buyer", listingId, 100).code, "FORBIDDEN");
+  assert.equal(store1.cancelMarketListing("stu_buyer", listingId).code, "FORBIDDEN");
+  const repriceRes = store1.updateMarketListingPrice("stu_seller", listingId, 150);
+  assert.equal(repriceRes.ok, true);
+  assert.equal(repriceRes.listing.price, 150);
+
+  const cancelRes = store1.cancelMarketListing("stu_seller", listingId);
+  assert.equal(cancelRes.ok, true);
+  assert.equal(cancelRes.snapshot.inventory.length, 1);
+  assert.equal(cancelRes.snapshot.inventory[0].itemId, item.itemId);
+
+  // Re-list and reload across store restart
+  const relistRes = store1.listMarketItem("stu_seller", item.itemId, 220, { sellerName: "卖家甲" });
+  assert.equal(relistRes.ok, true);
+  const listingId2 = relistRes.listing.listingId;
+
+  const store2 = createEconomyStore({ dataDir: dir, writeDebounceMs: 0, rng: () => 0.5 });
+  store2.loadInitialState();
+  const snapMarket = store2.getMarketSnapshot("stu_buyer");
+  assert.equal(snapMarket.listings.length, 1);
+  assert.equal(snapMarket.listings[0].listingId, listingId2);
+
+  // Self-buy blocked
+  assert.equal(store2.buyMarketListing("stu_seller", listingId2).code, "CANNOT_BUY_OWN");
+
+  // Buyer buys atomically: -220 buyer points, +220 seller points, item transferred
+  const sellerPtsBefore = store2.getUserSnapshot("stu_seller").points;
+  const buyerPtsBefore = store2.getUserSnapshot("stu_buyer").points;
+  const buyRes = store2.buyMarketListing("stu_buyer", listingId2, { buyerName: "买家乙" });
+  assert.equal(buyRes.ok, true);
+  assert.equal(buyRes.buyerSnapshot.points, buyerPtsBefore - 220);
+  assert.equal(buyRes.sellerSnapshot.points, sellerPtsBefore + 220);
+  assert.equal(buyRes.buyerSnapshot.inventory.length, 1);
+  assert.equal(buyRes.buyerSnapshot.inventory[0].itemId, item.itemId);
+  assert.equal(buyRes.sellerSnapshot.activeListingCount, 0);
+
+  // Second buyer or double-buy blocked; trade appears in history
+  assert.equal(store2.buyMarketListing("stu_other", listingId2).code, "LISTING_NOT_FOUND");
+  const afterMarket = store2.getMarketSnapshot("stu_buyer");
+  assert.equal(afterMarket.listings.length, 0);
+  assert.equal(afterMarket.recentTrades.length, 1);
+  assert.equal(afterMarket.recentTrades[0].price, 220);
+  assert.equal(afterMarket.recentTrades[0].buyerName, "买家乙");
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});

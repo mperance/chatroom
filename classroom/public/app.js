@@ -918,6 +918,9 @@ function handleIncomingMessage(data) {
   if (typeof window.handleEconomyWsMessage === "function" && window.handleEconomyWsMessage(data)) {
     if (data.type === "economy_drop_available") {
       sound.playChime();
+    } else if (data.type === "economy_sync" && data.payload?.notice) {
+      showToast(data.payload.notice, "success", 5200);
+      sound.playChime();
     }
     return;
   }
@@ -4456,6 +4459,10 @@ function updateAdminUI() {
   if (typeof renderPinnedTasksBar === "function") {
     renderPinnedTasksBar();
   }
+  const railAdminBtn = document.getElementById("rail-admin-btn");
+  if (railAdminBtn) {
+    railAdminBtn.style.display = myIdentity.isAdmin ? "flex" : "none";
+  }
   const panel = document.getElementById("sidebar-admin-panel");
   if (!panel) return;
   if (!myIdentity.isAdmin) {
@@ -4466,7 +4473,7 @@ function updateAdminUI() {
   panel.classList.toggle("collapsed", adminPanelCollapsed);
   const titleText = document.getElementById("admin-panel-title-text");
   if (titleText) {
-    titleText.textContent = myIdentity.isSuperAdmin ? "课堂管控台 · 本机超管" : "课堂管控台 · 教师";
+    titleText.textContent = myIdentity.isSuperAdmin ? "课堂管控台 · 超管" : "课堂管控台 · 教师";
   }
   const toggle = document.getElementById("admin-panel-toggle");
   if (toggle) toggle.setAttribute("aria-expanded", String(!adminPanelCollapsed));
@@ -5047,7 +5054,10 @@ if (changePasswordForm) {
 
 // 教师端账号管理后台
 const adminAccountsBtn = document.getElementById("admin-accounts-btn");
+const railAdminBtn = document.getElementById("rail-admin-btn");
 const adminAccountsModal = document.getElementById("admin-accounts-modal");
+const adminAccountsTitleText = document.getElementById("admin-accounts-title-text");
+const adminRoleBanner = document.getElementById("admin-role-banner");
 const adminAccountsClose = document.getElementById("admin-accounts-close");
 const adminAcctSearch = document.getElementById("admin-acct-search");
 const adminAcctSummary = document.getElementById("admin-acct-summary");
@@ -5124,6 +5134,17 @@ function canViewerManageTeachers() {
 
 function syncCreateFormByRole() {
   const isSuper = canViewerManageTeachers();
+  if (adminAccountsTitleText) {
+    adminAccountsTitleText.textContent = isSuper
+      ? "超级管理员控制面板 · 师生账号与课堂安全"
+      : "教师控制面板 · 学生积分发放与账号管理";
+  }
+  if (adminRoleBanner) {
+    adminRoleBanner.className = `admin-role-banner${isSuper ? " is-super" : ""}`;
+    adminRoleBanner.textContent = isSuper
+      ? "当前身份：超级管理员 · 可使用全部控制面板功能，支持添加/管理教师账号及安全与历史设置。"
+      : "当前身份：教师管理员 · 可给学生发放/调整积分、创建与管理学生账号、批量导入与管理群聊；仅超级管理员可添加教师账号。";
+  }
   if (adminQuickCreateGrid) {
     adminQuickCreateGrid.classList.toggle("with-role", isSuper);
   }
@@ -5148,7 +5169,7 @@ function syncCreateFormByRole() {
     adminNewNoteInput.placeholder = targetRole === "teacher" ? "学科/教研组(可选)" : "班级/备注(可选)";
   }
   if (adminNewCreateBtn) {
-    adminNewCreateBtn.textContent = targetRole === "teacher" ? "+ 添加教师" : "+ 新增账号";
+    adminNewCreateBtn.textContent = targetRole === "teacher" ? "+ 添加教师" : "+ 新增学生账号";
   }
 }
 
@@ -5468,6 +5489,7 @@ function closeAdminAccountsModal() {
 }
 
 if (adminAccountsBtn) adminAccountsBtn.addEventListener("click", openAdminAccountsModal);
+if (railAdminBtn) railAdminBtn.addEventListener("click", openAdminAccountsModal);
 if (adminAccountsClose) adminAccountsClose.addEventListener("click", closeAdminAccountsModal);
 if (adminAcctSearch) adminAcctSearch.addEventListener("input", renderAdminAccountsTable);
 if (adminNewRoleSelect) adminNewRoleSelect.addEventListener("change", syncCreateFormByRole);
@@ -7270,7 +7292,21 @@ window.AppRouter = (() => {
         : `持有 ${totalCases} 个武器箱 · ${latestEcoSnapshot?.keys || 0} 把钥匙`;
     }
 
-    // Admin bar sync on Hub
+    // Admin bar & quick control panel entry sync on Hub
+    const hubQuickAdminBtn = document.getElementById("hub-quick-admin-btn");
+    const hubQuickAdminText = document.getElementById("hub-quick-admin-text");
+    if (hubQuickAdminBtn) {
+      hubQuickAdminBtn.style.display = myIdentity.isAdmin ? "flex" : "none";
+      if (hubQuickAdminText) {
+        hubQuickAdminText.textContent = myIdentity.isSuperAdmin
+          ? "超级管理员控制面板：管理全校师生、添加老师账号与发放学生积分"
+          : "教师控制面板：创建/管理学生账号、给学生发放与调整积分";
+      }
+    }
+    const hubAdminTitle = document.getElementById("hub-admin-title");
+    if (hubAdminTitle) {
+      hubAdminTitle.textContent = myIdentity.isSuperAdmin ? "课堂管控台 · 超管" : "课堂管控台 · 教师";
+    }
     const hubAdminBar = document.getElementById("hub-admin-bar");
     if (hubAdminBar) {
       hubAdminBar.style.display = myIdentity.isAdmin ? "flex" : "none";
@@ -7508,6 +7544,7 @@ window.AppRouter = (() => {
     bindProxyClick("hub-admin-fps3d-btn", "admin-toggle-fps3d-btn");
     bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
     bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");
+    bindProxyClick("hub-quick-admin-btn", "admin-accounts-btn");
 
     document.getElementById("games-back-hub-btn")?.addEventListener("click", () => navigateTo("/"));
     document.getElementById("games-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));

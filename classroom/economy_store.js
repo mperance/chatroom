@@ -11,6 +11,11 @@ const DEFAULT_KEY_PRICE_POINTS = 100;
 const DEFAULT_CASE_PRICE_POINTS = 60;
 const SOFT_PITY_THRESHOLD = 24; // 24 non-rare opens => 25th guarantees covert or knife
 const DEFAULT_PVE_DAILY_CAP = 150;
+const MAX_MARKET_LISTINGS_PER_USER = 20;
+const MAX_MARKET_LISTINGS_TOTAL = 500;
+const MIN_MARKET_PRICE = 10;
+const MAX_MARKET_PRICE = 50000;
+const MAX_MARKET_HISTORY = 80;
 
 function getLocalDateKey(nowMs = Date.now()) {
   const d = new Date(nowMs);
@@ -55,6 +60,8 @@ function createEconomyStore(options = {}) {
     : () => false;
 
   const usersMap = new Map();
+  let marketListings = [];
+  let marketHistory = [];
   let config = {
     dropRateMode: "classroom", // "classroom" | "official"
     broadcastRareDrops: true,
@@ -140,7 +147,9 @@ function createEconomyStore(options = {}) {
     return {
       version: 1,
       config: { ...config },
-      users
+      users,
+      marketListings: marketListings.map((l) => ({ ...l, item: { ...l.item } })),
+      marketHistory: marketHistory.map((h) => ({ ...h, item: { ...h.item } }))
     };
   }
 
@@ -182,6 +191,47 @@ function createEconomyStore(options = {}) {
     };
   }
 
+  function sanitizeMarketListing(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const sellerId = String(raw.sellerId || "").trim();
+    const item = sanitizeItem(raw.item);
+    const price = Math.floor(Number(raw.price));
+    if (!sellerId || !item || !Number.isFinite(price) || price < MIN_MARKET_PRICE || price > MAX_MARKET_PRICE) {
+      return null;
+    }
+    return {
+      listingId: String(raw.listingId || makeId("mkt")),
+      sellerId,
+      sellerName: String(raw.sellerName || "").trim().slice(0, 32),
+      price,
+      note: String(raw.note || "").trim().slice(0, 40),
+      listedAt: Number(raw.listedAt) || Date.now(),
+      item
+    };
+  }
+
+  function sanitizeMarketHistory(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const sellerId = String(raw.sellerId || "").trim();
+    const buyerId = String(raw.buyerId || "").trim();
+    const item = sanitizeItem(raw.item);
+    const price = Math.floor(Number(raw.price));
+    if (!sellerId || !buyerId || !item || !Number.isFinite(price) || price < 0) {
+      return null;
+    }
+    return {
+      tradeId: String(raw.tradeId || makeId("trd")),
+      listingId: String(raw.listingId || ""),
+      sellerId,
+      sellerName: String(raw.sellerName || "").trim().slice(0, 32),
+      buyerId,
+      buyerName: String(raw.buyerName || "").trim().slice(0, 32),
+      price,
+      soldAt: Number(raw.soldAt) || Date.now(),
+      item
+    };
+  }
+
   function ensureUser(userId) {
     const uid = String(userId || "").trim();
     if (!uid) return null;
@@ -208,6 +258,8 @@ function createEconomyStore(options = {}) {
 
   function loadInitialState() {
     usersMap.clear();
+    marketListings = [];
+    marketHistory = [];
     const saved = readJsonFileSafe(economyFile);
     if (saved && typeof saved === "object") {
       if (saved.config && typeof saved.config === "object") {
@@ -269,6 +321,21 @@ function createEconomyStore(options = {}) {
           }
         }
       }
+      if (Array.isArray(saved.marketListings)) {
+        for (const rawListing of saved.marketListings) {
+          const listing = sanitizeMarketListing(rawListing);
+          if (listing) marketListings.push(listing);
+        }
+      }
+      if (Array.isArray(saved.marketHistory)) {
+        for (const rawTrade of saved.marketHistory) {
+          const trade = sanitizeMarketHistory(rawTrade);
+          if (trade) marketHistory.push(trade);
+        }
+        if (marketHistory.length > MAX_MARKET_HISTORY) {
+          marketHistory.length = MAX_MARKET_HISTORY;
+        }
+      }
     }
     dirty = false;
   }
@@ -292,7 +359,8 @@ function createEconomyStore(options = {}) {
   }
 
   function getUserSnapshot(userId) {
-    const rec = ensureUser(userId);
+    const recUserId = String(userId || "").trim();
+    const rec = ensureUser(recUserId);
     if (!rec) return null;
     const totalCases = Object.values(rec.cases).reduce((acc, n) => acc + n, 0);
     const ownedWeapons = new Set();
@@ -320,6 +388,7 @@ function createEconomyStore(options = {}) {
       pendingDrops: rec.pendingDrops.map((d) => ({ ...d, bonusSkin: d.bonusSkin ? { ...d.bonusSkin } : null })),
       ownedWeapons: Array.from(ownedWeapons),
       ownedSkinsMap,
+      activeListingCount: marketListings.filter((l) => l.sellerId === recUserId).length,
       config: { ...config }
     };
   }
@@ -1040,11 +1109,244 @@ function createEconomyStore(options = {}) {
   }
 
   function deleteUserEconomy(userId) {
-    if (usersMap.delete(String(userId || ""))) {
+    const uid = String(userId || "").trim();
+    const removedEco = usersMap.delete(uid);
+    const beforeLen = marketListings.length;
+    if (uid && beforeLen > 0) {
+      marketListings = marketListings.filter((l) => l.sellerId !== uid);
+    }
+    if (removedEco || marketListings.length !== beforeLen) {
       scheduleFlush();
       return true;
     }
     return false;
+  }
+
+  function validateMarketPrice(priceRaw) {
+    const num = Number(priceRaw);
+    if (!Number.isFinite(num) || Math.floor(num) !== num) {
+      return { ok: false, code: "INVALID_PRICE", message: "挂单价格必须为整数积分" };
+    }
+    if (num < MIN_MARKET_PRICE || num > MAX_MARKET_PRICE) {
+      return {
+        ok: false,
+        code: "PRICE_OUT_OF_RANGE",
+        message: `挂单价格需在 ${MIN_MARKET_PRICE} ~ ${MAX_MARKET_PRICE} 积分之间`
+      };
+    }
+    return { ok: true, price: num };
+  }
+
+  function listMarketItem(userId, itemId, priceRaw, options = {}) {
+    const uid = String(userId || "").trim();
+    const rec = ensureUser(uid);
+    if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+
+    const priceCheck = validateMarketPrice(priceRaw);
+    if (!priceCheck.ok) return priceCheck;
+
+    if (marketListings.length >= MAX_MARKET_LISTINGS_TOTAL) {
+      return { ok: false, code: "MARKET_FULL", message: `交易市场全服挂单已达上限 (${MAX_MARKET_LISTINGS_TOTAL})` };
+    }
+    const ownCount = marketListings.filter((l) => l.sellerId === uid).length;
+    if (ownCount >= MAX_MARKET_LISTINGS_PER_USER) {
+      return { ok: false, code: "LISTING_LIMIT", message: `每位同学同时最多上架 ${MAX_MARKET_LISTINGS_PER_USER} 件皮肤` };
+    }
+
+    const idx = rec.inventory.findIndex((it) => it.itemId === String(itemId || ""));
+    if (idx === -1) {
+      return { ok: false, code: "ITEM_NOT_FOUND", message: "仓库中未找到该武器皮肤" };
+    }
+    const [removedItem] = rec.inventory.splice(idx, 1);
+    if (rec.equipped[removedItem.weaponId] === removedItem.itemId) {
+      delete rec.equipped[removedItem.weaponId];
+    }
+
+    const sellerName = String(options.sellerName || "").trim().slice(0, 32) || uid;
+    const note = String(options.note || "").replace(/[\r\n]+/g, " ").trim().slice(0, 40);
+    const listing = {
+      listingId: makeId("mkt"),
+      sellerId: uid,
+      sellerName,
+      price: priceCheck.price,
+      note,
+      listedAt: Date.now(),
+      item: { ...removedItem }
+    };
+    marketListings.unshift(listing);
+    scheduleFlush();
+
+    return {
+      ok: true,
+      listing: { ...listing, item: { ...listing.item } },
+      snapshot: getUserSnapshot(uid)
+    };
+  }
+
+  function updateMarketListingPrice(userId, listingId, priceRaw) {
+    const uid = String(userId || "").trim();
+    const rec = ensureUser(uid);
+    if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+
+    const listing = marketListings.find((l) => l.listingId === String(listingId || ""));
+    if (!listing) {
+      return { ok: false, code: "LISTING_NOT_FOUND", message: "未找到该交易挂单或已售出" };
+    }
+    if (listing.sellerId !== uid) {
+      return { ok: false, code: "FORBIDDEN", message: "只能修改自己上架皮肤的价格" };
+    }
+
+    const priceCheck = validateMarketPrice(priceRaw);
+    if (!priceCheck.ok) return priceCheck;
+
+    listing.price = priceCheck.price;
+    scheduleFlush();
+    return {
+      ok: true,
+      listing: { ...listing, item: { ...listing.item } },
+      snapshot: getUserSnapshot(uid)
+    };
+  }
+
+  function cancelMarketListing(userId, listingId, options = {}) {
+    const uid = String(userId || "").trim();
+    const idx = marketListings.findIndex((l) => l.listingId === String(listingId || ""));
+    if (idx === -1) {
+      return { ok: false, code: "LISTING_NOT_FOUND", message: "该挂单不存在或已被购走" };
+    }
+    const listing = marketListings[idx];
+    if (listing.sellerId !== uid && !options.asAdmin) {
+      return { ok: false, code: "FORBIDDEN", message: "只能下架自己挂出的皮肤" };
+    }
+    const sellerRec = ensureUser(listing.sellerId);
+    if (!sellerRec) {
+      return { ok: false, code: "INVALID_USER", message: "卖家账户无效" };
+    }
+    if (sellerRec.inventory.length >= MAX_INVENTORY_ITEMS_PER_USER) {
+      return { ok: false, code: "INVENTORY_FULL", message: `仓库已满（上限 ${MAX_INVENTORY_ITEMS_PER_USER} 件），请先清理仓库后再下架取回` };
+    }
+
+    marketListings.splice(idx, 1);
+    const restoredItem = { ...listing.item };
+    sellerRec.inventory.unshift(restoredItem);
+    scheduleFlush();
+
+    return {
+      ok: true,
+      listing: { ...listing, item: { ...listing.item } },
+      restoredItem,
+      sellerId: listing.sellerId,
+      snapshot: getUserSnapshot(uid),
+      sellerSnapshot: getUserSnapshot(listing.sellerId)
+    };
+  }
+
+  function buyMarketListing(buyerId, listingId, options = {}) {
+    const uid = String(buyerId || "").trim();
+    const buyerRec = ensureUser(uid);
+    if (!buyerRec) return { ok: false, code: "INVALID_USER", message: "无效的买家账号" };
+
+    const idx = marketListings.findIndex((l) => l.listingId === String(listingId || ""));
+    if (idx === -1) {
+      return { ok: false, code: "LISTING_NOT_FOUND", message: "手慢了，该皮肤刚被其他同学买走或下架！" };
+    }
+    const listing = marketListings[idx];
+    if (listing.sellerId === uid) {
+      return { ok: false, code: "CANNOT_BUY_OWN", message: "不能购买自己上架的皮肤，如需取回请点击「下架取回」" };
+    }
+    if (buyerRec.inventory.length >= MAX_INVENTORY_ITEMS_PER_USER) {
+      return { ok: false, code: "INVENTORY_FULL", message: `你的仓库已满（上限 ${MAX_INVENTORY_ITEMS_PER_USER} 件），请先回收闲置皮肤` };
+    }
+
+    const unlimited = !!isUnlimitedUser(uid);
+    const buyerCost = unlimited ? 0 : listing.price;
+    if (!unlimited && buyerRec.points < buyerCost) {
+      return {
+        ok: false,
+        code: "INSUFFICIENT_POINTS",
+        message: `积分不足：购买需要 ${listing.price} 积分（当前 ${buyerRec.points} 积分）`
+      };
+    }
+
+    const sellerRec = ensureUser(listing.sellerId);
+    if (!sellerRec) {
+      return { ok: false, code: "SELLER_NOT_FOUND", message: "卖家账号不存在" };
+    }
+
+    marketListings.splice(idx, 1);
+    if (!unlimited) {
+      buyerRec.points -= buyerCost;
+    }
+    sellerRec.points += listing.price;
+
+    const purchasedItem = {
+      ...listing.item,
+      obtainedAt: Date.now(),
+      source: "market"
+    };
+    buyerRec.inventory.unshift(purchasedItem);
+
+    const buyerName = String(options.buyerName || "").trim().slice(0, 32) || uid;
+    const tradeRecord = {
+      tradeId: makeId("trd"),
+      listingId: listing.listingId,
+      sellerId: listing.sellerId,
+      sellerName: listing.sellerName || listing.sellerId,
+      buyerId: uid,
+      buyerName,
+      price: listing.price,
+      soldAt: Date.now(),
+      item: { ...listing.item }
+    };
+    marketHistory.unshift(tradeRecord);
+    if (marketHistory.length > MAX_MARKET_HISTORY) {
+      marketHistory.length = MAX_MARKET_HISTORY;
+    }
+
+    scheduleFlush();
+
+    return {
+      ok: true,
+      listing: { ...listing, item: { ...listing.item } },
+      purchasedItem,
+      trade: tradeRecord,
+      buyerCost,
+      sellerGain: listing.price,
+      sellerId: listing.sellerId,
+      buyerSnapshot: getUserSnapshot(uid),
+      sellerSnapshot: getUserSnapshot(listing.sellerId)
+    };
+  }
+
+  function getMarketSnapshot(viewerUserId = "", options = {}) {
+    const uid = String(viewerUserId || "").trim();
+    const resolveName = typeof options.resolveUserName === "function" ? options.resolveUserName : null;
+    const mapListing = (l) => ({
+      ...l,
+      sellerName: (resolveName && resolveName(l.sellerId)) || l.sellerName || l.sellerId,
+      isMine: Boolean(uid && l.sellerId === uid),
+      item: { ...l.item }
+    });
+    const listings = marketListings.map(mapListing);
+    const myListings = uid ? listings.filter((l) => l.sellerId === uid) : [];
+    const recentTrades = marketHistory.slice(0, 30).map((t) => ({
+      ...t,
+      sellerName: (resolveName && resolveName(t.sellerId)) || t.sellerName || t.sellerId,
+      buyerName: (resolveName && resolveName(t.buyerId)) || t.buyerName || t.buyerId,
+      item: { ...t.item }
+    }));
+    return {
+      listings,
+      myListings,
+      recentTrades,
+      stats: {
+        totalCount: listings.length,
+        myCount: myListings.length,
+        maxPerUser: MAX_MARKET_LISTINGS_PER_USER,
+        minPrice: MIN_MARKET_PRICE,
+        maxPrice: MAX_MARKET_PRICE
+      }
+    };
   }
 
   function grantTaskReward(userId, reward = {}) {
@@ -1147,6 +1449,11 @@ function createEconomyStore(options = {}) {
     incrementStatTrak,
     getShowcase,
     deleteUserEconomy,
+    listMarketItem,
+    updateMarketListingPrice,
+    cancelMarketListing,
+    buyMarketListing,
+    getMarketSnapshot,
     grantTaskReward,
     hasClearedPveToday,
     grantPveReward
@@ -1157,5 +1464,8 @@ module.exports = {
   DEFAULT_KEY_PRICE_POINTS,
   DEFAULT_CASE_PRICE_POINTS,
   SOFT_PITY_THRESHOLD,
+  MIN_MARKET_PRICE,
+  MAX_MARKET_PRICE,
+  MAX_MARKET_LISTINGS_PER_USER,
   createEconomyStore
 };

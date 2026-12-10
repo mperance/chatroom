@@ -14381,3 +14381,341 @@ body[data-app-route="chat"] .feishu-input::placeholder {
   background: linear-gradient(160deg, #241016, #11090d);
   border-color: rgba(248, 113, 113, 0.35);
 }
+
+/* CS 武器库交易市场样式 */
+.cases-tab-badge.is-market {
+  background: #0284c7;
+  color: #e0f2fe;
+}
+
+.cases-market-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cases-market-subtabs {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cases-market-subbtn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #1e293b;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cases-market-subbtn.active {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.cases-market-stats {
+  font-size: 12px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.cases-market-search {
+  flex: 1;
+  min-width: 150px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 12.5px;
+}
+
+.cases-market-refresh-btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(14, 116, 144, 0.22);
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cases-market-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.cases-market-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--rarity-color, #38bdf8);
+}
+
+.cases-market-card.is-mine {
+  border-color: rgba(250, 204, 21, 0.45);
+}
+
+.cases-market-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.cases-market-seller {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #cbd5e1;
+}
+
+.cases-market-price {
+  font-size: 13px;
+  font-weight: 800;
+  color: #facc15;
+  font-variant-numeric: tabular-nums;
+}
+
+.cases-market-note {
+  font-size: 11px;
+  color: #7dd3fc;
+  background: rgba(14, 116, 144, 0.18);
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cases-market-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.cases-market-btn-buy,
+.cases-market-btn-list,
+.cases-market-btn-reprice,
+.cases-market-btn-cancel {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cases-market-btn-buy {
+  background: #16a34a;
+  color: #fff;
+}
+
+.cases-market-btn-buy:disabled {
+  background: #334155;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.cases-market-btn-list,
+.cases-market-list-action-btn {
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.22);
+  color: #bae6fd;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cases-market-btn-list {
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+.cases-market-btn-reprice {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.cases-market-btn-cancel {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fca5a5;
+}
+
+.cases-inv-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cases-inv-mini-list-btn {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cases-inv-mini-list-btn:hover {
+  background: rgba(14, 165, 233, 0.32);
+}
+
+.cases-history-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cases-history-row {
+  display: grid;
+  grid-template-columns: 110px minmax(160px, 1.8fr) minmax(130px, 1.3fr) 92px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 12px;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cases-history-price {
+  text-align: right;
+  font-weight: 800;
+  color: #facc15;
+}
+
+.cases-market-list-card {
+  width: min(440px, 94vw);
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.cases-market-list-body {
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cases-market-item-brief {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #1e293b;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cases-market-item-brief strong {
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.cases-market-item-brief span {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.cases-market-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.cases-market-field input {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: #1e293b;
+  color: #fff;
+  font-size: 13.5px;
+}
+
+.cases-market-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cases-market-preset-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.38);
+  background: rgba(250, 204, 21, 0.1);
+  color: #fde047;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cases-market-modal-err {
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+.cases-market-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.hub-admin-quick-btn {
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  background: rgba(14, 116, 144, 0.22) !important;
+}
+
+.hub-admin-quick-btn .hub-banner-badge {
+  background: #0284c7 !important;
+  color: #e0f2fe !important;
+}
+
+.admin-role-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-role-banner.is-super {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #92400e;
+}

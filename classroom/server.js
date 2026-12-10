@@ -3566,7 +3566,7 @@ function requireSuperAdminSession(req, res) {
     res.status(403).json({
       status: "error",
       code: "SUPER_ADMIN_ONLY",
-      message: "仅本机超级管理员可执行该操作"
+      message: "仅超级管理员可执行该操作"
     });
     return null;
   }
@@ -3749,7 +3749,10 @@ app.post("/api/auth/login", (req, res) => {
     message: "你的账号已在其他电脑登录，当前连接已自动下线。"
   }, 4005);
 
-  const session = authStore.issueSessionToken(acct, clientIP, { isHostOrigin });
+  const session = authStore.issueSessionToken(acct, clientIP, {
+    isHostOrigin,
+    allowRemoteSuperAdmin: process.env.CHAT_CLOUD_MODE === "1"
+  });
   setChatSessionCookie(res, session.token, req);
   return res.json({
     status: "ok",
@@ -3790,7 +3793,7 @@ app.get("/api/auth/me", (req, res) => {
   setChatSessionCookie(res, auth.session.token, req);
   syncUserCache(auth.account);
   const isTeacher = isAdminRole(auth.account.role);
-  const isSuperAdmin = isSuperAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
   return res.json({
     status: "ok",
     self: {
@@ -3841,7 +3844,7 @@ app.get("/api/knowledge-duel/profile", (req, res) => {
   setChatSessionCookie(res, auth.session.token, req);
   syncUserCache(auth.account);
   const isTeacher = isAdminRole(auth.account.role);
-  const isSuperAdmin = isSuperAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
   const self = serializeUser(auth.account, {
     isAdmin: isTeacher,
     isSuperAdmin
@@ -4499,6 +4502,142 @@ app.get("/api/economy/showcase/:userId", (req, res) => {
       note: targetAcct.note || ""
     },
     showcase
+  });
+});
+
+app.get("/api/economy/market", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const market = economyStore.getMarketSnapshot(auth.account.userId, {
+    resolveUserName: (uid) => authStore.getAccountByUserId(uid)?.username || ""
+  });
+  res.json({ status: "ok", market });
+});
+
+app.post("/api/economy/market/list", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const itemId = String(req.body?.itemId || "").trim();
+  const price = req.body?.price;
+  const note = req.body?.note ? String(req.body.note) : "";
+  const result = economyStore.listMarketItem(auth.account.userId, itemId, price, {
+    sellerName: auth.account.username,
+    note
+  });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "listed",
+        listingId: result.listing.listingId,
+        sellerId: auth.account.userId
+      }
+    });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/market/reprice", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const listingId = String(req.body?.listingId || "").trim();
+  const result = economyStore.updateMarketListingPrice(auth.account.userId, listingId, req.body?.price);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "repriced",
+        listingId: result.listing.listingId,
+        sellerId: auth.account.userId
+      }
+    });
+  }
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/economy/market/cancel", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const listingId = String(req.body?.listingId || "").trim();
+  const result = economyStore.cancelMarketListing(auth.account.userId, listingId, {
+    asAdmin: !!auth.isSuperAdmin
+  });
+  if (!result.ok) {
+    const statusCode = result.code === "FORBIDDEN" ? 403 : 400;
+    return res.status(statusCode).json({ status: "error", code: result.code, message: result.message });
+  }
+  if (result.sellerId && result.sellerId !== auth.account.userId && result.sellerSnapshot) {
+    safeSendUser(result.sellerId, {
+      type: "economy_sync",
+      payload: {
+        snapshot: result.sellerSnapshot,
+        notice: "你的交易市场挂单已由超管下架并退回仓库。"
+      }
+    });
+  }
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "cancelled",
+        listingId,
+        sellerId: result.sellerId
+      }
+    });
+  }
+  res.json({
+    status: "ok",
+    listing: result.listing,
+    restoredItem: result.restoredItem,
+    snapshot: result.snapshot
+  });
+});
+
+app.post("/api/economy/market/buy", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const listingId = String(req.body?.listingId || "").trim();
+  const result = economyStore.buyMarketListing(auth.account.userId, listingId, {
+    buyerName: auth.account.username
+  });
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  const wName = FPS3D_SHARED.WEAPONS[result.purchasedItem.weaponId]?.shortName || result.purchasedItem.weaponId;
+  const sName = FPS3D_SHARED.SKINS[result.purchasedItem.skinId]?.name || result.purchasedItem.skinId;
+  safeSendUser(result.sellerId, {
+    type: "economy_sync",
+    payload: {
+      snapshot: result.sellerSnapshot,
+      notice: `🎉 你的「${wName} | ${sName}」已被【${auth.account.username}】以 ${result.sellerGain} 积分购入！`
+    }
+  });
+  if (activeWss) {
+    safeBroadcastAuthenticated(activeWss, {
+      type: "economy_market_update",
+      payload: {
+        action: "sold",
+        listingId,
+        sellerId: result.sellerId,
+        buyerId: auth.account.userId,
+        trade: result.trade
+      }
+    });
+  }
+  res.json({
+    status: "ok",
+    listing: result.listing,
+    purchasedItem: result.purchasedItem,
+    trade: result.trade,
+    buyerCost: result.buyerCost,
+    sellerGain: result.sellerGain,
+    snapshot: result.buyerSnapshot
   });
 });
 
