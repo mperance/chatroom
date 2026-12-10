@@ -126,6 +126,7 @@
 
   // ==================== 标题大厅界面 ====================
   function renderTitleScreen() {
+    if (!dom.topBar || !dom.stageRoot) return;
     selectedCardUid = null;
     clearDrag();
     dom.topBar.classList.add('hidden');
