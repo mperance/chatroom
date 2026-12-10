@@ -3450,6 +3450,53 @@ if (fs.existsSync(KNOWLEDGE_DUEL_DIR)) {
 }
 app.use(express.static(PUBLIC_DIR));
 
+const CHAT_SESSION_COOKIE = "chat_session_token";
+
+function parseCookieHeader(req) {
+  const out = {};
+  const raw = String(req?.headers?.cookie || "");
+  if (!raw) return out;
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (!k) continue;
+    try { out[k] = decodeURIComponent(v); } catch (_) { out[k] = v; }
+  }
+  return out;
+}
+
+function isSecureCookieRequest(req) {
+  const proto = String(req?.headers?.["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  return !!(req?.secure || proto === "https");
+}
+
+function setChatSessionCookie(res, token, req) {
+  if (!res || !token) return;
+  const parts = [
+    `${CHAT_SESSION_COOKIE}=${encodeURIComponent(String(token))}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax"
+  ];
+  if (isSecureCookieRequest(req)) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
+function clearChatSessionCookie(res, req) {
+  if (!res) return;
+  const parts = [
+    `${CHAT_SESSION_COOKIE}=`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=0"
+  ];
+  if (isSecureCookieRequest(req)) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
 function extractSessionToken(req) {
   const authHeader = String(req.headers.authorization || "");
   if (/^Bearer\s+/i.test(authHeader)) {
@@ -3458,8 +3505,25 @@ function extractSessionToken(req) {
   return String(req.headers["x-session-token"] || "").trim();
 }
 
+function extractSessionTokenAllowCookie(req) {
+  const fromHeader = extractSessionToken(req);
+  if (fromHeader) return fromHeader;
+  const cookies = parseCookieHeader(req);
+  return String(cookies[CHAT_SESSION_COOKIE] || "").trim();
+}
+
 function requireAuthSession(req, res) {
   const token = extractSessionToken(req);
+  const verified = authStore.verifySessionToken(token);
+  if (!verified) {
+    res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
+    return null;
+  }
+  return verified;
+}
+
+function requireAuthSessionAllowCookie(req, res) {
+  const token = extractSessionTokenAllowCookie(req);
   const verified = authStore.verifySessionToken(token);
   if (!verified) {
     res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
@@ -3643,6 +3707,7 @@ app.post("/api/auth/host-login", (req, res) => {
   }, 4005);
 
   const session = authStore.issueSessionToken(teacher, clientIP, { isHostOrigin: true });
+  setChatSessionCookie(res, session.token, req);
   return res.json({
     status: "ok",
     sessionToken: session.token,
@@ -3685,6 +3750,7 @@ app.post("/api/auth/login", (req, res) => {
   }, 4005);
 
   const session = authStore.issueSessionToken(acct, clientIP, { isHostOrigin });
+  setChatSessionCookie(res, session.token, req);
   return res.json({
     status: "ok",
     sessionToken: session.token,
@@ -3697,7 +3763,8 @@ app.post("/api/auth/login", (req, res) => {
 });
 
 app.post("/api/auth/logout", (req, res) => {
-  const token = extractSessionToken(req);
+  const token = extractSessionTokenAllowCookie(req);
+  clearChatSessionCookie(res, req);
   const verified = authStore.verifySessionToken(token);
   if (verified) {
     authStore.revokeSessionToken(token);
@@ -3718,15 +3785,21 @@ app.post("/api/auth/logout", (req, res) => {
 
 app.get("/api/auth/me", (req, res) => {
   res.set("Cache-Control", "no-store, private");
-  const auth = requireAuthSession(req, res);
+  const auth = requireAuthSessionAllowCookie(req, res);
   if (!auth) return;
+  setChatSessionCookie(res, auth.session.token, req);
   syncUserCache(auth.account);
+  const isTeacher = isAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role);
   return res.json({
     status: "ok",
-    self: serializeUser(auth.account, {
-      isAdmin: !!auth.session.isAdmin || isAdminRole(auth.account.role),
-      isSuperAdmin: !!auth.session.isSuperAdmin
-    })
+    self: {
+      ...serializeUser(auth.account, {
+        isAdmin: isTeacher,
+        isSuperAdmin
+      }),
+      isTeacher
+    }
   });
 });
 
@@ -3757,24 +3830,33 @@ app.post("/api/auth/verify", (req, res) => {
 
 app.get("/api/knowledge-duel/profile", (req, res) => {
   res.set("Cache-Control", "no-store, private");
-  const auth = requireAuthSession(req, res);
-  if (!auth) return;
+  const token = extractSessionTokenAllowCookie(req);
+  const auth = authStore.verifySessionToken(token);
+  if (!auth) {
+    if (req.query && String(req.query.optional || "") === "1") {
+      return res.json({ status: "guest", authenticated: false, self: null, profile: null });
+    }
+    return res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
+  }
+  setChatSessionCookie(res, auth.session.token, req);
   syncUserCache(auth.account);
   const isTeacher = isAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role);
   const self = serializeUser(auth.account, {
     isAdmin: isTeacher,
-    isSuperAdmin: !!auth.session.isSuperAdmin || isSuperAdminRole(auth.account.role)
+    isSuperAdmin
   });
   return res.json({
     status: "ok",
-    self: { ...self, isTeacher },
+    authenticated: true,
+    self: { ...self, isTeacher, isSuperAdmin },
     profile: kdProfileStore.getProfile(auth.account.userId)
   });
 });
 
 function handleSaveKdProfile(req, res) {
   res.set("Cache-Control", "no-store, private");
-  const auth = requireAuthSession(req, res);
+  const auth = requireAuthSessionAllowCookie(req, res);
   if (!auth) return;
   const payload = (req.body && req.body.profile && typeof req.body.profile === "object")
     ? req.body.profile

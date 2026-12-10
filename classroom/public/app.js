@@ -640,6 +640,9 @@ function handleIncomingMessage(data) {
     if (typeof window.handleKnowledgeDuelAuthAck === "function") {
       window.handleKnowledgeDuelAuthAck();
     }
+    if (currentSessionToken) {
+      authFetch("/api/auth/me").catch(() => {});
+    }
     if (payload.economy && typeof window.syncEconomyFromAuthAck === "function") {
       window.syncEconomyFromAuthAck(payload.economy);
     }

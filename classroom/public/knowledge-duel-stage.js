@@ -23,11 +23,16 @@
   function updateStatusLabel() {
     if (!statusEl) return;
     if (typeof myIdentity !== "undefined" && myIdentity.userId) {
-      const isTeacher = myIdentity.isAdmin || myIdentity.isSuperAdmin ||
-        myIdentity.role === "teacher" || myIdentity.role === "super_admin";
-      statusEl.textContent = isTeacher
-        ? `👩‍🏫 ${myIdentity.username || "老师"} · 无限金币/卡包 · 已绑定云课堂账号`
-        : `🎓 ${myIdentity.username || "同学"} · 闯关与卡组自动保存至云课堂账号`;
+      const role = String(myIdentity.role || "").toLowerCase();
+      const isSuperAdmin = myIdentity.isSuperAdmin || role === "super_admin";
+      const isTeacher = isSuperAdmin || myIdentity.isAdmin || role === "teacher";
+      if (isSuperAdmin) {
+        statusEl.textContent = `👑 ${myIdentity.username || "超管"} · 超管账号（无限金币/卡包 · 已绑定云课堂）`;
+      } else if (isTeacher) {
+        statusEl.textContent = `👩‍🏫 ${myIdentity.username || "老师"} · 老师账号（无限金币/卡包 · 已绑定云课堂）`;
+      } else {
+        statusEl.textContent = `🎓 ${myIdentity.username || "同学"} · 学生账号（闯关与卡组自动保存至云课堂）`;
+      }
     } else {
       statusEl.textContent = "已接入云课堂账号系统";
     }

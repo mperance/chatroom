@@ -98,15 +98,18 @@
 
   async function syncFromChatroomAccount(token) {
     const tok = String(token || chatSessionToken || readSharedChatSessionToken() || '').trim();
-    if (!tok || !isHttpMode()) return null;
+    if (!isHttpMode()) return null;
 
-    chatSessionToken = tok;
+    if (tok) chatSessionToken = tok;
     const mySeq = ++syncSeq;
 
     try {
-      const resp = await fetch(PROFILE_API_URL, {
+      const headers = {};
+      if (tok) headers.Authorization = `Bearer ${tok}`;
+      const resp = await fetch(`${PROFILE_API_URL}?optional=1`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${tok}` },
+        headers,
+        credentials: 'same-origin',
         cache: 'no-store'
       });
       if (mySeq !== syncSeq) return null;
@@ -137,14 +140,14 @@
   }
 
   async function pushSnapshotToCloud(snapshot, useKeepalive) {
-    if (!cloudSynced || !cloudReady || !chatSessionToken || !snapshot || !isHttpMode()) return false;
+    if (!cloudSynced || !cloudReady || !snapshot || !isHttpMode()) return false;
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (chatSessionToken) headers.Authorization = `Bearer ${chatSessionToken}`;
       const resp = await fetch(PROFILE_API_URL, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${chatSessionToken}`
-        },
+        headers,
+        credentials: 'same-origin',
         body: JSON.stringify({ profile: snapshot }),
         keepalive: !!useKeepalive
       });
@@ -155,7 +158,7 @@
   }
 
   function scheduleCloudSave(snapshot, immediate) {
-    if (!cloudSynced || !cloudReady || !chatSessionToken || !snapshot) return;
+    if (!cloudSynced || !cloudReady || !snapshot) return;
     pendingSnapshot = snapshot;
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -217,10 +220,8 @@
     // 立即先按父页面下发的聊天室身份渲染（零等待、零登录窗）
     const applied = applyUser(user);
 
-    // 同步向云课堂服务端校验权威角色并拉取该聊天室账号的云端存档
-    if (incomingTok) {
-      syncFromChatroomAccount(incomingTok);
-    }
+    // 同步向云课堂服务端校验权威角色（超管/老师/学生）并拉取该聊天室账号的云端存档
+    syncFromChatroomAccount(incomingTok);
     return applied;
   }
 
@@ -244,12 +245,13 @@
     initialized = true;
 
     const tok = readSharedChatSessionToken();
-    if (tok && isHttpMode()) {
+    if (isHttpMode()) {
+      // 无论是否拿到 sessionStorage token，都携同源 Cookie 向云课堂核验当前已登录账号（支持跨标签页直开 /knowledge-duel/）
       const synced = await syncFromChatroomAccount(tok);
       if (synced) return;
     }
 
-    // 若在聊天室 iframe 中，等待 DUEL_INIT 注入身份前先以默认界面展示，绝不弹登录窗
+    // 若未登录云课堂或处于本地离线模式，直接以普通学生体验进入，绝不弹额外登录窗
     if (!currentUser) {
       applyGuestFallback();
     }

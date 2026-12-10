@@ -224,9 +224,12 @@
     const coinText = isTeacher ? '💰 金币：∞ · 卡包：∞' : `💰 学分金币：${prof.coins}`;
     const packCountLabel = isTeacher ? '∞无限' : `${KD.Profile.getTotalOwnedPacks()}包`;
     const showBackToClassroomLink = !isCloudSynced && !(KD.ChatBridge && KD.ChatBridge.embedded) && location.pathname.startsWith('/knowledge-duel');
-    const roleLabel = isTeacher
-      ? `👩‍🏫 ${esc(displayUserName)} · ${authUser?.isSuperAdmin ? '超管特权' : '老师特权'}`
-      : (isCloudSynced ? `🎓 ${esc(displayUserName)} · 学生账号` : `🎓 ${esc(displayUserName)} · 体验模式`);
+    const isSuperAdmin = !!(authUser && (authUser.isSuperAdmin || String(authUser.role || '').toLowerCase() === 'super_admin'));
+    const roleLabel = isSuperAdmin
+      ? `👑 ${esc(displayUserName)} · 超管账号`
+      : (isTeacher
+        ? `👩‍🏫 ${esc(displayUserName)} · 老师账号`
+        : (isCloudSynced ? `🎓 ${esc(displayUserName)} · 学生账号` : `🎓 ${esc(displayUserName)} · 体验模式`));
 
     dom.stageRoot.innerHTML = `
       <div class="title-screen">
