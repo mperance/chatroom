@@ -127,6 +127,10 @@
   // ==================== 标题大厅界面 ====================
   function renderTitleScreen() {
     if (!dom.topBar || !dom.stageRoot) return;
+    if (setupCfg.mode !== 'campaign' && setupCfg.mode !== 'online') {
+      setupCfg.mode = 'campaign';
+    }
+    setupCfg.deckSource = 'custom';
     selectedCardUid = null;
     clearDrag();
     dom.topBar.classList.add('hidden');
@@ -138,9 +142,7 @@
     const deckSum = KD.Profile.getDeckSummary();
     const colProg = KD.Profile.getCollectionProgress();
     const redChar = DATA.CHARACTERS[setupCfg.redChar] || DATA.CHARACTERS.boy_mage;
-    const blueChar = setupCfg.mode === 'ai' && setupCfg.aiPreset === 'boss'
-      ? DATA.CHARACTERS.shadow_boss
-      : (DATA.CHARACTERS[setupCfg.blueChar] || DATA.CHARACTERS.boy_tech);
+    const blueChar = DATA.CHARACTERS[setupCfg.blueChar] || DATA.CHARACTERS.boy_tech;
 
     const charChipsHtml = (selectedId, targetKey) => DATA.PLAYABLE_CHAR_IDS.map((cid) => {
       const ch = DATA.CHARACTERS[cid];
@@ -169,22 +171,8 @@
           <div style="font-size:12px;color:#3d2f22;line-height:1.55;font-weight:700;">
             当前前沿：<strong>第 ${campProg.highestUnlocked || 1} 关 · ${esc(frontierStage ? frontierStage.chapterName : '晨光书院村')}</strong>
             ${fTrait && fTrait.id !== 'none' ? `<span class="grade-tag" style="color:${fTrait.color};background:${fTrait.bg};margin-left:4px;">${fTrait.icon} ${esc(fTrait.name)}</span>` : ''}<br/>
-            ❤️ <strong>每通完一关自动回满血</strong> · 含学科免疫/特攻怪与每 5 关 Boss 赠卡包！
+            ❤️ <strong>每通完一关自动回满血</strong> · 🎁 <strong>学生每首通一关自动发放 +200 CS武器库积分！</strong>
           </div>
-        </div>
-      `;
-    } else if (setupCfg.mode === 'ai') {
-      const aiPills = Object.values(DATA.AI_PRESETS).map((p) => `
-        <button type="button" class="opt-pill ${setupCfg.aiPreset === p.id ? 'active' : ''}" data-ai-preset="${p.id}">
-          ${esc(p.name)}
-        </button>
-      `).join('');
-      const chosenPreset = DATA.AI_PRESETS[setupCfg.aiPreset] || DATA.AI_PRESETS.normal;
-      rightSetupHtml = `
-        <div class="setup-box">
-          <div class="setup-label"><span>🤖 对手难度 / Boss 选择</span></div>
-          <div class="pill-group" style="margin-bottom:7px;">${aiPills}</div>
-          <div style="font-size:11.5px;color:#5c4938;">${esc(chosenPreset.desc)}</div>
         </div>
       `;
     } else {
@@ -203,24 +191,13 @@
       `;
     }
 
-    const deckSources = [
-      { id: 'custom', label: `🎴 我的卡组 (${deckSum.total}/${deckSum.exact}张)` },
-      { id: 'Combo', label: '⚡ 20s限时连击流(15张)' },
-      { id: 'Math', label: '📐 数学连击流(15张)' },
-      { id: 'Chinese', label: '📜 语文意境流(15张)' },
-      { id: 'English', label: '🌍 佛山英语单元流(15张)' }
-    ].map((s) => `
-      <button type="button" class="opt-pill ${setupCfg.deckSource === s.id ? 'active' : ''}" data-deck-src="${s.id}">
-        ${esc(s.label)}
-      </button>
-    `).join('');
-
     const startLabel = setupCfg.mode === 'campaign'
       ? '🗺️ 进入百关手绘闯关地图'
-      : (setupCfg.mode === 'online' ? '🌐 进入在线对战大厅' : '⚡ 开始人机智斗');
+      : '🌐 进入在线对战大厅';
     const isTeacher = KD.Profile.isTeacher();
     const authUser = (KD.Auth && KD.Auth.getUser()) || (KD.Profile.getBoundAccount && KD.Profile.getBoundAccount());
     const isCloudSynced = !!(KD.Auth && KD.Auth.isCloudSynced && KD.Auth.isCloudSynced());
+    const csPoints = (KD.Auth && KD.Auth.getCsPoints) ? KD.Auth.getCsPoints() : 0;
     const displayUserName = authUser ? (authUser.username || authUser.name || authUser.account || '同学') : '同学';
     const coinText = isTeacher ? '💰 金币：∞ · 卡包：∞' : `💰 学分金币：${prof.coins}`;
     const packCountLabel = isTeacher ? '∞无限' : `${KD.Profile.getTotalOwnedPacks()}包`;
@@ -240,6 +217,7 @@
               ${roleLabel}${isCloudSynced ? ' ☁️' : ''}
             </span>
             <span class="coin-badge ${isTeacher ? 'is-teacher-coin' : ''}" id="title-coin-val">${coinText}</span>
+            ${isCloudSynced ? `<span class="coin-badge cs-pts-pill" id="title-cs-pts-val" title="CS 武器库积分（可按 1积分 ⇄ 2金币 双向兑换）">🧰 武器库积分：${isTeacher ? '∞' : csPoints}</span>` : ''}
             ${showBackToClassroomLink ? '<a class="mini-btn" href="/" style="text-decoration:none;" title="返回云课堂主站自动同步学生/老师身份与云端存档">🔗 回云课堂同步</a>' : ''}
             <span style="font-size:12px;color:#5c4938;font-weight:800;">
               🗺️ ${campCleared}/100关 · 📚 图鉴 ${colProg.unlocked}/${colProg.total}
@@ -247,6 +225,7 @@
           </div>
           <div class="econ-actions">
             ${!isTeacher && KD.Profile.canClaimDaily() ? '<button type="button" class="cta-pill daily-btn" id="btn-claim-daily">✨ 领今日 +120💰</button>' : ''}
+            <button type="button" class="cta-pill exchange-btn" id="btn-open-exchange">💱 积分⇄金币</button>
             <button type="button" class="cta-pill campaign-btn" id="btn-open-campaign">🗺️ 百关地图 (${campCleared}/100)</button>
             <button type="button" class="cta-pill ritual-btn ${(isTeacher || KD.Profile.getTotalOwnedPacks() > 0) ? 'has-packs' : ''}" id="btn-open-ritual">🕯️ 开包室 (${packCountLabel})</button>
             <button type="button" class="cta-pill deck-btn" id="btn-open-builder">🎴 卡组 (${deckSum.total}/${deckSum.exact})</button>
@@ -269,18 +248,14 @@
         </div>
 
         <div class="title-panel">
-          <div class="mode-grid is-three">
+          <div class="mode-grid">
             <button type="button" class="mode-card ${setupCfg.mode === 'campaign' ? 'is-selected' : ''}" data-mode="campaign">
               <div class="mode-card-title">🗺️ 百关手绘闯关 · 4 大篇章</div>
-              <div class="mode-card-desc">开心消消乐式 100 关蜿蜒地图！每通完一关自动回满血，巧破学科免疫与特攻怪！</div>
-            </button>
-            <button type="button" class="mode-card ${setupCfg.mode === 'ai' ? 'is-selected' : ''}" data-mode="ai">
-              <div class="mode-card-title">🤖 人机自由练兵</div>
-              <div class="mode-card-desc">自由挑选 AI 难度或错题暗影怪 Boss，随时演练三大学科连招与 20s 草稿纸速算！</div>
+              <div class="mode-card-desc">开心消消乐式 100 关蜿蜒地图！每通完一关自动回满血，首通即赠 +200 CS 武器库积分！</div>
             </button>
             <button type="button" class="mode-card ${setupCfg.mode === 'online' ? 'is-selected' : ''}" data-mode="online">
               <div class="mode-card-title">🌐 在线实时 PvP</div>
-              <div class="mode-card-desc">独立设备 WebSocket 跨屏 1v1，同步题目触发实时抢答打断与碎屏反击！</div>
+              <div class="mode-card-desc">独立设备 WebSocket 跨屏 1v1，携带你的专属 15 张卡组与同学实时抢答打断！</div>
             </button>
           </div>
 
@@ -294,10 +269,16 @@
 
           <div class="setup-box" style="margin-bottom:14px;">
             <div class="setup-label">
-              <span>🎴 15 张精简卡组选择</span>
+              <span>🎴 当前出战卡组（严格 15 张自组卡组）</span>
               <span>数 ${deckSum.subjects.Math} · 语 ${deckSum.subjects.Chinese} · 英 ${deckSum.subjects.English}</span>
             </div>
-            <div class="pill-group">${deckSources}</div>
+            <div class="my-deck-only-row">
+              <span class="opt-pill active" style="cursor:default;">🎴 我的卡组 (${deckSum.total}/${deckSum.exact}张)</span>
+              <span class="my-deck-sub-pill">📐 数学 ${deckSum.subjects.Math} 张</span>
+              <span class="my-deck-sub-pill">📜 语文 ${deckSum.subjects.Chinese} 张</span>
+              <span class="my-deck-sub-pill">🌍 英语 ${deckSum.subjects.English} 张</span>
+              <button type="button" class="mini-btn info" id="btn-title-edit-deck" style="margin-left:auto;">✏️ 编辑 / 调整我的卡组</button>
+            </div>
           </div>
 
           <div class="title-actions">
@@ -326,6 +307,11 @@
       } else showToast(res.error);
     });
 
+    document.getElementById('btn-open-exchange')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      openExchangeModal('points_to_coins');
+    });
+
     document.getElementById('btn-open-campaign')?.addEventListener('click', () => {
       KD.Audio.unlock();
       KD.Audio.playSfx('click');
@@ -342,6 +328,11 @@
       openDeckBuilderModal();
     });
 
+    document.getElementById('btn-title-edit-deck')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      openDeckBuilderModal();
+    });
+
     document.getElementById('btn-open-packs')?.addEventListener('click', () => {
       KD.Audio.playSfx('click');
       openPackShopModal();
@@ -350,7 +341,7 @@
     dom.stageRoot.querySelectorAll('[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         KD.Audio.playSfx('click');
-        setupCfg.mode = btn.dataset.mode;
+        setupCfg.mode = btn.dataset.mode === 'online' ? 'online' : 'campaign';
         renderTitleScreen();
       });
     });
@@ -359,22 +350,6 @@
       btn.addEventListener('click', () => {
         KD.Audio.playSfx('click');
         setupCfg[btn.dataset.pickSide] = btn.dataset.pickChar;
-        renderTitleScreen();
-      });
-    });
-
-    dom.stageRoot.querySelectorAll('[data-ai-preset]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        KD.Audio.playSfx('click');
-        setupCfg.aiPreset = btn.dataset.aiPreset;
-        renderTitleScreen();
-      });
-    });
-
-    dom.stageRoot.querySelectorAll('[data-deck-src]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        KD.Audio.playSfx('click');
-        setupCfg.deckSource = btn.dataset.deckSrc;
         renderTitleScreen();
       });
     });
@@ -405,29 +380,201 @@
     document.getElementById('btn-start-game')?.addEventListener('click', () => {
       KD.Audio.unlock();
       KD.Audio.playSfx('cardCast');
-      if (setupCfg.mode === 'campaign') {
-        if (KD.CampaignUI) KD.CampaignUI.open();
-        return;
-      }
-      KD.Audio.startBgm();
       if (setupCfg.mode === 'online') {
+        KD.Audio.startBgm();
         openOnlineLobbyModal();
         return;
       }
-      const authUser = (KD.Auth && KD.Auth.getUser()) || (KD.ChatBridge && KD.ChatBridge.getUser());
-      const redName = (authUser && (authUser.username || authUser.name)) || setupCfg.redName;
-      const useCustom = setupCfg.deckSource === 'custom';
-      const customDeckIds = useCustom ? KD.Profile.getActiveDeckIds() : null;
-      const focus = useCustom ? 'All' : setupCfg.deckSource;
-
-      KD.Engine.startMatch({
-        mode: 'ai',
-        aiPreset: setupCfg.aiPreset,
-        subjectFocus: focus,
-        p0: { name: redName, charId: setupCfg.redChar, customDeckIds },
-        p1: { charId: setupCfg.blueChar }
-      });
+      if (KD.CampaignUI) KD.CampaignUI.open();
     });
+  }
+
+  // ==================== 💱 CS 武器库积分 ⇄ 知识大乱斗金币双向交易所 ====================
+  function openExchangeModal(initialDir) {
+    let direction = initialDir === 'coins_to_points' ? 'coins_to_points' : 'points_to_coins';
+    let pointsVal = 50;
+    let busy = false;
+    let feedbackText = '';
+    let feedbackIsError = false;
+
+    const renderExchange = () => {
+      const isTeacher = KD.Profile.isTeacher();
+      const isCloud = !!(KD.Auth && KD.Auth.isCloudSynced && KD.Auth.isCloudSynced());
+      const csPoints = (KD.Auth && KD.Auth.getCsPoints) ? KD.Auth.getCsPoints() : 0;
+      const kdCoins = KD.Profile.getProfile().coins || 0;
+      const maxPts = direction === 'points_to_coins' ? csPoints : Math.floor(kdCoins / 2);
+      const safePts = Math.max(1, Math.min(10000, Math.floor(Number(pointsVal) || 1)));
+      const coinAmount = safePts * 2;
+      const canSubmit = !busy && isCloud && !isTeacher && maxPts >= safePts && safePts >= 1;
+
+      dom.modalRoot.classList.remove('hidden');
+      dom.modalRoot.innerHTML = `
+        <div class="modal-card ex-modal-card">
+          <div class="modal-title" style="margin-bottom:10px;">
+            <span>💱 CS 武器库积分 ⇄ 学分金币交易所</span>
+            <button type="button" class="secondary-btn" id="btn-ex-close" style="padding:5px 12px;">关闭</button>
+          </div>
+
+          <div class="ex-rate-pill">⚖️ 固定双向汇率：<strong>1 CS 积分 ⇄ 2 学分金币</strong> · 实时同步双方余额</div>
+
+          <div class="ex-balance-grid">
+            <div class="ex-bal-card is-cs">
+              <div class="ex-bal-label">🧰 CS 武器库积分</div>
+              <div class="ex-bal-num" id="ex-cs-bal">${isTeacher ? '∞ 无限' : `${csPoints} 积分`}</div>
+            </div>
+            <div class="ex-bal-arrow">⇄</div>
+            <div class="ex-bal-card is-kd">
+              <div class="ex-bal-label">💰 知识大乱斗金币</div>
+              <div class="ex-bal-num" id="ex-kd-bal">${isTeacher ? '∞ 无限' : `${kdCoins} 金币`}</div>
+            </div>
+          </div>
+
+          ${!isCloud ? `
+            <div class="cstage-alert warn" style="margin:10px 0;">
+              🔗 请先在云课堂主站登录学生账号后，即可在 CS 武器库积分与知识大乱斗金币之间自由双向兑换。
+            </div>
+          ` : isTeacher ? `
+            <div class="cstage-alert ok" style="margin:10px 0;">
+              👑 老师 / 超管账号在 CS 武器库和知识大乱斗均已享 <strong>∞ 无限资源</strong>，无需兑换！
+            </div>
+          ` : `
+            <div class="ex-dir-tabs">
+              <button type="button" class="opt-pill ${direction === 'points_to_coins' ? 'active' : ''}" data-ex-dir="points_to_coins">
+                📥 积分换金币（1 积分 → 2 金币）
+              </button>
+              <button type="button" class="opt-pill ${direction === 'coins_to_points' ? 'active' : ''}" data-ex-dir="coins_to_points">
+                📤 金币换积分（2 金币 → 1 积分）
+              </button>
+            </div>
+
+            <div class="ex-input-block">
+              <label class="ex-input-label" for="ex-points-input">
+                <span>${direction === 'points_to_coins' ? '投入 CS 武器库积分数量' : '目标换取 CS 武器库积分数量'}</span>
+                <span style="color:#6d5940;">当前最多可换：<strong>${maxPts}</strong> 积分（${maxPts * 2} 金币）</span>
+              </label>
+              <div class="ex-input-row">
+                <input type="number" id="ex-points-input" class="text-input ex-num-input" min="1" max="10000" step="1" value="${safePts}" />
+                <span class="ex-unit-tag">积分 ⇄ <strong id="ex-coins-mirror">${coinAmount}</strong> 金币</span>
+              </div>
+              <div class="pill-group" style="margin-top:8px;">
+                <button type="button" class="mini-btn" data-ex-quick="10">10 积分 (20金币)</button>
+                <button type="button" class="mini-btn" data-ex-quick="50">50 积分 (100金币)</button>
+                <button type="button" class="mini-btn" data-ex-quick="100">100 积分 (200金币)</button>
+                <button type="button" class="mini-btn" data-ex-quick="200">200 积分 (400金币)</button>
+                <button type="button" class="mini-btn info" data-ex-quick="max">最大可换</button>
+              </div>
+            </div>
+
+            <div class="ex-preview-box" id="ex-preview-box">
+              ${direction === 'points_to_coins'
+                ? `本次兑换：消耗 <strong>${safePts} CS 积分</strong> → 获得 <strong style="color:#1e6b34;">+${coinAmount} 学分金币</strong>`
+                : `本次兑换：消耗 <strong>${coinAmount} 学分金币</strong> → 获得 <strong style="color:#1e6b34;">+${safePts} CS 积分</strong>`}
+              ${maxPts < safePts ? `<div style="color:#a32d22;margin-top:4px;">⚠️ ${direction === 'points_to_coins' ? 'CS 武器库积分余额不足' : '学分金币余额不足'}</div>` : ''}
+            </div>
+
+            ${feedbackText ? `<div class="cstage-alert ${feedbackIsError ? 'warn' : 'ok'}" id="ex-feedback" style="margin-top:8px;">${esc(feedbackText)}</div>` : ''}
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;">
+              <button type="button" class="secondary-btn" id="btn-ex-open-cases">🧰 打开 CS 武器库</button>
+              <button type="button" class="primary-btn" id="btn-ex-submit" ${canSubmit ? '' : 'disabled'} style="padding:9px 22px;font-size:14.5px;">
+                ${busy ? '⏳ 兑换记账中…' : (direction === 'points_to_coins' ? `确认兑换 +${coinAmount} 金币` : `确认兑换 +${safePts} 积分`)}
+              </button>
+            </div>
+          `}
+        </div>
+      `;
+
+      document.getElementById('btn-ex-close')?.addEventListener('click', () => {
+        dom.modalRoot.classList.add('hidden');
+        if (!KD.Engine.getState()) renderTitleScreen();
+      });
+
+      document.getElementById('btn-ex-open-cases')?.addEventListener('click', () => {
+        KD.Audio.playSfx('click');
+        if (KD.Auth && KD.Auth.openClassroomCases) KD.Auth.openClassroomCases();
+      });
+
+      dom.modalRoot.querySelectorAll('[data-ex-dir]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          KD.Audio.playSfx('click');
+          direction = btn.dataset.exDir;
+          feedbackText = '';
+          renderExchange();
+        });
+      });
+
+      const inputEl = document.getElementById('ex-points-input');
+      inputEl?.addEventListener('input', () => {
+        const v = Math.floor(Number(inputEl.value));
+        pointsVal = Number.isFinite(v) && v >= 1 ? Math.min(10000, v) : 1;
+        const mirror = document.getElementById('ex-coins-mirror');
+        if (mirror) mirror.textContent = String(pointsVal * 2);
+        const curMax = direction === 'points_to_coins'
+          ? ((KD.Auth && KD.Auth.getCsPoints) ? KD.Auth.getCsPoints() : 0)
+          : Math.floor((KD.Profile.getProfile().coins || 0) / 2);
+        const pv = document.getElementById('ex-preview-box');
+        if (pv) {
+          pv.innerHTML = (direction === 'points_to_coins'
+            ? `本次兑换：消耗 <strong>${pointsVal} CS 积分</strong> → 获得 <strong style="color:#1e6b34;">+${pointsVal * 2} 学分金币</strong>`
+            : `本次兑换：消耗 <strong>${pointsVal * 2} 学分金币</strong> → 获得 <strong style="color:#1e6b34;">+${pointsVal} CS 积分</strong>`)
+            + (curMax < pointsVal ? `<div style="color:#a32d22;margin-top:4px;">⚠️ ${direction === 'points_to_coins' ? 'CS 武器库积分余额不足' : '学分金币余额不足'}</div>` : '');
+        }
+        const sub = document.getElementById('btn-ex-submit');
+        if (sub) {
+          sub.disabled = busy || curMax < pointsVal || pointsVal < 1;
+          sub.textContent = direction === 'points_to_coins'
+            ? `确认兑换 +${pointsVal * 2} 金币`
+            : `确认兑换 +${pointsVal} 积分`;
+        }
+      });
+
+      dom.modalRoot.querySelectorAll('[data-ex-quick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          KD.Audio.playSfx('click');
+          const raw = btn.dataset.exQuick;
+          if (raw === 'max') {
+            pointsVal = Math.max(1, Math.min(10000, maxPts));
+          } else {
+            pointsVal = Math.max(1, Number(raw) || 10);
+          }
+          feedbackText = '';
+          renderExchange();
+        });
+      });
+
+      document.getElementById('btn-ex-submit')?.addEventListener('click', async () => {
+        if (busy) return;
+        const pts = Math.floor(Number(document.getElementById('ex-points-input')?.value || pointsVal));
+        if (!Number.isFinite(pts) || pts < 1) return;
+        busy = true;
+        feedbackText = '';
+        renderExchange();
+        const res = await KD.Auth.exchangeCurrency(direction, pts);
+        busy = false;
+        if (!res.ok) {
+          KD.Audio.playSfx('wrong');
+          feedbackText = res.error || '兑换失败';
+          feedbackIsError = true;
+          renderExchange();
+          return;
+        }
+        KD.Audio.playSfx('correct');
+        feedbackText = `✅ ${res.message}`;
+        feedbackIsError = false;
+        showToast(res.message, 2600);
+        if (!KD.Engine.getState()) renderTitleScreen();
+        renderExchange();
+      });
+    };
+
+    renderExchange();
+    if (KD.Auth && KD.Auth.refreshCsPoints) {
+      KD.Auth.refreshCsPoints().then(() => {
+        if (!dom.modalRoot.classList.contains('hidden') && document.getElementById('ex-cs-bal')) {
+          renderExchange();
+        }
+      });
+    }
   }
 
   // ==================== 🎴 严格 15 张卡组构筑器（含四档品质筛选） ====================
@@ -2399,6 +2546,7 @@
     renderTitleScreen,
     renderBattleScreen,
     openDeckBuilderModal,
+    openExchangeModal,
     openCardInspectorModal,
     openPackShopModal,
     openPackRitualRoom,

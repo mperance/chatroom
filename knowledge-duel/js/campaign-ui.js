@@ -157,6 +157,7 @@
             <span class="coin-badge ${isTeacher ? 'is-teacher-coin' : ''}" style="font-size:12.5px;padding:4px 10px;">
               ${isTeacher ? '👩‍🏫 老师 ∞ 金币 · 100关直通' : `💰 ${KD.Profile.formatCoins()}`}
             </span>
+            <button type="button" class="cta-pill exchange-btn" id="btn-cmap-exchange" style="padding:5px 11px;font-size:12px;">💱 积分⇄金币</button>
             <button type="button" class="cta-pill deck-btn" id="btn-cmap-deck" style="padding:5px 11px;font-size:12px;">🎴 配卡</button>
             <button type="button" class="cta-pill ritual-btn" id="btn-cmap-ritual" style="padding:5px 11px;font-size:12px;">🕯️ 开包</button>
           </div>
@@ -202,6 +203,10 @@
       KD.Audio.playSfx('click');
       KD.UI.renderTitleScreen();
     });
+    document.getElementById('btn-cmap-exchange')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      if (KD.UI && KD.UI.openExchangeModal) KD.UI.openExchangeModal('points_to_coins');
+    });
     document.getElementById('btn-cmap-deck')?.addEventListener('click', () => {
       KD.Audio.playSfx('click');
       KD.UI.openDeckBuilderModal(() => render());
@@ -233,7 +238,7 @@
     });
   }
 
-  function openStageDetailModal(stageId, selectedDeckMode) {
+  function openStageDetailModal(stageId) {
     const st = KD.Campaign.getStage(stageId);
     if (!st) return;
     const DATA = KD.DATA;
@@ -246,27 +251,10 @@
     const isFirstClear = prevStars === 0;
     const enemyChar = DATA.CHARACTERS[st.enemyCharId] || DATA.CHARACTERS.boy_tech;
     const trait = st.trait;
-    const deckMode = selectedDeckMode || 'custom';
-    const previewDeckIds = deckMode === 'custom'
-      ? KD.Profile.getActiveDeckIds()
-      : DATA.buildFactionDeck(deckMode).map((c) => c.card_id);
+    const previewDeckIds = KD.Profile.getActiveDeckIds();
+    const deckSum = KD.Profile.getDeckSummary();
     const evalInfo = KD.Campaign.evaluateDeckForStage(previewDeckIds, st);
     const packReward = st.firstClearPackId ? DATA.CARD_PACKS.find((p) => p.id === st.firstClearPackId) : null;
-
-    const deckChoices = [
-      { id: 'custom', label: '🎴 我的 15 张卡组' },
-      { id: 'Math', label: '📐 数学克制流' },
-      { id: 'Chinese', label: '📜 语文意境流' },
-      { id: 'English', label: '🌍 英语单元流' },
-      { id: 'Combo', label: '⚡ 20s 连击流' }
-    ].map((opt) => {
-      const isRec = trait.recommendDeck && opt.id === trait.recommendDeck;
-      return `
-        <button type="button" class="opt-pill ${deckMode === opt.id ? 'active' : ''}" data-cstage-deck="${opt.id}">
-          ${esc(opt.label)}${isRec ? ' ⭐推荐' : ''}
-        </button>
-      `;
-    }).join('');
 
     modalRoot.classList.remove('hidden');
     modalRoot.innerHTML = `
@@ -294,10 +282,15 @@
 
         <div class="cstage-deck-box">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-            <strong style="font-size:13px;color:#2b2118;">🎴 选择本关出战卡组（我方满血 ${DATA.DEFAULT_MAX_HP}/${DATA.DEFAULT_MAX_HP} 出战）</strong>
-            <button type="button" class="mini-btn info" id="btn-cstage-edit-deck">编辑我的卡组</button>
+            <strong style="font-size:13px;color:#2b2118;">🎴 我的出战卡组（${deckSum.total}/${deckSum.exact} 张 · 满血 ${DATA.DEFAULT_MAX_HP}/${DATA.DEFAULT_MAX_HP} 出战）</strong>
+            <button type="button" class="mini-btn info" id="btn-cstage-edit-deck">✏️ 编辑我的卡组</button>
           </div>
-          <div class="pill-group">${deckChoices}</div>
+          <div class="my-deck-only-row">
+            <span class="opt-pill active" style="cursor:default;">🎴 我的卡组 (${deckSum.total}/${deckSum.exact}张)</span>
+            <span class="my-deck-sub-pill">📐 数学 ${deckSum.subjects.Math} 张</span>
+            <span class="my-deck-sub-pill">📜 语文 ${deckSum.subjects.Chinese} 张</span>
+            <span class="my-deck-sub-pill">🌍 英语 ${deckSum.subjects.English} 张</span>
+          </div>
           ${evalInfo.warning ? `<div class="cstage-alert warn">⚠️ ${esc(evalInfo.warning)}</div>` : ''}
           ${evalInfo.praise ? `<div class="cstage-alert ok">${esc(evalInfo.praise)}</div>` : ''}
         </div>
@@ -332,22 +325,16 @@
       KD.Audio.playSfx('click');
       KD.UI.openDeckBuilderModal(() => {
         render();
-        openStageDetailModal(stageId, 'custom');
-      });
-    });
-    modalRoot.querySelectorAll('[data-cstage-deck]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        KD.Audio.playSfx('click');
-        openStageDetailModal(stageId, btn.dataset.cstageDeck);
+        openStageDetailModal(stageId);
       });
     });
     document.getElementById('btn-cstage-fight')?.addEventListener('click', () => {
       modalRoot.classList.add('hidden');
-      startStageBattle(stageId, deckMode);
+      startStageBattle(stageId);
     });
   }
 
-  function startStageBattle(stageId, deckMode) {
+  function startStageBattle(stageId) {
     const st = KD.Campaign.getStage(stageId);
     if (!st) return;
     KD.Audio.unlock();
@@ -358,16 +345,14 @@
     const authUser = (KD.Auth && KD.Auth.getUser()) || (KD.ChatBridge && KD.ChatBridge.getUser());
     const redName = (authUser && (authUser.username || authUser.name)) || '挑战学员';
     const redChar = (KD.UI && KD.UI.getSetupCharId) ? KD.UI.getSetupCharId() : 'boy_mage';
-    const useCustom = !deckMode || deckMode === 'custom';
-    const customDeckIds = useCustom ? KD.Profile.getActiveDeckIds() : null;
-    const subjectFocus = useCustom ? 'All' : deckMode;
+    const customDeckIds = KD.Profile.getActiveDeckIds();
 
     KD.Engine.startMatch({
       mode: 'campaign',
       campaignStageId: st.id,
       campaignStage: st,
       aiPresetObj: st.aiPreset,
-      subjectFocus,
+      subjectFocus: 'All',
       p0: { name: redName, charId: redChar, customDeckIds, maxHp: KD.DATA.DEFAULT_MAX_HP },
       p1: { name: st.enemyName, charId: st.enemyCharId, maxHp: st.enemyHp }
     });

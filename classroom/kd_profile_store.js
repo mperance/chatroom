@@ -210,9 +210,43 @@ function createKdProfileStore(options = {}) {
       if (existing && existing.campaign && existing.campaign.highestUnlocked > clean.campaign.highestUnlocked) {
         clean.campaign.highestUnlocked = existing.campaign.highestUnlocked;
       }
+      // 防前端控制台伪造海量金币套利：单次同步上浮上限 +600，首次新建上限 1200
+      if (existing) {
+        const maxAllowedCoins = Math.min(999999, (Number(existing.coins) || 0) + 600);
+        if (clean.coins > maxAllowedCoins) clean.coins = maxAllowedCoins;
+      } else if (clean.coins > 1200) {
+        clean.coins = 1200;
+      }
       profiles.set(uid, clean);
       scheduleFlush();
       return JSON.parse(JSON.stringify(clean));
+    },
+    adjustCoinsAtomic(userId, deltaRaw) {
+      const uid = String(userId || "").trim();
+      if (!uid) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+      const delta = Math.trunc(Number(deltaRaw));
+      if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 100000) {
+        return { ok: false, code: "INVALID_AMOUNT", message: "兑换金币数量无效" };
+      }
+      let cur = profiles.get(uid);
+      if (!cur) {
+        cur = sanitizeProfilePayload({ coins: 320, campaign: { highestUnlocked: 1, stars: {} }, stats: {} });
+        profiles.set(uid, cur);
+      }
+      if (delta < 0 && cur.coins < -delta) {
+        return { ok: false, code: "INSUFFICIENT_COINS", message: `知识大乱斗学分金币不足（当前 ${cur.coins} 金币，需要 ${-delta} 金币）` };
+      }
+      if (delta > 0 && cur.coins + delta > 999999) {
+        return { ok: false, code: "COINS_LIMIT", message: "学分金币已达上限（999,999）" };
+      }
+      cur.coins += delta;
+      cur.updatedAt = Date.now();
+      scheduleFlush();
+      return {
+        ok: true,
+        coins: cur.coins,
+        profile: JSON.parse(JSON.stringify(cur))
+      };
     },
     claimStageCsReward(userId, stageIdRaw, starsRaw) {
       const uid = String(userId || "").trim();

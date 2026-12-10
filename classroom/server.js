@@ -3849,11 +3849,14 @@ app.get("/api/knowledge-duel/profile", (req, res) => {
     isAdmin: isTeacher,
     isSuperAdmin
   });
+  const ecoSnap = economyStore.getUserSnapshot(auth.account.userId);
   return res.json({
     status: "ok",
     authenticated: true,
     self: { ...self, isTeacher, isSuperAdmin },
-    profile: kdProfileStore.getProfile(auth.account.userId)
+    profile: kdProfileStore.getProfile(auth.account.userId),
+    csPoints: ecoSnap ? Number(ecoSnap.points) || 0 : 0,
+    csUnlimited: isTeacher
   });
 });
 
@@ -3965,6 +3968,117 @@ app.post("/api/knowledge-duel/campaign-clear-reward", (req, res) => {
     pendingCount,
     csRewardedStages: claimRes.csRewardedStages,
     message: `已向 CS 武器库「领取积分」界面发送 +${KD_STAGE_CS_POINTS} 积分！`
+  });
+});
+
+// 知识大乱斗学分金币 ⇄ CS 武器库积分 双向原子兑换（固定汇率：1 CS 积分 = 2 学分金币）
+const KD_COINS_PER_CS_POINT = 2;
+
+app.post("/api/knowledge-duel/exchange", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSessionAllowCookie(req, res);
+  if (!auth) return;
+  syncUserCache(auth.account);
+
+  if (isAdminRole(auth.account.role)) {
+    return res.status(400).json({
+      status: "error",
+      code: "TEACHER_UNLIMITED",
+      message: "老师 / 超管账号在 CS 武器库和知识大乱斗均已享 ∞ 无限资源，无需兑换"
+    });
+  }
+
+  const direction = String(req.body?.direction || "").trim();
+  if (direction !== "points_to_coins" && direction !== "coins_to_points") {
+    return res.status(400).json({ status: "error", code: "INVALID_DIRECTION", message: "不支持的兑换方向" });
+  }
+
+  let points = Math.floor(Number(req.body?.points));
+  if (direction === "coins_to_points" && (!Number.isFinite(points) || points <= 0) && req.body?.coins !== undefined) {
+    const rawCoins = Math.floor(Number(req.body.coins));
+    if (!Number.isFinite(rawCoins) || rawCoins < KD_COINS_PER_CS_POINT || rawCoins % KD_COINS_PER_CS_POINT !== 0) {
+      return res.status(400).json({
+        status: "error",
+        code: "INVALID_COINS",
+        message: "金币换积分需为 2 的倍数（2 金币 = 1 积分）"
+      });
+    }
+    points = rawCoins / KD_COINS_PER_CS_POINT;
+  }
+
+  if (!Number.isFinite(points) || points < 1 || points > 10000) {
+    return res.status(400).json({
+      status: "error",
+      code: "INVALID_AMOUNT",
+      message: "单次兑换数量需在 1 ~ 10000 积分（2 ~ 20000 金币）之间"
+    });
+  }
+
+  const coins = points * KD_COINS_PER_CS_POINT;
+  const uid = auth.account.userId;
+
+  if (direction === "points_to_coins") {
+    const preProf = kdProfileStore.getProfile(uid);
+    const curCoins = preProf ? (Number(preProf.coins) || 0) : 320;
+    if (curCoins + coins > 999999) {
+      return res.status(400).json({ status: "error", code: "COINS_LIMIT", message: "兑换后学分金币将超过上限（999,999）" });
+    }
+    const ecoRes = economyStore.exchangePoints(uid, -points);
+    if (!ecoRes.ok) {
+      return res.status(400).json({ status: "error", code: ecoRes.code, message: ecoRes.message });
+    }
+    const kdRes = kdProfileStore.adjustCoinsAtomic(uid, +coins);
+    if (!kdRes.ok) {
+      economyStore.exchangePoints(uid, +points); // 回滚
+      return res.status(400).json({ status: "error", code: kdRes.code, message: kdRes.message });
+    }
+    safeSendUser(uid, {
+      type: "economy_sync",
+      payload: {
+        snapshot: ecoRes.snapshot,
+        notice: `已使用 ${points} CS 积分兑换 +${coins} 知识大乱斗金币！`
+      }
+    });
+    return res.json({
+      status: "ok",
+      direction,
+      rate: KD_COINS_PER_CS_POINT,
+      pointsExchanged: points,
+      coinsExchanged: coins,
+      csPoints: ecoRes.points,
+      kdCoins: kdRes.coins,
+      economySnapshot: ecoRes.snapshot,
+      message: `兑换成功：消耗 ${points} CS 积分 → 获得 +${coins} 学分金币！`
+    });
+  }
+
+  // direction === "coins_to_points"
+  const kdRes = kdProfileStore.adjustCoinsAtomic(uid, -coins);
+  if (!kdRes.ok) {
+    return res.status(400).json({ status: "error", code: kdRes.code, message: kdRes.message });
+  }
+  const ecoRes = economyStore.exchangePoints(uid, +points);
+  if (!ecoRes.ok) {
+    kdProfileStore.adjustCoinsAtomic(uid, +coins); // 回滚
+    return res.status(400).json({ status: "error", code: ecoRes.code, message: ecoRes.message });
+  }
+  safeSendUser(uid, {
+    type: "economy_sync",
+    payload: {
+      snapshot: ecoRes.snapshot,
+      notice: `已使用 ${coins} 知识大乱斗金币兑换 +${points} CS 武器库积分！`
+    }
+  });
+  return res.json({
+    status: "ok",
+    direction,
+    rate: KD_COINS_PER_CS_POINT,
+    pointsExchanged: points,
+    coinsExchanged: coins,
+    csPoints: ecoRes.points,
+    kdCoins: kdRes.coins,
+    economySnapshot: ecoRes.snapshot,
+    message: `兑换成功：消耗 ${coins} 学分金币 → 获得 +${points} CS 武器库积分！`
   });
 });
 

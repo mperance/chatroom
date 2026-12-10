@@ -268,6 +268,15 @@
     return p.coins;
   }
 
+  function setCoinsFromServer(newCoins) {
+    const p = getProfile();
+    if (p.isTeacher) return Infinity;
+    const val = Math.max(0, Math.min(999999, Math.floor(Number(newCoins) || 0)));
+    p.coins = val;
+    save({ skipCloud: true });
+    return p.coins;
+  }
+
   function save(opts) {
     if (!profile) return;
     try { localStorage.setItem(activeStorageKey, JSON.stringify(profile)); } catch (_e) {}
@@ -750,6 +759,7 @@
     canClaimDaily,
     claimDailyCoins,
     awardMatchCoins,
-    grantCoins
+    grantCoins,
+    setCoinsFromServer
   };
 })();

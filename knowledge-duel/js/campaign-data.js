@@ -324,7 +324,7 @@
     let warning = '';
     let praise = '';
     if (immuneCount >= 6) {
-      warning = `注意！当前卡组有 ${immuneCount} 张攻击牌会被本关对手免疫（0 伤害），建议切换克制流派或调整卡组！`;
+      warning = `注意！当前卡组有 ${immuneCount} 张攻击牌会被本关对手免疫（0 伤害），建议点击「编辑我的卡组」换上克制学科卡牌！`;
     } else if (immuneCount > 0) {
       warning = `提示：当前卡组有 ${immuneCount} 张攻击牌受本关免疫限制，请注意保留克制学科牌输出。`;
     }

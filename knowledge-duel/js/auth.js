@@ -12,12 +12,14 @@
   const CHATROOM_SESSION_KEY = 'chat_session_token';
   const PROFILE_API_URL = '/api/knowledge-duel/profile';
   const CAMPAIGN_CS_REWARD_API_URL = '/api/knowledge-duel/campaign-clear-reward';
+  const EXCHANGE_API_URL = '/api/knowledge-duel/exchange';
 
   let currentUser = null;
   let chatSessionToken = '';
   let cloudSynced = false;
   let cloudReady = false; // 必须先完成首次服务端拉取后才允许回写，防止空档案覆盖旧云端存档
   let csRewardedStages = new Set();
+  let csPointsBalance = 0;
   let initialized = false;
   let saveTimer = null;
   let pendingSnapshot = null;
@@ -124,6 +126,9 @@
       cloudReady = false; // 先禁止加载期回写
 
       const serverProfile = data.profile && typeof data.profile === 'object' ? data.profile : null;
+      if (Number.isFinite(Number(data.csPoints))) {
+        csPointsBalance = Math.max(0, Math.floor(Number(data.csPoints)));
+      }
       csRewardedStages = new Set(
         Array.isArray(serverProfile?.csRewardedStages)
           ? serverProfile.csRewardedStages.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 100)
@@ -197,11 +202,23 @@
     pushSnapshotToCloud(toSend, useKeepalive !== false);
   }
 
+  async function flushCloudSaveAsync() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (!pendingSnapshot) return true;
+    const toSend = pendingSnapshot;
+    pendingSnapshot = null;
+    return pushSnapshotToCloud(toSend, false);
+  }
+
   function applyGuestFallback() {
     cloudSynced = false;
     cloudReady = false;
     chatSessionToken = '';
     csRewardedStages = new Set();
+    csPointsBalance = 0;
     return applyUser({
       userId: 'guest_student',
       account: '',
@@ -240,6 +257,7 @@
     cloudSynced = false;
     cloudReady = false;
     csRewardedStages = new Set();
+    csPointsBalance = 0;
     currentUser = null;
     if (KD.Engine) KD.Engine.stopMatch();
     if (KD.Audio) KD.Audio.stopBgm();
@@ -336,12 +354,85 @@
     window.location.href = '/cases';
   }
 
+  async function refreshCsPoints() {
+    if (!isHttpMode() || !cloudSynced) return csPointsBalance;
+    try {
+      await flushCloudSaveAsync();
+      const headers = {};
+      if (chatSessionToken) headers.Authorization = `Bearer ${chatSessionToken}`;
+      const resp = await fetch(`${PROFILE_API_URL}?optional=1`, {
+        method: 'GET',
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data && data.status === 'ok') {
+        if (Number.isFinite(Number(data.csPoints))) {
+          csPointsBalance = Math.max(0, Math.floor(Number(data.csPoints)));
+        }
+        if (data.profile && Number.isFinite(Number(data.profile.coins)) && KD.Profile && KD.Profile.setCoinsFromServer && !KD.Profile.isTeacher()) {
+          KD.Profile.setCoinsFromServer(data.profile.coins);
+        }
+      }
+    } catch (_e) {}
+    return csPointsBalance;
+  }
+
+  async function exchangeCurrency(direction, pointsRaw) {
+    if (!isHttpMode() || !cloudSynced || !currentUser) {
+      return { ok: false, error: '请先从云课堂主站登录学生账号后再进行兑换' };
+    }
+    if (currentUser.isTeacher) {
+      return { ok: false, error: '老师 / 超管账号已享 ∞ 无限资源，无需兑换' };
+    }
+    const points = Math.floor(Number(pointsRaw));
+    if (!Number.isFinite(points) || points < 1 || points > 10000) {
+      return { ok: false, error: '请输入 1 ~ 10000 之间的整数积分数量' };
+    }
+    try {
+      await flushCloudSaveAsync();
+      const headers = { 'Content-Type': 'application/json' };
+      if (chatSessionToken) headers.Authorization = `Bearer ${chatSessionToken}`;
+      const resp = await fetch(EXCHANGE_API_URL, {
+        method: 'POST',
+        headers,
+        credentials: 'same-origin',
+        body: JSON.stringify({ direction, points })
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || data.status !== 'ok') {
+        return { ok: false, error: (data && data.message) || '兑换失败，请核对余额后重试' };
+      }
+      if (Number.isFinite(Number(data.csPoints))) {
+        csPointsBalance = Math.max(0, Math.floor(Number(data.csPoints)));
+      }
+      if (Number.isFinite(Number(data.kdCoins)) && KD.Profile && KD.Profile.setCoinsFromServer) {
+        KD.Profile.setCoinsFromServer(data.kdCoins);
+      }
+      return {
+        ok: true,
+        direction: data.direction,
+        pointsExchanged: data.pointsExchanged,
+        coinsExchanged: data.coinsExchanged,
+        csPoints: csPointsBalance,
+        kdCoins: data.kdCoins,
+        message: data.message || '兑换成功！'
+      };
+    } catch (_err) {
+      return { ok: false, error: '网络异常，请稍后重试' };
+    }
+  }
+
   KD.Auth = {
     getUser: () => currentUser,
     isLoggedIn: () => !!(currentUser && cloudSynced),
     isTeacher: () => !!(currentUser && currentUser.isTeacher),
     isCloudSynced: () => cloudSynced,
     isSameOriginClassroom,
+    getCsPoints: () => csPointsBalance,
+    refreshCsPoints,
+    exchangeCurrency,
     hasCsStageRewarded,
     claimCampaignCsReward,
     openClassroomCases,
@@ -350,6 +441,7 @@
     syncFromChatroomAccount,
     scheduleCloudSave,
     flushCloudSave,
+    flushCloudSaveAsync,
     restoreOrPrompt
   };
 })();

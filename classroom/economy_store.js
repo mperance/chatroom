@@ -536,6 +536,26 @@ function createEconomyStore(options = {}) {
     };
   }
 
+  function exchangePoints(userId, deltaRaw) {
+    const rec = ensureUser(userId);
+    if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+    const delta = Math.trunc(Number(deltaRaw));
+    if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 50000) {
+      return { ok: false, code: "INVALID_AMOUNT", message: "兑换积分数量无效（需为 1 ~ 50000 的整数）" };
+    }
+    if (delta < 0 && rec.points < -delta) {
+      return { ok: false, code: "INSUFFICIENT_POINTS", message: `CS 武器库积分不足（当前 ${rec.points} 积分，需要 ${-delta} 积分）` };
+    }
+    rec.points += delta;
+    scheduleFlush();
+    return {
+      ok: true,
+      points: rec.points,
+      delta,
+      snapshot: getUserSnapshot(userId)
+    };
+  }
+
   function claimDrops(userId, dropId = "") {
     const rec = ensureUser(userId);
     if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
@@ -1436,6 +1456,7 @@ function createEconomyStore(options = {}) {
     grantClassDrop,
     grantFixedDrop,
     adjustPoints,
+    exchangePoints,
     claimDrops,
     buyKeys,
     buyCases,
