@@ -308,6 +308,11 @@
             ${isFirstClear
               ? `首通 +${st.firstClearCoins} 💰${packReward ? ` + 免费赠 1 包【${esc(packReward.name)}】` : ''}`
               : `重复挑战 +${st.repeatCoins} 💰`}
+            ${!KD.Profile.isTeacher()
+              ? ((KD.Auth && KD.Auth.hasCsStageRewarded && KD.Auth.hasCsStageRewarded(st.id))
+                ? ' <span class="cstage-cs-tag is-done">✅ CS武器库 +200积分已发</span>'
+                : ' <span class="cstage-cs-tag">🎁 +200 CS武器库积分（武器库可领）</span>')
+              : ''}
           </div>
           <span style="color:#236b32;font-weight:900;">❤️ 过关后自动回复满血！</span>
         </div>

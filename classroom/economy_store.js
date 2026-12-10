@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const SHARED = require("./public/fps3d-map");
 
-const MAX_PENDING_DROPS_PER_USER = 50;
+const MAX_PENDING_DROPS_PER_USER = 150;
 const MAX_INVENTORY_ITEMS_PER_USER = 500;
 const DEFAULT_KEY_PRICE_POINTS = 100;
 const DEFAULT_CASE_PRICE_POINTS = 60;
@@ -254,6 +254,8 @@ function createEconomyStore(options = {}) {
               points: Math.max(0, Math.floor(Number(d.points) || 0)),
               basePoints: Math.max(0, Math.floor(Number(d.basePoints) || Number(d.points) || 0)),
               bonusMultiplier: Number(d.bonusMultiplier) === 2 ? 2 : 1,
+              source: typeof d.source === "string" ? d.source.slice(0, 32) : "",
+              stageId: Number.isInteger(Number(d.stageId)) && Number(d.stageId) > 0 ? Number(d.stageId) : undefined,
               caseId: d.caseId && SHARED.CASES[d.caseId] ? d.caseId : null,
               bonusSkin: null
             }));
@@ -407,6 +409,43 @@ function createEconomyStore(options = {}) {
 
     if (grantedCount > 0) scheduleFlush();
     return { ok: true, grantedCount, dropsByUserId };
+  }
+
+  function grantFixedDrop(userId, meta = {}) {
+    const rec = ensureUser(userId);
+    if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+    if (rec.pendingDrops.length >= MAX_PENDING_DROPS_PER_USER) {
+      return { ok: false, code: "PENDING_DROPS_FULL", message: "待领奖励箱已满，请先前往 CS 武器库领取积分" };
+    }
+    const points = Math.floor(Number(meta.points));
+    if (!Number.isFinite(points) || points < 1 || points > 5000) {
+      return { ok: false, code: "INVALID_POINTS", message: "发放积分数量无效" };
+    }
+    const reason = String(meta.reason || "知识大冒险过关奖励").trim().slice(0, 48) || "知识大冒险过关奖励";
+    const grantedBy = String(meta.grantedBy || "知识大冒险").trim().slice(0, 24) || "知识大冒险";
+    const source = typeof meta.source === "string" ? meta.source.trim().slice(0, 32) : "";
+    const stageId = Number.isInteger(Number(meta.stageId)) && Number(meta.stageId) > 0 ? Number(meta.stageId) : undefined;
+
+    const drop = {
+      dropId: makeId("drp"),
+      reason,
+      grantedBy,
+      grantedAt: Date.now(),
+      points,
+      basePoints: points,
+      bonusMultiplier: 1,
+      source,
+      stageId,
+      caseId: null,
+      bonusSkin: null
+    };
+    rec.pendingDrops.push(drop);
+    scheduleFlush();
+    return {
+      ok: true,
+      drop,
+      snapshot: getUserSnapshot(userId)
+    };
   }
 
   function adjustPoints(userId, deltaRaw) {
@@ -1093,6 +1132,7 @@ function createEconomyStore(options = {}) {
     getConfig,
     updateConfig,
     grantClassDrop,
+    grantFixedDrop,
     adjustPoints,
     claimDrops,
     buyKeys,

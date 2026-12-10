@@ -1028,7 +1028,7 @@
     if (drops.length === 0) {
       const empty = document.createElement("div");
       empty.className = "cases-empty-box";
-      empty.textContent = "当前没有待领取的课后积分，老师标记上完一节课后会自动发放到这里！";
+      empty.textContent = "当前没有待领取的积分奖励：老师发放课后奖励，或在「知识大冒险」每通关一关（+200 积分）后都会自动发放到这里！";
       listEl.appendChild(empty);
       return;
     }
@@ -1040,11 +1040,12 @@
       const left = document.createElement("div");
       left.className = "cases-drop-info";
       const title = document.createElement("strong");
-      title.textContent = `🎓 ${drop.reason || "课堂完课奖励"}`;
+      const icon = drop.source === "knowledge-duel" ? "⚔️" : "🎓";
+      title.textContent = `${icon} ${drop.reason || "课堂完课奖励"}`;
       const meta = document.createElement("div");
       meta.className = "cases-drop-meta";
       const bonusLabel = drop.bonusMultiplier === 2 ? "（双倍积分暴击！）" : "";
-      meta.textContent = `发放人：${drop.grantedBy} · 奖励：+${drop.points} 积分${bonusLabel}`;
+      meta.textContent = `来源：${drop.grantedBy} · 奖励：+${drop.points} 积分${bonusLabel}`;
       left.append(title, meta);
 
       const btn = document.createElement("button");
@@ -1113,7 +1114,7 @@
       }
       CaseAudio.playReveal("classified");
       updateGlobalEconomyState(data.snapshot);
-      setFeedback(`已领取课后积分奖励：获得 +${data.totalPoints} 积分！可前往积分商店购买钥匙和武器箱。`, false);
+      setFeedback(`已领取积分奖励：获得 +${data.totalPoints} 积分！可前往积分商店购买钥匙和武器箱。`, false);
     } catch (err) {
       setFeedback(`领取失败：${err.message}`, true);
     }

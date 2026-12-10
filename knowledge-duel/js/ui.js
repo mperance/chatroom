@@ -1792,6 +1792,71 @@
     }, 950);
   }
 
+  function buildCsRewardBannerInner(st) {
+    if (!st || st.mode !== 'campaign' || !st.campaignStage || st.winnerIdx !== 0) return '';
+    const isTeacher = KD.Profile.isTeacher();
+    const isCloud = !!(KD.Auth && KD.Auth.isCloudSynced && KD.Auth.isCloudSynced());
+    if (!isCloud) return '';
+    if (isTeacher) {
+      return `
+        <div class="cs-reward-banner is-teacher">
+          <div><strong>👑 CS 武器库联动</strong><span>老师 / 超管账号在 CS 武器库已享 ∞ 无限积分</span></div>
+        </div>
+      `;
+    }
+    if (st.csRewardStatus === 'pending' && !st.csRewardResult) {
+      return `
+        <div class="cs-reward-banner is-pending">
+          <div><strong>🎁 CS 武器库开箱联动</strong><span>正在向「武器库 → 领取积分」发放 +200 积分…</span></div>
+        </div>
+      `;
+    }
+    const r = st.csRewardResult;
+    if (r && r.ok && r.pointsAwarded > 0) {
+      return `
+        <div class="cs-reward-banner is-awarded">
+          <div>
+            <strong>🎁 CS 武器库开箱联动：已发放 +${r.pointsAwarded} 积分！</strong>
+            <span>已送达「CS 武器库 → 领取积分」界面（当前待领 ${r.pendingCount || 1} 笔），可立即前往领取并开箱！</span>
+          </div>
+          <button type="button" class="primary-btn cs-reward-go-btn" id="btn-res-open-cases">🧰 去武器库领积分</button>
+        </div>
+      `;
+    }
+    if (r && r.ok && r.alreadyRewarded) {
+      return `
+        <div class="cs-reward-banner is-done">
+          <div>
+            <strong>✅ 本关 +200 CS 武器库积分已发放过</strong>
+            <span>挑战下一新关可继续领取 +200 CS 武器库开箱积分！</span>
+          </div>
+          <button type="button" class="secondary-btn cs-reward-go-btn" id="btn-res-open-cases">🧰 查看武器库</button>
+        </div>
+      `;
+    }
+    if (r && !r.ok && r.message) {
+      return `
+        <div class="cs-reward-banner is-warn">
+          <div>
+            <strong>⚠️ CS 武器库积分提示</strong>
+            <span>${esc(r.message)}</span>
+          </div>
+          <button type="button" class="secondary-btn cs-reward-go-btn" id="btn-res-open-cases">🧰 打开武器库</button>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  function bindCsRewardOpenButton() {
+    document.getElementById('btn-res-open-cases')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      if (KD.Auth && KD.Auth.openClassroomCases) {
+        KD.Auth.openClassroomCases();
+      }
+    });
+  }
+
   // ==================== 结算弹窗 ====================
   function showMatchResultModal(st) {
     if (!st) return;
@@ -1871,6 +1936,11 @@
       `;
     }
 
+    const csRewardInner = buildCsRewardBannerInner(st);
+    const csRewardWrapHtml = (campStage && iWon)
+      ? `<div id="res-cs-reward-box">${csRewardInner}</div>`
+      : '';
+
     dom.modalRoot.classList.remove('hidden');
     dom.modalRoot.innerHTML = `
       <div class="modal-card">
@@ -1879,6 +1949,7 @@
           <span style="font-size:14px;color:#5c4938;">共 ${st.round} 回合</span>
         </div>
         ${fullHpBannerHtml}
+        ${csRewardWrapHtml}
         ${defeatTipHtml}
         <div class="result-grid">
           ${pCard(st.players[0])}
@@ -1890,6 +1961,8 @@
         </div>
       </div>
     `;
+
+    bindCsRewardOpenButton();
 
     document.getElementById('btn-res-map')?.addEventListener('click', () => {
       dom.modalRoot.classList.add('hidden');
@@ -2263,6 +2336,13 @@
       setTimeout(() => {
         if (KD.Engine.getState() === st) showMatchResultModal(st);
       }, 750);
+    });
+
+    KD.Engine.on('csRewardResolved', ({ state: resolvedSt }) => {
+      const box = document.getElementById('res-cs-reward-box');
+      if (!box || KD.Engine.getState() !== resolvedSt) return;
+      box.innerHTML = buildCsRewardBannerInner(resolvedSt);
+      bindCsRewardOpenButton();
     });
   }
 

@@ -98,6 +98,25 @@
       postToGame({ type: "DUEL_SET_ACTIVE", active: isOpen });
       if (!isOpen) postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
       sendInit();
+      return;
+    }
+    if (msg.type === "DUEL_OPEN_CASES") {
+      // 静默收起知识大乱斗舞台，避免 onStageClosed 异步跳转把刚打开的武器库弹窗关掉
+      if (stage) {
+        if (typeof window.exitGameFullscreen === "function") window.exitGameFullscreen(stage);
+        postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
+        postToGame({ type: "DUEL_SET_ACTIVE", active: false });
+        isOpen = false;
+        stage.style.display = "none";
+      }
+      if (typeof window.AppRouter?.navigateTo === "function") {
+        window.AppRouter.navigateTo("/games", { skipTransition: true, replace: true });
+        window.AppRouter.navigateTo("/cases", { skipTransition: true });
+      }
+      if (typeof window.openCasesModal === "function") {
+        window.openCasesModal("drops");
+      }
+      return;
     }
   });
 

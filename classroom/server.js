@@ -3875,6 +3875,96 @@ function handleSaveKdProfile(req, res) {
 app.put("/api/knowledge-duel/profile", handleSaveKdProfile);
 app.post("/api/knowledge-duel/profile", handleSaveKdProfile);
 
+const KD_STAGE_CS_POINTS = 200;
+
+app.post("/api/knowledge-duel/campaign-clear-reward", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSessionAllowCookie(req, res);
+  if (!auth) return;
+  syncUserCache(auth.account);
+
+  // 老师 / 超管在 CS 武器库已拥有 ∞ 无限积分，无需重复向待领箱塞入 200 积分
+  if (isAdminRole(auth.account.role)) {
+    return res.json({
+      status: "ok",
+      skipped: true,
+      reason: "TEACHER_UNLIMITED",
+      pointsAwarded: 0,
+      message: "教师/超管账号在 CS 武器库已享 ∞ 无限积分"
+    });
+  }
+
+  const stageId = Math.floor(Number(req.body?.stageId));
+  const stars = Math.floor(Number(req.body?.stars || 1));
+  const stageName = sanitizeDisplayText(String(req.body?.stageName || ""), 28);
+  if (!Number.isFinite(stageId) || stageId < 1 || stageId > 100) {
+    return res.status(400).json({ status: "error", code: "INVALID_STAGE", message: "无效的闯关关卡编号" });
+  }
+
+  const preSnap = economyStore.getUserSnapshot(auth.account.userId);
+  if (preSnap && Array.isArray(preSnap.pendingDrops) && preSnap.pendingDrops.length >= 150) {
+    return res.status(400).json({
+      status: "error",
+      code: "PENDING_DROPS_FULL",
+      message: "CS 武器库待领奖励已满，请先前往「武器库 → 领取积分」一键领取后再继续通关！"
+    });
+  }
+
+  const claimRes = kdProfileStore.claimStageCsReward(auth.account.userId, stageId, stars);
+  if (!claimRes.ok) {
+    return res.status(claimRes.code === "STAGE_LOCKED" ? 403 : 400).json({
+      status: "error",
+      code: claimRes.code,
+      message: claimRes.message
+    });
+  }
+
+  if (claimRes.alreadyRewarded) {
+    return res.json({
+      status: "ok",
+      alreadyRewarded: true,
+      pointsAwarded: 0,
+      pendingCount: preSnap?.pendingDrops?.length || 0,
+      csRewardedStages: claimRes.csRewardedStages,
+      message: "本关 +200 CS 武器库积分已发放过"
+    });
+  }
+
+  const reason = stageName
+    ? `知识大冒险 · 通关第 ${stageId} 关（${stageName}）`
+    : `知识大冒险 · 通关第 ${stageId} 关`;
+  const dropRes = economyStore.grantFixedDrop(auth.account.userId, {
+    points: KD_STAGE_CS_POINTS,
+    reason,
+    grantedBy: "知识大冒险",
+    source: "knowledge-duel",
+    stageId
+  });
+  if (!dropRes.ok) {
+    return res.status(400).json({ status: "error", code: dropRes.code, message: dropRes.message });
+  }
+
+  const pendingCount = dropRes.snapshot?.pendingDrops?.length || 1;
+  safeSendUser(auth.account.userId, {
+    type: "economy_drop_available",
+    payload: {
+      drop: dropRes.drop,
+      pendingCount,
+      snapshot: dropRes.snapshot
+    }
+  });
+
+  return res.json({
+    status: "ok",
+    alreadyRewarded: false,
+    pointsAwarded: KD_STAGE_CS_POINTS,
+    drop: dropRes.drop,
+    pendingCount,
+    csRewardedStages: claimRes.csRewardedStages,
+    message: `已向 CS 武器库「领取积分」界面发送 +${KD_STAGE_CS_POINTS} 积分！`
+  });
+});
+
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;

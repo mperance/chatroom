@@ -4468,3 +4468,69 @@ button {
   .cmap-chapter-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .auth-role-tips { grid-template-columns: 1fr; }
 }
+
+
+/* ===== 知识大冒险 × CS 武器库（+200 积分联动提示） ===== */
+.cstage-cs-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1a5436;
+  background: #e1f5e8;
+  border: 1.5px solid #4d9a6a;
+}
+.cstage-cs-tag.is-done {
+  color: #5c4938;
+  background: #f2ead9;
+  border-color: #c2b197;
+}
+.cs-reward-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 2px solid #3c8959;
+  background: linear-gradient(135deg, #ecf9f0 0%, #fdf8e7 100%);
+  box-shadow: 2px 3px 0 rgba(43, 33, 24, 0.14);
+}
+.cs-reward-banner strong {
+  display: block;
+  font-size: 14px;
+  color: #164f2d;
+}
+.cs-reward-banner span {
+  display: block;
+  font-size: 12px;
+  color: #3f5845;
+  margin-top: 2px;
+  font-weight: 700;
+}
+.cs-reward-banner.is-done,
+.cs-reward-banner.is-teacher {
+  border-color: #b79659;
+  background: linear-gradient(135deg, #faf3e1 0%, #f5ebd2 100%);
+}
+.cs-reward-banner.is-done strong,
+.cs-reward-banner.is-teacher strong {
+  color: #6b4714;
+}
+.cs-reward-banner.is-done span,
+.cs-reward-banner.is-teacher span {
+  color: #6d5940;
+}
+.cs-reward-banner.is-warn {
+  border-color: #c77b2a;
+  background: #fff5e6;
+}
+.cs-reward-go-btn {
+  padding: 7px 14px !important;
+  font-size: 13px !important;
+  white-space: nowrap;
+}

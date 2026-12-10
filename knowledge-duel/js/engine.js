@@ -1167,6 +1167,18 @@
           state.campaignResult = KD.Profile.recordCampaignClear(state.campaignStage, stars, p0.stats);
           state.rewardInfo = state.campaignResult;
           pushLog(`❤️ 通关第 ${state.campaignStage.id} 关，生命值自动恢复至满血 ${p0.hp}/${p0.maxHp}！`);
+          if (KD.Auth && KD.Auth.claimCampaignCsReward) {
+            state.csRewardStatus = 'pending';
+            state.csRewardResult = null;
+            KD.Auth.claimCampaignCsReward(state.campaignStage, stars).then((csRes) => {
+              state.csRewardStatus = 'done';
+              state.csRewardResult = csRes;
+              if (csRes && csRes.ok && csRes.pointsAwarded > 0) {
+                pushLog(`🎁 CS 武器库联动：已向「武器库 → 领取积分」发送 +${csRes.pointsAwarded} 积分！`);
+              }
+              emit('csRewardResolved', { state, result: csRes });
+            });
+          }
         } else {
           state.rewardInfo = KD.Profile.awardMatchCoins({
             won: false,

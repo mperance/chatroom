@@ -11,11 +11,13 @@
   const KD = (window.KnowledgeDuel = window.KnowledgeDuel || {});
   const CHATROOM_SESSION_KEY = 'chat_session_token';
   const PROFILE_API_URL = '/api/knowledge-duel/profile';
+  const CAMPAIGN_CS_REWARD_API_URL = '/api/knowledge-duel/campaign-clear-reward';
 
   let currentUser = null;
   let chatSessionToken = '';
   let cloudSynced = false;
   let cloudReady = false; // 必须先完成首次服务端拉取后才允许回写，防止空档案覆盖旧云端存档
+  let csRewardedStages = new Set();
   let initialized = false;
   let saveTimer = null;
   let pendingSnapshot = null;
@@ -122,6 +124,11 @@
       cloudReady = false; // 先禁止加载期回写
 
       const serverProfile = data.profile && typeof data.profile === 'object' ? data.profile : null;
+      csRewardedStages = new Set(
+        Array.isArray(serverProfile?.csRewardedStages)
+          ? serverProfile.csRewardedStages.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 100)
+          : []
+      );
       const user = applyUser({ ...data.self, source: 'chatroom-account' }, serverProfile);
 
       cloudReady = true;
@@ -194,6 +201,7 @@
     cloudSynced = false;
     cloudReady = false;
     chatSessionToken = '';
+    csRewardedStages = new Set();
     return applyUser({
       userId: 'guest_student',
       account: '',
@@ -231,6 +239,7 @@
     chatSessionToken = '';
     cloudSynced = false;
     cloudReady = false;
+    csRewardedStages = new Set();
     currentUser = null;
     if (KD.Engine) KD.Engine.stopMatch();
     if (KD.Audio) KD.Audio.stopBgm();
@@ -262,12 +271,80 @@
     if (document.visibilityState === 'hidden') flushCloudSave(true);
   });
 
+  function hasCsStageRewarded(stageId) {
+    return csRewardedStages.has(Number(stageId));
+  }
+
+  async function claimCampaignCsReward(stageObj, stars) {
+    if (!stageObj || !isHttpMode() || !cloudSynced || !currentUser) {
+      return { ok: false, skipped: true, pointsAwarded: 0, message: '' };
+    }
+    if (currentUser.isTeacher) {
+      return {
+        ok: true,
+        skipped: true,
+        pointsAwarded: 0,
+        message: '教师/超管账号在 CS 武器库已享 ∞ 无限积分'
+      };
+    }
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (chatSessionToken) headers.Authorization = `Bearer ${chatSessionToken}`;
+      const resp = await fetch(CAMPAIGN_CS_REWARD_API_URL, {
+        method: 'POST',
+        headers,
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          stageId: Number(stageObj.id),
+          stageName: String(stageObj.title || stageObj.name || '').slice(0, 28),
+          stars: Math.max(1, Math.min(3, Number(stars) || 1))
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || data.status !== 'ok') {
+        return {
+          ok: false,
+          pointsAwarded: 0,
+          message: (data && data.message) || 'CS 武器库积分发放失败，请稍后重试'
+        };
+      }
+      if (Array.isArray(data.csRewardedStages)) {
+        csRewardedStages = new Set(data.csRewardedStages.map((n) => Number(n)));
+      } else if (Number.isFinite(Number(stageObj.id))) {
+        csRewardedStages.add(Number(stageObj.id));
+      }
+      return {
+        ok: true,
+        skipped: !!data.skipped,
+        alreadyRewarded: !!data.alreadyRewarded,
+        pointsAwarded: Number(data.pointsAwarded) || 0,
+        pendingCount: Number(data.pendingCount) || 0,
+        message: data.message || ''
+      };
+    } catch (_err) {
+      return { ok: false, pointsAwarded: 0, message: '网络异常，未能发送 CS 武器库积分' };
+    }
+  }
+
+  function openClassroomCases() {
+    if (KD.ChatBridge && KD.ChatBridge.embedded && window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({ type: 'DUEL_OPEN_CASES' }, location.origin);
+        return;
+      } catch (_e) {}
+    }
+    window.location.href = '/cases';
+  }
+
   KD.Auth = {
     getUser: () => currentUser,
     isLoggedIn: () => !!(currentUser && cloudSynced),
     isTeacher: () => !!(currentUser && currentUser.isTeacher),
     isCloudSynced: () => cloudSynced,
     isSameOriginClassroom,
+    hasCsStageRewarded,
+    claimCampaignCsReward,
+    openClassroomCases,
     adoptExternalUser,
     handleExternalLogout,
     syncFromChatroomAccount,

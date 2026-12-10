@@ -41,6 +41,16 @@ function sanitizeCardKey(k) {
   return /^[A-Za-z0-9_-]{1,48}$/.test(s) ? s : "";
 }
 
+function sanitizeRewardedStages(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const set = new Set();
+  for (const item of rawList) {
+    const sid = Math.floor(Number(item));
+    if (Number.isFinite(sid) && sid >= 1 && sid <= 100) set.add(sid);
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
 function sanitizeProfilePayload(raw) {
   if (!raw || typeof raw !== "object") return null;
 
@@ -116,6 +126,7 @@ function sanitizeProfilePayload(raw) {
       totalCorrect: clampInt(rawStats.totalCorrect, 0, 999999, 0),
       fastAnswers: clampInt(rawStats.fastAnswers, 0, 999999, 0)
     },
+    csRewardedStages: sanitizeRewardedStages(raw.csRewardedStages),
     updatedAt: Date.now()
   };
 }
@@ -191,11 +202,56 @@ function createKdProfileStore(options = {}) {
     saveProfile(userId, rawProfile) {
       const uid = String(userId || "").trim();
       if (!uid) return null;
+      const existing = profiles.get(uid);
       const clean = sanitizeProfilePayload(rawProfile);
       if (!clean) return null;
+      // csRewardedStages 仅由服务端发奖接口维护，绝不允许前端覆盖篡改
+      clean.csRewardedStages = existing ? sanitizeRewardedStages(existing.csRewardedStages) : [];
+      if (existing && existing.campaign && existing.campaign.highestUnlocked > clean.campaign.highestUnlocked) {
+        clean.campaign.highestUnlocked = existing.campaign.highestUnlocked;
+      }
       profiles.set(uid, clean);
       scheduleFlush();
       return JSON.parse(JSON.stringify(clean));
+    },
+    claimStageCsReward(userId, stageIdRaw, starsRaw) {
+      const uid = String(userId || "").trim();
+      const sid = Math.floor(Number(stageIdRaw));
+      if (!uid) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+      if (!Number.isFinite(sid) || sid < 1 || sid > 100) {
+        return { ok: false, code: "INVALID_STAGE", message: "无效的关卡编号（1~100）" };
+      }
+
+      let cur = profiles.get(uid);
+      if (!cur) {
+        cur = sanitizeProfilePayload({ coins: 320, campaign: { highestUnlocked: 1, stars: {} }, stats: {} });
+        profiles.set(uid, cur);
+      }
+
+      const rewarded = new Set(sanitizeRewardedStages(cur.csRewardedStages));
+      if (rewarded.has(sid)) {
+        return { ok: true, alreadyRewarded: true, csRewardedStages: Array.from(rewarded).sort((a, b) => a - b) };
+      }
+
+      const maxAllowed = Math.max(1, Number(cur.campaign?.highestUnlocked) || 1);
+      if (sid > maxAllowed) {
+        return { ok: false, code: "STAGE_LOCKED", message: `请先通关第 ${maxAllowed} 关后再领取第 ${sid} 关奖励` };
+      }
+
+      rewarded.add(sid);
+      cur.csRewardedStages = Array.from(rewarded).sort((a, b) => a - b);
+      const clampedStars = clampInt(starsRaw, 1, 3, 1);
+      cur.campaign.stars[String(sid)] = Math.max(Number(cur.campaign.stars[String(sid)]) || 0, clampedStars);
+      if (sid + 1 > cur.campaign.highestUnlocked) {
+        cur.campaign.highestUnlocked = Math.min(100, sid + 1);
+      }
+      cur.updatedAt = Date.now();
+      scheduleFlush();
+      return {
+        ok: true,
+        alreadyRewarded: false,
+        csRewardedStages: cur.csRewardedStages.slice()
+      };
     },
     deleteProfile(userId) {
       const uid = String(userId || "").trim();
