@@ -219,20 +219,24 @@
       : (setupCfg.mode === 'online' ? '🌐 进入在线对战大厅' : '⚡ 开始人机智斗');
     const isTeacher = KD.Profile.isTeacher();
     const authUser = (KD.Auth && KD.Auth.getUser()) || (KD.Profile.getBoundAccount && KD.Profile.getBoundAccount());
-    const displayUserName = authUser ? (authUser.username || authUser.name || authUser.account) : '未登录';
+    const isCloudSynced = !!(KD.Auth && KD.Auth.isCloudSynced && KD.Auth.isCloudSynced());
+    const displayUserName = authUser ? (authUser.username || authUser.name || authUser.account || '同学') : '同学';
     const coinText = isTeacher ? '💰 金币：∞ · 卡包：∞' : `💰 学分金币：${prof.coins}`;
     const packCountLabel = isTeacher ? '∞无限' : `${KD.Profile.getTotalOwnedPacks()}包`;
-    const canSwitchAccount = !(KD.ChatBridge && KD.ChatBridge.embedded) && (location.protocol === 'http:' || location.protocol === 'https:');
+    const showBackToClassroomLink = !isCloudSynced && !(KD.ChatBridge && KD.ChatBridge.embedded) && location.pathname.startsWith('/knowledge-duel');
+    const roleLabel = isTeacher
+      ? `👩‍🏫 ${esc(displayUserName)} · ${authUser?.isSuperAdmin ? '超管特权' : '老师特权'}`
+      : (isCloudSynced ? `🎓 ${esc(displayUserName)} · 学生账号` : `🎓 ${esc(displayUserName)} · 体验模式`);
 
     dom.stageRoot.innerHTML = `
       <div class="title-screen">
         <div class="title-econ-bar">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="account-role-badge ${isTeacher ? 'is-teacher' : 'is-student'}" title="${authUser ? esc(`聊天室账号：${authUser.account || authUser.userId}（${authUser.role}）`) : '请登录聊天室账号'}">
-              ${isTeacher ? `👩‍🏫 ${esc(displayUserName)} · 老师账号` : `🎓 ${esc(displayUserName)} · 学生账号`}
+            <span class="account-role-badge ${isTeacher ? 'is-teacher' : 'is-student'}" title="${isCloudSynced ? esc(`已同步云课堂账号：${authUser?.account || authUser?.userId}（${authUser?.role}），闯关与卡组自动保存至服务器`) : '从云课堂主站进入即可自动同步个人账号存档'}">
+              ${roleLabel}${isCloudSynced ? ' ☁️' : ''}
             </span>
             <span class="coin-badge ${isTeacher ? 'is-teacher-coin' : ''}" id="title-coin-val">${coinText}</span>
-            ${canSwitchAccount ? `<button type="button" class="mini-btn" id="btn-switch-account" title="退出当前聊天室账号并重新登录">${authUser ? '🔄 切换账号' : '🔐 登录账号'}</button>` : ''}
+            ${showBackToClassroomLink ? '<a class="mini-btn" href="/" style="text-decoration:none;" title="返回云课堂主站自动同步学生/老师身份与云端存档">🔗 回云课堂同步</a>' : ''}
             <span style="font-size:12px;color:#5c4938;font-weight:800;">
               🗺️ ${campCleared}/100关 · 📚 图鉴 ${colProg.unlocked}/${colProg.total}
             </span>
@@ -316,14 +320,6 @@
         showToast(`✨ 领取今日学分补给 +${res.amount} 💰！`);
         renderTitleScreen();
       } else showToast(res.error);
-    });
-
-    document.getElementById('btn-switch-account')?.addEventListener('click', () => {
-      KD.Audio.playSfx('click');
-      if (KD.Auth) {
-        if (KD.Auth.isLoggedIn()) KD.Auth.logout();
-        else KD.Auth.showLoginGate();
-      }
     });
 
     document.getElementById('btn-open-campaign')?.addEventListener('click', () => {

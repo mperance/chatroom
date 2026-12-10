@@ -10446,7 +10446,11 @@ body[data-app-route="games"][data-active-game="snake"] #emoji-sticker-popover,
 body[data-app-route="games"][data-active-game="spire"] .messages-container,
 body[data-app-route="games"][data-active-game="spire"] .composer-shell,
 body[data-app-route="games"][data-active-game="spire"] .input-panel,
-body[data-app-route="games"][data-active-game="spire"] #emoji-sticker-popover {
+body[data-app-route="games"][data-active-game="spire"] #emoji-sticker-popover,
+body[data-app-route="games"][data-active-game="knowledge-duel"] .messages-container,
+body[data-app-route="games"][data-active-game="knowledge-duel"] .composer-shell,
+body[data-app-route="games"][data-active-game="knowledge-duel"] .input-panel,
+body[data-app-route="games"][data-active-game="knowledge-duel"] #emoji-sticker-popover {
   display: none !important;
 }
 
@@ -13567,7 +13571,8 @@ body[data-app-route="chat"] .feishu-input::placeholder {
   overflow: hidden;
 }
 
-#spire-game-frame {
+#spire-game-frame,
+#kd-game-frame {
   display: block;
   width: 100%;
   height: 100%;

@@ -451,7 +451,7 @@
           </div>
         </button>
 
-        <a class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-knowledge-duel" href="/knowledge-duel/" target="_blank" data-tilt="true" style="text-decoration:none;">
+        <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-knowledge-duel" data-game-route="knowledge-duel" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
             <img class="cartridge-gif" src="/knowledge-duel/assets/bg_arena.jpg" alt="">
             <div class="cartridge-scrim"></div>
@@ -464,11 +464,11 @@
             <h3>知识大乱斗 · 脑力守护者</h3>
             <p>百关手绘水彩闯关 · 学科免疫克制 · 佛山40单元英语 · 1v1 联机</p>
             <div class="game-hub-card-foot">
-              <span id="game-hub-meta-knowledge-duel">云课堂账号自动登录 · 新标签页打开</span>
+              <span id="game-hub-meta-knowledge-duel">免登录直进 · 存档绑定云课堂账号</span>
               <span class="game-hub-play">开始游戏 →</span>
             </div>
           </div>
-        </a>
+        </button>
       </div>
     </div>
   </section>
@@ -1078,6 +1078,35 @@
             title="深渊尖塔游戏"
             allow="autoplay; clipboard-write"
             data-src="/games/spire/index.html?embed=chatroom"
+          ></iframe>
+        </div>
+      </section>
+
+      <!-- ⚔️ 知识大乱斗 iframe 舞台（免二次登录，复用云课堂身份与存档） -->
+      <section id="kd-game-stage" class="spire-game-stage" style="display:none;" aria-label="知识大乱斗">
+        <div class="game-stage-header spire-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round">⚔️ 知识大乱斗</span>
+            <span class="game-category-tag" id="kd-stage-status">已接入云课堂账号系统</span>
+          </div>
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary" id="kd-back-games-btn">返回游戏中心</button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="kd-fullscreen-btn" title="全屏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="kd-close-btn" title="收起">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+        <div class="spire-playfield" id="kd-playfield">
+          <iframe
+            id="kd-game-frame"
+            title="知识大乱斗：脑力守护者"
+            allow="autoplay; clipboard-write"
+            data-src="/knowledge-duel/?embed=chatroom"
           ></iframe>
         </div>
       </section>
@@ -2406,6 +2435,7 @@
   <script src="game-fullscreen.js"></script>
   <script src="app.js"></script>
   <script src="spire.js"></script>
+  <script src="knowledge-duel-stage.js"></script>
   <script src="arena.js"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">

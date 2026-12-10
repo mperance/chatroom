@@ -72,6 +72,7 @@
     if (msg.type === 'DUEL_INIT') {
       user = msg.user || null;
       chatRoomId = msg.chatRoomId || 'grp_lobby';
+      const incomingToken = String(msg.sessionToken || '');
       if (KD.MP && user) KD.MP.setIdentity(user);
       if (user) {
         const role = String(user.role || '').toLowerCase();
@@ -96,11 +97,18 @@
         };
         user = normalized;
         if (KD.Auth && KD.Auth.adoptExternalUser) {
-          KD.Auth.adoptExternalUser(normalized);
+          KD.Auth.adoptExternalUser(normalized, incomingToken);
         } else if (KD.Profile && KD.Profile.setAccountIdentity) {
           KD.Profile.setAccountIdentity(normalized);
           if (KD.UI && !KD.Engine?.getState()) KD.UI.renderTitleScreen();
         }
+      }
+      return;
+    }
+    if (msg.type === 'DUEL_LOGOUT') {
+      user = null;
+      if (KD.Auth && KD.Auth.handleExternalLogout) {
+        KD.Auth.handleExternalLogout();
       }
       return;
     }
@@ -158,6 +166,7 @@
 
   KD.ChatBridge = {
     embedded,
+    hasRelay: false,
     getUser: () => user,
     getChatRoomId: () => chatRoomId,
     sendState(roomCode, version, summary, payload) {

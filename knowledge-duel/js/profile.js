@@ -188,17 +188,61 @@
         if (window.history && history.replaceState) history.replaceState(null, '', u.toString());
       } catch (_e) {}
     }
-    if (dirty) save();
+    if (dirty) save({ skipCloud: true });
     return profile;
   }
 
-  function setAccountIdentity(user) {
+  function serializeForCloud() {
+    const p = getProfile();
+    return {
+      version: 4,
+      coins: Number(p.coins) || 0,
+      collection: { ...(p.collection || {}) },
+      deck: Array.isArray(p.deck) ? p.deck.slice() : DATA.STARTER_DECK_IDS.slice(),
+      ownedPacks: { ...(p.ownedPacks || {}) },
+      ritualGiftGranted: !!p.ritualGiftGranted,
+      dailyClaimedDate: String(p.dailyClaimedDate || ''),
+      campaign: {
+        highestUnlocked: Number(p.campaign?.highestUnlocked) || 1,
+        stars: { ...(p.campaign?.stars || {}) }
+      },
+      stats: {
+        wins: Number(p.stats?.wins) || 0,
+        losses: Number(p.stats?.losses) || 0,
+        packsOpened: Number(p.stats?.packsOpened) || 0,
+        totalCorrect: Number(p.stats?.totalCorrect) || 0,
+        fastAnswers: Number(p.stats?.fastAnswers) || 0
+      }
+    };
+  }
+
+  function hydrateFromCloud(cloudRaw) {
+    if (!cloudRaw || typeof cloudRaw !== 'object') return getProfile();
+    profile = sanitizeProfile(cloudRaw);
+    profile.isTeacher = boundAccount ? isAccountTeacher(boundAccount) : false;
+    save({ skipCloud: true });
+    return profile;
+  }
+
+  function hasNonDefaultLocalProgress() {
+    const p = getProfile();
+    const starCount = Object.keys(p.campaign?.stars || {}).length;
+    if (starCount > 0 || (Number(p.campaign?.highestUnlocked) || 1) > 1) return true;
+    if ((p.stats?.wins || 0) + (p.stats?.losses || 0) + (p.stats?.packsOpened || 0) > 0) return true;
+    if (Number(p.coins) !== 320) return true;
+    return false;
+  }
+
+  function setAccountIdentity(user, cloudProfile) {
     boundAccount = user ? { ...user, isTeacher: isAccountTeacher(user) } : null;
     activeStorageKey = makeStorageKeyForUser(boundAccount);
-    load();
-    if (profile.isTeacher) {
-      // 老师账号拥有无限金币与无限卡包，无需扣除
-      save();
+    if (cloudProfile && typeof cloudProfile === 'object') {
+      hydrateFromCloud(cloudProfile);
+    } else {
+      load();
+      if (profile.isTeacher) {
+        save({ skipCloud: true });
+      }
     }
     return profile;
   }
@@ -224,9 +268,12 @@
     return p.coins;
   }
 
-  function save() {
+  function save(opts) {
     if (!profile) return;
     try { localStorage.setItem(activeStorageKey, JSON.stringify(profile)); } catch (_e) {}
+    if ((!opts || !opts.skipCloud) && KD.Auth && KD.Auth.scheduleCloudSave) {
+      KD.Auth.scheduleCloudSave(serializeForCloud());
+    }
   }
 
   function getProfile() {
@@ -673,6 +720,9 @@
 
   KD.Profile = {
     getProfile,
+    serializeForCloud,
+    hydrateFromCloud,
+    hasNonDefaultLocalProgress,
     setAccountIdentity,
     clearAccountIdentity,
     getBoundAccount,

@@ -1,35 +1,46 @@
-/* 《脑力守护者：知识卡牌对决》云课堂聊天室账号登录与身份识别模块
- * - HTTP 模式（lan-server.js）：对接 https://777easyrent.cn 真实学生/老师账号
- *   · 老师 / 超管账号 (role=teacher|super_admin / isAdmin=true)：自动开通 ∞ 无限金币 + ∞ 无限卡包 + 100 关直通备课
- *   · 学生账号 (role=student)：严格锁定学生权限，隐藏并禁用任何手动切老师按钮，按账号独立隔离存档
- * - 聊天室嵌入模式 (?embed=chatroom)：自动接收 DUEL_INIT 同步身份，免二次登录
- * - 离线双击模式 (file://)：严格学生体验模式
+/* 《脑力守护者：知识卡牌对决》云课堂账号自动同步与云端存档模块
+ * - 参照聊天室其他内置游戏（深渊尖塔 / 武器库等）：完全复用云课堂已登录账号，不弹任何额外登录窗！
+ * - 自动识别聊天室账号角色：
+ *   · 老师 / 超管账号 (role=teacher|super_admin / isAdmin=true / isSuperAdmin=true)：自动享 ∞ 无限金币、∞ 无限卡包、100 关直通
+ *   · 学生账号 (role=student)：严格学生权限，金币/卡组/图鉴/100关星级全部持久化保存至云课堂服务端账号
+ * - 若独立打开且无聊天室会话（如本地局域网调试或 file://）：直接以普通学生体验模式进入，零弹窗阻拦
  */
 (function () {
   'use strict';
 
   const KD = (window.KnowledgeDuel = window.KnowledgeDuel || {});
-  const TOKEN_KEY = 'kd_chatroom_session_token';
-  const LAST_ACCOUNT_KEY = 'kd_chatroom_last_account';
-  const SSO_SKIP_KEY = 'kd_sso_logged_out';
   const CHATROOM_SESSION_KEY = 'chat_session_token';
+  const PROFILE_API_URL = '/api/knowledge-duel/profile';
 
   let currentUser = null;
-  let chatroomUrl = 'https://777easyrent.cn';
-  let loginGateEl = null;
+  let chatSessionToken = '';
+  let cloudSynced = false;
+  let cloudReady = false; // 必须先完成首次服务端拉取后才允许回写，防止空档案覆盖旧云端存档
   let initialized = false;
-
-  function apiUrl(subpath) {
-    const base = location.pathname.startsWith('/knowledge-duel') ? '/knowledge-duel/' : '/';
-    return `${base}${String(subpath || '').replace(/^\/+/, '')}`;
-  }
-
-  function isEmbedded() {
-    return !!(KD.ChatBridge && KD.ChatBridge.embedded);
-  }
+  let saveTimer = null;
+  let pendingSnapshot = null;
+  let syncSeq = 0;
 
   function isHttpMode() {
     return location.protocol === 'http:' || location.protocol === 'https:';
+  }
+
+  function isSameOriginClassroom() {
+    return isHttpMode() && location.pathname.startsWith('/knowledge-duel');
+  }
+
+  function readSharedChatSessionToken() {
+    try {
+      const own = sessionStorage.getItem(CHATROOM_SESSION_KEY) || '';
+      if (own) return own;
+    } catch (_e) {}
+    try {
+      if (window.parent && window.parent !== window) {
+        const parentTok = window.parent.sessionStorage.getItem(CHATROOM_SESSION_KEY) || '';
+        if (parentTok) return parentTok;
+      }
+    } catch (_e) {}
+    return '';
   }
 
   function computeIsTeacher(u) {
@@ -45,26 +56,33 @@
     );
   }
 
-  function applyUser(rawUser) {
-    if (!rawUser) {
-      currentUser = null;
-      return null;
-    }
+  function normalizeUser(rawUser, sourceFallback) {
+    if (!rawUser || typeof rawUser !== 'object') return null;
     const isTeacher = computeIsTeacher(rawUser);
-    currentUser = {
+    const uname = String(rawUser.username || rawUser.name || rawUser.account || '同学').slice(0, 16);
+    return {
       userId: String(rawUser.userId || rawUser.id || rawUser.account || 'guest'),
       account: String(rawUser.account || ''),
-      username: String(rawUser.username || rawUser.name || rawUser.account || '同学').slice(0, 16),
-      name: String(rawUser.username || rawUser.name || rawUser.account || '同学').slice(0, 16),
+      username: uname,
+      name: uname,
       role: String(rawUser.role || (isTeacher ? 'teacher' : 'student')),
       isAdmin: isTeacher,
       isSuperAdmin: rawUser.isSuperAdmin === true || String(rawUser.role || '').toLowerCase() === 'super_admin',
       isTeacher,
-      source: rawUser.source || 'chatroom'
+      source: rawUser.source || sourceFallback || 'chatroom'
     };
+  }
+
+  function applyUser(rawUser, cloudProfile) {
+    const normalized = normalizeUser(rawUser);
+    if (!normalized) {
+      currentUser = null;
+      return null;
+    }
+    currentUser = normalized;
 
     if (KD.Profile && KD.Profile.setAccountIdentity) {
-      KD.Profile.setAccountIdentity(currentUser);
+      KD.Profile.setAccountIdentity(currentUser, cloudProfile);
     }
     if (KD.MP && KD.MP.setIdentity) {
       KD.MP.setIdentity({ id: currentUser.userId, name: currentUser.username });
@@ -72,250 +90,187 @@
     if (KD.UI && KD.UI.setDefaultIdentity) {
       KD.UI.setDefaultIdentity({ id: currentUser.userId, name: currentUser.username });
     }
-    hideLoginGate();
     if (KD.UI && !KD.Engine?.getState()) {
       KD.UI.renderTitleScreen();
     }
     return currentUser;
   }
 
-  function hideLoginGate() {
-    if (loginGateEl) {
-      loginGateEl.remove();
-      loginGateEl = null;
+  async function syncFromChatroomAccount(token) {
+    const tok = String(token || chatSessionToken || readSharedChatSessionToken() || '').trim();
+    if (!tok || !isHttpMode()) return null;
+
+    chatSessionToken = tok;
+    const mySeq = ++syncSeq;
+
+    try {
+      const resp = await fetch(PROFILE_API_URL, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${tok}` },
+        cache: 'no-store'
+      });
+      if (mySeq !== syncSeq) return null;
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || data.status !== 'ok' || !data.self) {
+        return null;
+      }
+
+      cloudSynced = true;
+      cloudReady = false; // 先禁止加载期回写
+
+      const serverProfile = data.profile && typeof data.profile === 'object' ? data.profile : null;
+      const user = applyUser({ ...data.self, source: 'chatroom-account' }, serverProfile);
+
+      cloudReady = true;
+
+      // 若该聊天室账号服务端尚无存档，但本机浏览器已有历史进度，自动迁移保存一次到云课堂账号
+      if (!serverProfile && KD.Profile && KD.Profile.serializeForCloud) {
+        if (KD.Profile.hasNonDefaultLocalProgress && KD.Profile.hasNonDefaultLocalProgress()) {
+          scheduleCloudSave(KD.Profile.serializeForCloud(), true);
+        }
+      }
+
+      return user;
+    } catch (_err) {
+      return null;
     }
   }
 
-  function showLoginGate(initialError) {
-    if (isEmbedded()) return;
-    hideLoginGate();
-    const esc = KD.DATA ? KD.DATA.esc : (s) => String(s || '');
-    const lastAccount = localStorage.getItem(LAST_ACCOUNT_KEY) || '';
+  async function pushSnapshotToCloud(snapshot, useKeepalive) {
+    if (!cloudSynced || !cloudReady || !chatSessionToken || !snapshot || !isHttpMode()) return false;
+    try {
+      const resp = await fetch(PROFILE_API_URL, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${chatSessionToken}`
+        },
+        body: JSON.stringify({ profile: snapshot }),
+        keepalive: !!useKeepalive
+      });
+      return resp.ok;
+    } catch (_err) {
+      return false;
+    }
+  }
 
-    loginGateEl = document.createElement('div');
-    loginGateEl.className = 'auth-gate-overlay';
-    loginGateEl.id = 'kd-auth-gate';
-    loginGateEl.innerHTML = `
-      <div class="auth-gate-card">
-        <div class="auth-gate-head">
-          <img class="auth-gate-logo" src="assets/ui_vs_logo.png" alt="知识大乱斗" />
-          <div>
-            <h2>🔐 比特老师 · 云课堂账号登录</h2>
-            <p>对接服务器聊天室（${esc(chatroomUrl)}）真实学生与教师账号体系</p>
-          </div>
-        </div>
+  function scheduleCloudSave(snapshot, immediate) {
+    if (!cloudSynced || !cloudReady || !chatSessionToken || !snapshot) return;
+    pendingSnapshot = snapshot;
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (immediate) {
+      const toSend = pendingSnapshot;
+      pendingSnapshot = null;
+      pushSnapshotToCloud(toSend, false);
+      return;
+    }
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      if (!pendingSnapshot) return;
+      const toSend = pendingSnapshot;
+      pendingSnapshot = null;
+      pushSnapshotToCloud(toSend, false);
+    }, 350);
+  }
 
-        <div class="auth-role-tips">
-          <div class="auth-role-chip teacher">
-            <strong>👩‍🏫 老师 / 超管账号</strong>
-            <span>自动解锁 ∞ 无限金币、∞ 无限卡包与 100 关备课直通</span>
-          </div>
-          <div class="auth-role-chip student">
-            <strong>🎓 学生账号</strong>
-            <span>独立保存 100 关闯关星级、卡组与佛山英语 40 单元收藏</span>
-          </div>
-        </div>
+  function flushCloudSave(useKeepalive) {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (!pendingSnapshot) return;
+    const toSend = pendingSnapshot;
+    pendingSnapshot = null;
+    pushSnapshotToCloud(toSend, useKeepalive !== false);
+  }
 
-        <form class="auth-gate-form" id="kd-auth-form" autocomplete="on">
-          <label class="auth-field">
-            <span>聊天室账号（学号 / 教师账号）</span>
-            <input type="text" id="kd-auth-account" class="text-input" placeholder="例如：bitelaoshi 或学生学号" value="${esc(lastAccount)}" maxlength="32" required autofocus />
-          </label>
-          <label class="auth-field">
-            <span>登录密码</span>
-            <input type="password" id="kd-auth-password" class="text-input" placeholder="请输入聊天室登录密码" maxlength="64" required />
-          </label>
-          <div class="auth-gate-err ${initialError ? '' : 'hidden'}" id="kd-auth-err">${esc(initialError || '')}</div>
-          <button type="submit" class="primary-btn auth-submit-btn" id="kd-auth-submit">
-            ⚔️ 验证身份并进入魔法学院
-          </button>
-        </form>
-      </div>
-    `;
-
-    document.body.appendChild(loginGateEl);
-
-    const form = loginGateEl.querySelector('#kd-auth-form');
-    const accInput = loginGateEl.querySelector('#kd-auth-account');
-    const pwInput = loginGateEl.querySelector('#kd-auth-password');
-    const errEl = loginGateEl.querySelector('#kd-auth-err');
-    const submitBtn = loginGateEl.querySelector('#kd-auth-submit');
-
-    form?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const account = (accInput?.value || '').trim();
-      const password = pwInput?.value || '';
-      if (!account || !password) {
-        if (errEl) { errEl.textContent = '请输入账号和密码'; errEl.classList.remove('hidden'); }
-        return;
-      }
-      if (errEl) errEl.classList.add('hidden');
-      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '⏳ 正在连接聊天室核验身份…'; }
-
-      const res = await login(account, password);
-      if (!res.ok) {
-        if (errEl) {
-          errEl.textContent = res.error || '账号或密码错误，请核对后重试';
-          errEl.classList.remove('hidden');
-        }
-        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '⚔️ 验证身份并进入魔法学院'; }
-        return;
-      }
-
-      if (KD.Audio) { KD.Audio.unlock(); KD.Audio.playSfx('correct'); }
-      if (KD.UI) {
-        const u = res.user;
-        KD.UI.showToast(
-          u.isTeacher
-            ? `👩‍🏫 欢迎 ${u.username}！已自动开通老师特权：∞ 无限金币 & ∞ 无限卡包！`
-            : `🎓 欢迎 ${u.username} 同学！已同步个人闯关进度与卡组存档！`,
-          3000
-        );
-      }
+  function applyGuestFallback() {
+    cloudSynced = false;
+    cloudReady = false;
+    chatSessionToken = '';
+    return applyUser({
+      userId: 'guest_student',
+      account: '',
+      username: '同学',
+      role: 'student',
+      isTeacher: false,
+      source: isHttpMode() ? 'guest' : 'offline'
     });
   }
 
-  async function login(account, password) {
-    try {
-      const resp = await fetch(apiUrl('api/chatroom/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ account, password })
-      });
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data || !data.ok || !data.user) {
-        return { ok: false, error: (data && data.error) || '登录失败，请检查账号和密码' };
-      }
-      sessionStorage.removeItem(SSO_SKIP_KEY);
-      if (data.token) {
-        sessionStorage.setItem(TOKEN_KEY, data.token);
-      }
-      if (data.user.account) {
-        localStorage.setItem(LAST_ACCOUNT_KEY, data.user.account);
-      }
-      const u = applyUser(data.user);
-      return { ok: true, user: u };
-    } catch (_err) {
-      return { ok: false, error: '无法连接游戏服务器，请确认服务正在运行' };
+  function adoptExternalUser(user, token) {
+    const incomingTok = String(token || readSharedChatSessionToken() || '').trim();
+    const prevUserId = currentUser ? currentUser.userId : '';
+    const nextUserId = user ? String(user.userId || user.id || user.account || '') : '';
+
+    // 切换账号前把上一账号未落盘的改动立即刷入服务端
+    if (prevUserId && nextUserId && prevUserId !== nextUserId) {
+      flushCloudSave(true);
     }
+
+    cloudReady = false;
+    if (incomingTok) chatSessionToken = incomingTok;
+
+    // 立即先按父页面下发的聊天室身份渲染（零等待、零登录窗）
+    const applied = applyUser(user);
+
+    // 同步向云课堂服务端校验权威角色并拉取该聊天室账号的云端存档
+    if (incomingTok) {
+      syncFromChatroomAccount(incomingTok);
+    }
+    return applied;
   }
 
-  async function logout() {
-    const tok = sessionStorage.getItem(TOKEN_KEY) || '';
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.setItem(SSO_SKIP_KEY, '1');
+  function handleExternalLogout() {
+    flushCloudSave(true);
+    syncSeq += 1;
+    chatSessionToken = '';
+    cloudSynced = false;
+    cloudReady = false;
     currentUser = null;
-    if (isHttpMode() && tok) {
-      try {
-        await fetch(apiUrl('api/chatroom/logout'), {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${tok}` }
-        });
-      } catch (_e) {}
-    }
     if (KD.Engine) KD.Engine.stopMatch();
     if (KD.Audio) KD.Audio.stopBgm();
     if (KD.Profile && KD.Profile.clearAccountIdentity) {
       KD.Profile.clearAccountIdentity();
     }
-    if (KD.UI) KD.UI.renderTitleScreen();
-    if (isHttpMode() && !isEmbedded()) {
-      showLoginGate();
-    }
-  }
-
-  async function tryChatroomSso() {
-    if (sessionStorage.getItem(SSO_SKIP_KEY) === '1') return null;
-    const chatTok = sessionStorage.getItem(CHATROOM_SESSION_KEY) || '';
-    if (!chatTok) return null;
-    try {
-      const resp = await fetch(apiUrl('api/chatroom/sso'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chatSessionToken: chatTok })
-      });
-      const data = await resp.json().catch(() => null);
-      if (resp.ok && data && data.ok && data.user) {
-        if (data.token) sessionStorage.setItem(TOKEN_KEY, data.token);
-        if (data.user.account) localStorage.setItem(LAST_ACCOUNT_KEY, data.user.account);
-        const u = applyUser(data.user);
-        if (KD.UI && u) {
-          KD.UI.showToast(
-            u.isTeacher
-              ? `👩‍🏫 已同步云课堂教师身份 ${u.username}：∞ 无限金币 & ∞ 无限卡包！`
-              : `🎓 已自动同步云课堂账号 ${u.username}！`,
-            2800
-          );
-        }
-        return u;
-      }
-    } catch (_e) {}
-    return null;
+    applyGuestFallback();
   }
 
   async function restoreOrPrompt() {
     if (initialized) return;
     initialized = true;
 
-    if (isEmbedded()) {
-      // 聊天室 iframe 嵌入模式：由 chat-bridge.js 接收 DUEL_INIT 自动完成身份同步
-      return;
+    const tok = readSharedChatSessionToken();
+    if (tok && isHttpMode()) {
+      const synced = await syncFromChatroomAccount(tok);
+      if (synced) return;
     }
 
-    if (!isHttpMode()) {
-      // file:// 离线打开：严格学生单机体验，无老师特权
-      applyUser({
-        userId: 'offline_student',
-        account: 'offline',
-        username: '单机体验同学',
-        role: 'student',
-        isTeacher: false,
-        source: 'offline'
-      });
-      return;
+    // 若在聊天室 iframe 中，等待 DUEL_INIT 注入身份前先以默认界面展示，绝不弹登录窗
+    if (!currentUser) {
+      applyGuestFallback();
     }
-
-    try {
-      const cfgResp = await fetch(apiUrl('api/chatroom/config'));
-      const cfgData = await cfgResp.json().catch(() => null);
-      if (cfgData && cfgData.chatroomUrl) chatroomUrl = cfgData.chatroomUrl;
-    } catch (_e) {}
-
-    const savedTok = sessionStorage.getItem(TOKEN_KEY) || '';
-    if (savedTok) {
-      try {
-        const resp = await fetch(apiUrl('api/chatroom/session'), {
-          headers: { Authorization: `Bearer ${savedTok}` }
-        });
-        const data = await resp.json().catch(() => null);
-        if (resp.ok && data && data.ok && data.user) {
-          applyUser(data.user);
-          return;
-        }
-      } catch (_e) {}
-      sessionStorage.removeItem(TOKEN_KEY);
-    }
-
-    const ssoUser = await tryChatroomSso();
-    if (ssoUser) return;
-
-    showLoginGate();
   }
 
-  function adoptExternalUser(user) {
-    return applyUser(user);
-  }
+  window.addEventListener('pagehide', () => flushCloudSave(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushCloudSave(true);
+  });
 
   KD.Auth = {
     getUser: () => currentUser,
-    isLoggedIn: () => !!currentUser,
+    isLoggedIn: () => !!(currentUser && cloudSynced),
     isTeacher: () => !!(currentUser && currentUser.isTeacher),
-    getChatroomUrl: () => chatroomUrl,
-    login,
-    logout,
-    showLoginGate,
-    hideLoginGate,
+    isCloudSynced: () => cloudSynced,
+    isSameOriginClassroom,
     adoptExternalUser,
+    handleExternalLogout,
+    syncFromChatroomAccount,
+    scheduleCloudSave,
+    flushCloudSave,
     restoreOrPrompt
   };
 })();

@@ -18,6 +18,7 @@ const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
 const { createSpireRelay } = require("./spire_server");
 const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
+const { createKdProfileStore } = require("./kd_profile_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
   createAuthStore,
@@ -43,6 +44,9 @@ const economyStore = createEconomyStore({
   isUnlimitedUser: (userId) => isAdminRole(authStore.getAccountByUserId(userId)?.role)
 });
 const taskStore = createTaskStore({
+  dataDir: CHAT_DATA_DIR
+});
+const kdProfileStore = createKdProfileStore({
   dataDir: CHAT_DATA_DIR
 });
 
@@ -3440,6 +3444,10 @@ app.use(
     maxAge: "7d"
   })
 );
+const KNOWLEDGE_DUEL_DIR = path.resolve(__dirname, "..", "knowledge-duel");
+if (fs.existsSync(KNOWLEDGE_DUEL_DIR)) {
+  app.use("/knowledge-duel", express.static(KNOWLEDGE_DUEL_DIR));
+}
 app.use(express.static(PUBLIC_DIR));
 
 function extractSessionToken(req) {
@@ -3747,6 +3755,44 @@ app.post("/api/auth/verify", (req, res) => {
   });
 });
 
+app.get("/api/knowledge-duel/profile", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  syncUserCache(auth.account);
+  const isTeacher = isAdminRole(auth.account.role);
+  const self = serializeUser(auth.account, {
+    isAdmin: isTeacher,
+    isSuperAdmin: !!auth.session.isSuperAdmin || isSuperAdminRole(auth.account.role)
+  });
+  return res.json({
+    status: "ok",
+    self: { ...self, isTeacher },
+    profile: kdProfileStore.getProfile(auth.account.userId)
+  });
+});
+
+function handleSaveKdProfile(req, res) {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const payload = (req.body && req.body.profile && typeof req.body.profile === "object")
+    ? req.body.profile
+    : req.body;
+  const saved = kdProfileStore.saveProfile(auth.account.userId, payload);
+  if (!saved) {
+    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "存档数据格式无效" });
+  }
+  return res.json({
+    status: "ok",
+    profile: saved,
+    updatedAt: saved.updatedAt
+  });
+}
+
+app.put("/api/knowledge-duel/profile", handleSaveKdProfile);
+app.post("/api/knowledge-duel/profile", handleSaveKdProfile);
+
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
@@ -3978,6 +4024,7 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
   }
   users.delete(targetUserId);
   economyStore.deleteUserEconomy(targetUserId);
+  kdProfileStore.deleteProfile(targetUserId);
   mutedUsers.delete(targetUserId);
   if (muteCoolingTimers.has(targetUserId)) {
     clearTimeout(muteCoolingTimers.get(targetUserId));
@@ -7354,6 +7401,7 @@ function gracefulFlush() {
     authStore.flushSync();
     economyStore.flushSync();
     taskStore.flushSync();
+    kdProfileStore.flushSync();
   } catch (_) {}
 }
 
@@ -7380,6 +7428,7 @@ module.exports = {
   authStore,
   economyStore,
   taskStore,
+  kdProfileStore,
   fps3dEngine,
   spireRelay
 };

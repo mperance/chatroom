@@ -70,7 +70,7 @@
   }
 
   function isEmbedded() {
-    return !!(KD.ChatBridge && KD.ChatBridge.embedded);
+    return !!(KD.ChatBridge && KD.ChatBridge.embedded && KD.ChatBridge.hasRelay);
   }
 
   function isLanHttpMode() {

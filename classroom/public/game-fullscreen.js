@@ -36,6 +36,12 @@
       button: document.getElementById("spire-fullscreen-btn"),
       content: () => document.querySelector("#spire-game-stage .spire-playfield"),
       canvas: () => null
+    },
+    {
+      stage: document.getElementById("kd-game-stage"),
+      button: document.getElementById("kd-fullscreen-btn"),
+      content: () => document.querySelector("#kd-game-stage .spire-playfield"),
+      canvas: () => null
     }
   ].filter((config) => config.stage && config.button);
 

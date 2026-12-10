@@ -1,0 +1,111 @@
+/* 知识大乱斗：聊天室 SPA 容器与免二次登录身份/存档桥接（复用云课堂账号，无需独立登录窗）。 */
+(() => {
+  "use strict";
+
+  const stage = document.getElementById("kd-game-stage");
+  const frame = document.getElementById("kd-game-frame");
+  const statusEl = document.getElementById("kd-stage-status");
+  let isOpen = false;
+  let frameReady = false;
+
+  function postToGame(message) {
+    if (!frame?.contentWindow) return false;
+    frame.contentWindow.postMessage(message, window.location.origin);
+    return true;
+  }
+
+  function targetGroupId() {
+    return typeof activeSession !== "undefined" && activeSession.type === "group"
+      ? activeSession.targetId
+      : "grp_lobby";
+  }
+
+  function updateStatusLabel() {
+    if (!statusEl) return;
+    if (typeof myIdentity !== "undefined" && myIdentity.userId) {
+      const isTeacher = myIdentity.isAdmin || myIdentity.isSuperAdmin ||
+        myIdentity.role === "teacher" || myIdentity.role === "super_admin";
+      statusEl.textContent = isTeacher
+        ? `👩‍🏫 ${myIdentity.username || "老师"} · 无限金币/卡包 · 已绑定云课堂账号`
+        : `🎓 ${myIdentity.username || "同学"} · 闯关与卡组自动保存至云课堂账号`;
+    } else {
+      statusEl.textContent = "已接入云课堂账号系统";
+    }
+  }
+
+  function sendInit() {
+    updateStatusLabel();
+    if (!frameReady || typeof myIdentity === "undefined" || !myIdentity.userId) return;
+    const token = (typeof currentSessionToken === "string" && currentSessionToken)
+      ? currentSessionToken
+      : (sessionStorage.getItem("chat_session_token") || "");
+    postToGame({
+      type: "DUEL_INIT",
+      user: {
+        userId: String(myIdentity.userId),
+        id: String(myIdentity.userId),
+        account: String(myIdentity.account || ""),
+        username: String(myIdentity.username || "同学"),
+        name: String(myIdentity.username || "同学"),
+        role: String(myIdentity.role || "student"),
+        isAdmin: !!myIdentity.isAdmin,
+        isSuperAdmin: !!myIdentity.isSuperAdmin
+      },
+      sessionToken: token,
+      chatRoomId: targetGroupId()
+    });
+  }
+
+  function ensureFrame() {
+    if (!frame || frame.getAttribute("src")) return;
+    frame.src = frame.dataset.src || "/knowledge-duel/?embed=chatroom";
+  }
+
+  function openKnowledgeDuelStage() {
+    if (!stage) return;
+    ensureFrame();
+    stage.style.display = "flex";
+    isOpen = true;
+    updateStatusLabel();
+    postToGame({ type: "DUEL_SET_ACTIVE", active: true });
+    postToGame({ type: "DUEL_SET_MUTE", bgmMuted: false, sfxMuted: false });
+    sendInit();
+  }
+
+  function closeKnowledgeDuelStage() {
+    if (!stage) return;
+    const wasOpen = isOpen;
+    if (typeof window.exitGameFullscreen === "function") window.exitGameFullscreen(stage);
+    postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
+    postToGame({ type: "DUEL_SET_ACTIVE", active: false });
+    isOpen = false;
+    stage.style.display = "none";
+    if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
+      window.AppRouter.onStageClosed("knowledge-duel");
+    }
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin || !frame || event.source !== frame.contentWindow) return;
+    const msg = event.data || {};
+    if (msg.type === "DUEL_READY") {
+      frameReady = true;
+      postToGame({ type: "DUEL_SET_ACTIVE", active: isOpen });
+      if (!isOpen) postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
+      sendInit();
+    }
+  });
+
+  document.getElementById("kd-close-btn")?.addEventListener("click", closeKnowledgeDuelStage);
+  document.getElementById("kd-back-games-btn")?.addEventListener("click", closeKnowledgeDuelStage);
+
+  window.openKnowledgeDuelStage = openKnowledgeDuelStage;
+  window.closeKnowledgeDuelStage = closeKnowledgeDuelStage;
+  window.handleKnowledgeDuelAuthAck = () => {
+    sendInit();
+  };
+  window.handleKnowledgeDuelLogout = () => {
+    closeKnowledgeDuelStage();
+    postToGame({ type: "DUEL_LOGOUT" });
+  };
+})();

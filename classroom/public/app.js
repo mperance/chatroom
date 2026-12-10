@@ -528,6 +528,7 @@ function handleIncomingMessage(data) {
     if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
     if (typeof window.closeArenaStage === "function") window.closeArenaStage();
     if (typeof window.closeSpireStage === "function") window.closeSpireStage();
+    if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
     if (typeof closeSnakeStage === "function") closeSnakeStage();
     if (typeof closeGameStage === "function") closeGameStage();
     resetLocalSessionState();
@@ -635,6 +636,9 @@ function handleIncomingMessage(data) {
     }
     if (typeof window.handleSpireAuthAck === "function") {
       window.handleSpireAuthAck();
+    }
+    if (typeof window.handleKnowledgeDuelAuthAck === "function") {
+      window.handleKnowledgeDuelAuthAck();
     }
     if (payload.economy && typeof window.syncEconomyFromAuthAck === "function") {
       window.syncEconomyFromAuthAck(payload.economy);
@@ -3539,6 +3543,7 @@ async function performLogout() {
   if (typeof window.closeArenaStage === "function") window.closeArenaStage();
   if (typeof closeSnakeStage === "function") closeSnakeStage();
   if (typeof closeGameStage === "function") closeGameStage();
+  if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
 
   const wasHost = !!(currentServerInfo && currentServerInfo.isHost);
   try {
@@ -6741,7 +6746,7 @@ if (reviewTaskDeleteBtn) {
 // 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
 // ======================================================================
 window.AppRouter = (() => {
-  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire"]);
+  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire", "knowledge-duel"]);
   let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
   let hasAppliedInitialRoute = false;
   let currentRoute = "hub";
@@ -6989,6 +6994,7 @@ window.AppRouter = (() => {
       if (typeof window.closeArenaStage === "function") window.closeArenaStage();
       if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
       if (typeof window.closeSpireStage === "function") window.closeSpireStage();
+      if (typeof window.closeKnowledgeDuelStage === "function") window.closeKnowledgeDuelStage();
     } finally {
       isRoutingTransition = false;
     }
@@ -7003,6 +7009,8 @@ window.AppRouter = (() => {
       openSnakeStage();
     } else if (gameId === "spire" && typeof window.openSpireStage === "function") {
       window.openSpireStage();
+    } else if (gameId === "knowledge-duel" && typeof window.openKnowledgeDuelStage === "function") {
+      window.openKnowledgeDuelStage();
     } else if (gameId === "draw" && typeof openGameStage === "function") {
       if (typeof switchSession === "function") {
         switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
