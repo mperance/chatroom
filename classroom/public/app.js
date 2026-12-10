@@ -288,7 +288,7 @@ function updateProfileUI() {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, spireEnabled: true };
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -297,7 +297,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, spire: 0 };
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -573,6 +573,7 @@ function handleIncomingMessage(data) {
       pendingGameShutdowns.draw = payload.gameShutdowns.draw?.active ? payload.gameShutdowns.draw.endsAt : 0;
       pendingGameShutdowns.arena = payload.gameShutdowns.arena?.active ? payload.gameShutdowns.arena.endsAt : 0;
       pendingGameShutdowns.fps3d = payload.gameShutdowns.fps3d?.active ? payload.gameShutdowns.fps3d.endsAt : 0;
+      pendingGameShutdowns.pve = payload.gameShutdowns.pve?.active ? payload.gameShutdowns.pve.endsAt : 0;
       pendingGameShutdowns.spire = payload.gameShutdowns.spire?.active ? payload.gameShutdowns.spire.endsAt : 0;
     }
     if (typeof payload.globalMuteUndoUntil === "number") {
@@ -721,7 +722,7 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_phased_shutdown") {
     const game = data.payload?.game;
-    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "spire") {
+    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire") {
       pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
       showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
       updateGameControlsUI();
@@ -895,6 +896,14 @@ function handleIncomingMessage(data) {
   if (data.type === "task_review_rejected") {
     const p = data.payload || {};
     showToast(`任务「${p.title || "课堂任务"}」已被退回：${p.reviewNote || "请修改后重新提交"}`, "warning", 5600);
+    sound.playChime();
+    return;
+  }
+
+  if (data.type === "pve_reward_granted") {
+    const p = data.payload || {};
+    const capTip = p.capped ? `（今日 PvE 积分已达上限 ${p.dailyCap}）` : "";
+    showToast(`⚡ 《反应堆核心》PvE 结算：+${p.pointsAwarded || 0} 积分${capTip}`, "success", 5200);
     sound.playChime();
     return;
   }
@@ -3293,6 +3302,7 @@ async function fetchServerInfo() {
         pendingGameShutdowns.draw = data.gameShutdowns.draw?.active ? data.gameShutdowns.draw.endsAt : 0;
         pendingGameShutdowns.arena = data.gameShutdowns.arena?.active ? data.gameShutdowns.arena.endsAt : 0;
         pendingGameShutdowns.fps3d = data.gameShutdowns.fps3d?.active ? data.gameShutdowns.fps3d.endsAt : 0;
+        pendingGameShutdowns.pve = data.gameShutdowns.pve?.active ? data.gameShutdowns.pve.endsAt : 0;
       }
       if (typeof data.globalMuteUndoUntil === "number") {
         globalMuteUndoUntil = data.globalMuteUndoUntil;
@@ -4531,6 +4541,21 @@ function updateAdminUI() {
       fps3dText.textContent = "3D已关闭";
     }
   }
+  const pveBtn = document.getElementById("admin-toggle-pve-btn");
+  const pveText = document.getElementById("admin-pve-text");
+  if (pveBtn && pveText) {
+    const pending = pendingGameShutdowns.pve > Date.now();
+    if (pending) {
+      pveBtn.className = "admin-pill-btn active-danger";
+      pveText.textContent = "PvE封盘中";
+    } else if (gameConfig.pveEnabled !== false) {
+      pveBtn.className = "admin-pill-btn active-success";
+      pveText.textContent = "PvE团本运行中";
+    } else {
+      pveBtn.className = "admin-pill-btn active-danger";
+      pveText.textContent = "PvE已关闭";
+    }
+  }
   if (typeof window.AppRouter?.syncPortalUI === "function") {
     window.AppRouter.syncPortalUI();
   }
@@ -4646,6 +4671,7 @@ const adminToggleDrawBtn = document.getElementById("admin-toggle-draw-btn");
 const adminToggleSnakeBtn = document.getElementById("admin-toggle-snake-btn");
 const adminToggleArenaBtn = document.getElementById("admin-toggle-arena-btn");
 const adminToggleFps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
+const adminTogglePveBtn = document.getElementById("admin-toggle-pve-btn");
 const adminPanelToggle = document.getElementById("admin-panel-toggle");
 const adminUndoBtn = document.getElementById("admin-undo-btn");
 
@@ -4745,6 +4771,24 @@ if (adminToggleFps3dBtn) {
         type: "admin_toggle_game",
         payload: {
           game: "fps3d",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminTogglePveBtn) {
+  adminTogglePveBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        gameConfig.pveEnabled === false || pendingGameShutdowns.pve > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "pve",
           enable: currentlyUnavailable
         }
       }));

@@ -16,6 +16,7 @@
   if (!stage || !playfield || !canvas) return;
 
   const FPS3D_ROOM_ID = "fps3d_lobby";
+  const PVE_ROOM_ID = "fps3d_pve_lobby";
   const TOKEN_KEY = "chat_fps3d_control_token";
   const SKINS_MAP_KEY = "chat_fps3d_skins_map";
   const LOADOUT_KEY = "chat_fps3d_loadout";
@@ -35,6 +36,7 @@
     shoot: "KeyJ",
     reload: "KeyR",
     inspect: "KeyF",
+    interact: "KeyE",
     buy: "KeyB",
     scoreboard: "Tab",
     slot1: "Digit1",
@@ -53,6 +55,7 @@
     { action: "shoot", label: "键盘开火" },
     { action: "reload", label: "换弹" },
     { action: "inspect", label: "检视武器" },
+    { action: "interact", label: "交互 / 救援 / 炮台" },
     { action: "buy", label: "阵营配装" },
     { action: "scoreboard", label: "战绩面板" },
     { action: "slot1", label: "主武器" },
@@ -309,6 +312,20 @@
     cs2DetailBtn: document.getElementById("fps3d-cs2-detail-btn"),
     cs2LeaveBtn: document.getElementById("fps3d-cs2-leave-btn"),
     cs2Cards: document.getElementById("fps3d-cs2-cards"),
+    pveDefeatHud: document.getElementById("fps3d-pve-defeat-hud"),
+    pveDefeatKicker: document.getElementById("fps3d-pve-defeat-kicker"),
+    pveDefeatTitle: document.getElementById("fps3d-pve-defeat-title"),
+    pveDefeatReason: document.getElementById("fps3d-pve-defeat-reason"),
+    pveDefeatPhase: document.getElementById("fps3d-pve-defeat-phase"),
+    pveDefeatDuration: document.getElementById("fps3d-pve-defeat-duration"),
+    pveDefeatReward: document.getElementById("fps3d-pve-defeat-reward"),
+    pveDefeatBossHpText: document.getElementById("fps3d-pve-defeat-boss-hp-text"),
+    pveDefeatBossFill: document.getElementById("fps3d-pve-defeat-boss-fill"),
+    pveDefeatRoster: document.getElementById("fps3d-pve-defeat-roster"),
+    pveDefeatAdvice: document.getElementById("fps3d-pve-defeat-advice-text"),
+    pveDefeatRestartTip: document.getElementById("fps3d-pve-defeat-restart-tip"),
+    pveDefeatDetailBtn: document.getElementById("fps3d-pve-defeat-detail-btn"),
+    pveDefeatLeaveBtn: document.getElementById("fps3d-pve-defeat-leave-btn"),
     archiveModal: document.getElementById("fps3d-archive-modal"),
     archiveKicker: document.getElementById("fps3d-archive-kicker"),
     archiveTitle: document.getElementById("fps3d-archive-title"),
@@ -317,7 +334,43 @@
     archiveDuration: document.getElementById("fps3d-archive-duration"),
     archiveHighlights: document.getElementById("fps3d-archive-highlights"),
     archiveScoreboard: document.getElementById("fps3d-archive-scoreboard"),
-    archiveCloseBtn: document.getElementById("fps3d-archive-close-btn")
+    archiveCloseBtn: document.getElementById("fps3d-archive-close-btn"),
+    modePvpBtn: document.getElementById("fps3d-mode-pvp-btn"),
+    modePveBtn: document.getElementById("fps3d-mode-pve-btn"),
+    deployModeRow: document.getElementById("fps3d-deploy-mode-row"),
+    deployModePvp: document.getElementById("fps3d-deploy-mode-pvp"),
+    deployModePve: document.getElementById("fps3d-deploy-mode-pve"),
+    deployTeamRow: document.getElementById("fps3d-deploy-team-row"),
+    reserveVal: document.getElementById("fps3d-reserve-val"),
+    pveBossHud: document.getElementById("fps3d-pve-boss-hud"),
+    pvePhase: document.getElementById("fps3d-pve-phase"),
+    pveBossHpText: document.getElementById("fps3d-pve-boss-hp-text"),
+    pveBossHpFill: document.getElementById("fps3d-pve-boss-hp-fill"),
+    pveBossShieldRow: document.getElementById("fps3d-pve-boss-shield-row"),
+    pveBossShieldFill: document.getElementById("fps3d-pve-boss-shield-fill"),
+    pveBossShieldText: document.getElementById("fps3d-pve-boss-shield-text"),
+    pveSkillWarn: document.getElementById("fps3d-pve-skill-warn"),
+    pveWaveAlert: document.getElementById("fps3d-pve-wave-alert"),
+    pveMarkers: document.getElementById("fps3d-pve-markers"),
+    pveTurretReticle: document.getElementById("fps3d-pve-turret-reticle"),
+    pveTurretRing: document.getElementById("fps3d-pve-turret-ring"),
+    pveTurretYawLim: document.getElementById("fps3d-pve-turret-yaw-lim"),
+    pveTurretYawThumb: document.getElementById("fps3d-pve-turret-yaw-thumb"),
+    pveTurretPitch: document.getElementById("fps3d-pve-turret-pitch"),
+    pveTurretHud: document.getElementById("fps3d-pve-turret-hud"),
+    pveTurretTitle: document.getElementById("fps3d-pve-turret-title"),
+    pveTurretText: document.getElementById("fps3d-pve-turret-text"),
+    pveTurretFill: document.getElementById("fps3d-pve-turret-fill"),
+    pveTurretFireHint: document.getElementById("fps3d-pve-turret-fire-hint"),
+    pveInteractPrompt: document.getElementById("fps3d-pve-interact-prompt"),
+    pveInteractKey: document.getElementById("fps3d-pve-interact-key"),
+    pveInteractText: document.getElementById("fps3d-pve-interact-text"),
+    pveChannelBar: document.getElementById("fps3d-pve-channel-bar"),
+    pveChannelFill: document.getElementById("fps3d-pve-channel-fill"),
+    pveLowAmmo: document.getElementById("fps3d-pve-low-ammo"),
+    pveSupplyArrow: document.getElementById("fps3d-pve-supply-arrow"),
+    pveDownedHud: document.getElementById("fps3d-pve-downed-hud"),
+    pveDownedTimer: document.getElementById("fps3d-pve-downed-timer")
   };
 
   const state = {
@@ -369,6 +422,8 @@
     boltKick: 0,
     boltCycleAnim: 0,
     pumpAnim: 0,
+    mglDrumRot: 0,
+    mglDrumTarget: 0,
     equipAnim: 0,
     nextClientShotAt: 0,
     walkPhase: 0,
@@ -461,7 +516,11 @@
       if (!ctx) return;
       const bank = window.FPS3D_AUDIO_BANK;
       if (bank) {
-        const vol = weaponId === "awp" || weaponId === "nova" ? 0.48 : (weaponId === "m4a1" || weaponId === "usp" ? 0.28 : 0.36);
+        const vol = weaponId === "awp" || weaponId === "nova" || weaponId === "turret_railgun"
+          ? 0.48
+          : (weaponId === "mgl_pve" || weaponId === "aa12_pve" ? 0.44
+            : (weaponId === "m249_pve" || weaponId === "turret_gatling" ? 0.38
+              : (weaponId === "m4a1" || weaponId === "usp" || weaponId === "medgun_pve" ? 0.28 : 0.36)));
         if (bank.play(ctx, weaponId, vol, 0.045)) return;
       }
       // Fallback
@@ -598,6 +657,12 @@
         osc.stop(t + 0.075);
       } catch (_) {}
     },
+    playPveCue(key, volume = 0.45) {
+      const ctx = this.getCtx();
+      if (!ctx) return;
+      const bank = window.FPS3D_AUDIO_BANK;
+      if (bank) bank.play(ctx, key, volume, 0.03);
+    },
     playHit(headshot, melee) {
       const ctx = this.getCtx();
       if (!ctx) return;
@@ -700,6 +765,22 @@
   const remotePlayerMeshes = new Map();
   const activeTracers = [];
   const activeCasings = [];
+  let pveWorldGroup = null;
+  let pveDynamicGroup = null;
+  let pveBossRig = null;
+  let pveTelegraphGroup = null;
+  const pveTurretNodes = new Map();
+  const pveGateLights = new Map();
+  const pveSupplyFloaters = [];
+  let pveCenterCore = null;
+  let pveCenterElevator = null;
+  let prevPvePhase = "";
+  let prevPveSkill = "";
+  let prevRailgunCd = 0;
+  const pveMobMeshes = new Map();
+  const pveOrbMeshes = new Map();
+  const pveProjMeshes = new Map();
+  const pveMarkerEls = new Map();
   const activeParticles = [];
   const grenadeMeshes = new Map();
   const smokeCloudMeshes = new Map();
@@ -880,6 +961,35 @@
       "M51 9 L69 9 L69 14 L67 14 L67 27 L69 27 L69 32 L51 32 L51 27 L53 27 L53 14 L51 14 Z",
       "M55 5 L65 5 L65 9 L55 9 Z",
       "M65 7 L74 10 L75 22 L72 22 L71 12 L65 10 Z"
+    ],
+    m249_pve: [
+      "M6 14 L24 14 L24 23 L14 25 L6 25 Z",
+      "M24 11 L66 11 L66 19 L55 19 L55 31 L36 31 L36 19 L24 19 Z",
+      "M66 12 L108 12 L108 16 L66 16 Z",
+      "M40 20 L48 20 L48 29 L40 29 Z"
+    ],
+    aa12_pve: [
+      "M8 14 L30 13 L30 23 L18 25 L8 25 Z",
+      "M30 11 L78 11 L78 19 L30 19 Z",
+      "M48 19 C48 29 63 29 63 19 Z",
+      "M78 12 L104 12 L104 17 L78 17 Z"
+    ],
+    mgl_pve: [
+      "M8 15 L28 14 L28 24 L18 26 L8 26 Z",
+      "M28 11 L46 11 L46 21 L28 21 Z",
+      "M46 10 L68 10 L68 25 L46 25 Z",
+      "M68 12 L98 12 L98 18 L68 18 Z"
+    ],
+    arc_rifle_pve: [
+      "M8 15 L26 14 L26 23 L14 24 L8 24 Z",
+      "M26 11 L70 11 L70 19 L52 19 L50 28 L44 28 L44 19 L26 19 Z",
+      "M70 10 L106 10 L106 14 L70 14 Z",
+      "M70 16 L102 16 L102 19 L70 19 Z"
+    ],
+    medgun_pve: [
+      "M22 14 L64 11 L64 20 L46 20 L42 30 L33 30 L37 20 L22 20 Z",
+      "M38 7 L58 7 L58 11 L38 11 Z",
+      "M64 13 L94 13 L94 17 L64 17 Z"
     ]
   };
 
@@ -921,7 +1031,12 @@
     m9: { pos: [0.168, -0.108, -0.315], rot: [0.06, 0.54, 0.52] },
     hegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     smokegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
-    flashbang: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] }
+    flashbang: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
+    m249_pve: { pos: [0.23, -0.22, -0.45], rot: [0.02, -0.04, 0] },
+    aa12_pve: { pos: [0.22, -0.21, -0.44], rot: [0.02, -0.04, 0] },
+    mgl_pve: { pos: [0.22, -0.22, -0.42], rot: [0.02, -0.04, 0] },
+    arc_rifle_pve: { pos: [0.21, -0.20, -0.43], rot: [0.02, -0.04, 0] },
+    medgun_pve: { pos: [0.20, -0.19, -0.38], rot: [0.02, -0.03, 0] }
   };
 
   const ADS_POSE = {
@@ -931,7 +1046,12 @@
     mp9: { pos: [0, -0.141, -0.37], rot: [0, 0, 0] },
     nova: { pos: [0, -0.138, -0.38], rot: [0, 0, 0] },
     deagle: { pos: [0, -0.147, -0.39], rot: [0, 0, 0] },
-    usp: { pos: [0, -0.134, -0.39], rot: [0, 0, 0] }
+    usp: { pos: [0, -0.134, -0.39], rot: [0, 0, 0] },
+    m249_pve: { pos: [0, -0.144, -0.37], rot: [0, 0, 0] },
+    aa12_pve: { pos: [0, -0.148, -0.38], rot: [0, 0, 0] },
+    mgl_pve: { pos: [0, -0.156, -0.34], rot: [0, 0, 0] },
+    arc_rifle_pve: { pos: [0, -0.128, -0.36], rot: [0, 0, 0] },
+    medgun_pve: { pos: [0, -0.112, -0.36], rot: [0, 0, 0] }
   };
 
   // Exact grip, forend & mag coordinates in weapon local space (IK arm solver connects wrists to shoulders seamlessly)
@@ -948,7 +1068,12 @@
     m9: { right: [-0.008, -0.005, 0.010], rightRotX: -0.12, rightRotZ: 0.22, rightShoulder: [0.275, -0.22, 0.22], rightPole: [0.57, -0.57, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     hegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
     smokegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
-    flashbang: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" }
+    flashbang: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
+    m249_pve: { right: [0, 0.014, 0.068], rightRotX: -0.30, left: [0, 0.022, -0.31], leftPose: "cradle", magGrip: [0, -0.030, -0.10], rackGrip: [0.036, 0.092, -0.04] },
+    aa12_pve: { right: [0, 0.014, 0.064], rightRotX: -0.28, left: [0, 0.014, -0.25], leftPose: "foregrip", magGrip: [0, -0.030, -0.11], rackGrip: [0.032, 0.095, -0.02] },
+    mgl_pve: { right: [0, 0.012, 0.062], rightRotX: -0.28, left: [0, 0.004, -0.26], leftPose: "foregrip", magGrip: [0, 0.040, -0.09], rackGrip: [0, 0.088, -0.09] },
+    arc_rifle_pve: { right: [0, 0.014, 0.065], rightRotX: -0.30, left: [0, 0.018, -0.29], leftPose: "cradle", magGrip: [0, -0.058, -0.085], rackGrip: [-0.028, 0.092, -0.04] },
+    medgun_pve: { right: [0, 0.015, 0.034], rightRotX: -0.22, left: [-0.022, -0.022, 0.036], leftPose: "cup", magGrip: [0, 0.112, -0.025], rackGrip: [0, 0.084, -0.12] }
   };
 
   function makeCanvasTexture(drawFn, repeatX = 1, repeatY = 1, size = 32) {
@@ -1791,7 +1916,92 @@
       crate: new THREE.MeshLambertMaterial({ map: crateTex }),
       blue_crate: new THREE.MeshLambertMaterial({ map: blueCrateTex }),
       metal_door: new THREE.MeshLambertMaterial({ map: doorTex }),
-      ground: new THREE.MeshLambertMaterial({ map: sandFloorTex })
+      ground: new THREE.MeshLambertMaterial({ map: sandFloorTex }),
+      // Reactor Core (PvE) 6 static materials (high-detail 64x64 procedural industrial textures)
+      concrete_floor: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#48515f";
+        g.fillRect(0, 0, s, s);
+        // Subtle epoxy panel seams and anti-slip plate ticks
+        g.fillStyle = "#3a4250";
+        g.fillRect(0, 0, s, 2);
+        g.fillRect(0, 0, 2, s);
+        g.fillRect(s / 2, 0, 1, s);
+        g.fillRect(0, s / 2, s, 1);
+        g.fillStyle = "rgba(148, 163, 184, 0.24)";
+        g.fillRect(2, 2, s - 4, 1);
+        g.fillRect(2, 2, 1, s - 4);
+        // Corner bolts & industrial wear speckles
+        g.fillStyle = "#64748b";
+        for (const [bx, by] of [[4, 4], [s - 6, 4], [4, s - 6], [s - 6, s - 6], [36, 36]]) {
+          g.fillRect(bx, by, 2, 2);
+        }
+        g.fillStyle = "rgba(15, 23, 42, 0.16)";
+        for (let i = 0; i < 48; i++) g.fillRect((i * 13 + 7) % s, (i * 23 + 3) % s, 2, 1);
+      }, 6, 6, 64) }),
+      dark_wall: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#222a38";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#161d29";
+        for (let y = 0; y < s; y += 16) g.fillRect(0, y, s, 2);
+        for (let x = 0; x < s; x += 32) g.fillRect(x, 0, 2, s);
+        // Recessed blast plate ribs
+        g.fillStyle = "#2d3748";
+        for (let y = 4; y < s; y += 16) g.fillRect(4, y, s - 8, 2);
+        g.fillStyle = "rgba(56, 189, 248, 0.12)";
+        g.fillRect(2, 30, s - 4, 1);
+      }, 2, 2, 64) }),
+      pillar_steel: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#1d3557";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#0f223d";
+        g.fillRect(0, 0, s, 4);
+        g.fillRect(0, s - 4, s, 4);
+        g.fillRect(0, 0, 3, s);
+        g.fillRect(s - 3, 0, 3, s);
+        g.fillStyle = "#2b4c7e";
+        g.fillRect(4, 6, s - 8, 3);
+        g.fillRect(4, s - 9, s - 8, 3);
+        g.fillStyle = "#94a3b8";
+        for (let rx = 8; rx < s - 6; rx += 12) {
+          g.fillRect(rx, 11, 2, 2);
+          g.fillRect(rx, s - 13, 2, 2);
+        }
+      }, 1, 1, 64) }),
+      trim_hazard: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#f59e0b";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#18181b";
+        for (let i = -s; i < s * 2; i += 16) {
+          g.beginPath();
+          g.moveTo(i, 0); g.lineTo(i + 8, 0); g.lineTo(i - 8, s); g.lineTo(i - 16, s);
+          g.fill();
+        }
+        g.fillStyle = "#27272a";
+        g.fillRect(0, 0, s, 3);
+        g.fillRect(0, s - 3, s, 3);
+      }, 2, 1, 64) }),
+      emissive_cyan: new THREE.MeshBasicMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#06b6d4";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#67e8f9";
+        g.fillRect(2, 2, s - 4, s - 4);
+        g.fillStyle = "rgba(8, 51, 68, 0.35)";
+        for (let i = 0; i < s; i += 8) {
+          g.fillRect(0, i, s, 1);
+          g.fillRect(i, 0, 1, s);
+        }
+      }, 2, 2, 32) }),
+      emissive_green: new THREE.MeshBasicMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#16a34a";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#4ade80";
+        g.fillRect(3, 3, s - 6, s - 6);
+        g.fillStyle = "rgba(5, 46, 22, 0.36)";
+        for (let i = 0; i < s; i += 8) {
+          g.fillRect(0, i, s, 1);
+          g.fillRect(i, 0, 1, s);
+        }
+      }, 1, 1, 32) })
     };
   }
 
@@ -2763,6 +2973,8 @@
     let handleB = null;
     let bladePivot = null;
     let spinPivot = null;
+    let drumPivot = null;
+    let arcSpinPart = null;
     let extraStaticGroups = [];
     let usesVoxelGrid = false;
     let muzzlePos = [0, 0.1, -0.78];
@@ -3469,8 +3681,7 @@
       g.fillTorus("z", -0.021, 0.066, 0, 0.0105, 0.0028, chromeMat);
       g.buildIntoGroup(root);
       muzzlePos = [0, 0, -0.1];
-    } else {
-      // High-Density 2.5mm Micro-Voxel M84 Flashbang (ported steel endcaps, cylindrical body, red band, spoon & cyan pull ring)
+    } else if (id === "flashbang") {
       usesVoxelGrid = true;
       const g = createVoxelGrid(0.0025);
       g.fillCylinder("y", 0, 0, -0.052, 0.052, 0.029, flashSilverMat);
@@ -3489,6 +3700,316 @@
       g.fillTorus("z", -0.020, 0.064, 0, 0.0105, 0.0028, flashCyanMat);
       g.buildIntoGroup(root);
       muzzlePos = [0, 0, -0.1];
+    } else if (id === "m249_pve") {
+      // Authentic M249 SAW / Para LMG (3mm Micro-Voxel):
+      // Long stamped receiver + hinged top feed cover w/ picatinny & rear aperture (y=0.144) + offset side wire carry handle + folded tubular bipod + Para twin-rod sliding stock + 200-rd SAW box & linked brass belt
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // Rectangular stamped steel lower receiver + feed tray lip + right ejection port recess
+      g.fillBox(0, 0.068, -0.035, 0.052, 0.048, 0.35, gunMetal, "primary");
+      g.fillBox(0, 0.072, -0.035, 0.056, 0.032, 0.34, gunMetal, "primary");
+      g.fillBox(0, 0.104, -0.040, 0.046, 0.018, 0.25, steelMat, "primary");
+      g.carveBox(0.024, 0.070, -0.055, 0.016, 0.018, 0.068);
+      g.fillBox(0.016, 0.070, -0.055, 0.006, 0.014, 0.062, chromeMat);
+      // Hinged feed cover rail + crisp rear sight base (notch centered at y=0.144)
+      for (let i = 0; i < 6; i++) {
+        g.fillBox(0, 0.116, 0.045 - i * 0.024, 0.022, 0.005, 0.012, mattePolymer, "accent");
+      }
+      g.fillBox(-0.012, 0.132, 0.088, 0.006, 0.022, 0.016, steelMat);
+      g.fillBox(0.012, 0.132, 0.088, 0.006, 0.022, 0.016, steelMat);
+      g.fillBox(0, 0.123, 0.088, 0.030, 0.008, 0.018, gunMetal);
+      // Signature M249 Para offset wire carry handle on upper right forward edge (keeps center sight clear)
+      g.fillBox(0.026, 0.112, -0.22, 0.007, 0.036, 0.008, steelMat);
+      g.fillCylinder("z", 0.026, 0.130, -0.22, -0.11, 0.0065, mattePolymer);
+      g.fillBox(0.026, 0.112, -0.11, 0.007, 0.036, 0.008, steelMat);
+      // Lower polymer handguard w/ heat vents + exposed gas cylinder below barrel + folded steel bipod legs
+      g.fillBox(0, 0.054, -0.33, 0.046, 0.030, 0.25, mattePolymer, "primary");
+      g.fillBox(0, 0.078, -0.33, 0.044, 0.016, 0.23, steelMat, "secondary");
+      for (let i = 0; i < 6; i++) {
+        g.carveBox(0, 0.082, -0.24 - i * 0.032, 0.052, 0.008, 0.014);
+      }
+      g.fillCylinder("z", 0, 0.068, -0.57, -0.20, 0.010, gunMetal, "secondary");
+      // Folded wire bipod legs + serrated feet tucked cleanly under handguard
+      g.fillBox(0, 0.042, -0.50, 0.038, 0.014, 0.024, gunMetal);
+      g.fillCylinder("z", -0.021, 0.038, -0.49, -0.24, 0.0045, steelMat, "accent");
+      g.fillCylinder("z", 0.021, 0.038, -0.49, -0.24, 0.0045, steelMat, "accent");
+      g.fillBox(-0.021, 0.038, -0.23, 0.014, 0.012, 0.024, gunMetal);
+      g.fillBox(0.021, 0.038, -0.23, 0.014, 0.012, 0.024, gunMetal);
+      // Slender heavy barrel + classic front gas block + winged front sight post (dot at y=0.144) + birdcage flash hider
+      g.fillCylinder("z", 0, 0.094, -0.78, -0.19, 0.012, steelMat, "primary");
+      g.fillCylinder("z", 0, 0.094, -0.42, -0.38, 0.016, gunMetal, "secondary");
+      g.fillBox(0, 0.118, -0.57, 0.018, 0.042, 0.022, gunMetal);
+      g.fillBox(-0.008, 0.144, -0.57, 0.004, 0.018, 0.014, gunMetal);
+      g.fillBox(0.008, 0.144, -0.57, 0.004, 0.018, 0.014, gunMetal);
+      g.fillBox(0, 0.144, -0.57, 0.004, 0.010, 0.006, glowGreen);
+      g.fillCylinder("z", 0, 0.094, -0.83, -0.77, 0.0155, gunMetal, "accent");
+      g.carveCylinder("z", 0, 0.094, -0.835, -0.79, 0.009);
+      // M249 SAW Pistol Grip, Trigger Guard & Trigger
+      g.fillSweptCurve([
+        { x: 0, y: 0.042, z: 0.048, w: 0.028, h: 0.012, d: 0.038, rx: -0.32, chamfer: true },
+        { x: 0, y: 0.004, z: 0.061, w: 0.032, h: 0.012, d: 0.042, rx: -0.32, chamfer: true },
+        { x: 0, y: -0.034, z: 0.074, w: 0.030, h: 0.012, d: 0.042, rx: -0.32, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillBox(0, 0.018, 0.006, 0.012, 0.006, 0.068, gunMetal);
+      g.fillBox(0, 0.032, -0.026, 0.010, 0.024, 0.008, gunMetal);
+      g.fillRotatedBox(0, 0.033, 0.006, 0.006, 0.020, 0.007, 0.25, 0, 0, steelMat);
+      // Authentic M249 Para dual-rail retractable tubular buttstock + pivoting shoulder rest
+      g.fillBox(0, 0.068, 0.146, 0.048, 0.056, 0.026, gunMetal, "secondary");
+      g.fillCylinder("z", -0.018, 0.076, 0.155, 0.340, 0.006, steelMat, "secondary");
+      g.fillCylinder("z", 0.018, 0.076, 0.155, 0.340, 0.006, steelMat, "secondary");
+      g.fillBox(0, 0.056, 0.346, 0.044, 0.088, 0.022, mattePolymer, "secondary");
+      g.fillBox(0, 0.096, 0.324, 0.038, 0.008, 0.042, steelMat);
+      g.buildIntoGroup(root);
+
+      boltPart = new THREE.Group();
+      const m249Bolt = createVoxelGrid(0.003);
+      m249Bolt.fillBox(0.030, 0.072, -0.05, 0.014, 0.012, 0.038, steelMat);
+      m249Bolt.fillBox(0.040, 0.072, -0.05, 0.009, 0.018, 0.014, mattePolymer);
+      m249Bolt.buildIntoGroup(boltPart);
+      root.add(boltPart);
+
+      // Authentic 200-round olive drab polymer M249 SAW box + sloped brass cartridge belt entering feedway
+      const m249Mag = createVoxelGrid(0.003);
+      m249Mag.fillBox(0, -0.010, -0.110, 0.078, 0.092, 0.114, oliveMat, "secondary");
+      m249Mag.fillBox(0, -0.056, -0.110, 0.082, 0.010, 0.118, gunMetal);
+      m249Mag.fillBox(0, 0.038, -0.110, 0.064, 0.014, 0.104, gunMetal);
+      for (let i = 0; i < 5; i++) {
+        const bx = 0.036 - i * 0.004;
+        const by = 0.040 + i * 0.011;
+        m249Mag.fillCylinder("z", bx, by, -0.145, -0.078, 0.005, yellowPinMat, "accent");
+        m249Mag.fillBox(bx + 0.003, by, -0.112, 0.005, 0.007, 0.068, mattePolymer);
+      }
+      m249Mag.buildIntoGroup(magGroup);
+      root.add(magGroup);
+
+      muzzlePos = [0, 0.094, -0.84];
+      ejectPos = [0.036, 0.088, -0.05];
+    } else if (id === "aa12_pve") {
+      // Authentic Atchisson AA-12 Full-Auto Shotgun (3mm Micro-Voxel):
+      // Smooth monolithic stainless/polymer full-length clamshell body + continuous top carry-handle rib (y=0.148) + vertical drum magwell
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // Full-length straight monolithic clamshell body extending all the way back to buttpad
+      g.fillBox(0, 0.080, 0.04, 0.048, 0.072, 0.56, mattePolymer, "primary");
+      g.fillBox(0, 0.082, 0.04, 0.052, 0.044, 0.54, mattePolymer, "primary");
+      g.fillBox(0, 0.072, 0.34, 0.048, 0.094, 0.04, gunMetal, "secondary");
+      g.carveBox(0.022, 0.088, -0.04, 0.014, 0.020, 0.068);
+      g.fillBox(0.014, 0.088, -0.04, 0.006, 0.016, 0.064, chromeMat);
+      // Iconic straight full-top iron sight rib & protective front/rear wings (y=0.148)
+      g.fillBox(0, 0.126, 0.06, 0.024, 0.020, 0.036, mattePolymer, "primary");
+      g.fillBox(0, 0.126, -0.19, 0.024, 0.020, 0.036, mattePolymer, "primary");
+      g.fillBox(0, 0.139, -0.065, 0.026, 0.010, 0.28, gunMetal, "accent");
+      g.fillBox(-0.010, 0.148, 0.06, 0.005, 0.012, 0.014, steelMat);
+      g.fillBox(0.010, 0.148, 0.06, 0.005, 0.012, 0.014, steelMat);
+      g.fillBox(0, 0.148, -0.19, 0.004, 0.010, 0.008, glowOrange);
+      // Contoured grip + forward flared handguard skirt
+      g.fillSweptCurve([
+        { x: 0, y: 0.040, z: 0.055, w: 0.028, h: 0.012, d: 0.038, rx: -0.26, chamfer: true },
+        { x: 0, y: 0.002, z: 0.066, w: 0.032, h: 0.012, d: 0.042, rx: -0.26, chamfer: true },
+        { x: 0, y: -0.034, z: 0.077, w: 0.030, h: 0.012, d: 0.042, rx: -0.26, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillBox(0, 0.018, 0.014, 0.012, 0.006, 0.062, gunMetal);
+      g.fillRotatedBox(0, 0.032, 0.014, 0.006, 0.018, 0.007, 0.22, 0, 0, steelMat);
+      // Thick cylindrical stainless barrel + perforated forend shroud
+      g.fillBox(0, 0.064, -0.30, 0.046, 0.044, 0.16, mattePolymer, "primary");
+      g.fillCylinder("z", 0, 0.088, -0.58, -0.22, 0.0175, chromeMat, "secondary");
+      g.carveCylinder("z", 0, 0.088, -0.585, -0.52, 0.0115);
+      g.buildIntoGroup(root);
+
+      boltPart = new THREE.Group();
+      const aaBolt = createVoxelGrid(0.003);
+      aaBolt.fillBox(0.028, 0.092, -0.03, 0.014, 0.012, 0.044, chromeMat);
+      aaBolt.fillBox(0.038, 0.092, -0.02, 0.010, 0.012, 0.014, steelMat);
+      aaBolt.buildIntoGroup(boltPart);
+      root.add(boltPart);
+
+      // Authentic 32-rd drum magazine
+      const aaMag = createVoxelGrid(0.003);
+      aaMag.fillBox(0, 0.042, -0.105, 0.030, 0.022, 0.064, gunMetal, "secondary");
+      aaMag.fillCylinder("z", 0, -0.022, -0.152, -0.058, 0.062, mattePolymer, "secondary");
+      aaMag.fillCylinder("z", 0, -0.022, -0.155, -0.055, 0.018, steelMat, "accent");
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        aaMag.fillBox(Math.cos(ang) * 0.060, -0.022 + Math.sin(ang) * 0.060, -0.105, 0.008, 0.008, 0.090, gunMetal, "accent");
+      }
+      aaMag.buildIntoGroup(magGroup);
+      root.add(magGroup);
+
+      muzzlePos = [0, 0.088, -0.60];
+      ejectPos = [0.032, 0.092, -0.04];
+    } else if (id === "mgl_pve") {
+      // Authentic Milkor MGL-140 6-Shot 40mm Rotary Grenade Launcher (3mm Micro-Voxel):
+      // Exposed large 6-chamber revolving cylinder w/ 6 real 40mm brass/olive/orange rounds, sleek upper/lower frame struts, quad-rail 40mm short barrel, angled foregrip, M2A1 reflex optic (dot at y=0.156) & twin-rail Vltor collapsible stock
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // Slim rear & front drum yoke rings + sleek top/bottom tie bars so the giant 6-shot cylinder stands out cleanly!
+      g.fillBox(0, 0.128, -0.085, 0.030, 0.014, 0.25, gunMetal, "primary");
+      g.fillBox(0, 0.004, -0.085, 0.028, 0.014, 0.24, gunMetal, "primary");
+      g.fillBox(0, 0.066, 0.042, 0.044, 0.084, 0.024, gunMetal, "primary");
+      g.fillBox(0, 0.066, -0.205, 0.046, 0.088, 0.028, gunMetal, "primary");
+      // Authentic M2A1-style compact reflex sight perched above cylinder (dot at y=0.156)
+      g.fillBox(0, 0.138, -0.04, 0.028, 0.010, 0.066, steelMat, "accent");
+      g.fillBox(-0.014, 0.156, -0.04, 0.005, 0.028, 0.040, mattePolymer);
+      g.fillBox(0.014, 0.156, -0.04, 0.005, 0.028, 0.040, mattePolymer);
+      g.fillBox(0, 0.171, -0.04, 0.033, 0.005, 0.040, mattePolymer);
+      g.fillBox(0, 0.156, -0.04, 0.004, 0.004, 0.004, glowOrange);
+      // Short 40mm heavy cylinder barrel + quad Picatinny rails + hollow 40mm bore
+      g.fillCylinder("z", 0, 0.082, -0.45, -0.205, 0.0265, gunMetal, "primary");
+      g.carveCylinder("z", 0, 0.082, -0.455, -0.37, 0.020);
+      g.fillBox(0, 0.082, -0.32, 0.060, 0.014, 0.18, steelMat, "secondary");
+      g.fillBox(0, 0.112, -0.32, 0.024, 0.010, 0.18, steelMat, "secondary");
+      g.fillBox(0, 0.052, -0.32, 0.024, 0.010, 0.18, steelMat, "secondary");
+      // Angled 45° tactical vertical foregrip & AR pistol grip
+      g.fillSweptCurve([
+        { x: 0, y: 0.038, z: -0.29, w: 0.024, h: 0.012, d: 0.028, rx: 0.24, chamfer: true },
+        { x: 0, y: -0.024, z: -0.31, w: 0.026, h: 0.012, d: 0.030, rx: 0.24, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillSweptCurve([
+        { x: 0, y: 0.036, z: 0.062, w: 0.028, h: 0.012, d: 0.036, rx: -0.30, chamfer: true },
+        { x: 0, y: -0.002, z: 0.074, w: 0.032, h: 0.012, d: 0.040, rx: -0.30, chamfer: true },
+        { x: 0, y: -0.040, z: 0.086, w: 0.030, h: 0.012, d: 0.040, rx: -0.30, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillBox(0, 0.016, 0.024, 0.012, 0.006, 0.056, gunMetal);
+      g.fillRotatedBox(0, 0.032, 0.026, 0.006, 0.018, 0.007, 0.22, 0, 0, steelMat);
+      // Twin-bar sliding Vltor-style buttstock + sloped cheekrest & curved buttpad
+      g.fillBox(0, 0.072, 0.065, 0.042, 0.046, 0.034, gunMetal, "secondary");
+      g.fillCylinder("z", -0.016, 0.084, 0.065, 0.275, 0.0065, steelMat, "secondary");
+      g.fillCylinder("z", 0.016, 0.084, 0.065, 0.275, 0.0065, steelMat, "secondary");
+      g.fillBox(0, 0.092, 0.23, 0.038, 0.016, 0.085, mattePolymer, "secondary");
+      g.fillBox(0, 0.064, 0.285, 0.044, 0.084, 0.022, mattePolymer, "secondary");
+      g.buildIntoGroup(root);
+
+      // Prominent Exposed 6-Chamber Revolving Drum (each chamber fluted w/ visible 40mm HE grenade nose & brass base)
+      drumPivot = new THREE.Group();
+      drumPivot.position.set(0, 0.066, -0.085);
+      const drumGrid = createVoxelGrid(0.003);
+      drumGrid.fillCylinder("z", 0, 0, -0.105, 0.105, 0.018, chromeMat, "accent");
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const cx = Math.cos(ang) * 0.042;
+        const cy = Math.sin(ang) * 0.042;
+        // Distinct cylindrical fluted chamber outer jacket + hollow front mouth + visible 40mm cartridge inside
+        drumGrid.fillCylinder("z", cx, cy, -0.100, 0.098, 0.024, gunMetal, "primary");
+        drumGrid.carveCylinder("z", cx, cy, -0.104, -0.055, 0.0185);
+        drumGrid.fillCylinder("z", cx, cy, 0.015, 0.102, 0.019, yellowPinMat, "accent");
+        drumGrid.fillCylinder("z", cx, cy, -0.055, 0.015, 0.018, heGreenMat, "secondary");
+        drumGrid.fillCylinder("z", cx, cy, -0.082, -0.055, 0.016, glowOrange, "accent");
+      }
+      drumGrid.buildIntoGroup(drumPivot);
+      magGroup.add(drumPivot);
+      root.add(magGroup);
+
+      muzzlePos = [0, 0.082, -0.46];
+      ejectPos = [0.044, 0.072, -0.04];
+    } else if (id === "arc_rifle_pve") {
+      // High-Density 3mm Micro-Voxel Arc Pulse Rifle: twin cyan induction rails + exposed rotating plasma core + angled battery mag + holo sight frame
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // Sleek sci-fi white/chrome upper shroud & dark gunmetal lower frame
+      g.fillBox(0, 0.074, -0.04, 0.050, 0.048, 0.40, gunMetal, "primary");
+      g.fillBox(0, 0.104, 0.01, 0.046, 0.020, 0.28, chromeMat, "secondary");
+      g.carveBox(0, 0.082, -0.34, 0.026, 0.024, 0.26);
+      // Twin glowing cyan upper/lower induction rails with cooling fins
+      g.fillBox(0, 0.108, -0.36, 0.034, 0.014, 0.42, chromeMat, "secondary");
+      g.fillBox(0, 0.102, -0.37, 0.018, 0.008, 0.40, glowCyan, "accent");
+      g.fillBox(0, 0.056, -0.35, 0.036, 0.014, 0.38, gunMetal, "primary");
+      g.fillBox(0, 0.062, -0.36, 0.018, 0.008, 0.36, glowCyan, "accent");
+      for (let i = 0; i < 6; i++) {
+        g.fillBox(0, 0.082, -0.24 - i * 0.048, 0.044, 0.034, 0.010, steelMat, "secondary");
+      }
+      // Three-prong magnetic muzzle accelerator
+      g.fillBox(-0.016, 0.082, -0.60, 0.008, 0.014, 0.08, chromeMat, "accent");
+      g.fillBox(0.016, 0.082, -0.60, 0.008, 0.014, 0.08, chromeMat, "accent");
+      g.fillBox(0, 0.102, -0.60, 0.012, 0.008, 0.08, glowCyan, "accent");
+      // Futuristic reflex holo frame on rail
+      g.fillBox(-0.016, 0.128, -0.04, 0.006, 0.028, 0.065, mattePolymer);
+      g.fillBox(0.016, 0.128, -0.04, 0.006, 0.028, 0.065, mattePolymer);
+      g.fillBox(0, 0.142, -0.04, 0.038, 0.006, 0.065, chromeMat);
+      g.fillBox(0, 0.128, -0.04, 0.005, 0.005, 0.005, glowCyan);
+      // Angled grip, trigger & streamlined thumbhole buttstock
+      g.fillSweptCurve([
+        { x: 0, y: 0.046, z: 0.050, w: 0.028, h: 0.012, d: 0.038, rx: -0.32, chamfer: true },
+        { x: 0, y: 0.006, z: 0.064, w: 0.032, h: 0.012, d: 0.042, rx: -0.32, chamfer: true },
+        { x: 0, y: -0.030, z: 0.078, w: 0.030, h: 0.012, d: 0.042, rx: -0.32, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillBox(0, 0.020, 0.010, 0.012, 0.006, 0.064, gunMetal);
+      g.fillSweptCurve([
+        { x: 0, y: 0.076, z: 0.16, w: 0.038, h: 0.052, d: 0.016, chamfer: true },
+        { x: 0, y: 0.062, z: 0.25, w: 0.040, h: 0.068, d: 0.016, chamfer: true },
+        { x: 0, y: 0.044, z: 0.34, w: 0.042, h: 0.088, d: 0.016, chamfer: true }
+      ], chromeMat, "secondary");
+      g.fillBox(0, 0.044, 0.352, 0.044, 0.090, 0.018, mattePolymer);
+      g.buildIntoGroup(root);
+
+      // Spinning inner plasma conductor rod inside barrel channel
+      arcSpinPart = new THREE.Group();
+      arcSpinPart.position.set(0, 0.082, -0.36);
+      const arcCore = createVoxelGrid(0.003);
+      arcCore.fillCylinder("z", 0, 0, -0.22, 0.18, 0.010, glowCyan, "accent");
+      arcCore.fillBox(0, 0, -0.04, 0.028, 0.008, 0.28, chromeMat);
+      arcCore.fillBox(0, 0, -0.04, 0.008, 0.028, 0.28, chromeMat);
+      arcCore.buildIntoGroup(arcSpinPart);
+      root.add(arcSpinPart);
+
+      boltPart = new THREE.Group();
+      const arcBolt = createVoxelGrid(0.003);
+      arcBolt.fillBox(-0.028, 0.088, -0.04, 0.014, 0.014, 0.052, chromeMat);
+      arcBolt.fillBox(-0.036, 0.088, -0.03, 0.010, 0.012, 0.016, glowCyan);
+      arcBolt.buildIntoGroup(boltPart);
+      root.add(boltPart);
+
+      const arcMag = createVoxelGrid(0.003);
+      arcMag.fillSweptCurve([
+        { x: 0, y: 0.038, z: -0.085, w: 0.028, h: 0.014, d: 0.048, rx: 0.18, chamfer: true },
+        { x: 0, y: -0.072, z: -0.105, w: 0.030, h: 0.014, d: 0.048, rx: 0.18, chamfer: true }
+      ], mattePolymer, "secondary");
+      arcMag.fillRotatedBox(0, -0.030, -0.098, 0.032, 0.052, 0.014, 0.18, 0, 0, glowCyan, "accent");
+      arcMag.buildIntoGroup(magGroup);
+      root.add(magGroup);
+
+      muzzlePos = [0, 0.082, -0.65];
+      ejectPos = [0.028, 0.086, -0.04];
+    } else if (id === "medgun_pve") {
+      // High-Density 3mm Micro-Voxel Nano Medgun: sleek clinical chrome chassis + emerald status strip + tri-prong emitter + detachable glowing bio-canister
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      // Streamlined white/chrome upper receiver & dark gunmetal cradle
+      g.fillBox(0, 0.072, -0.03, 0.044, 0.042, 0.26, chromeMat, "primary");
+      g.fillBox(0, 0.088, -0.03, 0.038, 0.018, 0.25, chromeMat, "primary");
+      g.fillBox(0, 0.054, -0.06, 0.034, 0.014, 0.18, gunMetal, "secondary");
+      // Carve top bay for detachable nano-fluid bio canister
+      g.carveBox(0, 0.098, -0.02, 0.028, 0.026, 0.13);
+      // Clinical glowing cyan/emerald side status bar & micro reflex dot
+      g.fillBox(-0.023, 0.076, -0.04, 0.005, 0.010, 0.12, glowGreen, "accent");
+      g.fillBox(0.023, 0.076, -0.04, 0.005, 0.010, 0.12, glowGreen, "accent");
+      g.fillBox(0, 0.102, 0.075, 0.022, 0.014, 0.022, gunMetal);
+      g.fillBox(0, 0.112, 0.075, 0.006, 0.006, 0.006, glowCyan);
+      // Tri-prong magnetic nano emitter nozzle with recessed glowing core
+      g.fillCylinder("z", 0, 0.078, -0.25, -0.15, 0.016, gunMetal, "secondary");
+      g.fillCylinder("z", 0, 0.078, -0.27, -0.18, 0.009, glowCyan, "accent");
+      g.fillBox(0, 0.098, -0.23, 0.010, 0.008, 0.08, chromeMat, "secondary");
+      g.fillBox(-0.018, 0.068, -0.23, 0.008, 0.010, 0.08, chromeMat, "secondary");
+      g.fillBox(0.018, 0.068, -0.23, 0.008, 0.010, 0.08, chromeMat, "secondary");
+      // Ergonomic grip, trigger guard & trigger
+      g.fillSweptCurve([
+        { x: 0, y: 0.042, z: 0.036, w: 0.028, h: 0.012, d: 0.036, rx: -0.26, chamfer: true },
+        { x: 0, y: 0.006, z: 0.046, w: 0.032, h: 0.012, d: 0.040, rx: -0.26, chamfer: true },
+        { x: 0, y: -0.028, z: 0.056, w: 0.030, h: 0.012, d: 0.040, rx: -0.26, chamfer: true }
+      ], mattePolymer, "secondary");
+      g.fillBox(0, 0.018, -0.002, 0.012, 0.006, 0.056, gunMetal);
+      g.fillBox(0, 0.032, -0.028, 0.010, 0.024, 0.008, gunMetal);
+      g.fillRotatedBox(0, 0.034, 0.002, 0.006, 0.018, 0.007, 0.22, 0, 0, chromeMat);
+      g.buildIntoGroup(root);
+
+      const medCan = createVoxelGrid(0.003);
+      medCan.fillCylinder("z", 0, 0.112, -0.085, 0.045, 0.018, glowCyan, "accent");
+      medCan.fillCylinder("z", 0, 0.112, -0.092, -0.072, 0.021, steelMat, "secondary");
+      medCan.fillCylinder("z", 0, 0.112, 0.032, 0.052, 0.021, steelMat, "secondary");
+      medCan.buildIntoGroup(magGroup);
+      root.add(magGroup);
+
+      muzzlePos = [0, 0.078, -0.28];
+      ejectPos = [0.024, 0.082, -0.02];
     }
 
     if (!usesVoxelGrid) {
@@ -3506,7 +4027,7 @@
       }
     }
 
-    return { root, magGroup, boltPart, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, muzzlePos, ejectPos };
+    return { root, magGroup, boltPart, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, drumPivot, arcSpinPart, muzzlePos, ejectPos };
   }
 
   function getRemoteWeaponTemplate(wId) {
@@ -3553,6 +4074,338 @@
     return { root };
   }
 
+  function disposeGroupChildren(grp) {
+    if (!grp) return;
+    while (grp.children.length > 0) {
+      const child = grp.children.pop();
+      grp.remove(child);
+      child.traverse?.((obj) => {
+        if (obj.geometry && typeof obj.geometry.dispose === "function") {
+          obj.geometry.dispose();
+        }
+      });
+    }
+  }
+
+  function buildPveWorldProps() {
+    if (!scene || !THREE || !SHARED) return;
+    if (!pveWorldGroup) {
+      pveWorldGroup = new THREE.Group();
+      scene.add(pveWorldGroup);
+    }
+    disposeGroupChildren(pveWorldGroup);
+    pveTurretNodes.clear();
+    pveGateLights.clear();
+    pveSupplyFloaters.length = 0;
+    pveCenterCore = null;
+    pveCenterElevator = null;
+
+    const steelMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const gunMetalMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const hazardMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+    const copperMat = new THREE.MeshLambertMaterial({ color: 0xd97706 });
+    const cyanMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    const shieldFrameMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const shieldMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+    const supplyBeamMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.18, side: THREE.DoubleSide });
+    const supplyHoloMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.82 });
+    const crateMat = new THREE.MeshLambertMaterial({ color: 0x166534 });
+
+    // 3 High-Detail Fortress Turrets on 2F Balconies
+    const turrets = SHARED.MAPS.reactor_core?.turrets || [];
+    for (const t of turrets) {
+      const root = new THREE.Group();
+      root.position.set(t.x, t.y, t.z);
+
+      // Tri-stabilizer outriggers + octagonal armor plinth + servo turntable
+      for (let oi = 0; oi < 3; oi++) {
+        const ang = (oi / 3) * Math.PI * 2 + Math.PI / 6;
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.72), darkMat);
+        strut.position.set(Math.sin(ang) * 0.62, 0.09, Math.cos(ang) * 0.62);
+        strut.rotation.y = ang;
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.10, 0.28), hazardMat);
+        pad.position.set(Math.sin(ang) * 0.92, 0.05, Math.cos(ang) * 0.92);
+        pad.rotation.y = ang;
+        root.add(strut, pad);
+      }
+      const baseFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.86, 0.20, 8), hazardMat);
+      baseFoot.position.y = 0.12;
+      const basePedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.64, 0.82, 10), darkMat);
+      basePedestal.position.y = 0.62;
+      const ringCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.12, 16), steelMat);
+      ringCollar.position.y = 1.06;
+      root.add(baseFoot, basePedestal, ringCollar);
+
+      const yawHead = new THREE.Group();
+      yawHead.position.y = 1.24;
+      yawHead.rotation.y = t.baseYaw;
+      root.add(yawHead);
+
+      // Swivel armor plate, hydraulic lift arms, rear gunner grip handles & console bar
+      const swivelPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.60, 0.12, 12), gunMetalMat);
+      swivelPlate.position.y = -0.10;
+      const yokeL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.30), steelMat);
+      yokeL.position.set(-0.40, 0.10, 0.02);
+      const yokeR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.30), steelMat);
+      yokeR.position.set(0.40, 0.10, 0.02);
+      yawHead.add(swivelPlate, yokeL, yokeR);
+
+      const pitchBarrel = new THREE.Group();
+      pitchBarrel.position.y = 0.18;
+      yawHead.add(pitchBarrel);
+
+      // Rear gunner twin spade grips + thumb triggers & status display visible in shoulder cam
+      const gripBar = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.08), darkMat);
+      gripBar.position.set(0, 0.02, 0.56);
+      const handleL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.24, 8), steelMat);
+      handleL.position.set(-0.21, 0.10, 0.56);
+      const handleR = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.24, 8), steelMat);
+      handleR.position.set(0.21, 0.10, 0.56);
+      const btnRed = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.04), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      btnRed.position.set(0.21, 0.23, 0.56);
+      pitchBarrel.add(gripBar, handleL, handleR, btnRed);
+
+      let statusMat = null;
+      let spinCluster = null;
+      let shieldPanel = null;
+      let coilMats = null;
+      let barrelMat = null;
+
+      if (t.kind === "gatling") {
+        // Armored receiver + top optics housing + rear heat LED bar + side 1000-rd drum + curved brass ammo chute
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.92), gunMetalMat);
+        const topShroud = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.72), darkMat);
+        topShroud.position.set(0, 0.25, -0.06);
+        const rearLedMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+        statusMat = rearLedMat;
+        const rearMonitor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.12, 0.04), rearLedMat);
+        rearMonitor.position.set(0, 0.22, 0.44);
+        rearMonitor.rotation.x = -0.35;
+        const ammoDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.36, 12), crateMat);
+        ammoDrum.rotation.z = Math.PI / 2;
+        ammoDrum.position.set(0.50, -0.06, 0.04);
+        const drumBand = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.54), hazardMat);
+        drumBand.position.set(0.50, -0.06, 0.04);
+        const beltFeed = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.26), copperMat);
+        beltFeed.position.set(0.32, 0.02, 0.04);
+        pitchBarrel.add(housing, topShroud, rearMonitor, ammoDrum, drumBand, beltFeed);
+
+        // True 6-barrel rotating Gatling cluster + 3 barrel clamp collars + flash hider crown
+        spinCluster = new THREE.Group();
+        spinCluster.position.set(0, 0.0, -0.46);
+        barrelMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+        for (let bi = 0; bi < 6; bi++) {
+          const ang = (bi / 6) * Math.PI * 2;
+          const bx = Math.cos(ang) * 0.12;
+          const by = Math.sin(ang) * 0.12;
+          const bTube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.027, 1.48, 8), barrelMat);
+          bTube.rotation.x = Math.PI / 2;
+          bTube.position.set(bx, by, -0.72);
+          spinCluster.add(bTube);
+        }
+        const clampBack = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.10, 14), darkMat);
+        clampBack.rotation.x = Math.PI / 2;
+        clampBack.position.z = -0.18;
+        const clampMid = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.10, 14), steelMat);
+        clampMid.rotation.x = Math.PI / 2;
+        clampMid.position.z = -0.74;
+        const clampTip = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.178, 0.12, 14), hazardMat);
+        clampTip.rotation.x = Math.PI / 2;
+        clampTip.position.z = -1.32;
+        spinCluster.add(clampBack, clampMid, clampTip);
+        pitchBarrel.add(spinCluster);
+
+        // Curved armored frame energy blast shield (transparent center glass window so shoulder view stays crystal clear)
+        const shieldGrp = new THREE.Group();
+        shieldGrp.position.set(0, 0.16, -0.68);
+        const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.24, 0.10), shieldFrameMat);
+        frameL.position.set(-0.78, 0, 0.14);
+        frameL.rotation.y = 0.28;
+        const frameR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.24, 0.10), shieldFrameMat);
+        frameR.position.set(0.78, 0, 0.14);
+        frameR.rotation.y = -0.28;
+        const wingL = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 1.18), shieldMat);
+        wingL.position.set(-0.56, 0, 0.07);
+        wingL.rotation.y = 0.28;
+        const wingR = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 1.18), shieldMat);
+        wingR.position.set(0.56, 0, 0.07);
+        wingR.rotation.y = -0.28;
+        shieldPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 1.12), shieldMat.clone());
+        shieldPanel.position.set(0, -0.02, 0);
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.05, 0.06), shieldFrameMat);
+        topBar.position.set(0, 0.60, 0.02);
+        const botBar = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.06, 0.08), darkMat);
+        botBar.position.set(0, -0.58, 0.02);
+        shieldGrp.add(frameL, frameR, wingL, wingR, shieldPanel, topBar, botBar);
+        yawHead.add(shieldGrp);
+      } else {
+        // Electromagnetic Railgun Fortress Cannon: armored capacitor breech + dual cyan coolant tubes + twin magnetic rails + 6 induction coils + tri-prong muzzle + holo frame sight
+        const breech = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.56, 1.18), darkMat);
+        const sidePodL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.92, 8), cyanMat);
+        sidePodL.rotation.x = Math.PI / 2;
+        sidePodL.position.set(-0.48, 0.06, -0.05);
+        const sidePodR = sidePodL.clone();
+        sidePodR.position.x = 0.48;
+        const holoTop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.16), gunMetalMat);
+        holoTop.position.set(0, 0.40, 0.24);
+        const holoDot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05), cyanMat);
+        holoDot.position.set(0, 0.40, 0.24);
+        const railL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.18, 2.24), steelMat);
+        railL.position.set(-0.24, 0.02, -1.32);
+        const railR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.18, 2.24), steelMat);
+        railR.position.set(0.24, 0.02, -1.32);
+        const innerCore = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 2.08), cyanMat);
+        innerCore.position.set(0, 0.02, -1.26);
+        pitchBarrel.add(breech, sidePodL, sidePodR, holoTop, holoDot, railL, railR, innerCore);
+
+        coilMats = [];
+        for (let ci = 0; ci < 6; ci++) {
+          const cMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+          const coil = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.34, 0.10), cMat);
+          coil.position.set(0, 0.02, -0.58 - ci * 0.34);
+          pitchBarrel.add(coil);
+          coilMats.push(cMat);
+        }
+        statusMat = coilMats[0];
+        const prongT = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.07, 0.38), hazardMat);
+        prongT.position.set(0, 0.24, -2.42);
+        const prongB = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.07, 0.38), hazardMat);
+        prongB.position.set(0, -0.20, -2.42);
+        pitchBarrel.add(prongT, prongB);
+      }
+
+      pveWorldGroup.add(root);
+      pveTurretNodes.set(t.id, {
+        root,
+        yawHead,
+        pitchBarrel,
+        statusMat,
+        spinCluster,
+        barrelMat,
+        shieldPanel,
+        coilMats,
+        spinAngle: 0,
+        kind: t.kind
+      });
+    }
+
+    // 3 1F Holographic Tactical Supply Terminals
+    const stations = SHARED.MAPS.reactor_core?.supplyStations || [];
+    for (const s of stations) {
+      const grp = new THREE.Group();
+      grp.position.set(s.x, s.y, s.z);
+
+      const crateA = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.56, 0.66), crateMat);
+      crateA.position.set(0, 0.40, 0);
+      const latchA = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.10, 0.68), hazardMat);
+      latchA.position.set(0, 0.46, 0);
+      const crateB = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.38, 0.50), gunMetalMat);
+      crateB.position.set(-0.18, 0.87, 0);
+
+      // Side tactical console & glowing holographic ammo/grenade screen
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.35, 0.28), darkMat);
+      stand.position.set(0.68, 0.72, 0);
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.06), supplyHoloMat);
+      screen.position.set(0.68, 1.48, 0);
+      screen.rotation.x = -0.35;
+
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.94, 3.6, 12, 1, true), supplyBeamMat);
+      beam.position.y = 1.92;
+
+      const floater = new THREE.Group();
+      floater.position.y = 2.45;
+      const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.30, 0), supplyHoloMat);
+      const ringH = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.035, 6, 16), supplyHoloMat);
+      ringH.rotation.x = Math.PI / 2;
+      floater.add(diamond, ringH);
+
+      grp.add(crateA, latchA, crateB, stand, screen, beam, floater);
+      pveWorldGroup.add(grp);
+      pveSupplyFloaters.push(floater);
+    }
+
+    // 4 Spawn Gate Alert Beacons + Semi-Transparent Energy Gate Curtains
+    const gates = SHARED.MAPS.reactor_core?.spawnGates || [];
+    for (const g of gates) {
+      const gBeaconMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+      const gCurtainMat = new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+      const isWest = g.x < 0;
+      const signX = isWest ? -27.55 : 27.55;
+      const curbX = isWest ? -27.72 : 27.72;
+
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.36, 4.4), gBeaconMat);
+      topBar.position.set(signX, 3.62, g.z);
+      const beaconL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.42, 8), gBeaconMat);
+      beaconL.position.set(signX, 4.04, g.z - 2.1);
+      const beaconR = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.42, 8), gBeaconMat);
+      beaconR.position.set(signX, 4.04, g.z + 2.1);
+      const curtain = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 3.35), gCurtainMat);
+      curtain.rotation.y = isWest ? Math.PI / 2 : -Math.PI / 2;
+      curtain.position.set(curbX, 1.70, g.z);
+
+      pveWorldGroup.add(topBar, beaconL, beaconR, curtain);
+      pveGateLights.set(g.id, { beaconMat: gBeaconMat, curtainMat: gCurtainMat });
+    }
+
+    // Central High-Altitude Suspended Reactor Core & Circular Boss Elevator Platform (rises from shaft on spawn_intro)
+    const corePedRing = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.09, 8, 28), cyanMat);
+    corePedRing.rotation.x = Math.PI / 2;
+    corePedRing.position.set(0, 0.48, 0);
+    pveWorldGroup.add(corePedRing);
+
+    const elevGroup = new THREE.Group();
+    const elevDeck = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.52, 0.34, 24), gunMetalMat);
+    elevDeck.position.y = -0.17;
+    const elevTopRim = new THREE.Mesh(new THREE.TorusGeometry(2.36, 0.08, 8, 28), cyanMat);
+    elevTopRim.rotation.x = Math.PI / 2;
+    elevTopRim.position.y = 0.02;
+    const elevHazBand = new THREE.Mesh(new THREE.CylinderGeometry(2.40, 2.48, 0.14, 24), hazardMat);
+    elevHazBand.position.y = -0.12;
+    const elevShaftPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.15, 4.4, 14), darkMat);
+    elevShaftPillar.position.y = -2.50;
+    for (let ci = 0; ci < 4; ci++) {
+      const a = (ci / 4) * Math.PI * 2 + Math.PI / 4;
+      const lug = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.48), steelMat);
+      lug.position.set(Math.sin(a) * 2.15, 0.04, Math.cos(a) * 2.15);
+      lug.rotation.y = a;
+      elevGroup.add(lug);
+    }
+    elevGroup.add(elevDeck, elevTopRim, elevHazBand, elevShaftPillar);
+    elevGroup.position.set(0, 0.44, 0);
+
+    const shaftGlowMat = new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+    const shaftAperture = new THREE.Mesh(new THREE.RingGeometry(2.42, 2.85, 28), shaftGlowMat);
+    shaftAperture.rotation.x = -Math.PI / 2;
+    shaftAperture.position.set(0, 0.46, 0);
+    shaftAperture.visible = false;
+    const shaftDarkPit = new THREE.Mesh(
+      new THREE.CircleGeometry(2.42, 24),
+      new THREE.MeshBasicMaterial({ color: 0x020617 })
+    );
+    shaftDarkPit.rotation.x = -Math.PI / 2;
+    shaftDarkPit.position.set(0, 0.435, 0);
+    shaftDarkPit.visible = false;
+    pveWorldGroup.add(elevGroup, shaftAperture, shaftDarkPit);
+    pveCenterElevator = { group: elevGroup, aperture: shaftAperture, pit: shaftDarkPit, apertureMat: shaftGlowMat, lastBurstAt: 0 };
+
+    const coreGrp = new THREE.Group();
+    coreGrp.position.set(0, 6.75, 0);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 1), coreMat);
+    const capT = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.65, 0.65, 8), gunMetalMat);
+    capT.position.y = 1.25;
+    const capB = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.15, 0.55, 8), gunMetalMat);
+    capB.position.y = -1.15;
+    const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.08, 8, 24), ringMat);
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(1.95, 0.07, 8, 24), ringMat);
+    ringB.rotation.x = Math.PI / 3;
+    coreGrp.add(crystal, capT, capB, ringA, ringB);
+    pveWorldGroup.add(coreGrp);
+    pveCenterCore = { group: coreGrp, crystal, ringA, ringB, coreMat, ringMat };
+  }
+
   function rebuildMapWorld(mapId = "dust2") {
     if (!scene || !THREE || !SHARED) return;
     const targetMapId = SHARED.MAPS?.[mapId] ? mapId : "dust2";
@@ -3562,20 +4415,28 @@
       mapGeometryGroup = new THREE.Group();
       scene.add(mapGeometryGroup);
     }
-    while (mapGeometryGroup.children.length > 0) {
-      const child = mapGeometryGroup.children.pop();
-      mapGeometryGroup.remove(child);
-      if (child.geometry && typeof child.geometry.dispose === "function") {
-        child.geometry.dispose();
-      }
-    }
+    disposeGroupChildren(mapGeometryGroup);
 
     const mapCfg = SHARED.getMapConfig(targetMapId);
     const mats = cachedMapMaterials || (cachedMapMaterials = createDust2Materials());
     const floorSize = mapCfg.floorSize || 80;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorSize, floorSize), mats.ground);
+    const isReactor = targetMapId === "reactor_core";
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(floorSize, floorSize),
+      isReactor ? mats.concrete_floor : mats.ground
+    );
     floor.rotation.x = -Math.PI / 2;
     mapGeometryGroup.add(floor);
+
+    if (scene) {
+      if (isReactor) {
+        scene.background = new THREE.Color(0x0f172a);
+        scene.fog = new THREE.FogExp2(0x0f172a, 0.0085);
+      } else {
+        scene.background = new THREE.Color(0xdcc9a3);
+        scene.fog = new THREE.FogExp2(0xe3d2af, 0.0076);
+      }
+    }
 
     const groupedBoxes = new Map();
     for (const b of mapCfg.blocks) {
@@ -3602,9 +4463,17 @@
     if (targetMapId === "dust2") {
       addSiteDecal(mapGeometryGroup, "A", 35.4, 3.2, -25, -Math.PI / 2);
       addSiteDecal(mapGeometryGroup, "B", -35.4, 3.0, -21, Math.PI / 2);
+      if (pveWorldGroup) pveWorldGroup.visible = false;
+      if (pveDynamicGroup) pveDynamicGroup.visible = false;
+    } else if (isReactor) {
+      buildPveWorldProps();
+      if (pveWorldGroup) pveWorldGroup.visible = true;
+      if (pveDynamicGroup) pveDynamicGroup.visible = true;
     } else {
       addSiteDecal(mapGeometryGroup, "1V1", 17.65, 3.2, 0, -Math.PI / 2);
       addSiteDecal(mapGeometryGroup, "1V1", -17.65, 3.2, 0, Math.PI / 2);
+      if (pveWorldGroup) pveWorldGroup.visible = false;
+      if (pveDynamicGroup) pveDynamicGroup.visible = false;
     }
     state.renderedMapId = targetMapId;
     state.buyBgFrozen = false;
@@ -4165,7 +5034,7 @@
     }
     endLineupGroup.visible = true;
 
-    const awardsData = SHARED.computeMatchAwardsAndPodium(snap.players);
+    const awardsData = SHARED.computeMatchAwardsAndPodium(snap.players, { mode: snap.mode });
     const allRanked = awardsData.allRanked || [];
     const redList = allRanked.filter((p) => p.team === "red");
     const blueList = allRanked.filter((p) => p.team === "blue");
@@ -5037,16 +5906,33 @@
     const me = getSelfPlayer();
     if (!me || !me.alive || !SHARED) return;
 
-    const crouch = !!state.input.crouch;
+    if (me.operatingTurretId && state.activeMode === "pve_boss") {
+      const tDef = (SHARED.MAPS.reactor_core?.turrets || []).find((t) => t.id === me.operatingTurretId);
+      if (tDef) {
+        state.localPos.x = tDef.x;
+        state.localPos.y = tDef.y;
+        state.localPos.z = tDef.z;
+        state.localVelY = 0;
+        let relYaw = state.yaw - tDef.baseYaw;
+        while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+        while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+        state.yaw = tDef.baseYaw + clamp(relYaw, -tDef.maxYawOffset, tDef.maxYawOffset);
+        state.pitch = clamp(state.pitch, tDef.minPitch, tDef.maxPitch);
+      }
+      return;
+    }
+
+    const downed = !!me.downed;
+    const crouch = downed || !!state.input.crouch;
     const h = crouch ? SHARED.PLAYER_CROUCH_HEIGHT : SHARED.PLAYER_HEIGHT;
     const r = SHARED.PLAYER_RADIUS;
-    const wDef = SHARED.WEAPONS[state.activeWeaponId];
+    const wDef = SHARED?.WEAPONS[state.activeWeaponId];
 
     const moveF = (state.input.forward ? 1 : 0) - (state.input.back ? 1 : 0);
     const moveR = (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
-    let speed = crouch ? 3.6 : 6.4;
-    if (wDef?.speedMult) speed *= wDef.speedMult;
-    if (state.adsLevel > 0) speed *= 0.72;
+    let speed = downed ? 1.2 : (crouch ? 3.6 : 6.4);
+    if (!downed && wDef?.speedMult) speed *= wDef.speedMult;
+    if (!downed && state.adsLevel > 0) speed *= 0.72;
 
     const sinY = Math.sin(state.yaw);
     const cosY = Math.cos(state.yaw);
@@ -5055,7 +5941,7 @@
     const wl = Math.hypot(wx, wz);
     if (wl > 1e-5) { wx /= wl; wz /= wl; }
 
-    if (state.input.jump && !state.prevLocalJump && state.localGrounded) {
+    if (!downed && state.input.jump && !state.prevLocalJump && state.localGrounded) {
       state.localVelY = 7.4;
       state.localGrounded = false;
     }
@@ -5252,6 +6138,13 @@
 
     if (rig.slidePart && state.boltKick > 0.01) rig.slidePart.position.z = state.boltKick * 0.055;
     if (rig.boltPart && state.boltKick > 0.01) rig.boltPart.position.z = state.boltKick * 0.068;
+    if (rig.drumPivot) {
+      state.mglDrumRot += (state.mglDrumTarget - state.mglDrumRot) * Math.min(1, dt * 16);
+      rig.drumPivot.rotation.z = state.mglDrumRot;
+    }
+    if (rig.arcSpinPart) {
+      rig.arcSpinPart.rotation.z += dt * (2.6 + state.recoilVisual * 12.0);
+    }
 
     if (wDef?.id === "nova" && state.pumpAnim > 0 && rig.pumpPart) {
       state.pumpAnim = Math.max(0, state.pumpAnim - dt * 1.9);
@@ -5589,6 +6482,882 @@
     }
   }
 
+  function createPveBossRig() {
+    // CF Titan-Inspired Half-Biological / Half-Mechanical Cybernetic Behemoth
+    const root = new THREE.Group();
+    const fleshMat = new THREE.MeshLambertMaterial({ color: 0x6b2737 });     // Mutated crimson-purple bio-muscle
+    const fleshDarkMat = new THREE.MeshLambertMaterial({ color: 0x451a25 }); // Sinew/dark tissue
+    const boneMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });      // Exposed bio-bone jaw/crests
+    const darkArmor = new THREE.MeshLambertMaterial({ color: 0x1e293b });    // Cybernetic black steel armor
+    const slateArmor = new THREE.MeshLambertMaterial({ color: 0x475569 });   // Brushed dark alloy
+    const crimsonTrim = new THREE.MeshLambertMaterial({ color: 0x991b1b });  // Blood-stained plate accents
+    const hazardArmor = new THREE.MeshLambertMaterial({ color: 0xf59e0b });  // Containment clamps
+    const furnaceMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });     // Chest bio-reactor veins
+    const eyeBioMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });      // Mutated yellow-amber organic eye
+    const visorMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });       // Cybernetic crimson optic visor
+    const coreGlow = new THREE.MeshBasicMaterial({ color: 0x22d3ee });       // Weakspot exposed bio-core sack
+    const coreInner = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    const cannonGlow = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    const shieldMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
+    const shieldWireMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42, wireframe: true });
+
+    const bodyPivot = new THREE.Group();
+    root.add(bodyPivot);
+
+    // Reverse-jointed half-flesh half-cybernetic titan legs
+    function makeBossLeg(side) {
+      const legPivot = new THREE.Group();
+      legPivot.position.set(side * 0.58, 1.72, 0);
+      const thighMuscle = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.86, 0.72), fleshMat);
+      thighMuscle.position.y = -0.36;
+      const thighClamp = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.78), darkArmor);
+      thighClamp.position.set(0, -0.40, 0);
+      const knee = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.36, 0.30), hazardArmor);
+      knee.position.set(0, -0.82, -0.32);
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.84, 0.54), side < 0 ? darkArmor : fleshDarkMat);
+      shin.position.set(0, -1.24, 0.08);
+      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.78, 6), slateArmor);
+      piston.position.set(side * 0.26, -1.22, 0.28);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 1.06), darkArmor);
+      foot.position.set(0, -1.60, -0.10);
+      const toeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.32), boneMat);
+      toeL.position.set(-0.22, -1.64, -0.66);
+      const toeR = toeL.clone();
+      toeR.position.x = 0.22;
+      legPivot.add(thighMuscle, thighClamp, knee, shin, piston, foot, toeL, toeR);
+      return legPivot;
+    }
+    const legL = makeBossLeg(-1);
+    const legR = makeBossLeg(1);
+    bodyPivot.add(legL, legR);
+
+    // Muscular pelvis + asymmetric hunched bio-mechanical torso
+    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.48, 1.02), fleshDarkMat);
+    pelvis.position.set(0, 1.76, 0);
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.set(0, 2.02, 0);
+    bodyPivot.add(pelvis, torsoGroup);
+
+    const torsoCore = new THREE.Mesh(new THREE.BoxGeometry(1.86, 1.56, 1.24), fleshMat);
+    torsoCore.position.y = 0.78;
+    // Left half clad in heavy bolted cyber-plate armor; right half rippling mutated flesh strapped with steel ribs
+    const chestArmorL = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.22, 1.32), darkArmor);
+    chestArmorL.position.set(-0.52, 0.90, 0);
+    const chestArmorRibR = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.24, 1.30), slateArmor);
+    chestArmorRibR.position.set(0.52, 1.12, 0);
+    chestArmorRibR.rotation.z = -0.12;
+    const chestRib2 = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.20, 1.26), crimsonTrim);
+    chestRib2.position.set(0.50, 0.62, 0);
+    chestRib2.rotation.z = 0.08;
+    // Glowing biological reactor heart slit embedded into chest cavity
+    const chestFurnace = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), furnaceMat);
+    chestFurnace.position.set(-0.04, 0.88, -0.54);
+    const chestCage = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.24), hazardArmor);
+    chestCage.position.set(-0.04, 0.88, -0.64);
+    // Asymmetric shoulders: massive spiked cyber-pauldron on left (-x) & giant fleshy bio-hump + containment clamps on right (+x)
+    const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.72, 1.28), darkArmor);
+    pauldronL.position.set(-1.32, 1.48, 0);
+    pauldronL.rotation.z = 0.22;
+    const spikeL = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.56, 6), slateArmor);
+    spikeL.position.set(-1.42, 1.98, 0);
+    spikeL.rotation.z = 0.35;
+    const bioShoulderR = new THREE.Mesh(new THREE.OctahedronGeometry(0.66, 1), fleshMat);
+    bioShoulderR.position.set(1.26, 1.44, 0);
+    const clampRingR = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.07, 6, 12), hazardArmor);
+    clampRingR.rotation.y = Math.PI / 2;
+    clampRingR.position.set(1.16, 1.38, 0);
+    // Coolant hoses running from shoulders down to spine
+    const pipeL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.92, 8), slateArmor);
+    pipeL.position.set(-0.62, 1.84, 0.38);
+    const pipeR = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.92, 8), fleshDarkMat);
+    pipeR.position.set(0.62, 1.84, 0.38);
+    torsoGroup.add(torsoCore, chestArmorL, chestArmorRibR, chestRib2, chestFurnace, chestCage, pauldronL, spikeL, bioShoulderR, clampRingR, pipeL, pipeR);
+
+    // Split Half-Organic / Half-Cyborg Skull Head + Bone Jaw + Robotic Visor & Neck Coolant Plugs
+    const head = new THREE.Group();
+    head.position.set(0, 1.92, -0.10);
+    const skullBioR = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.74, 0.84), fleshMat);
+    skullBioR.position.set(0.22, 0, 0);
+    const skullCyberL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.78, 0.90), darkArmor);
+    skullCyberL.position.set(-0.22, 0.02, 0);
+    const jawTeeth = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.32), boneMat);
+    jawTeeth.position.set(0, -0.26, -0.34);
+    const eyeOrganicR = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), eyeBioMat);
+    eyeOrganicR.position.set(0.22, 0.08, -0.42);
+    const visorL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.16), visorMat);
+    visorL.position.set(-0.22, 0.10, -0.44);
+    const skullBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.62, 6), hazardArmor);
+    skullBolt.position.set(-0.34, 0.42, 0.12);
+    head.add(skullBioR, skullCyberL, jawTeeth, eyeOrganicR, visorL, skullBolt);
+    torsoGroup.add(head);
+
+    // LEFT ARM (-x): Heavy Cybernetic Implant Multi-Tube Laser Cannon Arm
+    const armL = new THREE.Group();
+    armL.position.set(-1.38, 1.24, 0);
+    const armLUpper = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.72, 0.52), slateArmor);
+    armLUpper.position.y = -0.34;
+    const cannonBody = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.62, 1.32), darkArmor);
+    cannonBody.position.set(0, -0.92, -0.36);
+    const cannonBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.02, 8), crimsonTrim);
+    cannonBarrel.rotation.x = Math.PI / 2;
+    cannonBarrel.position.set(0, -0.92, -1.24);
+    const cannonRing = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.055, 6, 14), cannonGlow);
+    cannonRing.position.set(0, -0.92, -1.56);
+    armL.add(armLUpper, cannonBody, cannonBarrel, cannonRing);
+    torsoGroup.add(armL);
+
+    // RIGHT ARM (+x): Gigantic Mutated Bio-Claw Smasher Arm (CF Titan Giant Arm silhouette!)
+    const armR = new THREE.Group();
+    armR.position.set(1.36, 1.24, 0);
+    const armRUpper = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.76, 0.58), fleshMat);
+    armRUpper.position.y = -0.36;
+    const armRFore = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.92, 0.82), fleshDarkMat);
+    armRFore.position.set(0.06, -1.06, -0.14);
+    const forearmStrap = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.24, 0.88), darkArmor);
+    forearmStrap.position.set(0.06, -0.88, -0.14);
+    const veinBand = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.14, 0.86), cannonGlow);
+    veinBand.position.set(0.06, -1.16, -0.14);
+    const claw1 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.62, 5), boneMat);
+    claw1.position.set(-0.24, -1.68, -0.26);
+    claw1.rotation.x = Math.PI + 0.3;
+    const claw2 = claw1.clone();
+    claw2.position.set(0.06, -1.72, -0.32);
+    const claw3 = claw1.clone();
+    claw3.position.set(0.34, -1.68, -0.24);
+    armR.add(armRUpper, armRFore, forearmStrap, veinBand, claw1, claw2, claw3);
+    torsoGroup.add(armR);
+
+    // Exposed Mutated Bio-Reactor Spine Sac on Back (+z in local space = 2.0x Crit Core) w/ 4 Articulated Spine Ribs
+    const backCore = new THREE.Group();
+    backCore.position.set(0, 0.84, 0.78);
+    const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 1), coreGlow);
+    const coreCenter = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), coreInner);
+    const coreRingA = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.06, 6, 18), coreGlow);
+    const coreRingB = new THREE.Mesh(new THREE.TorusGeometry(0.90, 0.05, 6, 18), furnaceMat);
+    coreRingB.rotation.x = Math.PI / 3;
+    const petalOffsets = [[0, 0.62], [0, -0.62], [-0.62, 0], [0.62, 0]];
+    const corePetals = petalOffsets.map(([px, py]) => {
+      const pMesh = new THREE.Mesh(new THREE.BoxGeometry(px ? 0.24 : 0.68, py ? 0.24 : 0.68, 0.22), darkArmor);
+      pMesh.position.set(px, py, 0.10);
+      pMesh.userData.baseX = px;
+      pMesh.userData.baseY = py;
+      backCore.add(pMesh);
+      return pMesh;
+    });
+    backCore.add(coreOrb, coreCenter, coreRingA, coreRingB);
+    torsoGroup.add(backCore);
+
+    const shieldGroup = new THREE.Group();
+    shieldGroup.position.set(0, 2.25, 0);
+    const shieldSphere = new THREE.Mesh(new THREE.SphereGeometry(2.75, 16, 12), shieldMat);
+    const shieldWire = new THREE.Mesh(new THREE.IcosahedronGeometry(2.79, 1), shieldWireMat);
+    shieldGroup.add(shieldSphere, shieldWire);
+    shieldGroup.visible = false;
+
+    const shadow = createBlobShadowMesh(2.9);
+    shadow.position.y = 0.03;
+
+    root.add(shieldGroup, shadow);
+    return {
+      root,
+      bodyPivot,
+      torsoGroup,
+      head,
+      legL,
+      legR,
+      armL,
+      armR,
+      cannonRing,
+      backCore,
+      coreOrb,
+      coreRingA,
+      coreRingB,
+      corePetals,
+      furnaceMat,
+      coreGlow,
+      darkArmor: fleshMat, // Hit flash shifts outer flesh/armor cleanly
+      slateArmor,
+      crimsonTrim: darkArmor,
+      shieldSphere: shieldGroup,
+      lastPos: null,
+      walkPhase: 0,
+      lastHpSeen: -1,
+      hitFlashUntil: 0,
+      lastDeathBurstAt: 0
+    };
+  }
+
+  function createPveMobMesh(kind) {
+    const root = new THREE.Group();
+
+    const hpGroup = new THREE.Group();
+    hpGroup.visible = false;
+    const hpBg = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.12), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
+    const hpFillMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide });
+    const hpFill = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.075), hpFillMat);
+    hpFill.position.z = 0.01;
+    hpGroup.add(hpBg, hpFill);
+    root.userData.hpGroup = hpGroup;
+    root.userData.hpFill = hpFill;
+
+    if (kind === "mob_drone") {
+      // Swept-wing stealth Hunter-Killer Drone w/ twin turbine pods & glowing laser eye
+      const hullMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+      const wingMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide });
+      const bodyGrp = new THREE.Group();
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.88, 6), hullMat);
+      nose.rotation.x = -Math.PI / 2;
+      const wingMain = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.06, 0.42), wingMat);
+      wingMain.position.set(0, 0.02, 0.12);
+      const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.36), hullMat);
+      tailL.position.set(-0.28, 0.14, 0.30);
+      tailL.rotation.z = 0.35;
+      const tailR = tailL.clone();
+      tailR.position.x = 0.28;
+      tailR.rotation.z = -0.35;
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), eyeMat);
+      eye.position.set(0, -0.06, -0.38);
+      bodyGrp.add(nose, wingMain, tailL, tailR, eye);
+
+      const rotors = [];
+      for (const sx of [-0.62, 0.62]) {
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10), hullMat);
+        pod.position.set(sx, 0.06, 0.12);
+        const turboRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 6, 12), ringMat);
+        turboRing.rotation.x = Math.PI / 2;
+        turboRing.position.set(sx, 0.06, 0.12);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.06), ringMat);
+        blade.position.set(sx, 0.12, 0.12);
+        bodyGrp.add(pod, turboRing, blade);
+        rotors.push(blade);
+      }
+      hpGroup.position.set(0, 0.78, 0);
+      root.add(bodyGrp, hpGroup);
+      root.userData.bodyGrp = bodyGrp;
+      root.userData.rotors = rotors;
+      return root;
+    }
+
+    const sc = kind === "mob_heavy" ? 1.44 : (kind === "mob_bomber" ? 0.96 : 0.92);
+    const fleshCol = kind === "mob_heavy" ? 0x3b2f4a : (kind === "mob_bomber" ? 0x292524 : 0x7f1d1d);
+    const trimCol = kind === "mob_heavy" ? 0xf59e0b : (kind === "mob_bomber" ? 0xf97316 : 0xef4444);
+    const bioMat = new THREE.MeshLambertMaterial({ color: fleshCol });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const boneMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+    const slateMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const trimMat = new THREE.MeshLambertMaterial({ color: trimCol });
+    const glowMat = new THREE.MeshBasicMaterial({ color: trimCol });
+
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.22 * sc, 0.72 * sc, 0.24 * sc), darkMat);
+    legL.position.set(-0.18 * sc, 0.36 * sc, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.22 * sc, 0.72 * sc, 0.24 * sc), darkMat);
+    legR.position.set(0.18 * sc, 0.36 * sc, 0);
+
+    const torso = new THREE.Group();
+    torso.position.set(0, 0.72 * sc, 0);
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.68 * sc, 0.74 * sc, 0.44 * sc), bioMat);
+    chest.position.y = 0.38 * sc;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36 * sc, 0.36 * sc, 0.38 * sc), kind === "mob_heavy" ? slateMat : bioMat);
+    head.position.set(0, 0.94 * sc, -0.04 * sc);
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08 * sc, 0.06 * sc, 0.06 * sc), glowMat);
+    eyeL.position.set(-0.08 * sc, 0.96 * sc, -0.22 * sc);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.08 * sc;
+    torso.add(chest, head, eyeL, eyeR);
+
+    const armL = new THREE.Group();
+    armL.position.set(-0.46 * sc, 0.62 * sc, 0);
+    const armLM = new THREE.Mesh(new THREE.BoxGeometry(0.20 * sc, 0.60 * sc, 0.22 * sc), bioMat);
+    armLM.position.y = -0.28 * sc;
+    armL.add(armLM);
+
+    const armR = new THREE.Group();
+    armR.position.set(0.46 * sc, 0.62 * sc, 0);
+    const armRM = new THREE.Mesh(new THREE.BoxGeometry(0.20 * sc, 0.60 * sc, 0.22 * sc), bioMat);
+    armRM.position.y = -0.28 * sc;
+    armR.add(armRM);
+
+    if (kind === "mob_rusher") {
+      // Bio-Mutant Ripper: hunched hunting posture, dorsal spine spikes, elongated plasma-bone wrist scythes
+      torso.rotation.x = 0.26;
+      for (let si = 0; si < 3; si++) {
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.07 * sc, 0.26 * sc, 4), boneMat);
+        sp.position.set(0, (0.24 + si * 0.20) * sc, 0.26 * sc);
+        sp.rotation.x = -0.85;
+        torso.add(sp);
+      }
+      const bladeMat = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+      const clawL = new THREE.Mesh(new THREE.ConeGeometry(0.09 * sc, 0.66 * sc, 4), bladeMat);
+      clawL.position.set(0, -0.68 * sc, -0.20 * sc);
+      clawL.rotation.x = Math.PI + 0.65;
+      const clawR = clawL.clone();
+      armL.add(clawL);
+      armR.add(clawR);
+    } else if (kind === "mob_heavy") {
+      // Cyber-armored Shield Juggernaut: welded blast-door riot shield on left arm + spiked power mace on right arm
+      const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.96 * sc, 0.26 * sc, 0.48 * sc), darkMat);
+      shoulder.position.set(0, 0.68 * sc, 0);
+      const mask = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * sc, 0.14 * sc, 0.18 * sc, 8), trimMat);
+      mask.rotation.x = Math.PI / 2;
+      mask.position.set(0, 0.86 * sc, -0.24 * sc);
+      torso.add(shoulder, mask);
+
+      const shieldGrp = new THREE.Group();
+      shieldGrp.position.set(0.14 * sc, -0.14 * sc, -0.46 * sc);
+      const sPlate = new THREE.Mesh(new THREE.BoxGeometry(0.96 * sc, 1.32 * sc, 0.14 * sc), slateMat);
+      const sRimT = new THREE.Mesh(new THREE.BoxGeometry(1.00 * sc, 0.14 * sc, 0.17 * sc), trimMat);
+      sRimT.position.y = 0.56 * sc;
+      const sRimB = sRimT.clone();
+      sRimB.position.y = -0.56 * sc;
+      const sWindow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.58 * sc, 0.30 * sc, 0.18 * sc),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78 })
+      );
+      sWindow.position.y = 0.24 * sc;
+      shieldGrp.add(sPlate, sRimT, sRimB, sWindow);
+      armL.add(shieldGrp);
+
+      const mace = new THREE.Mesh(new THREE.CylinderGeometry(0.20 * sc, 0.18 * sc, 0.42 * sc, 8), darkMat);
+      mace.position.set(0, -0.62 * sc, -0.10 * sc);
+      armR.add(mace);
+    } else if (kind === "mob_bomber") {
+      // Volatile Volatile Reactor Suicide Mutant: twin glowing volatile fuel cells + head hazard strobe + blast radius telegraph
+      torso.rotation.x = 0.30;
+      const cellMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+      const cellCoreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const kegA = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * sc, 0.18 * sc, 0.60 * sc, 8), cellMat);
+      kegA.position.set(-0.18 * sc, 0.46 * sc, 0.28 * sc);
+      const kegB = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * sc, 0.18 * sc, 0.60 * sc, 8), cellMat);
+      kegB.position.set(0.18 * sc, 0.46 * sc, 0.28 * sc);
+      const chestBomb = new THREE.Mesh(new THREE.SphereGeometry(0.24 * sc, 8, 6), cellCoreMat);
+      chestBomb.position.set(0, 0.44 * sc, -0.22 * sc);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.20 * sc, 8, 6), cellCoreMat);
+      beacon.position.set(0, 1.24 * sc, 0);
+      const warnRing = new THREE.Mesh(
+        new THREE.RingGeometry(3.3, 3.7, 24),
+        new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.58, side: THREE.DoubleSide })
+      );
+      warnRing.rotation.x = -Math.PI / 2;
+      warnRing.position.y = 0.05;
+      warnRing.visible = false;
+      torso.add(kegA, kegB, chestBomb, beacon);
+      root.add(warnRing);
+      root.userData.bombMesh = beacon;
+      root.userData.warnRing = warnRing;
+    }
+
+    torso.add(armL, armR);
+    hpGroup.position.set(0, 2.08 * sc, 0);
+    const sh = createBlobShadowMesh(0.88 * sc);
+    sh.position.y = 0.025;
+    root.add(legL, legR, torso, hpGroup, sh);
+    root.userData.legL = legL;
+    root.userData.legR = legR;
+    root.userData.armL = armL;
+    root.userData.armR = armR;
+    root.userData.torso = torso;
+    root.userData.walkPhase = Math.random() * Math.PI * 2;
+    return root;
+  }
+
+  function syncPveWorldEntities(snap, dt, nowMs) {
+    if (!scene || !THREE) return;
+    const pve = snap.pve;
+    if (!pve) return;
+    if (!pveDynamicGroup) {
+      pveDynamicGroup = new THREE.Group();
+      scene.add(pveDynamicGroup);
+    }
+    pveDynamicGroup.visible = true;
+
+    // P3 red/orange emergency lighting tint
+    if (scene && state.activeMapId === "reactor_core") {
+      const targetBg = pve.phase === "p3" || pve.phase === "ending" ? 0x2a0f12 : (pve.phase === "transition" ? 0x102138 : 0x0f172a);
+      if (scene.background?.getHex?.() !== targetBg) {
+        scene.background.setHex(targetBg);
+        if (scene.fog) scene.fog.color.setHex(targetBg);
+      }
+    }
+
+    // One-shot Boss cinematic SFX & Railgun boom detection
+    if (pve.phase !== prevPvePhase) {
+      if (pve.phase === "spawn_intro") fpsAudio.playPveCue("boss_roar", 0.55);
+      else if (pve.phase === "ending") fpsAudio.playPveCue("boss_death", 0.62);
+      prevPvePhase = pve.phase;
+    }
+    const bSkillNow = pve.boss?.skill || "";
+    if (bSkillNow !== prevPveSkill) {
+      if (bSkillNow === "charge_dash" || bSkillNow === "overload_pulse") fpsAudio.playPveCue("boss_roar", 0.42);
+      prevPveSkill = bSkillNow;
+    }
+    const curRailCd = (pve.turrets || []).find((t) => t.kind === "railgun")?.cooldownMs || 0;
+    if (prevRailgunCd <= 100 && curRailCd > 10000) {
+      fpsAudio.playShot("turret_railgun");
+    }
+    prevRailgunCd = curRailCd;
+
+    // Center high-altitude holographic core & supply station beacons rotation
+    if (pveCenterCore) {
+      const rotSpd = pve.phase === "p3" ? 2.6 : (pve.phase === "transition" ? 1.8 : 0.9);
+      pveCenterCore.crystal.rotation.y += dt * rotSpd;
+      pveCenterCore.ringA.rotation.y += dt * rotSpd * 1.3;
+      pveCenterCore.ringA.rotation.x += dt * rotSpd * 0.6;
+      pveCenterCore.ringB.rotation.z -= dt * rotSpd * 1.1;
+      const coreHex = pve.phase === "p3" || pve.phase === "ending" ? 0xef4444 : (pve.phase === "p2" ? 0xf59e0b : (pve.phase === "transition" ? 0xe0f2fe : 0x22d3ee));
+      pveCenterCore.coreMat.color.setHex(coreHex);
+      pveCenterCore.ringMat.color.setHex(pve.phase === "p3" ? 0xfca5a5 : coreHex);
+    }
+    for (let i = 0; i < pveSupplyFloaters.length; i++) {
+      const f = pveSupplyFloaters[i];
+      f.rotation.y += dt * 1.4;
+      f.position.y = 2.45 + Math.sin(nowMs * 0.003 + i) * 0.14;
+    }
+
+    // Update 3 Turrets yaw/pitch, 6-barrel Gatling spin/heat glow, Railgun sequential coils, and zero-lag self aim tracking
+    const me = getSelfPlayer();
+    const myTurretId = me?.operatingTurretId || "";
+    if (Array.isArray(pve.turrets)) {
+      for (const ts of pve.turrets) {
+        const node = pveTurretNodes.get(ts.id);
+        if (!node) continue;
+        const isMine = ts.id === myTurretId;
+        node.yawHead.rotation.y = isMine ? state.yaw : (ts.yaw || 0);
+        node.pitchBarrel.rotation.x = isMine ? state.pitch : (ts.pitch || 0);
+        if (node.shieldPanel?.material) {
+          node.shieldPanel.material.opacity = isMine ? 0.05 : 0.22;
+        }
+        if (node.spinCluster) {
+          const isFiring = isMine ? (state.input.shoot && !ts.overheated) : (ts.heat > 5 && !ts.overheated && ts.operatorId);
+          node.spinAngle += dt * (isFiring ? 24.0 : (ts.heat > 10 ? 5.0 : 0.35));
+          node.spinCluster.rotation.z = node.spinAngle;
+        }
+        if (node.barrelMat) {
+          const hPct = clamp((ts.heat || 0) / 100, 0, 1);
+          const hotHex = ts.overheated
+            ? (Math.sin(nowMs * 0.02) > 0 ? 0xef4444 : 0x7f1d1d)
+            : (hPct > 0.65 ? 0xb45309 : 0x475569);
+          node.barrelMat.color.setHex(hotHex);
+        }
+        if (Array.isArray(node.coilMats)) {
+          const litCount = ts.charging ? Math.max(1, Math.ceil((ts.chargePct || 0) * node.coilMats.length)) : 0;
+          for (let ci = 0; ci < node.coilMats.length; ci++) {
+            if (ts.cooldownMs > 0) {
+              node.coilMats[ci].color.setHex(0xef4444);
+            } else if (ts.charging) {
+              node.coilMats[ci].color.setHex(ci < litCount ? 0xfacc15 : 0x164e63);
+            } else {
+              node.coilMats[ci].color.setHex(0x22d3ee);
+            }
+          }
+        } else if (node.statusMat) {
+          node.statusMat.color.setHex(ts.cooldownMs > 0 ? 0xef4444 : (ts.charging ? 0xfacc15 : 0x22d3ee));
+        }
+      }
+    }
+
+    // Spawn Gate flashing alert lights + barrier curtain
+    const alertSet = new Set(Array.isArray(pve.gateAlerts) ? pve.gateAlerts : []);
+    pveGateLights.forEach((gateObj, gId) => {
+      if (alertSet.has(gId)) {
+        const pulse = Math.sin(nowMs * 0.018) > 0;
+        gateObj.beaconMat.color.setHex(pulse ? 0xef4444 : 0x991b1b);
+        gateObj.curtainMat.color.setHex(pulse ? 0xf97316 : 0xdc2626);
+        gateObj.curtainMat.opacity = pulse ? 0.52 : 0.28;
+      } else {
+        gateObj.beaconMat.color.setHex(0x334155);
+        gateObj.curtainMat.color.setHex(0x1e293b);
+        gateObj.curtainMat.opacity = 0.16;
+      }
+    });
+
+    // Circular Boss Elevator Platform & Reactor Shaft Pit Animation
+    if (pveCenterElevator) {
+      if (pve.phase === "prep") {
+        pveCenterElevator.group.position.y = 0.44;
+        pveCenterElevator.group.rotation.y = 0;
+        pveCenterElevator.aperture.visible = true;
+        pveCenterElevator.apertureMat.color.setHex(0x22d3ee);
+        pveCenterElevator.apertureMat.opacity = 0.35 + Math.sin(nowMs * 0.004) * 0.15;
+        pveCenterElevator.pit.visible = false;
+      } else if (pve.phase === "spawn_intro") {
+        const introProg = clamp(1 - (pve.boss?.introRemainMs || 0) / 3200, 0, 1);
+        const liftT = smoothStep(clamp(introProg / 0.72, 0, 1));
+        const elevY = -4.2 + liftT * (0.44 + 4.2);
+        pveCenterElevator.group.position.y = elevY;
+        pveCenterElevator.group.rotation.y = (1 - liftT) * Math.PI * 0.5;
+        pveCenterElevator.aperture.visible = true;
+        pveCenterElevator.apertureMat.color.setHex(Math.sin(nowMs * 0.02) > 0 ? 0xf59e0b : 0x22d3ee);
+        pveCenterElevator.apertureMat.opacity = 0.85;
+        pveCenterElevator.pit.visible = liftT < 0.98;
+        if (liftT < 0.95 && nowMs - (pveCenterElevator.lastBurstAt || 0) > 140) {
+          pveCenterElevator.lastBurstAt = nowMs;
+          spawnVoxelParticles(
+            (Math.random() - 0.5) * 3.4,
+            0.65,
+            (Math.random() - 0.5) * 3.4,
+            6,
+            { colors: [0x22d3ee, 0xe0f2fe, 0x38bdf8], speed: 3.4, gravity: -1.2, ttl: 480 }
+          );
+        }
+      } else {
+        pveCenterElevator.group.position.y = 0.44;
+        pveCenterElevator.group.rotation.y = 0;
+        pveCenterElevator.aperture.visible = false;
+        pveCenterElevator.pit.visible = false;
+      }
+    }
+
+    // Titan Boss Rig (strictly absent from arena during prep; rises on central elevator during spawn_intro!)
+    const b = pve.boss;
+    const hideBossForPrep = pve.phase === "prep";
+    if (b && !hideBossForPrep && (b.hp > 0 || pve.phase === "ending")) {
+      if (!pveBossRig) {
+        pveBossRig = createPveBossRig();
+        pveDynamicGroup.add(pveBossRig.root);
+      }
+      const br = pveBossRig;
+      br.root.visible = true;
+      br.root.rotation.set(0, b.yaw || 0, 0);
+      br.shieldSphere.visible = (b.shield || 0) > 0 || (!!b.invulnerable && pve.phase !== "ending");
+      if (br.shieldSphere.visible) {
+        br.shieldSphere.rotation.y += dt * 0.9;
+      }
+
+      // Hit flash tracking
+      const totalHpNow = (b.hp || 0) + (b.shield || 0);
+      if (br.lastHpSeen >= 0 && totalHpNow < br.lastHpSeen) {
+        br.hitFlashUntil = nowMs + 85;
+      }
+      br.lastHpSeen = totalHpNow;
+      const isFlashing = br.hitFlashUntil > nowMs;
+      br.darkArmor.color.setHex(isFlashing ? 0xbe123c : 0x6b2737);
+      br.slateArmor.color.setHex(isFlashing ? 0x94a3b8 : 0x475569);
+      br.crimsonTrim.color.setHex(isFlashing ? 0x64748b : 0x1e293b);
+
+      // Phase reactor veins tint + spinning weakspot core sack
+      const phaseHex = pve.phase === "p3" || pve.phase === "ending" ? 0xef4444 : (pve.phase === "p2" ? 0xf59e0b : 0x22d3ee);
+      br.furnaceMat.color.setHex(phaseHex);
+      br.coreOrb.rotation.y += dt * (b.stunned ? 6.5 : 2.2);
+      br.coreRingA.rotation.z += dt * (b.stunned ? 5.2 : 1.8);
+      br.coreRingB.rotation.x += dt * (b.stunned ? 4.4 : 1.4);
+      const petalSpread = b.stunned ? 0.42 : 0;
+      for (const pMesh of br.corePetals) {
+        pMesh.position.x = pMesh.userData.baseX * (1 + petalSpread);
+        pMesh.position.y = pMesh.userData.baseY * (1 + petalSpread);
+      }
+
+      // Stride walk cycle + Cinematic Elevator Rise + Attack Poses + Death Collapse
+      let distMoved = 0;
+      if (br.lastPos) {
+        distMoved = Math.hypot(b.x - br.lastPos.x, b.z - br.lastPos.z);
+      }
+      br.lastPos = { x: b.x, z: b.z };
+      if (distMoved > 0.01 && !b.stunned && b.skill !== "laser_fire" && pve.phase !== "ending") {
+        br.walkPhase += Math.min(0.65, distMoved * 1.45);
+      }
+      const walkSin = Math.sin(br.walkPhase);
+      br.legL.rotation.x = walkSin * 0.45;
+      br.legR.rotation.x = -walkSin * 0.45;
+
+      let posY = b.y;
+      if (pve.phase === "spawn_intro") {
+        // Boss stands atop the rising circular elevator (smoothly lifts from -4.2m -> 0.44m) then roars
+        const introProg = clamp(1 - (b.introRemainMs || 0) / 3200, 0, 1);
+        const liftT = smoothStep(clamp(introProg / 0.72, 0, 1));
+        posY = -4.2 + liftT * (0.44 + 4.2);
+        const roarAnim = introProg > 0.72 ? Math.sin(((introProg - 0.72) / 0.28) * Math.PI) : 0;
+        br.bodyPivot.position.y = 0;
+        br.bodyPivot.rotation.set(-roarAnim * 0.24, 0, 0);
+        br.armL.rotation.set(0.45 + roarAnim * 0.85, 0, -0.35);
+        br.armR.rotation.set(0.55 + roarAnim * 0.95, 0, 0.35);
+      } else if (pve.phase === "ending") {
+        // Boss death collapse: kneel trembling, emit continuous bio-reactor explosion bursts, then topple forward
+        const deathProg = clamp(1 - (b.endingRemainMs || 0) / 3200, 0, 1);
+        const topple = deathProg > 0.62 ? smoothStep((deathProg - 0.62) / 0.38) : 0;
+        const kneel = Math.min(1, deathProg * 2.5);
+        br.bodyPivot.position.y = -kneel * 0.45;
+        br.bodyPivot.rotation.set(0.28 * kneel + topple * 1.25, 0, topple * 0.25);
+        br.armL.rotation.set(-0.5 * kneel, 0, -0.3);
+        br.armR.rotation.set(-0.6 * kneel, 0, 0.3);
+        if (deathProg < 0.78 && nowMs - (br.lastDeathBurstAt || 0) > 150) {
+          br.lastDeathBurstAt = nowMs;
+          spawnVoxelParticles(
+            b.x + (Math.random() - 0.5) * 1.6,
+            b.y + 1.2 + Math.random() * 2.2,
+            b.z + (Math.random() - 0.5) * 1.6,
+            10,
+            { colors: [0x22d3ee, 0xf97316, 0xfef08a, 0xef4444], speed: 5.5, gravity: 6.0, ttl: 550 }
+          );
+        }
+      } else if (b.stunned) {
+        br.bodyPivot.position.y = -0.35;
+        br.bodyPivot.rotation.set(0.36, 0, 0);
+        br.armR.rotation.set(0.45, 0, 0.25);
+        br.armL.rotation.set(0.35, 0, -0.25);
+      } else if (b.skill === "leap_prep" && b.warnTarget) {
+        const leapProg = clamp(1 - (b.skillTimerMs || 0) / 2000, 0, 1);
+        if (leapProg > 0.72) {
+          const arcT = (leapProg - 0.72) / 0.28;
+          posY = b.y + Math.sin(arcT * Math.PI) * 5.2;
+          br.bodyPivot.position.y = 0;
+          br.bodyPivot.rotation.set(0.22, 0, 0);
+        } else {
+          br.bodyPivot.position.y = -0.38;
+          br.bodyPivot.rotation.set(0.28, 0, 0);
+        }
+        br.armL.rotation.set(0.6, 0, -0.3);
+        br.armR.rotation.set(0.8, 0, 0.3);
+      } else if (b.skill === "charge_prep") {
+        const shake = Math.sin(nowMs * 0.04) * 0.06;
+        br.bodyPivot.position.y = -0.22;
+        br.bodyPivot.rotation.set(0.26, shake, 0);
+        br.armL.rotation.set(-0.35, 0, 0);
+        br.armR.rotation.set(0.95, 0, 0.2);
+      } else if (b.skill === "charge_dash") {
+        br.bodyPivot.position.y = 0;
+        br.bodyPivot.rotation.set(0.34, 0, 0);
+        br.armL.rotation.set(-0.75, 0, 0);
+        br.armR.rotation.set(1.15, 0, 0);
+      } else if (b.skill === "laser_prep" || b.skill === "laser_fire") {
+        br.bodyPivot.position.y = 0;
+        br.bodyPivot.rotation.set(0, 0, 0);
+        br.armL.rotation.set(1.48, 0, 0);
+        br.armR.rotation.set(-walkSin * 0.22, 0, 0);
+        br.cannonRing.rotation.z += dt * (b.skill === "laser_fire" ? 16.0 : 5.5);
+      } else if (b.skill === "overload_pulse") {
+        br.bodyPivot.position.y = 0;
+        br.bodyPivot.rotation.set(-0.18, 0, 0);
+        br.armL.rotation.set(1.05, 0, -0.45);
+        br.armR.rotation.set(1.05, 0, 0.45);
+      } else if (b.meleeing) {
+        // Right Giant Bio-Claw heavy overhead cleave animation
+        const swing = Math.sin(nowMs * 0.022) * 0.95 + 0.55;
+        br.bodyPivot.position.y = 0;
+        br.bodyPivot.rotation.set(0.18, -0.22, 0);
+        br.armR.rotation.set(swing * 1.45, 0, 0.25);
+        br.armL.rotation.set(-0.35, 0, 0);
+      } else {
+        br.bodyPivot.position.y = 0;
+        br.bodyPivot.rotation.set(0, 0, 0);
+        br.armL.rotation.set(-walkSin * 0.28, 0, 0);
+        br.armR.rotation.set(walkSin * 0.36, 0, 0);
+      }
+      br.root.position.set(b.x, posY, b.z);
+
+      if (!pveTelegraphGroup) {
+        pveTelegraphGroup = new THREE.Group();
+        pveDynamicGroup.add(pveTelegraphGroup);
+      }
+      disposeGroupChildren(pveTelegraphGroup);
+      if (b.skill === "charge_prep") {
+        const pulseOp = 0.28 + Math.sin(nowMs * 0.015) * 0.14;
+        const path = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.4, 24),
+          new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: pulseOp, side: THREE.DoubleSide })
+        );
+        path.rotation.x = -Math.PI / 2;
+        path.rotation.z = b.yaw || 0;
+        path.position.set(b.x - Math.sin(b.yaw) * 12, 0.08, b.z - Math.cos(b.yaw) * 12);
+        const railEdge = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.6, 24),
+          new THREE.MeshBasicMaterial({ color: 0xfca5a5, transparent: true, opacity: 0.45, wireframe: true })
+        );
+        railEdge.rotation.x = -Math.PI / 2;
+        railEdge.rotation.z = b.yaw || 0;
+        railEdge.position.set(b.x - Math.sin(b.yaw) * 12, 0.10, b.z - Math.cos(b.yaw) * 12);
+        pveTelegraphGroup.add(path, railEdge);
+      } else if (b.skill === "laser_prep" || b.skill === "laser_fire") {
+        const beamLen = 40;
+        const isFiring = b.skill === "laser_fire";
+        const beamOuter = new THREE.Mesh(
+          new THREE.CylinderGeometry(isFiring ? 0.42 : 0.12, isFiring ? 0.42 : 0.12, beamLen, 8),
+          new THREE.MeshBasicMaterial({ color: isFiring ? 0xf97316 : 0xef4444, transparent: true, opacity: isFiring ? 0.55 : 0.35 })
+        );
+        beamOuter.rotation.x = Math.PI / 2;
+        beamOuter.rotation.z = -(b.yaw || 0);
+        beamOuter.position.set(b.x - Math.sin(b.yaw) * (beamLen * 0.5), b.y + 2.25, b.z - Math.cos(b.yaw) * (beamLen * 0.5));
+        pveTelegraphGroup.add(beamOuter);
+        if (isFiring) {
+          const beamCore = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.16, 0.16, beamLen, 8),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a })
+          );
+          beamCore.rotation.x = Math.PI / 2;
+          beamCore.rotation.z = -(b.yaw || 0);
+          beamCore.position.copy(beamOuter.position);
+          pveTelegraphGroup.add(beamCore);
+        }
+      } else if (b.skill === "leap_prep" && b.warnTarget) {
+        const outerRing = new THREE.Mesh(
+          new THREE.RingGeometry(4.4, 5.0, 28),
+          new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+        );
+        outerRing.rotation.x = -Math.PI / 2;
+        outerRing.position.set(b.warnTarget.x, (b.warnTarget.y || 4.0) + 0.06, b.warnTarget.z);
+        const pulseScale = ((nowMs % 900) / 900);
+        const innerDisk = new THREE.Mesh(
+          new THREE.CircleGeometry(Math.max(0.2, 4.6 * pulseScale), 24),
+          new THREE.MeshBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+        );
+        innerDisk.rotation.x = -Math.PI / 2;
+        innerDisk.position.set(b.warnTarget.x, (b.warnTarget.y || 4.0) + 0.05, b.warnTarget.z);
+        pveTelegraphGroup.add(outerRing, innerDisk);
+      } else if (b.skill === "overload_pulse") {
+        const pulseR = 2.0 + ((nowMs % 1200) / 1200) * 18.0;
+        const pulseRing = new THREE.Mesh(
+          new THREE.RingGeometry(pulseR - 0.45, pulseR, 32),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+        );
+        pulseRing.rotation.x = -Math.PI / 2;
+        pulseRing.position.set(b.x, b.y + 0.12, b.z);
+        pveTelegraphGroup.add(pulseRing);
+      }
+    } else if (pveBossRig) {
+      pveBossRig.root.visible = false;
+      if (pveTelegraphGroup) disposeGroupChildren(pveTelegraphGroup);
+    }
+
+    // Mobs sync + articulated stride, rotor spin, bomber detonation warning & overhead HP bars
+    const seenMobs = new Set();
+    if (Array.isArray(pve.mobs)) {
+      for (const m of pve.mobs) {
+        const [id, kind, mx, my, mz, myaw, mhp, mmaxHp, priming] = m;
+        seenMobs.add(id);
+        let mesh = pveMobMeshes.get(id);
+        if (!mesh || mesh.userData.kind !== kind) {
+          if (mesh) pveDynamicGroup.remove(mesh);
+          mesh = createPveMobMesh(kind);
+          mesh.userData.kind = kind;
+          pveDynamicGroup.add(mesh);
+          pveMobMeshes.set(id, mesh);
+        }
+        const prev = mesh.userData.lastPos;
+        const moveStep = prev ? Math.hypot(mx - prev.x, mz - prev.z) : 0;
+        mesh.userData.lastPos = { x: mx, z: mz };
+        mesh.position.set(mx, my, mz);
+        mesh.rotation.y = myaw || 0;
+
+        if (kind === "mob_drone") {
+          if (mesh.userData.bodyGrp) {
+            mesh.userData.bodyGrp.position.y = Math.sin(nowMs * 0.005 + id) * 0.14;
+          }
+          if (Array.isArray(mesh.userData.rotors)) {
+            for (const r of mesh.userData.rotors) r.rotation.y += dt * 22.0;
+          }
+        } else {
+          if (moveStep > 0.005 && mesh.userData.legL && mesh.userData.legR) {
+            mesh.userData.walkPhase += moveStep * (kind === "mob_heavy" ? 2.4 : 4.0);
+            const ws = Math.sin(mesh.userData.walkPhase);
+            mesh.userData.legL.rotation.x = ws * 0.55;
+            mesh.userData.legR.rotation.x = -ws * 0.55;
+            if (mesh.userData.armR) mesh.userData.armR.rotation.x = -ws * 0.45;
+            if (mesh.userData.armL && kind !== "mob_heavy") mesh.userData.armL.rotation.x = ws * 0.45;
+          }
+          if (mesh.userData.bombMesh) {
+            const pulse = priming ? 1 + Math.sin(nowMs * 0.035) * 0.42 : 1;
+            mesh.userData.bombMesh.scale.setScalar(pulse);
+            mesh.userData.bombMesh.material.color.setHex(priming && Math.sin(nowMs * 0.035) > 0 ? 0xef4444 : 0xfacc15);
+            if (mesh.userData.warnRing) mesh.userData.warnRing.visible = Boolean(priming);
+          }
+        }
+
+        if (mesh.userData.hpGroup && mesh.userData.hpFill && mmaxHp > 0) {
+          const pct = clamp(mhp / mmaxHp, 0, 1);
+          mesh.userData.hpGroup.visible = pct < 0.999 && pct > 0;
+          if (mesh.userData.hpGroup.visible) {
+            mesh.userData.hpFill.scale.x = Math.max(0.05, pct);
+            mesh.userData.hpFill.position.x = -0.43 * (1 - pct);
+            if (camera) mesh.userData.hpGroup.lookAt(camera.position);
+          }
+        }
+      }
+    }
+    for (const [id, mesh] of pveMobMeshes.entries()) {
+      if (!seenMobs.has(id)) {
+        pveDynamicGroup.remove(mesh);
+        pveMobMeshes.delete(id);
+      }
+    }
+
+    // Drone Orbs & MGL Projectiles
+    const seenOrbs = new Set();
+    for (const o of pve.orbs || []) {
+      const [id, ox, oy, oz] = o;
+      seenOrbs.add(id);
+      let om = pveOrbMeshes.get(id);
+      if (!om) {
+        om = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf87171 }));
+        pveDynamicGroup.add(om);
+        pveOrbMeshes.set(id, om);
+      }
+      om.position.set(ox, oy, oz);
+    }
+    for (const [id, om] of pveOrbMeshes.entries()) {
+      if (!seenOrbs.has(id)) {
+        pveDynamicGroup.remove(om);
+        pveOrbMeshes.delete(id);
+      }
+    }
+
+    const seenProjs = new Set();
+    for (const pr of pve.projectiles || []) {
+      const [id, px, py, pz] = pr;
+      seenProjs.add(id);
+      let pm = pveProjMeshes.get(id);
+      if (!pm) {
+        pm = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+        pveDynamicGroup.add(pm);
+        pveProjMeshes.set(id, pm);
+      }
+      pm.position.set(px, py, pz);
+    }
+    for (const [id, pm] of pveProjMeshes.entries()) {
+      if (!seenProjs.has(id)) {
+        pveDynamicGroup.remove(pm);
+        pveProjMeshes.delete(id);
+      }
+    }
+
+    // Project 3D downed teammate rescue markers onto HUD
+    if (ui.pveMarkers && playfield && camera) {
+      const w = playfield.clientWidth || 1;
+      const h = playfield.clientHeight || 1;
+      const downedMap = new Map((pve.downed || []).map((d) => [d.userId, d]));
+      const activeIds = new Set();
+      for (const pl of snap.players || []) {
+        if (!pl.downed || pl.userId === state.selfUserId) continue;
+        activeIds.add(pl.userId);
+        let el = pveMarkerEls.get(pl.userId);
+        if (!el) {
+          el = document.createElement("div");
+          el.className = "fps3d-pve-revive-marker";
+          ui.pveMarkers.appendChild(el);
+          pveMarkerEls.set(pl.userId, el);
+        }
+        const v = new THREE.Vector3(pl.x, pl.y + 1.45, pl.z).project(camera);
+        if (v.z > 1 || v.z < -1) {
+          el.style.display = "none";
+        } else {
+          const sx = clamp((v.x * 0.5 + 0.5) * w, 28, w - 28);
+          const sy = clamp((-v.y * 0.5 + 0.5) * h, 28, h - 28);
+          const dInfo = downedMap.get(pl.userId);
+          const sec = dInfo ? (dInfo.remainMs / 1000).toFixed(1) : "18.0";
+          el.style.display = "flex";
+          el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
+          el.textContent = `+ 救援 ${pl.username} (${sec}s)`;
+        }
+      }
+      for (const [uid, el] of pveMarkerEls.entries()) {
+        if (!activeIds.has(uid)) {
+          el.remove();
+          pveMarkerEls.delete(uid);
+        }
+      }
+    }
+  }
+
   function renderFrame(nowMs) {
     state.renderFrameId = requestAnimationFrame(renderFrame);
     if (!state.isOpen || !renderer || !scene || !camera) return;
@@ -5622,12 +7391,17 @@
     const wDef = SHARED?.WEAPONS[state.activeWeaponId] || SHARED?.WEAPONS.ak47;
     if (me) updateHandsTeamStyle(me.team);
 
-    // Full-auto client shot cadence
-    if (
-      state.joined && me && me.alive && wDef?.auto && state.input.shoot &&
-      !isCurrentlyReloading(me) && me.ammo > 0 && nowMs >= state.nextClientShotAt
-    ) {
-      triggerClientShotFeedback(nowMs);
+    // Full-auto client shot cadence (strictly separate turret vs handheld firearm feedback; uses state.snapshot safely)
+    if (state.joined && me && me.alive && !me.downed && state.input.shoot) {
+      if (me.operatingTurretId) {
+        const ts = state.snapshot?.pve?.turrets?.find((t) => t.id === me.operatingTurretId);
+        if (ts?.kind === "gatling" && !ts.overheated && nowMs >= state.nextClientShotAt) {
+          state.nextClientShotAt = nowMs + 75;
+          fpsAudio.playShot("turret_gatling");
+        }
+      } else if (wDef?.auto && !isCurrentlyReloading(me) && me.ammo > 0 && nowMs >= state.nextClientShotAt) {
+        triggerClientShotFeedback(nowMs);
+      }
     }
 
     // Flashbang whiteout fade (>= 2.0s full blind hold then smooth recovery)
@@ -5684,8 +7458,29 @@
     state.recoilLatKick *= decay;
 
     const isRoundEnded = Boolean(state.snapshot && state.snapshot.status === "ended");
+    const isPveDefeatCam = Boolean(isRoundEnded && state.snapshot?.mode === "pve_boss" && !state.snapshot?.pve?.victory);
     let targetFov = 75;
-    if (isRoundEnded && state.endLineupEntries.length > 0) {
+    if (isPveDefeatCam) {
+      targetFov = 52;
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov = targetFov;
+        camera.updateProjectionMatrix();
+      }
+      state.endLineupAnimSec += dt;
+      const bossSnap = state.snapshot?.pve?.boss;
+      const bx = Number(bossSnap?.x || 0);
+      const by = Number(bossSnap?.y || 0.44);
+      const bz = Number(bossSnap?.z || 0);
+      const orbitAng = state.endLineupAnimSec * 0.22;
+      camera.position.set(
+        clamp(bx + Math.sin(orbitAng) * 12.5, -24, 24),
+        by + 3.4,
+        clamp(bz + Math.cos(orbitAng) * 12.5, -24, 24)
+      );
+      camera.lookAt(bx, by + 2.1, bz);
+      camera.rotation.z = 0;
+      camera.updateMatrixWorld();
+    } else if (isRoundEnded && state.endLineupEntries.length > 0) {
       targetFov = 44;
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = targetFov;
@@ -5694,11 +7489,22 @@
       updateEndLineupFrame(dt);
     } else {
       if (state.joined && me && me.alive) {
-        const eyeH = state.input.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT;
-        camera.position.set(state.localPos.x, state.localPos.y + eyeH, state.localPos.z);
-        camera.rotation.y = state.yaw + state.recoilYawKick;
-        camera.rotation.x = clamp(state.pitch + state.recoilPitchKick, -1.48, 1.48);
-        camera.rotation.z = state.recoilRollKick;
+        if (me.operatingTurretId && state.activeMode === "pve_boss") {
+          // Over-the-gunner-shoulder view behind turret controls so operator sees the entire turret & battlefield clearly (never inside barrel!)
+          const behind = 1.05;
+          const camX = state.localPos.x + Math.sin(state.yaw) * behind;
+          const camZ = state.localPos.z + Math.cos(state.yaw) * behind;
+          camera.position.set(camX, state.localPos.y + 1.90, camZ);
+          camera.rotation.y = state.yaw + state.recoilYawKick * 0.4;
+          camera.rotation.x = clamp(state.pitch + state.recoilPitchKick * 0.4, -1.48, 1.48);
+          camera.rotation.z = 0;
+        } else {
+          const eyeH = me.downed ? 0.72 : (state.input.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT);
+          camera.position.set(state.localPos.x, state.localPos.y + eyeH, state.localPos.z);
+          camera.rotation.y = state.yaw + state.recoilYawKick;
+          camera.rotation.x = clamp(state.pitch + state.recoilPitchKick, -1.48, 1.48);
+          camera.rotation.z = state.recoilRollKick;
+        }
       } else {
         const angle = nowMs * 0.00018;
         camera.position.set(Math.sin(angle) * 26, 15, Math.cos(angle) * 26);
@@ -5720,7 +7526,7 @@
 
     if (weaponAnchor) {
       const isScoped = Boolean(wDef?.adsType === "scope" && state.adsLevel > 0);
-      weaponAnchor.visible = Boolean(!isRoundEnded && state.joined && me && me.alive && !isScoped);
+      weaponAnchor.visible = Boolean(!isRoundEnded && state.joined && me && me.alive && !isScoped && !me.operatingTurretId && !me.downed);
       if (weaponAnchor.visible) {
         const rig = hudCache.visibleWeaponId === state.activeWeaponId
           ? weaponRigs.get(state.activeWeaponId)
@@ -5957,6 +7763,16 @@
       }
     }
 
+    if (snap && snap.mode === "pve_boss" && snap.pve) {
+      syncPveWorldEntities(snap, dt, nowMs);
+    } else if (pveDynamicGroup) {
+      pveDynamicGroup.visible = false;
+      if (ui.pveMarkers) {
+        pveMarkerEls.forEach((el) => el.remove());
+        pveMarkerEls.clear();
+      }
+    }
+
     if (!state.buyOpen || !state.buyBgFrozen) {
       renderer.render(scene, camera);
       if (state.buyOpen) state.buyBgFrozen = true;
@@ -6135,6 +7951,8 @@
   }
 
   function isWeaponUnlockedClient(weaponId) {
+    const def = SHARED?.WEAPONS?.[weaponId];
+    if (def?.pveOnly) return state.activeMode === "pve_boss";
     if (SHARED?.isWeaponFreeToUse?.(weaponId) ?? (weaponId !== "butterfly" && weaponId !== "m9")) {
       return true;
     }
@@ -6307,6 +8125,13 @@
   }
 
   function syncBuyPanelSelection() {
+    const isPve = state.activeMode === "pve_boss";
+    if (ui.deployModePvp) ui.deployModePvp.classList.toggle("active", !isPve);
+    if (ui.deployModePve) ui.deployModePve.classList.toggle("active", isPve);
+    if (ui.deployTeamRow) ui.deployTeamRow.style.display = isPve ? "none" : "grid";
+    if (ui.buyTitle) {
+      ui.buyTitle.textContent = isPve ? "反应堆核心 · PvE 团本配装" : "Dust2 · 阵营与配装";
+    }
     if (ui.pickRed) ui.pickRed.classList.toggle("active", state.selectedTeam === "red");
     if (ui.pickBlue) ui.pickBlue.classList.toggle("active", state.selectedTeam === "blue");
     const counts = state.snapshot?.teamCounts || { red: 0, blue: 0 };
@@ -6316,6 +8141,10 @@
     const equippedSet = new Set([state.loadout.primary, state.loadout.secondary, state.loadout.melee, state.activeWeaponId]);
     document.querySelectorAll(".fps3d-weapon-choice").forEach((btn) => {
       const wId = btn.dataset.weapon;
+      const isPveOnly = btn.getAttribute("data-pve-only") === "true" || !!SHARED?.WEAPONS?.[wId]?.pveOnly;
+      if (isPveOnly) {
+        btn.style.display = isPve ? "" : "none";
+      }
       const unlocked = isWeaponUnlockedClient(wId);
       btn.classList.toggle("is-locked", !unlocked);
       btn.classList.toggle("active", unlocked && (wId === state.configWeaponId || equippedSet.has(wId)));
@@ -6380,6 +8209,60 @@
     return targetId ? weaponRigs.get(targetId) || null : null;
   }
 
+  function findNearestPveInteractable(me, snap) {
+    if (!me || !snap || snap.mode !== "pve_boss" || !snap.pve || !me.alive) return null;
+    if (me.operatingTurretId) {
+      return { action: "turret_toggle", targetId: me.operatingTurretId, label: "[E] 离开固定炮台" };
+    }
+    if (me.downed) return null;
+
+    // 1. Downed teammate rescue (<= 2.2m)
+    for (const pl of snap.players || []) {
+      if (pl.userId === me.userId || !pl.downed) continue;
+      if (Math.hypot(pl.x - me.x, pl.y - me.y, pl.z - me.z) <= 2.2) {
+        return {
+          action: "revive_start",
+          cancelAction: "revive_cancel",
+          targetId: pl.userId,
+          label: `[E] 长按 3.0s 救援 ${pl.username}`,
+          channelPct: pl.revivePct || 0
+        };
+      }
+    }
+
+    // 2. Turret (<= 2.5m)
+    const turrets = SHARED?.MAPS?.reactor_core?.turrets || [];
+    const turretStateMap = new Map((snap.pve.turrets || []).map((t) => [t.id, t]));
+    for (const t of turrets) {
+      if (Math.hypot(t.x - me.x, t.y - me.y, t.z - me.z) <= 2.5) {
+        const ts = turretStateMap.get(t.id);
+        if (ts && ts.operatorId && ts.operatorId !== me.userId) {
+          return { action: "", targetId: t.id, label: `${t.name} (占用中)` };
+        }
+        return { action: "turret_toggle", targetId: t.id, label: `[E] 操控 ${t.name}` };
+      }
+    }
+
+    // 3. Supply station (<= 2.6m)
+    const stations = SHARED?.MAPS?.reactor_core?.supplyStations || [];
+    for (const s of stations) {
+      if (Math.hypot(s.x - me.x, s.y - me.y, s.z - me.z) <= 2.6) {
+        const cdSec = Math.ceil((me.ammoCooldownMs || 0) / 1000);
+        if (cdSec > 0) {
+          return { action: "", targetId: s.id, label: `补给冷却中 (${cdSec}s)` };
+        }
+        return {
+          action: "ammo_start",
+          cancelAction: "ammo_cancel",
+          targetId: s.id,
+          label: "[E] 长按 1.5s 补满弹药 + 投掷物",
+          channelPct: me.supplyChannelPct || 0
+        };
+      }
+    }
+    return null;
+  }
+
   function updateHUD() {
     const snap = state.snapshot;
     const me = getSelfPlayer();
@@ -6389,7 +8272,10 @@
       if (snap.mapId) state.activeMapId = snap.mapId;
       if (snap.duelMeta) state.duelMeta = snap.duelMeta;
       setTextCached(ui.timePill, "timeText", formatTime(snap.roundTimeLeftMs || 0));
-      if (state.activeMode === "duel") {
+      if (state.activeMode === "pve_boss" && snap.pve) {
+        const hpPct = snap.pve.boss?.maxHp > 0 ? Math.max(0, Math.round((snap.pve.boss.hp / snap.pve.boss.maxHp) * 100)) : 0;
+        setTextCached(ui.scorePill, "scoreText", `Boss HP ${hpPct}% · 小怪 ${snap.pve.mobs?.length || 0}`);
+      } else if (state.activeMode === "duel") {
         const dm = state.duelMeta || snap.duelMeta;
         const rName = dm?.challengerName || "红方";
         const bName = dm?.opponentName || "蓝方";
@@ -6405,11 +8291,66 @@
     }
 
     const isDuelMode = state.activeMode === "duel";
+    const isPveMode = state.activeMode === "pve_boss";
+    if (ui.modePvpBtn) ui.modePvpBtn.classList.toggle("active", !isPveMode && !isDuelMode);
+    if (ui.modePveBtn) ui.modePveBtn.classList.toggle("active", isPveMode);
     if (ui.modeBadge) {
-      setTextCached(ui.modeBadge, "modeBadgeText", isDuelMode ? "1v1 单挑 · 决斗场" : "Dust2 死斗");
-      setClassCached(ui.modeBadge, "modeBadgeClass", `game-badge-round${isDuelMode ? " is-duel" : ""}`);
+      setTextCached(
+        ui.modeBadge,
+        "modeBadgeText",
+        isDuelMode ? "1v1 单挑 · 决斗场" : (isPveMode ? "反应堆核心 · PvE" : "Dust2 死斗")
+      );
+      setClassCached(ui.modeBadge, "modeBadgeClass", `game-badge-round${isDuelMode ? " is-duel" : (isPveMode ? " is-pve" : "")}`);
     }
     setDisplayCached(ui.backDmBtn, "backDmDisplay", isDuelMode ? "inline-flex" : "none");
+
+    // PvE Boss & Turret HUD
+    const showPveHud = Boolean(isPveMode && snap && snap.pve && snap.status !== "ended");
+    setDisplayCached(ui.pveBossHud, "pveBossDisplay", showPveHud ? "block" : "none");
+    if (showPveHud && snap.pve) {
+      const pve = snap.pve;
+      const boss = pve.boss || {};
+      const phaseNames = {
+        prep: `战前整备 ${Math.ceil((pve.prepRemainMs || 0) / 1000)}s`,
+        spawn_intro: "泰坦觉醒 · 过场降临",
+        p1: "P1 · 先锋试探",
+        transition: `转场补给 ${Math.ceil((pve.transitionRemainMs || 0) / 1000)}s`,
+        p2: "P2 · 立体攻防",
+        p3: "P3 · 核心过载",
+        ending: "核心击溃 · 撤离倒计时"
+      };
+      setTextCached(ui.pvePhase, "pvePhase", phaseNames[pve.phase] || pve.phase);
+      const hpMax = Math.max(1, boss.maxHp || 1);
+      const hpCur = pve.phase === "prep" ? hpMax : Math.max(0, boss.hp || 0);
+      setTextCached(ui.pveBossHpText, "pveBossHpText", pve.phase === "prep" ? "等待降临..." : `${hpCur} / ${hpMax}`);
+      if (ui.pveBossHpFill) {
+        ui.pveBossHpFill.style.width = `${Math.round((hpCur / hpMax) * 100)}%`;
+      }
+      const hasShield = (boss.shield || 0) > 0;
+      setDisplayCached(ui.pveBossShieldRow, "pveShieldRow", hasShield ? "flex" : "none");
+      if (hasShield && ui.pveBossShieldFill) {
+        const sMax = Math.max(1, boss.maxShield || 800);
+        ui.pveBossShieldFill.style.width = `${Math.round((boss.shield / sMax) * 100)}%`;
+        setTextCached(ui.pveBossShieldText, "pveShieldText", `过载白盾 ${boss.shield}`);
+      }
+      const warnLabels = {
+        hidden: "",
+        spawn_intro: "🔥 圆形升降梯开启，「反应堆泰坦」正升入战场！",
+        dying: "🏆 反应堆泰坦核心崩解！正在完成撤离结算……",
+        charge_prep: "⚠ 泰坦裂地冲锋蓄力中！引其撞向防爆巨柱可眩晕 3.5 秒！",
+        laser_prep: "⚠ 左臂高能激光蓄能中！躲入巨柱后方或使用北侧轨道炮打断！",
+        laser_fire: "🔥 高能激光横扫中！掩体避险或轨道炮打断！",
+        leap_prep: "⚠ 泰坦跃击震荡波锁定二层！迅速跳离红圈！",
+        overload_pulse: "☢ 核心过载全屏脉冲读条！集火破盾 / 轨道炮 / 闪光弹削盾！",
+        stun: "⚡ 泰坦脊椎铠甲爆开眩晕！全员集火背部发光核囊（2.0x 暴击）！"
+      };
+      const warnMsg = warnLabels[boss.skill] || "";
+      setDisplayCached(ui.pveSkillWarn, "pveSkillWarnDisp", warnMsg ? "block" : "none");
+      if (warnMsg) setTextCached(ui.pveSkillWarn, "pveSkillWarnText", warnMsg);
+      const waveMsg = pve.waveAlert || "";
+      setDisplayCached(ui.pveWaveAlert, "pveWaveAlertDisp", waveMsg ? "block" : "none");
+      if (waveMsg) setTextCached(ui.pveWaveAlert, "pveWaveAlertText", waveMsg);
+    }
 
     if (state.joined && me) {
       state.activeWeaponId = me.weaponId || state.activeWeaponId;
@@ -6426,18 +8367,20 @@
         const rig = weaponRigs.get(state.activeWeaponId);
         if (rig) applySkinToRig(rig, activeSkin, activeWear);
       }
-      if (hudCache.visibleWeaponId !== state.activeWeaponId) {
-        syncActiveViewmodelWeapon(state.activeWeaponId);
+      const hideViewmodel = Boolean(me.operatingTurretId || me.downed);
+      const desiredWeaponVis = hideViewmodel ? "" : state.activeWeaponId;
+      if (hudCache.visibleWeaponId !== desiredWeaponVis) {
+        syncActiveViewmodelWeapon(desiredWeaponVis);
       }
 
       const wDef = SHARED?.WEAPONS[state.activeWeaponId];
       const skinDef = SHARED?.SKINS?.[activeSkin];
-      const teamText = me.team === "red" ? "红队 T" : "蓝队 CT";
+      const teamText = isPveMode ? "守护小队" : (me.team === "red" ? "红队 T" : "蓝队 CT");
 
       setTextCached(ui.promptRole, "promptRole", teamText);
       setTextCached(ui.teamBadge, "teamBadgeText", teamText);
       setClassCached(ui.teamBadge, "teamBadgeClass", `fps3d-team-badge ${me.team}`);
-      setTextCached(ui.kdPill, "kdText", `${me.kills} / ${me.deaths} · 爆${me.headshots}`);
+      setTextCached(ui.kdPill, "kdText", isPveMode ? `击杀 ${me.kills} · 伤 ${me.damage || 0}` : `${me.kills} / ${me.deaths} · 爆${me.headshots}`);
       setTextCached(ui.hpVal, "hpText", me.hp);
       setTextCached(ui.armorVal, "armorText", me.armor);
 
@@ -6452,12 +8395,144 @@
       if (wDef?.type === "melee") {
         setTextCached(ui.ammoVal, "ammoText", "∞");
         setTextCached(ui.magVal, "magText", "");
+        setDisplayCached(ui.reserveVal, "reserveDisplay", "none");
       } else if (wDef?.type === "grenade") {
         setTextCached(ui.ammoVal, "ammoText", me.ammo);
         setTextCached(ui.magVal, "magText", "");
+        setDisplayCached(ui.reserveVal, "reserveDisplay", "none");
       } else {
         setTextCached(ui.ammoVal, "ammoText", me.ammo);
         setTextCached(ui.magVal, "magText", `/ ${me.magSize}`);
+        if (isPveMode && Number.isFinite(me.reserveAmmo)) {
+          setDisplayCached(ui.reserveVal, "reserveDisplay", "inline");
+          setTextCached(ui.reserveVal, "reserveText", `备 ${me.reserveAmmo}`);
+        } else {
+          setDisplayCached(ui.reserveVal, "reserveDisplay", "none");
+        }
+      }
+
+      // Low ammo warning & green directional arrow toward nearest supply station
+      const showLowAmmo = Boolean(
+        isPveMode && snap?.status === "running" && me.alive && !me.downed &&
+        wDef && wDef.magSize > 0 && Number.isFinite(me.reserveAmmo) && Number(me.reserveMax) > 0 &&
+        ((me.ammo + me.reserveAmmo) / (wDef.magSize + me.reserveMax)) <= 0.25
+      );
+      setDisplayCached(ui.pveLowAmmo, "pveLowAmmoDisp", showLowAmmo ? "flex" : "none");
+      if (showLowAmmo && ui.pveSupplyArrow) {
+        const stations = SHARED?.MAPS?.reactor_core?.supplyStations || [];
+        let nearest = stations[0];
+        let bestD = Infinity;
+        for (const s of stations) {
+          const d = Math.hypot(s.x - state.localPos.x, s.z - state.localPos.z);
+          if (d < bestD) { bestD = d; nearest = s; }
+        }
+        if (nearest) {
+          const dx = nearest.x - state.localPos.x;
+          const dz = nearest.z - state.localPos.z;
+          const fwd = dx * (-Math.sin(state.yaw)) + dz * (-Math.cos(state.yaw));
+          const right = dx * Math.cos(state.yaw) + dz * (-Math.sin(state.yaw));
+          const deg = Math.atan2(right, fwd) * (180 / Math.PI);
+          ui.pveSupplyArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+        }
+      }
+
+      // Turret HUD + Reticle Gauge & Yaw Limit Scale
+      const activeTurret = isPveMode && me.operatingTurretId && snap?.pve?.turrets
+        ? snap.pve.turrets.find((t) => t.id === me.operatingTurretId)
+        : null;
+      const tDef = activeTurret
+        ? (SHARED?.MAPS?.reactor_core?.turrets || []).find((t) => t.id === activeTurret.id)
+        : null;
+      setDisplayCached(ui.pveTurretHud, "pveTurretDisp", activeTurret ? "block" : "none");
+      setDisplayCached(ui.pveTurretReticle, "pveTurretReticleDisp", activeTurret ? "block" : "none");
+      if (activeTurret) {
+        let ringDeg = 0;
+        let ringColor = "#22d3ee";
+        if (activeTurret.kind === "gatling") {
+          setTextCached(ui.pveTurretTitle, "pveTurretTitle", "火神加特林 · 正面防盾(-70%)");
+          setTextCached(ui.pveTurretText, "pveTurretText", activeTurret.overheated ? `过热锁定 (${(activeTurret.cooldownMs / 1000).toFixed(1)}s)` : `热量 ${activeTurret.heat}%`);
+          ringDeg = Math.round((clamp(activeTurret.heat || 0, 0, 100) / 100) * 360);
+          ringColor = activeTurret.overheated ? "#ef4444" : (activeTurret.heat > 70 ? "#f59e0b" : "#22d3ee");
+          if (ui.pveTurretFill) {
+            ui.pveTurretFill.style.width = `${activeTurret.heat}%`;
+            ui.pveTurretFill.className = activeTurret.overheated ? "is-hot" : "";
+          }
+          if (ui.pveTurretFireHint) {
+            setTextCached(ui.pveTurretFireHint, "pveTurretFireTxt", "连续压制 (注意控温)");
+          }
+        } else {
+          setTextCached(ui.pveTurretTitle, "pveTurretTitle", "天罚电磁轨道炮 · 破盾打断");
+          if (activeTurret.cooldownMs > 0) {
+            const cdFrac = clamp(1 - activeTurret.cooldownMs / 18000, 0, 1);
+            setTextCached(ui.pveTurretText, "pveTurretText", `全队共享冷却 ${(activeTurret.cooldownMs / 1000).toFixed(1)}s`);
+            ringDeg = Math.round(cdFrac * 360);
+            ringColor = "#ef4444";
+            if (ui.pveTurretFill) {
+              ui.pveTurretFill.style.width = `${Math.round(cdFrac * 100)}%`;
+              ui.pveTurretFill.className = "is-hot";
+            }
+          } else if (activeTurret.charging) {
+            const pct = Math.round((activeTurret.chargePct || 0) * 100);
+            setTextCached(ui.pveTurretText, "pveTurretText", `磁轨蓄力 ${pct}%`);
+            ringDeg = Math.round((pct / 100) * 360);
+            ringColor = "#facc15";
+            if (ui.pveTurretFill) {
+              ui.pveTurretFill.style.width = `${pct}%`;
+              ui.pveTurretFill.className = "";
+            }
+          } else {
+            setTextCached(ui.pveTurretText, "pveTurretText", "高能就绪 · 按住左键 1.2s");
+            ringDeg = 360;
+            ringColor = "#22c55e";
+            if (ui.pveTurretFill) {
+              ui.pveTurretFill.style.width = "100%";
+              ui.pveTurretFill.className = "is-ready";
+            }
+          }
+          if (ui.pveTurretFireHint) {
+            setTextCached(ui.pveTurretFireHint, "pveTurretFireTxt", "按住 1.2s 蓄力穿透射线");
+          }
+        }
+        if (ui.pveTurretRing) {
+          ui.pveTurretRing.style.setProperty("--tret-deg", `${ringDeg}deg`);
+          ui.pveTurretRing.style.setProperty("--tret-color", ringColor);
+        }
+        if (tDef && ui.pveTurretYawThumb) {
+          let relYaw = state.yaw - tDef.baseYaw;
+          while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+          while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+          const normYaw = clamp(relYaw / (tDef.maxYawOffset || 1), -1, 1);
+          ui.pveTurretYawThumb.style.left = `${50 - normYaw * 46}%`;
+          ui.pveTurretYawThumb.classList.toggle("at-limit", Math.abs(normYaw) > 0.94);
+          if (ui.pveTurretYawLim) {
+            const maxDeg = Math.round(((tDef.maxYawOffset || 1) * 180) / Math.PI);
+            setTextCached(ui.pveTurretYawLim, "tretYawLim", `射界 ±${maxDeg}°`);
+          }
+          if (ui.pveTurretPitch) {
+            setTextCached(ui.pveTurretPitch, "tretPitch", `俯仰 ${Math.round((state.pitch * 180) / Math.PI)}°`);
+          }
+        }
+      }
+
+      // Contextual [E] interact prompt & channel bar
+      const interactable = isPveMode && snap?.status === "running" ? findNearestPveInteractable(me, snap) : null;
+      setDisplayCached(ui.pveInteractPrompt, "pveInteractDisp", interactable ? "flex" : "none");
+      if (interactable) {
+        const cleanLabel = String(interactable.label || "").replace(/^\[E\]\s*/, "");
+        if (ui.pveInteractKey) {
+          setDisplayCached(ui.pveInteractKey, "pveInterKeyDisp", interactable.action ? "inline-flex" : "none");
+        }
+        setTextCached(ui.pveInteractText, "pveInteractText", cleanLabel);
+        const pct = Math.round((interactable.channelPct || 0) * 100);
+        setDisplayCached(ui.pveChannelBar, "pveChanDisp", pct > 0 ? "block" : "none");
+        if (ui.pveChannelFill) ui.pveChannelFill.style.width = `${pct}%`;
+      }
+
+      // Downed HUD
+      const showDowned = Boolean(isPveMode && snap?.status === "running" && me.alive && me.downed);
+      setDisplayCached(ui.pveDownedHud, "pveDownedDisp", showDowned ? "flex" : "none");
+      if (showDowned && ui.pveDownedTimer) {
+        setTextCached(ui.pveDownedTimer, "pveDownedTimer", `${(Math.max(0, me.downedRemainMs || 0) / 1000).toFixed(1)}s`);
       }
 
       const gr = me.grenades || {};
@@ -6483,7 +8558,7 @@
       setDisplayCached(ui.scopeOverlay, "scopeDisplay", (me.alive && isScope && state.adsLevel > 0) ? "flex" : "none");
       setTextCached(ui.scopeZoom, "scopeZoom", state.adsLevel === 2 ? "5.0x" : "2.5x");
       if (ui.crosshair) {
-        setDisplayCached(ui.crosshair, "crosshairDisplay", (me.alive && (!isScope || state.adsLevel === 0)) ? "block" : "none");
+        setDisplayCached(ui.crosshair, "crosshairDisplay", (me.alive && !activeTurret && (!isScope || state.adsLevel === 0)) ? "block" : "none");
         const adsClass = !isScope && !isMelee && !isGrenade && state.adsLevel > 0;
         if (hudCache.crosshairAds !== adsClass) {
           hudCache.crosshairAds = adsClass;
@@ -6516,10 +8591,18 @@
       setDisplayCached(ui.scopeOverlay, "scopeDisplay", "none");
       setDisplayCached(ui.crosshair, "crosshairDisplay", "none");
       setDisplayCached(ui.respawnOverlay, "respawnDisplay", "none");
+      setDisplayCached(ui.pveTurretHud, "pveTurretDisp", "none");
+      setDisplayCached(ui.pveTurretReticle, "pveTurretReticleDisp", "none");
+      setDisplayCached(ui.pveInteractPrompt, "pveInteractDisp", "none");
+      setDisplayCached(ui.pveLowAmmo, "pveLowAmmoDisp", "none");
+      setDisplayCached(ui.pveDownedHud, "pveDownedDisp", "none");
     }
 
-    if (snap && (ui.cs2EndHud || ui.roundOverlay)) {
+    if (snap && (ui.cs2EndHud || ui.pveDefeatHud || ui.roundOverlay)) {
       const ended = snap.status === "ended";
+      const isPve = snap.mode === "pve_boss";
+      const isPveVictory = Boolean(isPve && (snap.pve?.victory || snap.winnerTeam === "blue"));
+      const isPveDefeat = Boolean(isPve && !isPveVictory);
       setDisplayCached(ui.vitalsHud, "vitalsDisplay", ended ? "none" : "flex");
       setDisplayCached(ui.weaponHud, "weaponHudDisplay", ended ? "none" : "flex");
       setDisplayCached(ui.topHud, "topHudDisplay", ended ? "none" : "flex");
@@ -6532,29 +8615,45 @@
           }
           if (state.buyOpen) closeBuyOverlay();
         }
-        setDisplayCached(ui.cs2EndHud, "cs2EndDisplay", state.endShowDetail ? "none" : "block");
+        setDisplayCached(ui.cs2EndHud, "cs2EndDisplay", (!state.endShowDetail && !isPveDefeat) ? "block" : "none");
+        setDisplayCached(ui.pveDefeatHud, "pveDefeatDisplay", (!state.endShowDetail && isPveDefeat) ? "flex" : "none");
         setDisplayCached(ui.roundOverlay, "roundDisplay", state.endShowDetail ? "flex" : "none");
+        if (ui.roundOverlay) {
+          const roundCardEl = ui.roundOverlay.querySelector(".fps3d-round-card");
+          if (roundCardEl) roundCardEl.classList.toggle("is-defeat", isPveDefeat);
+        }
+        if (ui.roundBackBtn) {
+          ui.roundBackBtn.textContent = isPveDefeat ? "返回战败结算" : "返回实景队列";
+        }
 
         const redScore = snap.teamScores?.red || 0;
         const blueScore = snap.teamScores?.blue || 0;
         const roundPlayers = Array.isArray(snap.players) ? snap.players : [];
-        let roundSig = `${snap.round || 0}:${snap.winnerTeam || ""}:${redScore}:${blueScore}:${snap.roundDurationMs || 0}:${getActiveSelfUserId()}|`;
+        let roundSig = `${snap.round || 0}:${snap.mode || ""}:${snap.winnerTeam || ""}:${snap.pve?.victory ? 1 : 0}:${snap.pve?.failReason || ""}:${snap.pve?.phase || ""}:${snap.pve?.boss?.hp || 0}:${redScore}:${blueScore}:${snap.roundDurationMs || 0}:${getActiveSelfUserId()}|`;
         for (let i = 0; i < roundPlayers.length; i++) {
           const p = roundPlayers[i];
-          roundSig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0}:${p.bestStreak || 0}:${p.heDamage || 0}:${p.meleeKills || 0}:${p.shotsFired || 0};`;
+          roundSig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0}:${p.bossDamage || 0}:${p.healingDone || 0}:${p.revives || 0}:${p.pveReward || 0}:${p.bestStreak || 0};`;
         }
         if (hudCache.roundSig !== roundSig) {
           hudCache.roundSig = roundSig;
-          syncEndLineupStage(snap);
-          renderSettlementPanel(snap, {
-            kicker: ui.cs2Kicker,
-            title: ui.cs2Title,
-            redScore: ui.cs2RedScore,
-            blueScore: ui.cs2BlueScore,
-            duration: ui.cs2Duration
-          }, {
-            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 赛后实景队列`
-          });
+          if (isPveDefeat) {
+            clearEndLineup();
+            state.endLineupAnimSec = 0;
+            renderPveDefeatPanel(snap);
+          } else {
+            syncEndLineupStage(snap);
+            renderSettlementPanel(snap, {
+              kicker: ui.cs2Kicker,
+              title: ui.cs2Title,
+              redScore: ui.cs2RedScore,
+              blueScore: ui.cs2BlueScore,
+              duration: ui.cs2Duration
+            }, {
+              kickerPrefix: isPve
+                ? `反应堆核心 PvE · 第 ${Math.max(1, Number(snap.round || 1))} 战守护胜利`
+                : `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 赛后实景队列`
+            });
+          }
           renderSettlementPanel(snap, {
             kicker: ui.roundKicker,
             title: ui.roundTitle,
@@ -6564,12 +8663,16 @@
             highlights: ui.roundHighlights,
             scoreboard: ui.roundScoreboard
           }, {
-            kickerPrefix: `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 详细战报`
+            kickerPrefix: isPveDefeat
+              ? `反应堆核心 PvE · 第 ${Math.max(1, Number(snap.round || 1))} 战战败明细`
+              : `第 ${Math.max(1, Number(snap.round || 1))} 局结束 · 详细战报`
           });
         }
-        const countdownText = `${Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000))} 秒后自动开始下一局`;
+        const remSec = Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000));
+        const countdownText = `${remSec} 秒后自动开始下一局`;
         setTextCached(ui.restartTip, "restartTip", countdownText);
-        setTextCached(ui.cs2RestartTip, "cs2RestartTip", `${Math.max(1, Math.ceil((snap.restartInMs || 0) / 1000))}s 后下一局`);
+        setTextCached(ui.cs2RestartTip, "cs2RestartTip", `${remSec}s 后下一局`);
+        setTextCached(ui.pveDefeatRestartTip, "pveDefeatRestartTip", `${remSec} 秒后自动重开反应堆核心`);
       } else {
         if (state.lastRoundEnded) {
           state.lastRoundEnded = false;
@@ -6577,13 +8680,19 @@
           clearEndLineup();
         }
         setDisplayCached(ui.cs2EndHud, "cs2EndDisplay", "none");
+        setDisplayCached(ui.pveDefeatHud, "pveDefeatDisplay", "none");
         setDisplayCached(ui.roundOverlay, "roundDisplay", "none");
         hudCache.roundSig = "";
       }
     }
 
     const isDuel = state.activeMode === "duel";
-    setTextCached(ui.joinBtn, "joinText", state.joined ? (isDuel ? "退出决斗" : "退出死斗") : (isDuel ? "加入决斗" : "加入死斗"));
+    const isPveBtn = state.activeMode === "pve_boss";
+    setTextCached(
+      ui.joinBtn,
+      "joinText",
+      state.joined ? (isDuel ? "退出决斗" : (isPveBtn ? "退出团本" : "退出死斗")) : (isDuel ? "加入决斗" : (isPveBtn ? "加入团本" : "加入死斗"))
+    );
     setDisplayCached(
       ui.lockPrompt,
       "lockDisplay",
@@ -6747,31 +8856,179 @@
     return box;
   }
 
+  function renderPveDefeatPanel(snap) {
+    if (!snap || !ui.pveDefeatHud) return;
+    const pve = snap.pve || {};
+    const boss = pve.boss || {};
+    const bossHp = Math.max(0, Number(boss.hp || 0));
+    const bossMax = Math.max(1, Number(boss.maxHp || 1));
+    const bossPct = clamp((bossHp / bossMax) * 100, 0, 100);
+    const phaseMap = {
+      prep: "准备阶段",
+      spawn_intro: "泰坦登场",
+      p1: "P1 常规交战",
+      transition: "P2 阶段转折",
+      p2: "P2 过载狂暴",
+      p3: "P3 最终核爆期"
+    };
+    const reasonMap = {
+      team_wiped: "全队倒地无人支援，反应堆防线彻底崩盘",
+      time_up: "超过 10 分钟作战时限，反应堆核心临界失控",
+      timeout: "超过 10 分钟作战时限，反应堆核心临界失控",
+      teacher_end: "当前行动已被教师管理员强制中止",
+      wiped: "防守阵地失守，泰坦夺回反应堆核心"
+    };
+    const failKey = String(pve.failReason || "wiped");
+    const isTimeout = failKey === "time_up" || failKey === "timeout";
+    const players = (Array.isArray(snap.players) ? snap.players : [])
+      .slice()
+      .sort((a, b) => (b.damage || 0) - (a.damage || 0) || (b.healingDone || 0) - (a.healingDone || 0));
+    const selfId = getActiveSelfUserId();
+    const selfPlayer = selfId ? players.find((p) => p.userId === selfId) : null;
+    const myReward = Number(selfPlayer?.pveReward || 0);
+
+    if (ui.pveDefeatKicker) {
+      ui.pveDefeatKicker.textContent = `CRITICAL FAILURE · 第 ${Math.max(1, Number(snap.round || 1))} 战失守`;
+    }
+    if (ui.pveDefeatTitle) {
+      ui.pveDefeatTitle.textContent = isTimeout ? "任务失败 · 反应堆临界失控" : "任务失败 · 守护小队团灭";
+    }
+    if (ui.pveDefeatReason) {
+      ui.pveDefeatReason.textContent = `失败原因：${reasonMap[failKey] || reasonMap.wiped}`;
+    }
+    if (ui.pveDefeatPhase) {
+      ui.pveDefeatPhase.textContent = `止步：${phaseMap[pve.phase] || "攻坚阶段"}`;
+    }
+    if (ui.pveDefeatDuration) {
+      ui.pveDefeatDuration.textContent = `耗时 ${formatTime(snap.roundDurationMs || 0)}`;
+    }
+    if (ui.pveDefeatReward) {
+      ui.pveDefeatReward.textContent = myReward > 0
+        ? `阶段保底 +${myReward} 积分`
+        : ((snap.roundDurationMs || 0) < 60000 ? "作战不满 60s · 无保底积分" : "未突破 P2 (70%) · +0 积分");
+    }
+    if (ui.pveDefeatBossHpText) {
+      ui.pveDefeatBossHpText.textContent = `剩余 ${Math.round(bossHp)} / ${Math.round(bossMax)} HP (${bossPct.toFixed(1)}%)`;
+    }
+    if (ui.pveDefeatBossFill) {
+      ui.pveDefeatBossFill.style.width = `${bossPct.toFixed(1)}%`;
+    }
+
+    if (ui.pveDefeatRoster) {
+      ui.pveDefeatRoster.textContent = "";
+      const hdr = document.createElement("div");
+      hdr.className = "fps3d-defeat-row hdr";
+      ["干员", "总伤害 (对Boss)", "炮台 / 破盾打断", "治疗 / 救援", "阵亡", "保底积分"].forEach((col, ci) => {
+        const sp = document.createElement("span");
+        if (ci === 5) sp.style.textAlign = "right";
+        sp.textContent = col;
+        hdr.appendChild(sp);
+      });
+      ui.pveDefeatRoster.appendChild(hdr);
+
+      if (players.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "arena-scoreboard-empty";
+        empty.textContent = "本局暂无参战人员记录";
+        ui.pveDefeatRoster.appendChild(empty);
+      } else {
+        players.forEach((p) => {
+          const row = document.createElement("div");
+          row.className = `fps3d-defeat-row${selfId && p.userId === selfId ? " is-me" : ""}`;
+
+          const nameCell = document.createElement("div");
+          nameCell.className = "fps3d-defeat-player";
+          const nm = document.createElement("strong");
+          nm.textContent = p.username || "干员";
+          nameCell.appendChild(nm);
+          if (selfId && p.userId === selfId) {
+            const tag = document.createElement("span");
+            tag.className = "fps3d-tag-mini me";
+            tag.textContent = "我";
+            nameCell.appendChild(tag);
+          }
+
+          const dmgCell = document.createElement("span");
+          dmgCell.textContent = `${Math.round(p.damage || 0)} (${Math.round(p.bossDamage || 0)})`;
+
+          const techCell = document.createElement("span");
+          techCell.textContent = `${Math.round(p.turretDamage || 0)} / ${p.bossInterrupts || 0}次`;
+
+          const supCell = document.createElement("span");
+          supCell.textContent = `${Math.round(p.healingDone || 0)} / ${p.revives || 0}救`;
+
+          const deathCell = document.createElement("span");
+          deathCell.textContent = String(p.deaths || 0);
+
+          const ptsCell = document.createElement("span");
+          ptsCell.className = "fps3d-defeat-pts";
+          ptsCell.textContent = p.pveReward > 0 ? `+${p.pveReward}` : "0";
+
+          row.append(nameCell, dmgCell, techCell, supCell, deathCell, ptsCell);
+          ui.pveDefeatRoster.appendChild(row);
+        });
+      }
+    }
+
+    if (ui.pveDefeatAdvice) {
+      const totalInterrupts = players.reduce((s, p) => s + (p.bossInterrupts || 0), 0);
+      const totalRevives = players.reduce((s, p) => s + (p.revives || 0), 0);
+      const totalDeaths = players.reduce((s, p) => s + (p.deaths || 0), 0);
+      if (isTimeout) {
+        ui.pveDefeatAdvice.textContent = "战斗超时：建议分散绕背集火泰坦背部黄色能量核心（2.0x 暴击），配合二楼加特林清场节省正面对耗时间。";
+      } else if ((pve.phase === "p2" || pve.phase === "p3" || bossPct < 70) && totalInterrupts === 0) {
+        ui.pveDefeatAdvice.textContent = "未触发轨道炮打断：泰坦施放「高能激光扫射」或「P3 过载护盾」时，尽快由二楼北侧「天罚」电磁轨道炮充能轰击核心可强制眩晕 3 秒！";
+      } else if (totalDeaths >= Math.max(1, players.length) && totalRevives === 0) {
+        ui.pveDefeatAdvice.textContent = "缺乏倒地救援：队友倒地有 20 秒抢救窗口，靠近按住 E 或切换「生命治疗枪」急救可避免减员导致全队团灭。";
+      } else if (bossPct > 70) {
+        ui.pveDefeatAdvice.textContent = "破盾节奏偏慢：1F 东西南补给站可无限补充弹药，优先用 M249 / 磁暴步枪清理冲锋怪群，再拉扯 Boss 露背输出。";
+      } else {
+        ui.pveDefeatAdvice.textContent = `已压制泰坦至 ${bossPct.toFixed(0)}% 残血！下局注意 P3 全屏过载时躲入 4 根防爆柱后方视野盲区规避致命脉冲。`;
+      }
+    }
+  }
+
   function renderSettlementPanel(data, targetEls, opts = {}) {
     if (!data || !targetEls) return;
+    const isPve = data.mode === "pve_boss";
     const redScore = Number(data.teamScores?.red || 0);
     const blueScore = Number(data.teamScores?.blue || 0);
     const winnerTeam = data.winnerTeam || (redScore > blueScore ? "red" : (blueScore > redScore ? "blue" : "draw"));
-    const titleText = winnerTeam === "red"
-      ? "红队 T 获胜！"
-      : (winnerTeam === "blue" ? "蓝队 CT 获胜！" : "势均力敌 · 平局");
-    const titleClass = winnerTeam === "red" ? "win-red" : (winnerTeam === "blue" ? "win-blue" : "win-draw");
+    const pveVictory = Boolean(data.pve?.victory || winnerTeam === "blue");
+    const titleText = isPve
+      ? (pveVictory ? "反应堆泰坦已击溃！守护胜利" : "守护小队失守 · 反应堆失控")
+      : (winnerTeam === "red"
+        ? "红队 T 获胜！"
+        : (winnerTeam === "blue" ? "蓝队 CT 获胜！" : "势均力敌 · 平局"));
+    const titleClass = isPve
+      ? (pveVictory ? "win-blue" : "win-red")
+      : (winnerTeam === "red" ? "win-red" : (winnerTeam === "blue" ? "win-blue" : "win-draw"));
 
     if (targetEls.kicker) {
-      targetEls.kicker.textContent = opts.kickerPrefix || `Dust2 · 第 ${Math.max(1, Number(data.round || 1))} 局结束`;
+      targetEls.kicker.textContent = opts.kickerPrefix || `${isPve ? "反应堆核心 PvE" : "Dust2"} · 第 ${Math.max(1, Number(data.round || 1))} 局结束`;
     }
     if (targetEls.title) {
       targetEls.title.textContent = titleText;
       targetEls.title.className = `fps3d-round-title ${titleClass}`;
     }
-    if (targetEls.redScore) targetEls.redScore.textContent = `红队 ${redScore}`;
-    if (targetEls.blueScore) targetEls.blueScore.textContent = `${blueScore} 蓝队`;
+    if (targetEls.redScore) {
+      if (isPve && data.pve?.boss) {
+        const bHp = Math.max(0, data.pve.boss.hp || 0);
+        const bMax = Math.max(1, data.pve.boss.maxHp || 1);
+        targetEls.redScore.textContent = `Boss 剩余 ${Math.round((bHp / bMax) * 100)}%`;
+      } else {
+        targetEls.redScore.textContent = `红队 ${redScore}`;
+      }
+    }
+    if (targetEls.blueScore) {
+      targetEls.blueScore.textContent = isPve ? `参战 ${Array.isArray(data.players) ? data.players.length : 0} 人` : `${blueScore} 蓝队`;
+    }
     if (targetEls.duration) {
       targetEls.duration.textContent = `耗时 ${formatTime(data.roundDurationMs || 0)}`;
     }
 
     const awardsData = SHARED?.computeMatchAwardsAndPodium
-      ? SHARED.computeMatchAwardsAndPodium(data.players)
+      ? SHARED.computeMatchAwardsAndPodium(data.players, { mode: data.mode })
       : {
         sorted: (Array.isArray(data.players) ? data.players : []).slice().sort((a, b) => (b.kills || 0) - (a.kills || 0) || (b.damage || 0) - (a.damage || 0) || (a.deaths || 0) - (b.deaths || 0)),
         podium: [],
@@ -6842,6 +9099,11 @@
         empty.className = "arena-scoreboard-empty";
         empty.textContent = "本局暂无参战玩家数据";
         targetEls.scoreboard.appendChild(empty);
+      } else if (isPve) {
+        const teamTitle = pveVictory ? "守护特遣小队 · 通关战绩明细" : "守护特遣小队 · 战败阵亡明细";
+        targetEls.scoreboard.appendChild(
+          buildSettlementTeamBlock(pveVictory ? "blue" : "red", teamTitle, sortedPlayers, sortedPlayers.reduce((s, p) => s + (p.kills || 0), 0), mvpUserId, selfId, awardsData.awardsByUser)
+        );
       } else {
         if (redPlayers.length > 0) {
           targetEls.scoreboard.appendChild(
@@ -7025,7 +9287,7 @@
 
   function toggleAdsOrSecondaryAction(isPress = true) {
     const me = getSelfPlayer();
-    if (!state.joined || !me || !me.alive || state.buyOpen || state.settingsOpen) return;
+    if (!state.joined || !me || !me.alive || me.downed || me.operatingTurretId || state.buyOpen || state.settingsOpen) return;
     const wDef = SHARED?.WEAPONS[state.activeWeaponId];
     if (!wDef) return;
 
@@ -7080,7 +9342,16 @@
   function triggerClientShotFeedback(nowMs = performance.now()) {
     const me = getSelfPlayer();
     const wDef = SHARED?.WEAPONS[state.activeWeaponId];
-    if (!me || !me.alive || !wDef) return;
+    if (!me || !me.alive || me.downed || !wDef) return;
+    if (me.operatingTurretId) {
+      // Turret mode completely stows player firearm; play only turret audio cadence
+      const ts = state.snapshot?.pve?.turrets?.find((t) => t.id === me.operatingTurretId);
+      if (ts?.kind === "gatling" && !ts.overheated && nowMs >= state.nextClientShotAt) {
+        state.nextClientShotAt = nowMs + 75;
+        fpsAudio.playShot("turret_gatling");
+      }
+      return;
+    }
     if (isCurrentlyReloading(me)) return;
 
     cancelInspect();
@@ -7114,6 +9385,7 @@
     state.boltKick = 1.0;
     if (wDef.id === "awp") state.boltCycleAnim = 1.0;
     if (wDef.id === "nova") state.pumpAnim = 1.0;
+    if (wDef.id === "mgl_pve") state.mglDrumTarget += Math.PI / 3;
     state.muzzleFlashUntil = nowMs + 55;
     const activeRig = weaponRigs.get(state.activeWeaponId);
     spawnShellCasing(wDef, activeRig);
@@ -7375,6 +9647,7 @@
     if (ui.sbOverlay) ui.sbOverlay.style.display = "none";
     if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
     if (ui.cs2EndHud) ui.cs2EndHud.style.display = "none";
+    if (ui.pveDefeatHud) ui.pveDefeatHud.style.display = "none";
     state.endShowDetail = false;
     clearEndLineup();
   }
@@ -7388,16 +9661,66 @@
       if (typeof showToast === "function") showToast("3D 枪战已关闭或正在封盘。", "info");
       return;
     }
+    if (state.activeMode === "pve_boss" && (gameConfig.pveEnabled === false || pendingGameShutdowns.pve > Date.now())) {
+      if (typeof showToast === "function") showToast("《反应堆核心》PvE 团本已关闭或正在封盘。", "info");
+      return;
+    }
+    const isPve = state.activeMode === "pve_boss";
+    if (!isPve) {
+      if (SHARED?.WEAPONS?.[state.loadout.primary]?.pveOnly) state.loadout.primary = "ak47";
+      if (SHARED?.WEAPONS?.[state.loadout.secondary]?.pveOnly) state.loadout.secondary = "deagle";
+    }
     state.wantsJoin = true;
     state.joining = true;
     closeBuyOverlay();
     sendWs("fps3d_join", {
-      roomId: state.activeRoomId || FPS3D_ROOM_ID,
+      roomId: state.activeRoomId || (isPve ? PVE_ROOM_ID : FPS3D_ROOM_ID),
+      mode: isPve ? "pve_boss" : state.activeMode,
+      mapId: isPve ? "reactor_core" : state.activeMapId,
       controlToken: state.controlToken,
-      team: state.selectedTeam,
+      team: isPve ? "blue" : state.selectedTeam,
       loadout: state.loadout,
       skins: state.skinsMap
     });
+  }
+
+  function switchFps3dMode(nextMode) {
+    const targetMode = nextMode === "pve_boss" ? "pve_boss" : "deathmatch";
+    const targetRoomId = targetMode === "pve_boss" ? PVE_ROOM_ID : FPS3D_ROOM_ID;
+    const targetMapId = targetMode === "pve_boss" ? "reactor_core" : "dust2";
+    const prevRoomId = state.activeRoomId || FPS3D_ROOM_ID;
+    if (state.activeMode === targetMode && prevRoomId === targetRoomId) {
+      syncBuyPanelSelection();
+      updateHUD();
+      return;
+    }
+    if (state.isOpen && prevRoomId) {
+      if (state.joined) {
+        sendWs("fps3d_leave", { roomId: prevRoomId, controlToken: state.controlToken });
+      }
+      sendWs("fps3d_unwatch", { roomId: prevRoomId });
+    }
+    if (document.pointerLockElement === canvas && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    if (targetMode !== "pve_boss") {
+      if (SHARED?.WEAPONS?.[state.loadout.primary]?.pveOnly) state.loadout.primary = "ak47";
+      if (SHARED?.WEAPONS?.[state.loadout.secondary]?.pveOnly) state.loadout.secondary = "deagle";
+      if (SHARED?.WEAPONS?.[state.configWeaponId]?.pveOnly) state.configWeaponId = "ak47";
+    } else {
+      state.selectedTeam = "blue";
+    }
+    state.activeRoomId = targetRoomId;
+    state.activeMode = targetMode;
+    state.activeMapId = targetMapId;
+    state.duelMeta = null;
+    resetRoomVisualState();
+    if (state.isOpen) {
+      rebuildMapWorld(targetMapId);
+      sendWs("fps3d_sync", { roomId: targetRoomId, mode: targetMode });
+      if (state.buyOpen) syncBuyPanelSelection();
+      updateHUD();
+    }
   }
 
   function openFps3dStage() {
@@ -7554,10 +9877,21 @@
   if (ui.railBtn) ui.railBtn.addEventListener("click", toggleFps3dStage);
   if (ui.headerBtn) ui.headerBtn.addEventListener("click", toggleFps3dStage);
   if (ui.toolbarBtn) ui.toolbarBtn.addEventListener("click", toggleFps3dStage);
+  if (ui.modePvpBtn) ui.modePvpBtn.addEventListener("click", () => switchFps3dMode("deathmatch"));
+  if (ui.modePveBtn) ui.modePveBtn.addEventListener("click", () => switchFps3dMode("pve_boss"));
+  if (ui.deployModePvp) ui.deployModePvp.addEventListener("click", () => switchFps3dMode("deathmatch"));
+  if (ui.deployModePve) ui.deployModePve.addEventListener("click", () => switchFps3dMode("pve_boss"));
   if (ui.backDmBtn) ui.backDmBtn.addEventListener("click", returnToDeathmatchRoom);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeFps3dStage);
   if (ui.roundLeaveBtn) ui.roundLeaveBtn.addEventListener("click", closeFps3dStage);
   if (ui.cs2LeaveBtn) ui.cs2LeaveBtn.addEventListener("click", closeFps3dStage);
+  if (ui.pveDefeatLeaveBtn) ui.pveDefeatLeaveBtn.addEventListener("click", closeFps3dStage);
+  if (ui.pveDefeatDetailBtn) {
+    ui.pveDefeatDetailBtn.addEventListener("click", () => {
+      state.endShowDetail = true;
+      updateHUD();
+    });
+  }
   if (ui.cs2DetailBtn) {
     ui.cs2DetailBtn.addEventListener("click", () => {
       state.endShowDetail = true;
@@ -7862,6 +10196,21 @@
     } else if (matchesKeyAction(e, "inspect")) {
       e.preventDefault();
       startInspect();
+    } else if (matchesKeyAction(e, "interact")) {
+      if (!e.repeat && state.activeMode === "pve_boss") {
+        const me = getSelfPlayer();
+        const inter = findNearestPveInteractable(me, state.snapshot);
+        if (inter && inter.action) {
+          state.activeInteractCancel = inter.cancelAction || "";
+          state.activeInteractTarget = inter.targetId || "";
+          sendWs("fps3d_interact", {
+            roomId: state.activeRoomId || PVE_ROOM_ID,
+            controlToken: state.controlToken,
+            action: inter.action,
+            targetId: inter.targetId
+          });
+        }
+      }
     } else if (matchesKeyAction(e, "reload")) {
       triggerReload();
     } else if (matchesKeyAction(e, "slot1")) {
@@ -7893,6 +10242,18 @@
     else if (matchesKeyAction(e, "jump")) state.input.jump = false;
     else if (matchesKeyAction(e, "crouch")) state.input.crouch = false;
     else if (matchesKeyAction(e, "shoot")) state.input.shoot = false;
+    else if (matchesKeyAction(e, "interact")) {
+      if (state.activeMode === "pve_boss" && state.activeInteractCancel) {
+        sendWs("fps3d_interact", {
+          roomId: state.activeRoomId || PVE_ROOM_ID,
+          controlToken: state.controlToken,
+          action: state.activeInteractCancel,
+          targetId: state.activeInteractTarget || ""
+        });
+      }
+      state.activeInteractCancel = "";
+      state.activeInteractTarget = "";
+    }
     else if (matchesKeyAction(e, "scoreboard") && ui.sbOverlay) ui.sbOverlay.style.display = "none";
     else if (e.key === "ArrowLeft") state.input.lookLeft = false;
     else if (e.key === "ArrowRight") state.input.lookRight = false;
@@ -8064,12 +10425,14 @@
   function handleFps3dAuthAck() {
     if (!state.isOpen) return;
     const targetRoomId = state.activeRoomId || FPS3D_ROOM_ID;
-    sendWs("fps3d_sync", { roomId: targetRoomId });
+    sendWs("fps3d_sync", { roomId: targetRoomId, mode: state.activeMode });
     if (state.wantsJoin) {
       sendWs("fps3d_join", {
         roomId: targetRoomId,
+        mode: state.activeMode,
+        mapId: state.activeMapId,
         controlToken: state.controlToken,
-        team: state.selectedTeam,
+        team: state.activeMode === "pve_boss" ? "blue" : state.selectedTeam,
         loadout: state.loadout,
         skins: state.skinsMap
       });

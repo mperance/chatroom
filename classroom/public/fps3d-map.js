@@ -296,6 +296,138 @@
       adsFovs: [75],
       speedMult: 1.12,
       range: 30
+    },
+    m249_pve: {
+      id: "m249_pve",
+      slot: 1,
+      name: "M249 · 咆哮者",
+      shortName: "M249",
+      type: "lmg",
+      auto: true,
+      pveOnly: true,
+      fireIntervalMs: 92,
+      magSize: 100,
+      pveReserveAmmo: 200,
+      reloadMs: 3600,
+      bodyDamage: 28,
+      headDamage: 45,
+      hipSpread: 0.028,
+      adsSpread: 0.011,
+      moveSpreadPenalty: 0.016,
+      recoilPitch: 0.017,
+      recoilYaw: 0.010,
+      adsType: "iron",
+      adsFovs: [60],
+      speedMult: 0.85,
+      range: 110
+    },
+    aa12_pve: {
+      id: "aa12_pve",
+      slot: 1,
+      name: "AA-12 · 碎骨者",
+      shortName: "AA-12",
+      type: "shotgun",
+      auto: true,
+      pveOnly: true,
+      pellets: 8,
+      fireIntervalMs: 250,
+      magSize: 12,
+      pveReserveAmmo: 36,
+      reloadMs: 2600,
+      bodyDamage: 18,
+      headDamage: 27,
+      hipSpread: 0.062,
+      adsSpread: 0.042,
+      moveSpreadPenalty: 0.012,
+      recoilPitch: 0.028,
+      recoilYaw: 0.011,
+      adsType: "iron",
+      adsFovs: [62],
+      speedMult: 0.92,
+      range: 36
+    },
+    mgl_pve: {
+      id: "mgl_pve",
+      slot: 1,
+      name: "MGL · 爆裂者",
+      shortName: "MGL",
+      type: "launcher",
+      auto: false,
+      pveOnly: true,
+      fireIntervalMs: 800,
+      magSize: 6,
+      pveReserveAmmo: 12,
+      reloadMs: 3200,
+      bodyDamage: 160,
+      headDamage: 160,
+      explosionRadius: 4.5,
+      edgeDamage: 60,
+      projectileSpeed: 28,
+      hipSpread: 0.008,
+      adsSpread: 0.003,
+      moveSpreadPenalty: 0.008,
+      recoilPitch: 0.036,
+      recoilYaw: 0.008,
+      adsType: "iron",
+      adsFovs: [60],
+      speedMult: 0.88,
+      range: 90
+    },
+    arc_rifle_pve: {
+      id: "arc_rifle_pve",
+      slot: 1,
+      name: "弧光脉冲步枪",
+      shortName: "弧光步枪",
+      type: "rifle",
+      auto: true,
+      pveOnly: true,
+      fireIntervalMs: 133,
+      magSize: 24,
+      pveReserveAmmo: 72,
+      reloadMs: 2000,
+      bodyDamage: 34,
+      headDamage: 61,
+      arcDamage: 45,
+      arcRadius: 4.5,
+      arcMaxTargets: 3,
+      arcTriggerHits: 4,
+      hipSpread: 0.013,
+      adsSpread: 0.0025,
+      moveSpreadPenalty: 0.010,
+      recoilPitch: 0.014,
+      recoilYaw: 0.006,
+      adsType: "iron",
+      adsFovs: [56],
+      speedMult: 0.96,
+      range: 120
+    },
+    medgun_pve: {
+      id: "medgun_pve",
+      slot: 2,
+      name: "纳米注射枪",
+      shortName: "注射枪",
+      type: "medgun",
+      auto: true,
+      pveOnly: true,
+      fireIntervalMs: 200,
+      magSize: 30,
+      pveReserveAmmo: 90,
+      reloadMs: 1800,
+      bodyDamage: 12,
+      headDamage: 12,
+      healPerSec: 28,
+      revivePctPerSec: 0.50,
+      slowPct: 0.35,
+      slowDurationMs: 2000,
+      hipSpread: 0.002,
+      adsSpread: 0.001,
+      moveSpreadPenalty: 0.002,
+      recoilPitch: 0.002,
+      recoilYaw: 0.001,
+      adsType: "iron",
+      adsFovs: [62],
+      speedMult: 1.0,
+      range: 14
     }
   };
 
@@ -499,7 +631,8 @@
   }
 
   function isWeaponFreeToUse(weaponId) {
-    return Boolean(FPS3D_WEAPONS[weaponId]) && weaponId !== "butterfly" && weaponId !== "m9";
+    const def = FPS3D_WEAPONS[weaponId];
+    return Boolean(def) && !def.pveOnly && weaponId !== "butterfly" && weaponId !== "m9";
   }
 
   function getRecycleValue(rarityId, wearId, statTrak = false) {
@@ -691,6 +824,249 @@
     ]
   };
 
+  // Reactor Core (PvE Boss Raid) Map: 56m x 56m dual-tier ring arena, <= 6 static materials, 28 waypoints
+  const REACTOR_MAP_BOUNDS = { minX: -28, maxX: 28, minZ: -28, maxZ: 28 };
+  const REACTOR_BLOCKS = [
+    // Perimeter blast walls (9.5m tall) + structural buttresses flush against outer walls
+    { id: "rc_wall_n", x: -29, y: 0, z: -29, w: 58, h: 9.5, d: 1.0, mat: "dark_wall", kind: "solid" },
+    { id: "rc_wall_s", x: -29, y: 0, z: 28, w: 58, h: 9.5, d: 1.0, mat: "dark_wall", kind: "solid" },
+    { id: "rc_wall_w", x: -29, y: 0, z: -28, w: 1.0, h: 9.5, d: 56, mat: "dark_wall", kind: "solid" },
+    { id: "rc_wall_e", x: 28, y: 0, z: -28, w: 1.0, h: 9.5, d: 56, mat: "dark_wall", kind: "solid" },
+
+    // Wall structural ribs (flush on ±27.4..28 wall edge, leaving >=5.4m 2F walkway)
+    { id: "rc_rib_nw1", x: -28.0, y: 0, z: -21.5, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_nw2", x: -28.0, y: 0, z: -6.5, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_sw1", x: -28.0, y: 0, z: 5.6, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_sw2", x: -28.0, y: 0, z: 20.6, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_ne1", x: 27.4, y: 0, z: -21.5, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_ne2", x: 27.4, y: 0, z: -6.5, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_se1", x: 27.4, y: 0, z: 5.6, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_se2", x: 27.4, y: 0, z: 20.6, w: 0.6, h: 9.5, d: 0.9, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_n1", x: -16.5, y: 0, z: -28.0, w: 0.9, h: 9.5, d: 0.6, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_n2", x: 15.6, y: 0, z: -28.0, w: 0.9, h: 9.5, d: 0.6, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_s1", x: -16.5, y: 0, z: 27.4, w: 0.9, h: 9.5, d: 0.6, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_rib_s2", x: 15.6, y: 0, z: 27.4, w: 0.9, h: 9.5, d: 0.6, mat: "pillar_steel", kind: "solid" },
+
+    // High overhead industrial ceiling trusses & coolant conduits (y >= 8.2m, purely visual depth)
+    { id: "rc_truss_n", x: -28, y: 8.3, z: -11.2, w: 56, h: 0.75, d: 1.6, mat: "dark_wall", kind: "solid" },
+    { id: "rc_truss_s", x: -28, y: 8.3, z: 9.6, w: 56, h: 0.75, d: 1.6, mat: "dark_wall", kind: "solid" },
+    { id: "rc_truss_w", x: -11.2, y: 8.3, z: -28, w: 1.6, h: 0.75, d: 56, mat: "dark_wall", kind: "solid" },
+    { id: "rc_truss_e", x: 9.6, y: 8.3, z: -28, w: 1.6, h: 0.75, d: 56, mat: "dark_wall", kind: "solid" },
+    { id: "rc_truss_halo_1", x: -4.2, y: 8.15, z: -4.2, w: 8.4, h: 0.35, d: 0.7, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_truss_halo_2", x: -4.2, y: 8.15, z: 3.5, w: 8.4, h: 0.35, d: 0.7, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_truss_halo_3", x: -4.2, y: 8.15, z: -3.5, w: 0.7, h: 0.35, d: 7.0, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_truss_halo_4", x: 3.5, y: 8.15, z: -3.5, w: 0.7, h: 0.35, d: 7.0, mat: "pillar_steel", kind: "solid" },
+
+    // Central reactor stepped pedestal (5.4m outer hazard plinth, 4.4m steel deck, 2.8m glowing core) + flat floor conduits
+    { id: "rc_core_plinth", x: -2.7, y: 0, z: -2.7, w: 5.4, h: 0.14, d: 5.4, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_core_base", x: -2.2, y: 0.14, z: -2.2, w: 4.4, h: 0.22, d: 4.4, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_core_glow", x: -1.4, y: 0.36, z: -1.4, w: 2.8, h: 0.08, d: 2.8, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_conduit_n", x: -0.35, y: 0, z: -21.8, w: 0.7, h: 0.04, d: 19.1, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_conduit_s", x: -0.35, y: 0, z: 2.7, w: 0.7, h: 0.04, d: 19.3, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_conduit_w", x: -21.8, y: 0, z: -0.35, w: 19.1, h: 0.04, d: 0.7, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_conduit_e", x: 2.7, y: 0, z: -0.35, w: 19.1, h: 0.04, d: 0.7, mat: "emissive_cyan", kind: "solid" },
+
+    // 4 Blast Pillars at (±10, 0, ±10), 4.0m x 8.3m x 4.0m + base plinth, hazard collars, cyan upper bands, and column capitals
+    { id: "rc_pillar_nw", x: -12, y: 0, z: -12, w: 4.0, h: 8.3, d: 4.0, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_pillar_ne", x: 8, y: 0, z: -12, w: 4.0, h: 8.3, d: 4.0, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_pillar_sw", x: -12, y: 0, z: 8, w: 4.0, h: 8.3, d: 4.0, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_pillar_se", x: 8, y: 0, z: 8, w: 4.0, h: 8.3, d: 4.0, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_pillar_nw_trim", x: -12.06, y: 1.35, z: -12.06, w: 4.12, h: 0.28, d: 4.12, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_pillar_ne_trim", x: 7.94, y: 1.35, z: -12.06, w: 4.12, h: 0.28, d: 4.12, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_pillar_sw_trim", x: -12.06, y: 1.35, z: 7.94, w: 4.12, h: 0.28, d: 4.12, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_pillar_se_trim", x: 7.94, y: 1.35, z: 7.94, w: 4.12, h: 0.28, d: 4.12, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_pillar_nw_band", x: -12.06, y: 5.6, z: -12.06, w: 4.12, h: 0.22, d: 4.12, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_pillar_ne_band", x: 7.94, y: 5.6, z: -12.06, w: 4.12, h: 0.22, d: 4.12, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_pillar_sw_band", x: -12.06, y: 5.6, z: 7.94, w: 4.12, h: 0.22, d: 4.12, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_pillar_se_band", x: 7.94, y: 5.6, z: 7.94, w: 4.12, h: 0.22, d: 4.12, mat: "emissive_cyan", kind: "solid" },
+    { id: "rc_pillar_nw_cap", x: -12.35, y: 7.6, z: -12.35, w: 4.7, h: 0.7, d: 4.7, mat: "dark_wall", kind: "solid" },
+    { id: "rc_pillar_ne_cap", x: 7.65, y: 7.6, z: -12.35, w: 4.7, h: 0.7, d: 4.7, mat: "dark_wall", kind: "solid" },
+    { id: "rc_pillar_sw_cap", x: -12.35, y: 7.6, z: 7.65, w: 4.7, h: 0.7, d: 4.7, mat: "dark_wall", kind: "solid" },
+    { id: "rc_pillar_se_cap", x: 7.65, y: 7.6, z: 7.65, w: 4.7, h: 0.7, d: 4.7, mat: "dark_wall", kind: "solid" },
+
+    // 2F Ring Gallery (y = 4.0m top, 3.68m clear underneath with underside steel trim beam)
+    { id: "rc_ring_n", x: -28, y: 3.8, z: -28, w: 56, h: 0.2, d: 6.0, mat: "concrete_floor", kind: "solid" },
+    { id: "rc_ring_s", x: -28, y: 3.8, z: 22, w: 56, h: 0.2, d: 6.0, mat: "concrete_floor", kind: "solid" },
+    { id: "rc_ring_w", x: -28, y: 3.8, z: -22, w: 6.0, h: 0.2, d: 44, mat: "concrete_floor", kind: "solid" },
+    { id: "rc_ring_e", x: 22, y: 3.8, z: -22, w: 6.0, h: 0.2, d: 44, mat: "concrete_floor", kind: "solid" },
+    { id: "rc_ring_beam_n", x: -22.2, y: 3.68, z: -22.25, w: 44.4, h: 0.14, d: 0.25, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_ring_beam_s", x: -22.2, y: 3.68, z: 22.0, w: 44.4, h: 0.14, d: 0.25, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_ring_beam_w", x: -22.2, y: 3.68, z: -17.2, w: 0.25, h: 0.14, d: 34.4, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_ring_beam_e", x: 21.95, y: 3.68, z: -17.2, w: 0.25, h: 0.14, d: 34.4, mat: "pillar_steel", kind: "solid" },
+
+    // 3 2F Turret Balconies protruding 2.5m x 4.0m + turret mounting rim
+    { id: "rc_balcony_w", x: -22, y: 3.8, z: -2, w: 2.5, h: 0.2, d: 4.0, mat: "concrete_floor", kind: "solid" },
+    { id: "rc_balcony_w_rim", x: -19.65, y: 3.72, z: -2.05, w: 0.2, h: 0.30, d: 4.1, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_balcony_e", x: 19.5, y: 3.8, z: -2, w: 2.5, h: 0.2, d: 4.0, mat: "concrete_floor", kind: "solid" },
+    { id: "rc_balcony_e_rim", x: 19.45, y: 3.72, z: -2.05, w: 0.2, h: 0.30, d: 4.1, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_balcony_n", x: -2, y: 3.8, z: -22, w: 4.0, h: 0.2, d: 2.5, mat: "concrete_floor", kind: "solid" },
+    { id: "rc_balcony_n_rim", x: -2.05, y: 3.72, z: -19.65, w: 4.1, h: 0.30, d: 0.2, mat: "trim_hazard", kind: "solid" },
+
+    // Low 2F jump-over hazard curbs (0.42m tall, leaving wide gaps at ramps & balconies)
+    { id: "rc_curb_w1", x: -22.2, y: 4.0, z: -16.5, w: 0.35, h: 0.42, d: 13.5, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_curb_w2", x: -22.2, y: 4.0, z: 3.0, w: 0.35, h: 0.42, d: 13.5, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_curb_e1", x: 21.85, y: 4.0, z: -16.5, w: 0.35, h: 0.42, d: 13.5, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_curb_e2", x: 21.85, y: 4.0, z: 3.0, w: 0.35, h: 0.42, d: 13.5, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_curb_n1", x: -11.5, y: 4.0, z: -22.2, w: 8.5, h: 0.42, d: 0.35, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_curb_n2", x: 3.0, y: 4.0, z: -22.2, w: 8.5, h: 0.42, d: 0.35, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_curb_s1", x: -11.5, y: 4.0, z: 21.85, w: 23.0, h: 0.42, d: 0.35, mat: "trim_hazard", kind: "solid" },
+
+    // 4 Wide Ramps connecting 1F (|x|=12) to 2F (|x|=22) + side safety stringers
+    { id: "rc_ramp_nw", x: -22, y: 0, z: -22, w: 10, h: 4.0, d: 4.8, mat: "concrete_floor", kind: "ramp", rampAxis: "x", rampDir: -1 },
+    { id: "rc_ramp_sw", x: -22, y: 0, z: 17.2, w: 10, h: 4.0, d: 4.8, mat: "concrete_floor", kind: "ramp", rampAxis: "x", rampDir: -1 },
+    { id: "rc_ramp_ne", x: 12, y: 0, z: -22, w: 10, h: 4.0, d: 4.8, mat: "concrete_floor", kind: "ramp", rampAxis: "x", rampDir: 1 },
+    { id: "rc_ramp_se", x: 12, y: 0, z: 17.2, w: 10, h: 4.0, d: 4.8, mat: "concrete_floor", kind: "ramp", rampAxis: "x", rampDir: 1 },
+
+    // 3 1F Supply Alcoves (glowing green pads + 1.2m armored front cover + side wing caps)
+    { id: "rc_supply_pad_w", x: -25.4, y: 0, z: -0.9, w: 1.8, h: 0.12, d: 1.8, mat: "emissive_green", kind: "solid" },
+    { id: "rc_supply_cov_w", x: -22.6, y: 0, z: -1.4, w: 0.6, h: 1.2, d: 2.8, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_supply_cov_w_top", x: -22.65, y: 1.2, z: -1.45, w: 0.7, h: 0.18, d: 2.9, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_supply_pad_e", x: 23.6, y: 0, z: -0.9, w: 1.8, h: 0.12, d: 1.8, mat: "emissive_green", kind: "solid" },
+    { id: "rc_supply_cov_e", x: 22.0, y: 0, z: -1.4, w: 0.6, h: 1.2, d: 2.8, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_supply_cov_e_top", x: 21.95, y: 1.2, z: -1.45, w: 0.7, h: 0.18, d: 2.9, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_supply_pad_s", x: -0.9, y: 0, z: 23.6, w: 1.8, h: 0.12, d: 1.8, mat: "emissive_green", kind: "solid" },
+    { id: "rc_supply_cov_s", x: -1.4, y: 0, z: 22.0, w: 2.8, h: 1.2, d: 0.6, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_supply_cov_s_top", x: -1.45, y: 1.2, z: 21.95, w: 2.9, h: 0.18, d: 0.7, mat: "trim_hazard", kind: "solid" },
+
+    // 4 Framed Industrial Spawn Gates at (±28 wall face, z=±14): recessed blast shutters + steel side jambs + hazard lintel
+    { id: "rc_gate_nw_shut", x: -28.0, y: 0, z: -16.1, w: 0.25, h: 3.4, d: 4.2, mat: "dark_wall", kind: "solid" },
+    { id: "rc_gate_nw_top", x: -28.0, y: 3.4, z: -16.6, w: 0.65, h: 0.45, d: 5.2, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_gate_nw_j1", x: -28.0, y: 0, z: -16.6, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_gate_nw_j2", x: -28.0, y: 0, z: -11.9, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" },
+
+    { id: "rc_gate_sw_shut", x: -28.0, y: 0, z: 11.9, w: 0.25, h: 3.4, d: 4.2, mat: "dark_wall", kind: "solid" },
+    { id: "rc_gate_sw_top", x: -28.0, y: 3.4, z: 11.4, w: 0.65, h: 0.45, d: 5.2, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_gate_sw_j1", x: -28.0, y: 0, z: 11.4, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_gate_sw_j2", x: -28.0, y: 0, z: 16.1, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" },
+
+    { id: "rc_gate_ne_shut", x: 27.75, y: 0, z: -16.1, w: 0.25, h: 3.4, d: 4.2, mat: "dark_wall", kind: "solid" },
+    { id: "rc_gate_ne_top", x: 27.35, y: 3.4, z: -16.6, w: 0.65, h: 0.45, d: 5.2, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_gate_ne_j1", x: 27.35, y: 0, z: -16.6, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_gate_ne_j2", x: 27.35, y: 0, z: -11.9, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" },
+
+    { id: "rc_gate_se_shut", x: 27.75, y: 0, z: 11.9, w: 0.25, h: 3.4, d: 4.2, mat: "dark_wall", kind: "solid" },
+    { id: "rc_gate_se_top", x: 27.35, y: 3.4, z: 11.4, w: 0.65, h: 0.45, d: 5.2, mat: "trim_hazard", kind: "solid" },
+    { id: "rc_gate_se_j1", x: 27.35, y: 0, z: 11.4, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" },
+    { id: "rc_gate_se_j2", x: 27.35, y: 0, z: 16.1, w: 0.65, h: 3.4, d: 0.5, mat: "pillar_steel", kind: "solid" }
+  ];
+
+  for (const b of REACTOR_BLOCKS) {
+    b.x2 = b.x + b.w;
+    b.y2 = b.y + b.h;
+    b.z2 = b.z + b.d;
+  }
+  const REACTOR_SOLID_BLOCKS = REACTOR_BLOCKS.filter((b) => b.kind !== "ramp");
+  const REACTOR_RAMP_BLOCKS = REACTOR_BLOCKS.filter((b) => b.kind === "ramp");
+
+  const REACTOR_SPAWNS = {
+    blue: [
+      { x: -4.5, y: 0.05, z: 21.5, yaw: 0 },
+      { x: -1.5, y: 0.05, z: 21.5, yaw: 0 },
+      { x: 1.5, y: 0.05, z: 21.5, yaw: 0 },
+      { x: 4.5, y: 0.05, z: 21.5, yaw: 0 },
+      { x: -3.0, y: 0.05, z: 20.0, yaw: 0 },
+      { x: 3.0, y: 0.05, z: 20.0, yaw: 0 }
+    ],
+    red: [
+      { x: 0, y: 0.4, z: 0, yaw: Math.PI }
+    ]
+  };
+
+  const REACTOR_TURRETS = [
+    {
+      id: "turret_gatling_w",
+      kind: "gatling",
+      name: "「火神」加特林机枪塔 (西)",
+      x: -20.5,
+      y: 4.0,
+      z: 0,
+      baseYaw: -Math.PI / 2,
+      maxYawOffset: (75 * Math.PI) / 180,
+      minPitch: (-45 * Math.PI) / 180,
+      maxPitch: (20 * Math.PI) / 180,
+      damage: 32,
+      fireIntervalMs: 75
+    },
+    {
+      id: "turret_gatling_e",
+      kind: "gatling",
+      name: "「火神」加特林机枪塔 (东)",
+      x: 20.5,
+      y: 4.0,
+      z: 0,
+      baseYaw: Math.PI / 2,
+      maxYawOffset: (75 * Math.PI) / 180,
+      minPitch: (-45 * Math.PI) / 180,
+      maxPitch: (20 * Math.PI) / 180,
+      damage: 32,
+      fireIntervalMs: 75
+    },
+    {
+      id: "turret_railgun_n",
+      kind: "railgun",
+      name: "「天罚」电磁轨道炮",
+      x: 0,
+      y: 4.0,
+      z: -20.5,
+      baseYaw: Math.PI,
+      maxYawOffset: (60 * Math.PI) / 180,
+      minPitch: (-45 * Math.PI) / 180,
+      maxPitch: (15 * Math.PI) / 180,
+      damage: 900,
+      coreDamage: 1800,
+      chargeMs: 1200,
+      cooldownMs: 18000
+    }
+  ];
+
+  const REACTOR_SUPPLY_STATIONS = [
+    { id: "ammo_west", name: "西侧弹药补给站", x: -24.5, y: 0, z: 0 },
+    { id: "ammo_east", name: "东侧弹药补给站", x: 24.5, y: 0, z: 0 },
+    { id: "ammo_south", name: "南侧弹药补给站", x: 0, y: 0, z: 24.5 }
+  ];
+
+  const REACTOR_SPAWN_GATES = [
+    { id: "gate_nw", x: -25.0, y: 0, z: -14.0 },
+    { id: "gate_ne", x: 25.0, y: 0, z: -14.0 },
+    { id: "gate_sw", x: -25.0, y: 0, z: 14.0 },
+    { id: "gate_se", x: 25.0, y: 0, z: 14.0 }
+  ];
+
+  // 28 connected waypoints: 8 inner + 8 outer ring + 8 ramp ends + 4 2F cardinal
+  const REACTOR_WAYPOINTS = [
+    { id: "in_n", x: 0, y: 0, z: -6.5, neighbors: ["in_nw", "in_ne", "out_n"] },
+    { id: "in_ne", x: 5.5, y: 0, z: -5.5, neighbors: ["in_n", "in_e"] },
+    { id: "in_e", x: 6.5, y: 0, z: 0, neighbors: ["in_ne", "in_se", "out_e"] },
+    { id: "in_se", x: 5.5, y: 0, z: 5.5, neighbors: ["in_e", "in_s"] },
+    { id: "in_s", x: 0, y: 0, z: 6.5, neighbors: ["in_se", "in_sw", "out_s"] },
+    { id: "in_sw", x: -5.5, y: 0, z: 5.5, neighbors: ["in_s", "in_w"] },
+    { id: "in_w", x: -6.5, y: 0, z: 0, neighbors: ["in_sw", "in_nw", "out_w"] },
+    { id: "in_nw", x: -5.5, y: 0, z: -5.5, neighbors: ["in_w", "in_n"] },
+
+    { id: "out_n", x: 0, y: 0, z: -15.5, neighbors: ["in_n", "out_nw", "out_ne", "ramp_nw_bot", "ramp_ne_bot"] },
+    { id: "out_ne", x: 15.5, y: 0, z: -14.0, neighbors: ["out_n", "out_e", "ramp_ne_bot"] },
+    { id: "out_e", x: 16.5, y: 0, z: 0, neighbors: ["in_e", "out_ne", "out_se"] },
+    { id: "out_se", x: 15.5, y: 0, z: 14.0, neighbors: ["out_e", "out_s", "ramp_se_bot"] },
+    { id: "out_s", x: 0, y: 0, z: 15.5, neighbors: ["in_s", "out_se", "out_sw", "ramp_sw_bot", "ramp_se_bot"] },
+    { id: "out_sw", x: -15.5, y: 0, z: 14.0, neighbors: ["out_s", "out_w", "ramp_sw_bot"] },
+    { id: "out_w", x: -16.5, y: 0, z: 0, neighbors: ["in_w", "out_sw", "out_nw"] },
+    { id: "out_nw", x: -15.5, y: 0, z: -14.0, neighbors: ["out_w", "out_n", "ramp_nw_bot"] },
+
+    { id: "ramp_nw_bot", x: -11.0, y: 0, z: -19.6, neighbors: ["out_n", "out_nw", "ramp_nw_top"] },
+    { id: "ramp_nw_top", x: -23.5, y: 4.0, z: -19.6, neighbors: ["ramp_nw_bot", "top_w", "top_n"] },
+    { id: "ramp_ne_bot", x: 11.0, y: 0, z: -19.6, neighbors: ["out_n", "out_ne", "ramp_ne_top"] },
+    { id: "ramp_ne_top", x: 23.5, y: 4.0, z: -19.6, neighbors: ["ramp_ne_bot", "top_e", "top_n"] },
+    { id: "ramp_sw_bot", x: -11.0, y: 0, z: 19.6, neighbors: ["out_s", "out_sw", "ramp_sw_top"] },
+    { id: "ramp_sw_top", x: -23.5, y: 4.0, z: 19.6, neighbors: ["ramp_sw_bot", "top_w", "top_s"] },
+    { id: "ramp_se_bot", x: 11.0, y: 0, z: 19.6, neighbors: ["out_s", "out_se", "ramp_se_top"] },
+    { id: "ramp_se_top", x: 23.5, y: 4.0, z: 19.6, neighbors: ["ramp_se_bot", "top_e", "top_s"] },
+
+    { id: "top_w", x: -24.5, y: 4.0, z: 0, neighbors: ["ramp_nw_top", "ramp_sw_top"] },
+    { id: "top_e", x: 24.5, y: 4.0, z: 0, neighbors: ["ramp_ne_top", "ramp_se_top"] },
+    { id: "top_n", x: 0, y: 4.0, z: -24.5, neighbors: ["ramp_nw_top", "ramp_ne_top"] },
+    { id: "top_s", x: 0, y: 4.0, z: 24.5, neighbors: ["ramp_sw_top", "ramp_se_top"] }
+  ];
+
   const MAPS = {
     dust2: {
       id: "dust2",
@@ -711,6 +1087,20 @@
       rampBlocks: DUEL_RAMP_BLOCKS,
       spawns: DUEL_SPAWNS,
       floorSize: 40
+    },
+    reactor_core: {
+      id: "reactor_core",
+      name: "反应堆核心 (PvE 团本)",
+      bounds: REACTOR_MAP_BOUNDS,
+      blocks: REACTOR_BLOCKS,
+      solidBlocks: REACTOR_SOLID_BLOCKS,
+      rampBlocks: REACTOR_RAMP_BLOCKS,
+      spawns: REACTOR_SPAWNS,
+      turrets: REACTOR_TURRETS,
+      supplyStations: REACTOR_SUPPLY_STATIONS,
+      spawnGates: REACTOR_SPAWN_GATES,
+      waypoints: REACTOR_WAYPOINTS,
+      floorSize: 58
     }
   };
 
@@ -982,9 +1372,14 @@
     })
   });
 
-  function computeMatchAwardsAndPodium(rawPlayers) {
+  function computeMatchAwardsAndPodium(rawPlayers, options = {}) {
     const list = Array.isArray(rawPlayers) ? rawPlayers.slice() : [];
+    const isPve = options?.mode === "pve_boss";
     const sorted = list.sort((a, b) =>
+      (isPve
+        ? ((b.damage || 0) + (b.healingDone || 0) * 1.2 + (b.revives || 0) * 400) -
+          ((a.damage || 0) + (a.healingDone || 0) * 1.2 + (a.revives || 0) * 400)
+        : 0) ||
       (b.kills || 0) - (a.kills || 0) ||
       (b.damage || 0) - (a.damage || 0) ||
       (b.headshots || 0) - (a.headshots || 0) ||
@@ -1018,64 +1413,126 @@
       return badge;
     };
 
-    pickAward(
-      "headshot_machine",
-      "爆头机器",
-      "爆头命中最多",
-      "枪口自带锁头",
-      "gold",
-      sorted.filter((p) => (p.headshots || 0) >= 1),
-      (p) => (p.headshots || 0) * 1000 + ((p.kills || 0) > 0 ? Math.round(((p.headshots || 0) / p.kills) * 100) : 0),
-      (p) => `${p.headshots || 0} 次爆头`
-    );
+    if (isPve) {
+      pickAward(
+        "reactor_terminator",
+        "反应堆终结者",
+        "对 Boss 造成最高伤害或打出最后一击",
+        "核心熔毁由你亲手画上句号",
+        "gold",
+        sorted.filter((p) => (p.bossDamage || 0) > 0 || p.bossKillBlow),
+        (p) => (p.bossKillBlow ? 100000 : 0) + (p.bossDamage || 0),
+        (p) => `Boss 伤害 ${Math.round(p.bossDamage || 0)}`
+      );
 
-    pickAward(
-      "sneaky_assassin",
-      "老六刺客",
-      "背刺与刀杀最多",
-      "背后总有一双眼睛",
-      "purple",
-      sorted.filter((p) => ((p.backstabKills || 0) + (p.meleeKills || 0)) >= 1),
-      (p) => (p.meleeKills || 0) * 200 + (p.backstabKills || 0) * 100,
-      (p) => `背刺 ${p.backstabKills || 0} · 刀杀 ${p.meleeKills || 0}`
-    );
+      pickAward(
+        "field_angel",
+        "战地天使",
+        "救援队友次数与治疗量最高",
+        "只要你在场，全队就不会倒下",
+        "cyan",
+        sorted.filter((p) => (p.revives || 0) > 0 || (p.healingDone || 0) > 0),
+        (p) => (p.revives || 0) * 500 + (p.healingDone || 0),
+        (p) => `救援 ${p.revives || 0} · 治疗 ${Math.round(p.healingDone || 0)}`
+      );
 
-    pickAward(
-      "thunder_god",
-      "雷神",
-      "高爆手雷伤害最高",
-      "艺术就是爆炸",
-      "amber",
-      sorted.filter((p) => (p.heDamage || 0) > 0),
-      (p) => p.heDamage || 0,
-      (p) => `手雷 ${Math.round(p.heDamage || 0)} 伤`
-    );
+      pickAward(
+        "heavy_gunner",
+        "重炮之王",
+        "固定炮台输出最高或打断 Boss 大招",
+        "二层火力网的绝对主宰",
+        "amber",
+        sorted.filter((p) => (p.turretDamage || 0) > 0 || (p.bossInterrupts || 0) > 0),
+        (p) => (p.bossInterrupts || 0) * 1500 + (p.turretDamage || 0),
+        (p) => `炮台 ${Math.round(p.turretDamage || 0)} 伤 · 打断 ${p.bossInterrupts || 0}`
+      );
 
-    const shooters = sorted.filter((p) => (p.shotsFired || 0) >= 5);
-    const missPool = shooters.length > 0
-      ? shooters
-      : sorted.filter((p) => (p.shotsFired || 0) >= 1 && (p.shotsHit || 0) === 0);
-    pickAward(
-      "outline_master",
-      "人体描边大师",
-      "命中率最低但最努力",
-      "子弹全给空气做按摩",
-      "cyan",
-      missPool,
-      (p) => {
-        const fired = Math.max(1, p.shotsFired || 0);
-        const acc = (p.shotsHit || 0) / fired;
-        return Math.round((1.01 - acc) * 10000) + Math.min(fired, 200);
-      },
-      (p) => {
-        const fired = Math.max(1, p.shotsFired || 0);
-        const acc = Math.round(((p.shotsHit || 0) / fired) * 100);
-        return `命中率 ${acc}% (${p.shotsHit || 0}/${fired})`;
-      }
-    );
+      pickAward(
+        "shield_breaker",
+        "破盾专家",
+        "背核暴击与过载护盾伤害最高",
+        "精准撕裂泰坦防线",
+        "purple",
+        sorted.filter((p) => (p.coreBreakDamage || 0) > 0),
+        (p) => p.coreBreakDamage || 0,
+        (p) => `破核/破盾 ${Math.round(p.coreBreakDamage || 0)}`
+      );
+
+      pickAward(
+        "hope_of_squad",
+        "全村的希望",
+        "濒临团灭时完成关键救援或击杀",
+        "绝境独行力挽狂澜",
+        "gold",
+        sorted.filter((p) => p.clutchSave),
+        (p) => (p.clutchSave ? 1000 : 0) + (p.revives || 0) * 100 + (p.damage || 0),
+        (p) => `绝境救场 · 伤害 ${Math.round(p.damage || 0)}`
+      );
+    } else {
+      pickAward(
+        "headshot_machine",
+        "爆头机器",
+        "爆头命中最多",
+        "枪口自带锁头",
+        "gold",
+        sorted.filter((p) => (p.headshots || 0) >= 1),
+        (p) => (p.headshots || 0) * 1000 + ((p.kills || 0) > 0 ? Math.round(((p.headshots || 0) / p.kills) * 100) : 0),
+        (p) => `${p.headshots || 0} 次爆头`
+      );
+
+      pickAward(
+        "sneaky_assassin",
+        "老六刺客",
+        "背刺与刀杀最多",
+        "背后总有一双眼睛",
+        "purple",
+        sorted.filter((p) => ((p.backstabKills || 0) + (p.meleeKills || 0)) >= 1),
+        (p) => (p.meleeKills || 0) * 200 + (p.backstabKills || 0) * 100,
+        (p) => `背刺 ${p.backstabKills || 0} · 刀杀 ${p.meleeKills || 0}`
+      );
+
+      pickAward(
+        "thunder_god",
+        "雷神",
+        "高爆手雷伤害最高",
+        "艺术就是爆炸",
+        "amber",
+        sorted.filter((p) => (p.heDamage || 0) > 0),
+        (p) => p.heDamage || 0,
+        (p) => `手雷 ${Math.round(p.heDamage || 0)} 伤`
+      );
+
+      const shooters = sorted.filter((p) => (p.shotsFired || 0) >= 5);
+      const missPool = shooters.length > 0
+        ? shooters
+        : sorted.filter((p) => (p.shotsFired || 0) >= 1 && (p.shotsHit || 0) === 0);
+      pickAward(
+        "outline_master",
+        "人体描边大师",
+        "命中率最低但最努力",
+        "子弹全给空气做按摩",
+        "cyan",
+        missPool,
+        (p) => {
+          const fired = Math.max(1, p.shotsFired || 0);
+          const acc = (p.shotsHit || 0) / fired;
+          return Math.round((1.01 - acc) * 10000) + Math.min(fired, 200);
+        },
+        (p) => {
+          const fired = Math.max(1, p.shotsFired || 0);
+          const acc = Math.round(((p.shotsHit || 0) / fired) * 100);
+          return `命中率 ${acc}% (${p.shotsHit || 0}/${fired})`;
+        }
+      );
+    }
 
     const topCandidate = sorted[0];
-    const mvpUserId = topCandidate && ((topCandidate.kills || 0) > 0 || (topCandidate.damage || 0) > 0) ? topCandidate.userId : "";
+    const mvpUserId = topCandidate && (
+      (topCandidate.kills || 0) > 0 ||
+      (topCandidate.damage || 0) > 0 ||
+      (topCandidate.healingDone || 0) > 0 ||
+      (topCandidate.revives || 0) > 0
+    ) ? topCandidate.userId : "";
     const posePool = Object.keys(PODIUM_POSES);
     const usedPosesByTeam = { red: new Set(), blue: new Set() };
     const teamCounters = { red: 0, blue: 0 };
@@ -1100,7 +1557,20 @@
       let comment = earned ? earned.comment : "";
       let tone = earned ? earned.tone : (rank === 1 ? "gold" : (rank === 2 ? "silver" : "bronze"));
       if (!title) {
-        if (p.userId === mvpUserId) {
+        if (isPve) {
+          if (p.userId === mvpUserId) {
+            title = "反应堆核心王牌";
+            comment = "攻坚团队的中流砥柱";
+          } else if ((p.revives || 0) >= 1) {
+            title = "前线医疗兵";
+            comment = "拉起队友稳住阵脚";
+            tone = "cyan";
+          } else {
+            title = "反应堆先锋";
+            comment = "稳固防线，全力输出";
+            tone = "cyan";
+          }
+        } else if (p.userId === mvpUserId) {
           title = kills >= 5 ? "全场 MVP" : "沙二之王";
           comment = "一人镇守半张地图";
         } else if (damage >= 200) {
@@ -1126,7 +1596,8 @@
       const usedSet = usedPosesByTeam[team];
       let preferredPose = teamRank === 1 ? "champion" : (teamRank === 2 ? "aim_ready" : (teamRank === 3 ? "swagger_hip" : posePool[(teamRank - 1) % posePool.length]));
       if (earned?.key === "sneaky_assassin") preferredPose = "assassin_crouch";
-      else if (earned?.key === "thunder_god" && !usedSet.has("salute_ready")) preferredPose = "salute_ready";
+      else if ((earned?.key === "thunder_god" || earned?.key === "heavy_gunner") && !usedSet.has("salute_ready")) preferredPose = "salute_ready";
+      else if (earned?.key === "field_angel" && !usedSet.has("hero_kneel")) preferredPose = "hero_kneel";
       if (usedSet.has(preferredPose)) {
         preferredPose = posePool.find((pid) => !usedSet.has(pid)) || preferredPose;
       }
@@ -1151,10 +1622,17 @@
         shotsFired,
         shotsHit,
         accuracy,
+        bossDamage: Math.round(Number(p.bossDamage || 0)),
+        healingDone: Math.round(Number(p.healingDone || 0)),
+        revives: Number(p.revives || 0),
+        turretDamage: Math.round(Number(p.turretDamage || 0)),
+        coreBreakDamage: Math.round(Number(p.coreBreakDamage || 0)),
+        bossInterrupts: Number(p.bossInterrupts || 0),
+        pveReward: Number(p.pveReward || 0),
         title,
         comment,
         tone,
-        statText: earned?.statText || `${kills} 杀 · ${damage} 伤`,
+        statText: earned?.statText || (isPve ? `${damage} 伤 · 救援 ${p.revives || 0}` : `${kills} 杀 · ${damage} 伤`),
         poseId: preferredPose,
         weaponId,
         skinId,
@@ -1199,6 +1677,15 @@
     DUEL_SOLID_BLOCKS,
     DUEL_RAMP_BLOCKS,
     DUEL_SPAWNS,
+    REACTOR_MAP_BOUNDS,
+    REACTOR_BLOCKS,
+    REACTOR_SOLID_BLOCKS,
+    REACTOR_RAMP_BLOCKS,
+    REACTOR_SPAWNS,
+    REACTOR_TURRETS,
+    REACTOR_SUPPLY_STATIONS,
+    REACTOR_SPAWN_GATES,
+    REACTOR_WAYPOINTS,
     MAPS,
     getMapConfig,
     getRampSurfaceY,

@@ -591,6 +591,10 @@
                 <svg class="ui-icon pill-icon" id="admin-fps3d-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
                 <span class="pill-label" id="admin-fps3d-text">3D枪战运行中</span>
               </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-pve-btn" title="点击开关《反应堆核心》PvE 团本服务">
+                <svg class="ui-icon pill-icon" id="admin-pve-icon" aria-hidden="true"><use href="assets/icons.svg#icon-zap"></use></svg>
+                <span class="pill-label" id="admin-pve-text">PvE团本运行中</span>
+              </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-arena-btn" title="点击开关平台枪战服务">
                 <svg class="ui-icon pill-icon" id="admin-arena-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
                 <span class="pill-label" id="admin-arena-text">枪战运行中</span>
@@ -1086,6 +1090,10 @@
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
               Dust2 死斗
             </span>
+            <div class="fps3d-mode-switcher" id="fps3d-mode-switcher" role="tablist" aria-label="3D 战场模式切换">
+              <button type="button" class="fps3d-mode-tab active" data-fps3d-mode="deathmatch" id="fps3d-mode-pvp-btn">Dust2 死斗</button>
+              <button type="button" class="fps3d-mode-tab" data-fps3d-mode="pve_boss" id="fps3d-mode-pve-btn">反应堆核心 · PvE</button>
+            </div>
             <span class="game-badge-timer" id="fps3d-time-pill">05:00</span>
             <span class="game-category-tag fps3d-score-pill" id="fps3d-score-pill">红 0 : 0 蓝</span>
           </div>
@@ -1164,6 +1172,78 @@
           <!-- 右上角击杀播报 -->
           <div class="fps3d-kill-feed" id="fps3d-kill-feed" aria-live="polite"></div>
 
+          <!-- PvE 反应堆核心专用 HUD（Boss 血条 / 技能警报 / 炮台战车HUD / 交互读条 / 倒地救援） -->
+          <div class="fps3d-pve-boss-hud" id="fps3d-pve-boss-hud" style="display:none;" aria-live="polite">
+            <div class="pve-boss-head">
+              <span class="pve-phase-pill" id="fps3d-pve-phase">战前整备</span>
+              <strong class="pve-boss-name">反应堆泰坦 · REACTOR TITAN</strong>
+              <span class="pve-boss-hp-text" id="fps3d-pve-boss-hp-text">14400 / 14400</span>
+            </div>
+            <div class="pve-boss-bar">
+              <span class="pve-boss-bar-fill" id="fps3d-pve-boss-hp-fill"></span>
+              <i class="pve-phase-tick" style="left:70%;" title="70% P2 转场"></i>
+              <i class="pve-phase-tick" style="left:35%;" title="35% P3 过载"></i>
+            </div>
+            <div class="pve-boss-shield-row" id="fps3d-pve-boss-shield-row" style="display:none;">
+              <div class="pve-shield-bar"><span class="pve-shield-fill" id="fps3d-pve-boss-shield-fill"></span></div>
+              <span class="pve-shield-text" id="fps3d-pve-boss-shield-text">白盾 800</span>
+            </div>
+            <div class="pve-skill-warn" id="fps3d-pve-skill-warn" style="display:none;"></div>
+            <div class="pve-wave-alert" id="fps3d-pve-wave-alert" style="display:none;"></div>
+          </div>
+
+          <div class="fps3d-pve-markers" id="fps3d-pve-markers" aria-hidden="true"></div>
+
+          <!-- 固定炮台战术瞄具覆盖层（四角框 + 能量/热量准星环 + 射界刻度尺） -->
+          <div class="fps3d-pve-turret-reticle" id="fps3d-pve-turret-reticle" style="display:none;" aria-hidden="true">
+            <span class="pve-tret-corner tl"></span>
+            <span class="pve-tret-corner tr"></span>
+            <span class="pve-tret-corner bl"></span>
+            <span class="pve-tret-corner br"></span>
+            <div class="pve-tret-ring" id="fps3d-pve-turret-ring">
+              <span class="pve-tret-dot"></span>
+            </div>
+            <div class="pve-tret-yaw-bar">
+              <span class="pve-tret-yaw-limit" id="fps3d-pve-turret-yaw-lim">射界 ±75°</span>
+              <div class="pve-tret-yaw-track">
+                <i class="pve-tret-yaw-thumb" id="fps3d-pve-turret-yaw-thumb"></i>
+              </div>
+              <span class="pve-tret-pitch-val" id="fps3d-pve-turret-pitch">俯仰 0°</span>
+            </div>
+          </div>
+
+          <div class="fps3d-pve-turret-hud" id="fps3d-pve-turret-hud" style="display:none;">
+            <div class="pve-turret-head">
+              <span id="fps3d-pve-turret-title">固定炮台</span>
+              <span id="fps3d-pve-turret-text">0%</span>
+            </div>
+            <div class="pve-turret-bar"><span id="fps3d-pve-turret-fill"></span></div>
+            <div class="pve-turret-sub">
+              <span><kbd>左键</kbd> <span id="fps3d-pve-turret-fire-hint">射击 / 蓄力</span></span>
+              <span><kbd>E</kbd> 脱离炮台</span>
+            </div>
+          </div>
+
+          <div class="fps3d-pve-interact" id="fps3d-pve-interact-prompt" style="display:none;">
+            <div class="pve-interact-row">
+              <kbd class="pve-key-cap" id="fps3d-pve-interact-key">E</kbd>
+              <span id="fps3d-pve-interact-text">交互</span>
+            </div>
+            <div class="pve-channel-bar" id="fps3d-pve-channel-bar" style="display:none;">
+              <span id="fps3d-pve-channel-fill"></span>
+            </div>
+          </div>
+
+          <div class="fps3d-pve-low-ammo" id="fps3d-pve-low-ammo" style="display:none;">
+            <span>弹药不足 · 前往补给站</span>
+            <span class="pve-supply-arrow" id="fps3d-pve-supply-arrow">▲</span>
+          </div>
+
+          <div class="fps3d-pve-downed-hud" id="fps3d-pve-downed-hud" style="display:none;">
+            <strong>重伤倒地 · 爬行求援</strong>
+            <span id="fps3d-pve-downed-timer">18.0s</span>
+          </div>
+
           <!-- 底部瓦洛兰特风格击杀徽章 -->
           <div id="fps3d-kill-banner" class="fps3d-kill-banner" aria-live="polite">
             <div class="val-banner-wings"></div>
@@ -1204,6 +1284,7 @@
             <div class="fps3d-weapon-ammo-row">
               <strong id="fps3d-ammo-val">25</strong>
               <span id="fps3d-mag-val">/ 25</span>
+              <span class="fps3d-reserve-val" id="fps3d-reserve-val" style="display:none;">(200)</span>
             </div>
             <div class="fps3d-ads-tag" id="fps3d-ads-tag" style="display:none;"></div>
             <div class="fps3d-reload-bar" id="fps3d-reload-bar" style="display:none;"><span id="fps3d-reload-fill"></span></div>
@@ -1226,6 +1307,10 @@
               <div class="fps3d-deploy-split">
                 <!-- 左栏：阵营切换 + 3D 像素人物模型实时预览 + 部署按钮 -->
                 <div class="fps3d-deploy-left">
+                  <div class="fps3d-deploy-mode-row" id="fps3d-deploy-mode-row">
+                    <button type="button" class="fps3d-deploy-mode-btn active" data-deploy-mode="deathmatch" id="fps3d-deploy-mode-pvp">Dust2 死斗</button>
+                    <button type="button" class="fps3d-deploy-mode-btn" data-deploy-mode="pve_boss" id="fps3d-deploy-mode-pve">反应堆核心 PvE</button>
+                  </div>
                   <div class="fps3d-deploy-team-row" id="fps3d-deploy-team-row">
                     <button type="button" class="fps3d-team-pick red active" data-team="red" id="fps3d-pick-red">
                       <strong>T · 红队</strong>
@@ -1322,6 +1407,31 @@
                       <div class="wpn-card-top"><kbd>4</kbd></div>
                       <div class="fps3d-card-sil" data-sil="flashbang"></div>
                       <strong>闪光弹</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice pve-only-card" data-weapon="m249_pve" data-pve-only="true" style="display:none;">
+                      <div class="wpn-card-top"><kbd>1 · PvE</kbd><em class="wpn-skin-tag">重机枪</em></div>
+                      <div class="fps3d-card-sil" data-sil="m249_pve"></div>
+                      <strong>M249 · 咆哮者</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice pve-only-card" data-weapon="aa12_pve" data-pve-only="true" style="display:none;">
+                      <div class="wpn-card-top"><kbd>1 · PvE</kbd><em class="wpn-skin-tag">连喷</em></div>
+                      <div class="fps3d-card-sil" data-sil="aa12_pve"></div>
+                      <strong>AA-12 · 碎骨者</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice pve-only-card" data-weapon="mgl_pve" data-pve-only="true" style="display:none;">
+                      <div class="wpn-card-top"><kbd>1 · PvE</kbd><em class="wpn-skin-tag">榴弹</em></div>
+                      <div class="fps3d-card-sil" data-sil="mgl_pve"></div>
+                      <strong>MGL · 爆裂者</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice pve-only-card" data-weapon="arc_rifle_pve" data-pve-only="true" style="display:none;">
+                      <div class="wpn-card-top"><kbd>1 · PvE</kbd><em class="wpn-skin-tag">电弧</em></div>
+                      <div class="fps3d-card-sil" data-sil="arc_rifle_pve"></div>
+                      <strong>弧光脉冲步枪</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice pve-only-card" data-weapon="medgun_pve" data-pve-only="true" style="display:none;">
+                      <div class="wpn-card-top"><kbd>2 · PvE</kbd><em class="wpn-skin-tag">救援</em></div>
+                      <div class="fps3d-card-sil" data-sil="medgun_pve"></div>
+                      <strong>纳米注射枪</strong>
                     </button>
                   </div>
                 </div>
@@ -1434,6 +1544,55 @@
             </div>
             <div class="fps3d-cs2-cards" id="fps3d-cs2-cards"></div>
             <div class="fps3d-cs2-hint" id="fps3d-cs2-hint">左右拖拽微调机位 · 点击卡片底部切换角色 Pose</div>
+          </div>
+
+          <!-- PvE 专属战败结算 HUD（与胜利实景站台完全隔离：紧急熔毁暗红战术终端 + 残血进度 + 战败复盘） -->
+          <div class="fps3d-pve-defeat-hud" id="fps3d-pve-defeat-hud" style="display:none;">
+            <div class="fps3d-pve-defeat-vignette" aria-hidden="true"></div>
+            <div class="fps3d-pve-defeat-shell">
+              <div class="fps3d-pve-defeat-head">
+                <div class="fps3d-pve-defeat-head-main">
+                  <div class="fps3d-pve-defeat-kicker" id="fps3d-pve-defeat-kicker">CRITICAL FAILURE · 反应堆核心失守</div>
+                  <strong class="fps3d-pve-defeat-title" id="fps3d-pve-defeat-title">行动失败 · 小队全员阵亡</strong>
+                  <div class="fps3d-pve-defeat-reason" id="fps3d-pve-defeat-reason">防线彻底崩溃，反应堆泰坦夺回核心控制权</div>
+                </div>
+                <div class="fps3d-pve-defeat-pills">
+                  <span class="fps3d-defeat-pill phase" id="fps3d-pve-defeat-phase">止步 P1</span>
+                  <span class="fps3d-defeat-pill time" id="fps3d-pve-defeat-duration">耗时 00:00</span>
+                  <span class="fps3d-defeat-pill reward" id="fps3d-pve-defeat-reward">保底 +0 积分</span>
+                </div>
+              </div>
+
+              <div class="fps3d-pve-defeat-boss-box">
+                <div class="fps3d-pve-defeat-boss-row">
+                  <span class="fps3d-pve-defeat-boss-name">「反应堆泰坦」MK-IV 残余战力</span>
+                  <strong class="fps3d-pve-defeat-boss-hp" id="fps3d-pve-defeat-boss-hp-text">剩余 0 / 0 (0%)</strong>
+                </div>
+                <div class="fps3d-pve-defeat-bar-track">
+                  <div class="fps3d-pve-defeat-bar-fill" id="fps3d-pve-defeat-boss-fill" style="width:100%;"></div>
+                  <span class="fps3d-defeat-tick" style="left:35%;" title="P3 狂暴阈值 (35%): 保底 +20 积分"><i>P3 · +20分</i></span>
+                  <span class="fps3d-defeat-tick" style="left:70%;" title="P2 过载阈值 (70%): 保底 +10 积分"><i>P2 · +10分</i></span>
+                </div>
+              </div>
+
+              <div class="fps3d-pve-defeat-squad">
+                <div class="fps3d-pve-defeat-squad-head">小队战斗损毁与贡献复盘</div>
+                <div class="fps3d-pve-defeat-roster" id="fps3d-pve-defeat-roster"></div>
+              </div>
+
+              <div class="fps3d-pve-defeat-advice">
+                <span class="fps3d-pve-defeat-advice-badge">战术复盘</span>
+                <span class="fps3d-pve-defeat-advice-text" id="fps3d-pve-defeat-advice-text">集火泰坦背部黄色弱点核心可触发 2.0x 暴击，二楼轨道炮可打断毁灭激光与过载护盾。</span>
+              </div>
+
+              <div class="fps3d-pve-defeat-footer">
+                <span class="fps3d-pve-defeat-timer" id="fps3d-pve-defeat-restart-tip">8 秒后自动重开反应堆核心</span>
+                <div class="fps3d-pve-defeat-actions">
+                  <button type="button" class="fps3d-round-btn" id="fps3d-pve-defeat-detail-btn">详细战报</button>
+                  <button type="button" class="fps3d-round-btn danger" id="fps3d-pve-defeat-leave-btn">撤离并返回</button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- 回合详细战报弹窗（可由赛后顶栏「详细战报」切换打开） -->

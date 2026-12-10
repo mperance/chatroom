@@ -10,6 +10,15 @@ const MAX_INVENTORY_ITEMS_PER_USER = 500;
 const DEFAULT_KEY_PRICE_POINTS = 100;
 const DEFAULT_CASE_PRICE_POINTS = 60;
 const SOFT_PITY_THRESHOLD = 24; // 24 non-rare opens => 25th guarantees covert or knife
+const DEFAULT_PVE_DAILY_CAP = 150;
+
+function getLocalDateKey(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 function readJsonFileSafe(filePath) {
   try {
@@ -49,7 +58,8 @@ function createEconomyStore(options = {}) {
   let config = {
     dropRateMode: "classroom", // "classroom" | "official"
     broadcastRareDrops: true,
-    keyPricePoints: DEFAULT_KEY_PRICE_POINTS
+    keyPricePoints: DEFAULT_KEY_PRICE_POINTS,
+    pveDailyCap: DEFAULT_PVE_DAILY_CAP
   };
 
   let dirty = false;
@@ -123,7 +133,8 @@ function createEconomyStore(options = {}) {
         totalOpened: rec.totalOpened,
         equipped: { ...rec.equipped },
         inventory: rec.inventory.map((it) => ({ ...it })),
-        pendingDrops: rec.pendingDrops.map((d) => ({ ...d }))
+        pendingDrops: rec.pendingDrops.map((d) => ({ ...d })),
+        pveDaily: rec.pveDaily ? { ...rec.pveDaily } : undefined
       };
     }
     return {
@@ -184,7 +195,8 @@ function createEconomyStore(options = {}) {
         totalOpened: 0,
         equipped: {},
         inventory: [],
-        pendingDrops: []
+        pendingDrops: [],
+        pveDaily: { dateKey: getLocalDateKey(), pointsEarned: 0, firstClearAwarded: false }
       };
       for (const caseId of Object.keys(SHARED.CASES)) {
         rec.cases[caseId] = 0;
@@ -203,6 +215,8 @@ function createEconomyStore(options = {}) {
         config.broadcastRareDrops = saved.config.broadcastRareDrops !== false;
         const kp = Number(saved.config.keyPricePoints);
         config.keyPricePoints = Number.isFinite(kp) && kp >= 10 && kp <= 1000 ? Math.round(kp) : DEFAULT_KEY_PRICE_POINTS;
+        const cap = Number(saved.config.pveDailyCap);
+        config.pveDailyCap = Number.isFinite(cap) && cap >= 0 && cap <= 5000 ? Math.round(cap) : DEFAULT_PVE_DAILY_CAP;
       }
       if (saved.users && typeof saved.users === "object") {
         for (const [uid, raw] of Object.entries(saved.users)) {
@@ -243,6 +257,13 @@ function createEconomyStore(options = {}) {
               caseId: d.caseId && SHARED.CASES[d.caseId] ? d.caseId : null,
               bonusSkin: null
             }));
+          }
+          if (raw.pveDaily && typeof raw.pveDaily === "object") {
+            rec.pveDaily = {
+              dateKey: String(raw.pveDaily.dateKey || getLocalDateKey()).slice(0, 16),
+              pointsEarned: Math.max(0, Math.floor(Number(raw.pveDaily.pointsEarned) || 0)),
+              firstClearAwarded: !!raw.pveDaily.firstClearAwarded
+            };
           }
         }
       }
@@ -338,6 +359,12 @@ function createEconomyStore(options = {}) {
       const kp = Number(patch.keyPricePoints);
       if (Number.isFinite(kp) && kp >= 10 && kp <= 1000) {
         config.keyPricePoints = Math.round(kp);
+      }
+    }
+    if (patch.pveDailyCap !== undefined) {
+      const cap = Number(patch.pveDailyCap);
+      if (Number.isFinite(cap) && cap >= 0 && cap <= 5000) {
+        config.pveDailyCap = Math.round(cap);
       }
     }
     scheduleFlush();
@@ -847,10 +874,13 @@ function createEconomyStore(options = {}) {
     return found ? { ...found } : null;
   }
 
-  function resolveAuthorizedLoadout(userId, rawLoadout = {}, rawSkins = {}) {
+  function resolveAuthorizedLoadout(userId, rawLoadout = {}, rawSkins = {}, options = {}) {
     const rec = ensureUser(userId);
-    const pDef = SHARED.WEAPONS[rawLoadout?.primary];
-    const sDef = SHARED.WEAPONS[rawLoadout?.secondary];
+    const allowPve = !!options?.allowPve;
+    const rawPrimary = SHARED.WEAPONS[rawLoadout?.primary];
+    const rawSecondary = SHARED.WEAPONS[rawLoadout?.secondary];
+    const pDef = rawPrimary && (allowPve || !rawPrimary.pveOnly) ? rawPrimary : null;
+    const sDef = rawSecondary && (allowPve || !rawSecondary.pveOnly) ? rawSecondary : null;
     const mDef = SHARED.WEAPONS[rawLoadout?.melee];
 
     let meleeId = mDef && mDef.slot === 3 ? mDef.id : "knife";
@@ -1001,6 +1031,59 @@ function createEconomyStore(options = {}) {
     };
   }
 
+  function ensurePveDailyState(rec, dateKey) {
+    const todayKey = String(dateKey || getLocalDateKey());
+    if (!rec.pveDaily || rec.pveDaily.dateKey !== todayKey) {
+      rec.pveDaily = {
+        dateKey: todayKey,
+        pointsEarned: 0,
+        firstClearAwarded: false
+      };
+    }
+    return rec.pveDaily;
+  }
+
+  function hasClearedPveToday(userId, dateKey) {
+    const rec = ensureUser(userId);
+    if (!rec) return false;
+    const daily = ensurePveDailyState(rec, dateKey);
+    return !!daily.firstClearAwarded;
+  }
+
+  function grantPveReward(userId, amount, options = {}) {
+    const rec = ensureUser(userId);
+    if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号", pointsAwarded: 0 };
+    const daily = ensurePveDailyState(rec, options.dateKey);
+    const rawCap = options.dailyCap !== undefined ? Number(options.dailyCap) : Number(config.pveDailyCap ?? DEFAULT_PVE_DAILY_CAP);
+    const dailyCap = Number.isFinite(rawCap) && rawCap >= 0 ? Math.floor(rawCap) : DEFAULT_PVE_DAILY_CAP;
+    const requested = Math.max(0, Math.floor(Number(amount) || 0));
+
+    let awarded = requested;
+    if (dailyCap > 0) {
+      const remaining = Math.max(0, dailyCap - daily.pointsEarned);
+      awarded = Math.min(requested, remaining);
+    }
+
+    if (awarded > 0) {
+      rec.points += awarded;
+      daily.pointsEarned += awarded;
+    }
+    if (options.markFirstClear && !daily.firstClearAwarded) {
+      daily.firstClearAwarded = true;
+    }
+    scheduleFlush();
+    return {
+      ok: true,
+      requested,
+      pointsAwarded: awarded,
+      dailyEarned: daily.pointsEarned,
+      dailyCap,
+      capped: dailyCap > 0 && awarded < requested,
+      firstClearAwarded: daily.firstClearAwarded,
+      snapshot: getUserSnapshot(userId)
+    };
+  }
+
   return {
     loadInitialState,
     flushSync,
@@ -1024,7 +1107,9 @@ function createEconomyStore(options = {}) {
     incrementStatTrak,
     getShowcase,
     deleteUserEconomy,
-    grantTaskReward
+    grantTaskReward,
+    hasClearedPveToday,
+    grantPveReward
   };
 }
 

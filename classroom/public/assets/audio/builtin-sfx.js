@@ -114,7 +114,119 @@
     mp9: { durSec: 0.15, thumpFreq: 310, thumpEnd: 95, crackGain: 0.85, tailDecay: 28, lowpassAlpha: 0.48 },
     nova: { durSec: 0.42, thumpFreq: 155, thumpEnd: 38, crackGain: 1.5, tailDecay: 11, lowpassAlpha: 0.45, mechDelaySec: 0.28 },
     deagle: { durSec: 0.32, thumpFreq: 195, thumpEnd: 48, crackGain: 1.4, tailDecay: 13, lowpassAlpha: 0.5 },
-    usp: { durSec: 0.16, thumpFreq: 280, thumpEnd: 82, crackGain: 0.55, tailDecay: 28, lowpassAlpha: 0.22 }
+    usp: { durSec: 0.16, thumpFreq: 280, thumpEnd: 82, crackGain: 0.55, tailDecay: 28, lowpassAlpha: 0.22 },
+    // PvE firearms crisp mechanical + kinetic audio profiles
+    m249_pve: { durSec: 0.22, thumpFreq: 195, thumpEnd: 46, crackGain: 1.38, tailDecay: 15, lowpassAlpha: 0.46, mechDelaySec: 0.045 },
+    aa12_pve: { durSec: 0.34, thumpFreq: 140, thumpEnd: 36, crackGain: 1.45, tailDecay: 12, lowpassAlpha: 0.52, mechDelaySec: 0.09 },
+    turret_gatling: { durSec: 0.18, thumpFreq: 170, thumpEnd: 42, crackGain: 1.35, tailDecay: 20, lowpassAlpha: 0.48, mechDelaySec: 0.03 }
+  };
+
+  function buildMglBuffer(ctx) {
+    // Hollow 40mm "THUMP" + revolving drum mechanical index click
+    const len = Math.floor(SR * 0.38);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    let phase = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.18 * (n - lp);
+      const f = 58 + 135 * Math.exp(-t * 24);
+      phase += (2 * Math.PI * f) / SR;
+      const thump = Math.sin(phase) * Math.exp(-t * 14) * 1.15;
+      const tubeAir = lp * Math.exp(-t * 18) * 0.72;
+      const indexClack = (t > 0.11 && t < 0.17) ? Math.sin(2 * Math.PI * 980 * (t - 0.11)) * Math.exp(-(t - 0.11) * 75) * 0.35 : 0;
+      out[i] = Math.tanh((thump + tubeAir + indexClack) * 1.4) * 0.88;
+    }
+    return buffer;
+  }
+
+  function buildArcRifleBuffer(ctx) {
+    // Sci-fi coil discharge chirp + high-voltage electric crackle
+    const len = Math.floor(SR * 0.24);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let p = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const f = 320 + 1650 * Math.exp(-t * 32);
+      p += (2 * Math.PI * f) / SR;
+      const zap = (Math.sin(p) * 0.65 + Math.sin(p * 2.02) * 0.35) * Math.exp(-t * 20);
+      const arcNoise = (Math.random() * 2 - 1) * (Math.sin(t * 220) > 0 ? 0.45 : 0.12) * Math.exp(-t * 17);
+      out[i] = Math.tanh((zap + arcNoise) * 1.35) * 0.76;
+    }
+    return buffer;
+  }
+
+  function buildMedgunBuffer(ctx) {
+    // Clean futuristic bio-beam chime pulse
+    const len = Math.floor(SR * 0.18);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let p = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const f = 740 + 480 * Math.sin(t * 40);
+      p += (2 * Math.PI * f) / SR;
+      const beam = (Math.sin(p) * 0.55 + Math.sin(p * 1.5) * 0.25) * Math.exp(-t * 19);
+      const hiss = (Math.random() * 2 - 1) * 0.10 * Math.exp(-t * 28);
+      out[i] = Math.tanh((beam + hiss) * 1.2) * 0.65;
+    }
+    return buffer;
+  }
+
+  function buildRailgunBuffer(ctx) {
+    // Massive electromagnetic sonic boom + capacitor whine down
+    const len = Math.floor(SR * 0.78);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    let p1 = 0;
+    let p2 = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.22 * (n - lp);
+      const fSub = 44 + 280 * Math.exp(-t * 22);
+      const fWhine = 680 + 1800 * Math.exp(-t * 12);
+      p1 += (2 * Math.PI * fSub) / SR;
+      p2 += (2 * Math.PI * fWhine) / SR;
+      const boom = Math.sin(p1) * Math.exp(-t * 6.5) * 0.95;
+      const zap = Math.sin(p2) * Math.exp(-t * 9.5) * 0.42;
+      const crack = lp * Math.exp(-t * 7.0) * 0.9;
+      out[i] = Math.tanh((boom + zap + crack) * 1.4) * 0.9;
+    }
+    return buffer;
+  }
+
+  function buildBossRoarBuffer(ctx, isDeath = false) {
+    const dur = isDeath ? 1.45 : 0.95;
+    const len = Math.floor(SR * dur);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    let p = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.08 * (n - lp);
+      const baseF = isDeath ? (110 * Math.exp(-t * 1.4) + 28) : (78 + 42 * Math.sin(t * 9));
+      p += (2 * Math.PI * baseF) / SR;
+      const growl = (Math.sin(p) * 0.7 + Math.sin(p * 1.52) * 0.4) * Math.min(1, t / 0.12) * Math.exp(-Math.max(0, t - 0.2) * (isDeath ? 2.1 : 3.2));
+      const grit = lp * 1.2 * Math.exp(-t * (isDeath ? 1.8 : 3.4));
+      out[i] = Math.tanh((growl + grit) * 1.4) * 0.9;
+    }
+    return buffer;
+  }
+
+  const SYNTH_ONLY_BUILDERS = {
+    mgl_pve: buildMglBuffer,
+    arc_rifle_pve: buildArcRifleBuffer,
+    medgun_pve: buildMedgunBuffer,
+    turret_railgun: buildRailgunBuffer,
+    boss_roar: (ctx) => buildBossRoarBuffer(ctx, false),
+    boss_death: (ctx) => buildBossRoarBuffer(ctx, true)
   };
 
   const KNOWN_EXTS = {
@@ -156,7 +268,8 @@
 
       // Build immediate PCM buffer so first shot never lags, while asynchronously loading local CC0 files
       let buf = null;
-      if (PRESETS[key]) buf = buildGunBuffer(ctx, PRESETS[key]);
+      if (SYNTH_ONLY_BUILDERS[key]) buf = SYNTH_ONLY_BUILDERS[key](ctx);
+      else if (PRESETS[key]) buf = buildGunBuffer(ctx, PRESETS[key]);
       else if (key === "explosion") buf = buildExplosionBuffer(ctx);
       else if (key === "flashbang") buf = buildFlashBuffer(ctx);
       else if (key === "smoke") buf = buildSmokeBuffer(ctx);
@@ -170,12 +283,14 @@
       else if (key === "knife_flip") buf = buildMechClickBuffer(ctx, 950, 1420, 0.06, 0.35);
 
       if (buf) this.buffers.set(key, buf);
-      this.tryLoadExternal(ctx, key);
+      if (KNOWN_EXTS[key]) {
+        this.tryLoadExternal(ctx, key);
+      }
       return buf;
     }
 
     tryLoadExternal(ctx, key) {
-      if (this.externalProbed.has(key) || typeof fetch !== "function") return;
+      if (!KNOWN_EXTS[key] || this.externalProbed.has(key) || typeof fetch !== "function") return;
       this.externalProbed.add(key);
       const preferred = KNOWN_EXTS[key];
       const exts = preferred

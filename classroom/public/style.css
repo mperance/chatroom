@@ -13643,3 +13643,736 @@ body[data-app-route="chat"] .feishu-input::placeholder {
     font-size: 12px;
   }
 }
+
+/* ===== Reactor Core PvE Mode & HUD ===== */
+.fps3d-mode-switcher,
+.fps3d-deploy-mode-row {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.fps3d-deploy-mode-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.fps3d-mode-tab,
+.fps3d-deploy-mode-btn {
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.fps3d-mode-tab.active,
+.fps3d-deploy-mode-btn.active {
+  color: #f8fafc;
+  background: linear-gradient(135deg, #0284c7, #06b6d4);
+}
+
+.game-badge-round.is-pve {
+  background: rgba(6, 182, 212, 0.22);
+  border-color: rgba(34, 211, 238, 0.55);
+  color: #67e8f9;
+}
+
+.fps3d-pve-boss-hud {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(520px, 76%);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(10, 15, 28, 0.82);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.pve-boss-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.pve-phase-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 11px;
+  background: rgba(239, 68, 68, 0.28);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+.pve-boss-name {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: #fde68a;
+}
+
+.pve-boss-bar {
+  position: relative;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.pve-phase-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+}
+
+.pve-boss-bar-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #dc2626, #f97316);
+  transition: width 0.08s linear;
+}
+
+.pve-boss-shield-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.pve-shield-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+
+.pve-shield-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #e2e8f0, #38bdf8);
+}
+
+.pve-shield-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.pve-skill-warn {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.88);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  box-shadow: 0 2px 10px rgba(220, 38, 38, 0.45);
+}
+
+.pve-wave-alert {
+  margin-top: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(217, 119, 6, 0.82);
+  border: 1px solid rgba(253, 224, 71, 0.55);
+  color: #fef9c3;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.fps3d-pve-turret-reticle {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.pve-tret-corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-color: rgba(56, 189, 248, 0.72);
+  border-style: solid;
+  border-width: 0;
+}
+.pve-tret-corner.tl { top: 68px; left: 56px; border-top-width: 3px; border-left-width: 3px; }
+.pve-tret-corner.tr { top: 68px; right: 56px; border-top-width: 3px; border-right-width: 3px; }
+.pve-tret-corner.bl { bottom: 96px; left: 56px; border-bottom-width: 3px; border-left-width: 3px; }
+.pve-tret-corner.br { bottom: 96px; right: 56px; border-bottom-width: 3px; border-right-width: 3px; }
+
+.pve-tret-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: conic-gradient(var(--tret-color, #22d3ee) var(--tret-deg, 0deg), rgba(148, 163, 184, 0.22) 0deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pve-tret-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 8px #38bdf8;
+}
+
+.pve-tret-yaw-bar {
+  position: absolute;
+  top: calc(50% + 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.pve-tret-yaw-track {
+  position: relative;
+  width: 96px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.pve-tret-yaw-thumb {
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 8px;
+  height: 10px;
+  border-radius: 3px;
+  transform: translateX(-50%);
+  background: #22d3ee;
+  box-shadow: 0 0 6px #22d3ee;
+}
+
+.pve-tret-yaw-thumb.at-limit {
+  background: #f59e0b;
+  box-shadow: 0 0 6px #f59e0b;
+}
+
+.fps3d-pve-turret-hud {
+  position: absolute;
+  bottom: 94px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(330px, 78%);
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(10, 15, 28, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.pve-turret-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e0f2fe;
+  margin-bottom: 5px;
+}
+
+.pve-turret-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.pve-turret-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #22d3ee, #f59e0b);
+}
+
+.pve-turret-bar span.is-hot {
+  background: #ef4444;
+}
+
+.pve-turret-bar span.is-ready {
+  background: linear-gradient(90deg, #06b6d4, #22c55e);
+}
+
+.pve-turret-sub {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.pve-turret-sub kbd,
+.pve-key-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(125, 211, 252, 0.6);
+  color: #e0f2fe;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.fps3d-pve-interact {
+  position: absolute;
+  bottom: 176px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: rgba(10, 15, 28, 0.90);
+  border: 1px solid rgba(34, 197, 94, 0.65);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  color: #dcfce7;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.pve-interact-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pve-interact-row .pve-key-cap {
+  background: rgba(34, 197, 94, 0.26);
+  border-color: rgba(134, 239, 172, 0.7);
+  color: #dcfce7;
+}
+
+.pve-channel-bar {
+  width: 170px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.pve-channel-bar span {
+  display: block;
+  height: 100%;
+  background: #22c55e;
+}
+
+.fps3d-pve-low-ammo {
+  position: absolute;
+  bottom: 104px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.7);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.pve-supply-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #22c55e;
+  color: #052e16;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.fps3d-pve-downed-hud {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: rgba(153, 27, 27, 0.88);
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+  z-index: 13;
+}
+
+.fps3d-pve-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.fps3d-pve-revive-marker {
+  position: absolute;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(22, 163, 74, 0.9);
+  border: 1px solid #86efac;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.fps3d-reserve-val {
+  font-size: 13px;
+  color: #94a3b8;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+/* PvE 专属战败结算界面（暗红危急战术终端） */
+.fps3d-pve-defeat-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  pointer-events: auto;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, rgba(127, 29, 29, 0.34) 0%, rgba(10, 6, 9, 0.84) 76%);
+}
+
+.fps3d-pve-defeat-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 110px rgba(220, 38, 38, 0.45);
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(239, 68, 68, 0.035) 0px,
+    rgba(239, 68, 68, 0.035) 1px,
+    transparent 2px,
+    transparent 4px
+  );
+}
+
+.fps3d-pve-defeat-shell {
+  position: relative;
+  width: min(820px, 95%);
+  max-height: calc(100% - 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 16px 20px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: linear-gradient(162deg, rgba(28, 12, 16, 0.94), rgba(11, 8, 12, 0.96));
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(254, 202, 202, 0.14);
+  color: #fef2f2;
+}
+
+.fps3d-pve-defeat-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(248, 113, 113, 0.24);
+}
+
+.fps3d-pve-defeat-head-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fps3d-pve-defeat-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #f87171;
+  text-transform: uppercase;
+}
+
+.fps3d-pve-defeat-title {
+  font-size: clamp(20px, 2.6vw, 27px);
+  font-weight: 900;
+  color: #fee2e2;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 14px rgba(239, 68, 68, 0.45);
+}
+
+.fps3d-pve-defeat-reason {
+  font-size: 12px;
+  color: #fca5a5;
+}
+
+.fps3d-pve-defeat-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fps3d-defeat-pill {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(127, 29, 29, 0.4);
+  color: #fecaca;
+}
+
+.fps3d-defeat-pill.reward {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: rgba(120, 53, 15, 0.48);
+  color: #fde68a;
+}
+
+.fps3d-pve-defeat-boss-box {
+  padding: 10px 12px 16px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fps3d-pve-defeat-boss-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.fps3d-pve-defeat-boss-name {
+  font-weight: 800;
+  color: #fecaca;
+}
+
+.fps3d-pve-defeat-boss-hp {
+  font-variant-numeric: tabular-nums;
+  color: #fca5a5;
+}
+
+.fps3d-pve-defeat-bar-track {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: visible;
+}
+
+.fps3d-pve-defeat-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #dc2626, #f97316);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.55);
+  transition: width 0.25s ease;
+}
+
+.fps3d-defeat-tick {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 16px;
+  background: rgba(253, 224, 71, 0.85);
+}
+
+.fps3d-defeat-tick i {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #fde68a;
+}
+
+.fps3d-pve-defeat-squad {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(18, 12, 16, 0.72);
+  overflow: hidden;
+}
+
+.fps3d-pve-defeat-squad-head {
+  padding: 6px 12px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fca5a5;
+  background: rgba(153, 27, 27, 0.28);
+  border-bottom: 1px solid rgba(248, 113, 113, 0.2);
+}
+
+.fps3d-pve-defeat-roster {
+  display: flex;
+  flex-direction: column;
+}
+
+.fps3d-defeat-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.6fr) 1.25fr 1fr 0.9fr 66px 76px;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-variant-numeric: tabular-nums;
+}
+
+.fps3d-defeat-row.hdr {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  border-top: none;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.fps3d-defeat-row.is-me {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.fps3d-defeat-player {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fps3d-defeat-player strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fef2f2;
+}
+
+.fps3d-defeat-pts {
+  text-align: right;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.fps3d-pve-defeat-advice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.11);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  font-size: 11.5px;
+  color: #fef3c7;
+}
+
+.fps3d-pve-defeat-advice-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.fps3d-pve-defeat-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.fps3d-pve-defeat-timer {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fca5a5;
+  font-variant-numeric: tabular-nums;
+}
+
+.fps3d-pve-defeat-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fps3d-round-btn.danger {
+  background: rgba(185, 28, 28, 0.8);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fff;
+}
+
+.fps3d-round-btn.danger:hover {
+  background: rgba(220, 38, 38, 0.92);
+}
+
+.fps3d-round-card.is-defeat {
+  background: linear-gradient(160deg, #241016, #11090d);
+  border-color: rgba(248, 113, 113, 0.35);
+}

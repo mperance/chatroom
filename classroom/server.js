@@ -65,6 +65,7 @@ const gameConfig = {
   drawEnabled: true,
   arenaEnabled: true,
   fps3dEnabled: true,
+  pveEnabled: true,
   spireEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
@@ -75,6 +76,7 @@ const gameGraceTimers = {
   draw: null,
   arena: null,
   fps3d: null,
+  pve: null,
   spire: null
 };
 const gameShutdownGenerations = {
@@ -82,6 +84,7 @@ const gameShutdownGenerations = {
   draw: 0,
   arena: 0,
   fps3d: 0,
+  pve: 0,
   spire: 0
 };
 const gameShutdownEndsAt = {
@@ -89,6 +92,7 @@ const gameShutdownEndsAt = {
   draw: 0,
   arena: 0,
   fps3d: 0,
+  pve: 0,
   spire: 0
 };
 const gameArchives = {
@@ -96,6 +100,7 @@ const gameArchives = {
   draw: null,
   arena: null,
   fps3d: null,
+  pve: null,
   spire: null
 };
 const GAME_CONFIG_KEYS = {
@@ -103,6 +108,7 @@ const GAME_CONFIG_KEYS = {
   draw: "drawEnabled",
   arena: "arenaEnabled",
   fps3d: "fps3dEnabled",
+  pve: "pveEnabled",
   spire: "spireEnabled"
 };
 const GAME_DISPLAY_NAMES = {
@@ -110,6 +116,7 @@ const GAME_DISPLAY_NAMES = {
   draw: "你画我猜趣味画板",
   arena: "平台枪战",
   fps3d: "3D团队死斗(Dust2)",
+  pve: "反应堆核心(PvE)",
   spire: "深渊尖塔"
 };
 let currentServerLANIP = "127.0.0.1";
@@ -615,6 +622,10 @@ function getGameShutdownSnapshot() {
     fps3d: {
       active: !!gameGraceTimers.fps3d,
       endsAt: gameShutdownEndsAt.fps3d || 0
+    },
+    pve: {
+      active: !!gameGraceTimers.pve,
+      endsAt: gameShutdownEndsAt.pve || 0
     }
   };
 }
@@ -752,8 +763,26 @@ const fps3dEngine = createFps3dEngine({
   gameConfig,
   isBufferedAmountHigh: (ws, limit) => !ws || ws.bufferedAmount > limit,
   normalizeAddress,
-  resolveAuthorizedLoadout: (userId, rawLoadout, rawSkins) =>
-    economyStore.resolveAuthorizedLoadout(userId, rawLoadout, rawSkins),
+  economyStore,
+  resolveAuthorizedLoadout: (userId, rawLoadout, rawSkins, options) =>
+    economyStore.resolveAuthorizedLoadout(userId, rawLoadout, rawSkins, options),
+  onPveEconomySync: (userId, rewardRes) => {
+    safeSendUser(userId, {
+      type: "economy_sync",
+      payload: { snapshot: rewardRes.snapshot }
+    });
+    if (rewardRes.pointsAwarded > 0) {
+      safeSendUser(userId, {
+        type: "pve_reward_granted",
+        payload: {
+          pointsAwarded: rewardRes.pointsAwarded,
+          dailyEarned: rewardRes.dailyEarned,
+          dailyCap: rewardRes.dailyCap,
+          capped: rewardRes.capped
+        }
+      });
+    }
+  },
   onWeaponKill: (killerUserId, itemId) => {
     const updated = economyStore.incrementStatTrak(killerUserId, itemId);
     if (updated) {
@@ -5405,6 +5434,23 @@ function finalizeFps3dShutdown(wss, generation) {
   });
 }
 
+function finalizePveShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.pve || gameConfig.pveEnabled) return;
+  gameGraceTimers.pve = null;
+  gameShutdownEndsAt.pve = 0;
+  gameArchives.pve = fps3dEngine.shutdownPve();
+
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "pve",
+      phase: "locked",
+      archive: gameArchives.pve
+    }
+  });
+}
+
 function finalizeSpireShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.spire || gameConfig.spireEnabled) return;
   gameGraceTimers.spire = null;
@@ -5427,6 +5473,7 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     snake: finalizeSnakeShutdown,
     draw: finalizeDrawShutdown,
     fps3d: finalizeFps3dShutdown,
+    pve: finalizePveShutdown,
     arena: finalizeArenaShutdown,
     spire: finalizeSpireShutdown
   };
@@ -5540,7 +5587,7 @@ function startServer(port, remainingAttempts) {
       if (rawBytes > 16 * 1024 && !isLargeSpireState) return;
       const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
       const rateChannel =
-        (isSpireGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input")
+        (isSpireGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
           ? "game"
           : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction" || messageType === "spire_invite" || messageType === "spire_match_result")
             ? "chat"
