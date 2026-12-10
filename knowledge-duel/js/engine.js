@@ -172,67 +172,127 @@
     return player.hand.some((c) => c.cost <= player.energy);
   }
 
-  // 计算卡牌在当前玩家派系状态下的实时“基础预览威力”（不含时间加成）
-  function previewCardBasePower(card, caster) {
+  // 计算卡牌在当前玩家派系状态与敌方学科特质下的实时“基础预览威力”（不含时间加成）
+  function previewCardBasePower(card, caster, target) {
     if (!card || !caster) return card ? card.calculated_damage : 0;
     let power = card.calculated_damage;
+    const isAttack = !DATA.isDefensiveCard(card);
 
     if (card.is_combo || card.mechanic === 'math_time_combo') {
       power = card.combo_base_mult || card.calculated_damage;
-      if (caster.mathMulNext) power *= 2;
+      if (caster.mathMulNext) power = Math.round(power * (DATA.MATH_MUL_COMBO_FACTOR || 1.4));
     } else if (card.mechanic === 'vocab_explosion') {
       power = caster.vocabShards > 0
         ? DATA.VOCAB_EXPLOSION_PER_SHARD * caster.vocabShards
         : DATA.VOCAB_EXPLOSION_MIN_DMG;
     } else if (card.mechanic === 'math_fission') {
-      const effChain = Math.min(DATA.MATH_FISSION_MAX_CHAIN, caster.mathChain + (caster.mathMulNext ? 1 : 0));
-      power = DATA.MATH_FISSION_BASE * Math.pow(2, effChain);
+      const steps = DATA.MATH_FISSION_STEPS || [14, 24, 40, 64];
+      const effChain = Math.min(steps.length - 1, caster.mathChain + (caster.mathMulNext ? 1 : 0));
+      power = steps[effChain];
     } else if (card.subject === 'Math') {
       power = card.calculated_damage + (card.combo_bonus_per_chain || 0) * caster.mathChain;
-      if (caster.mathMulNext) power *= 2;
+      if (caster.mathMulNext) power = Math.round(power * (DATA.MATH_MUL_FACTOR || 1.6));
+    } else if (card.mechanic === 'en_tense_storm') {
+      power = card.calculated_damage + (DATA.EN_TENSE_STORM_PER_SHARD || 3) * (caster.vocabShards || 0);
+    } else if (card.mechanic === 'en_spell_pierce' && (caster.vocabShards || 0) >= 2) {
+      power = card.calculated_damage + (DATA.EN_SPELL_PIERCE_BONUS || 5);
     }
 
-    if (caster.stance === 'fierce' && card.action_type === 'attack') {
-      power *= 2;
+    if (caster.stance === 'fierce' && isAttack) {
+      power = Math.round(power * (DATA.FIERCE_DMG_MULT || 1.6));
+    }
+
+    if (isAttack && target && target.trait) {
+      const tr = target.trait;
+      if (Array.isArray(tr.immuneSubjects) && tr.immuneSubjects.includes(card.subject)) {
+        return 0;
+      }
+      if (tr.weakSubjects && tr.weakSubjects[card.subject] > 1) {
+        power = Math.round(power * tr.weakSubjects[card.subject]);
+      } else if (tr.nonWeakMult && tr.nonWeakMult < 1) {
+        power = Math.round(power * tr.nonWeakMult);
+      }
     }
     return Math.round(power);
+  }
+
+  function applyTargetTraitModifier(card, target, rawPower, factionNotes) {
+    const out = { power: rawPower, immuneBlocked: false, weaknessMult: 1, resistedMult: 1 };
+    if (!target || !target.trait || DATA.isDefensiveCard(card)) return out;
+    const tr = target.trait;
+    const subjName = (DATA.SUBJECTS[card.subject] && DATA.SUBJECTS[card.subject].name) || card.subject;
+    if (Array.isArray(tr.immuneSubjects) && tr.immuneSubjects.includes(card.subject)) {
+      out.power = 0;
+      out.immuneBlocked = true;
+      if (factionNotes) factionNotes.push(`🚫 对手触发【${tr.name}】：免疫${subjName}伤害（0 伤）！`);
+      return out;
+    }
+    if (tr.weakSubjects && tr.weakSubjects[card.subject] > 1) {
+      const m = tr.weakSubjects[card.subject];
+      out.power = Math.round(rawPower * m);
+      out.weaknessMult = m;
+      if (factionNotes) factionNotes.push(`🎯 命中【${tr.name}】弱点：${subjName}特攻 ×${m.toFixed(1)}！`);
+      return out;
+    }
+    if (tr.nonWeakMult && tr.nonWeakMult < 1) {
+      out.power = Math.max(1, Math.round(rawPower * tr.nonWeakMult));
+      out.resistedMult = tr.nonWeakMult;
+      if (factionNotes) factionNotes.push(`🛡️ 对手【${tr.name}】减伤 ×${tr.nonWeakMult}（换弱点学科可破壁！）`);
+    }
+    return out;
   }
 
   function startMatch(options) {
     clearAllTimers();
     const opts = options || {};
     const mode = opts.mode || 'ai';
-    const aiPreset = DATA.AI_PRESETS[opts.aiPreset || 'normal'] || DATA.AI_PRESETS.normal;
+    const isAiOpponent = mode === 'ai' || mode === 'campaign';
+    const campaignStage = mode === 'campaign' ? (opts.campaignStage || (KD.Campaign && KD.Campaign.getStage(opts.campaignStageId))) : null;
+    const aiPreset = opts.aiPresetObj
+      || (campaignStage && campaignStage.aiPreset)
+      || DATA.AI_PRESETS[opts.aiPreset || 'normal']
+      || DATA.AI_PRESETS.normal;
     const subjectFocus = opts.subjectFocus || 'All';
 
+    // 每场闯关开局均保证我方满血出战
     const p0 = makePlayer(0, {
       id: opts.p0?.id || 'red_local',
       name: opts.p0?.name || '红方学者',
       charId: opts.p0?.charId || 'boy_mage',
       customDeckIds: opts.p0?.customDeckIds,
+      maxHp: opts.p0?.maxHp || DATA.DEFAULT_MAX_HP,
       isAI: false,
       subjectFocus
     });
 
-    const p1Char = mode === 'ai' && aiPreset.charId
+    const p1Char = isAiOpponent && aiPreset.charId
       ? aiPreset.charId
       : (opts.p1?.charId || 'boy_tech');
 
     const p1 = makePlayer(1, {
-      id: opts.p1?.id || (mode === 'ai' ? 'ai_opponent' : 'blue_local'),
-      name: opts.p1?.name || (mode === 'ai' ? aiPreset.name : '蓝方学者'),
+      id: opts.p1?.id || (isAiOpponent ? 'ai_opponent' : 'blue_local'),
+      name: opts.p1?.name || (isAiOpponent ? aiPreset.name : '蓝方学者'),
       charId: p1Char,
       customDeckIds: opts.p1?.customDeckIds,
-      isAI: mode === 'ai',
-      aiPreset: mode === 'ai' ? aiPreset : null,
-      maxHp: mode === 'ai' ? aiPreset.maxHp : DATA.DEFAULT_MAX_HP,
-      subjectFocus
+      isAI: isAiOpponent,
+      aiPreset: isAiOpponent ? aiPreset : null,
+      maxHp: opts.p1?.maxHp || (isAiOpponent ? aiPreset.maxHp : DATA.DEFAULT_MAX_HP),
+      subjectFocus: mode === 'campaign' ? 'All' : subjectFocus
     });
+
+    if (campaignStage && campaignStage.trait) {
+      p1.trait = campaignStage.trait;
+    }
 
     state = {
       matchId: `kd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       mode,
+      campaignStageId: campaignStage ? campaignStage.id : null,
+      campaignStage: campaignStage || null,
+      campaignResult: null,
+      fullHpRestored: false,
       aiPresetId: aiPreset.id,
+      aiPresetObj: aiPreset,
       subjectFocus,
       round: 0,
       activeIdx: 0,
@@ -270,7 +330,12 @@
           ? Math.max(0, Math.min(1, (now - (duel.questionStartedAt || now)) / duel.aiInterruptDurationMs))
           : 0;
         const proj = duel.isCombo
-          ? duel.comboCorrectCount * duel.comboBaseMult * (duel.fierceActive ? 2 : 1) * (state.players[duel.casterIdx]?.mathMulNext ? 2 : 1)
+          ? Math.round(
+            Math.min(DATA.COMBO_MAX_HITS_CAP || 8, duel.comboCorrectCount) *
+            duel.comboBaseMult *
+            (duel.fierceActive ? (DATA.FIERCE_DMG_MULT || 1.6) : 1) *
+            (state.players[duel.casterIdx]?.mathMulNext ? (DATA.MATH_MUL_COMBO_FACTOR || 1.4) : 1)
+          )
           : Math.round(duel.previewBasePower * speedBonus.mult);
         emit('timerTick', {
           kind: 'duel',
@@ -390,12 +455,15 @@
       ? (card.time_limit_sec || DATA.COMBO_TIME_LIMIT_SEC)
       : (question.time_limit_sec || card.time_limit_sec || DATA.QUESTION_TIME_LIMIT_SEC);
     const fierceActive = caster.stance === 'fierce';
-    const timeLimitSec = fierceActive ? Number((baseLimit * 0.5).toFixed(1)) : baseLimit;
-    const previewBasePower = previewCardBasePower(card, caster);
+    const timeLimitSec = fierceActive ? Number((baseLimit * (DATA.FIERCE_TIME_RATIO || 0.6)).toFixed(1)) : baseLimit;
+    const targetObj = state.players[targetIdx];
+    const previewBasePower = previewCardBasePower(card, caster, targetObj);
     const now = Date.now();
+    const isAiBattle = state.mode === 'ai' || state.mode === 'campaign';
+    const activePreset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
     const aiInterruptMap = { easy: 9200, normal: 7000, boss: 5600 };
-    const aiInterruptDurationMs = (isCombo && state.mode === 'ai' && !caster.isAI)
-      ? (aiInterruptMap[state.aiPresetId] || 7000)
+    const aiInterruptDurationMs = (isCombo && isAiBattle && !caster.isAI)
+      ? (activePreset.interruptMs || aiInterruptMap[state.aiPresetId] || 7000)
       : 0;
 
     clearDuelTimers();
@@ -433,11 +501,11 @@
     if (isCombo) {
       if (caster.isAI) {
         scheduleAiComboStep();
-      } else if (state.mode === 'ai') {
+      } else if (isAiBattle) {
         scheduleAiInterruptAttempt();
       }
     } else if (caster.isAI) {
-      const preset = DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
+      const preset = activePreset;
       const acc = (preset.accuracyByDiff[card.stars] || 0.72) * (fierceActive ? 0.88 : 1.0);
       const willSucceed = Math.random() < acc;
       const thinkMs = preset.thinkMs + Math.floor(Math.random() * 750);
@@ -471,16 +539,18 @@
   function scheduleAiInterruptAttempt() {
     clearDuelTimers();
     if (!state || state.phase !== 'duel' || !state.activeDuel || !state.activeDuel.isCombo || state.activeDuel.answered) return;
-    if (state.mode !== 'ai') return;
+    if (state.mode !== 'ai' && state.mode !== 'campaign') return;
     const duel = state.activeDuel;
     const seqSnap = duel.questionSeq;
-    const preset = DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
+    const preset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
     const waitMs = duel.aiInterruptDurationMs || 7000;
     scheduleDuel(() => {
       if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) return;
       if (state.activeDuel.questionSeq !== seqSnap) return;
       // 若玩家在一道题上停顿超时，AI 按难度概率尝试实时抢答打断！
-      const acc = preset.id === 'boss' ? 0.82 : (preset.id === 'normal' ? 0.68 : 0.45);
+      const acc = preset.interruptAcc != null
+        ? preset.interruptAcc
+        : (preset.id === 'boss' ? 0.82 : (preset.id === 'normal' ? 0.68 : 0.45));
       if (Math.random() < acc) {
         attemptInterrupt(1 - state.activeDuel.casterIdx, state.activeDuel.question.numericAnswer, seqSnap);
       } else {
@@ -495,7 +565,7 @@
     clearDuelTimers();
     if (!state || state.phase !== 'duel' || !state.activeDuel || !state.activeDuel.isCombo || state.activeDuel.answered) return;
     const duel = state.activeDuel;
-    const preset = DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
+    const preset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
     const stepMs = preset.id === 'boss' ? 2800 : (preset.id === 'normal' ? 3400 : 4100);
     const seqSnap = duel.questionSeq;
     scheduleDuel(() => {
@@ -555,7 +625,7 @@
 
     if (caster.isAI) {
       scheduleAiComboStep();
-    } else if (state.mode === 'ai') {
+    } else if (state.mode === 'ai' || state.mode === 'campaign') {
       scheduleAiInterruptAttempt();
     }
     return { ok: true, continued: true, comboCorrectCount: duel.comboCorrectCount, nextQuestion: nextQ };
@@ -580,19 +650,23 @@
     caster.stats.cardsPlayed += 1;
 
     const factionNotes = [];
-    let finalPower = count * duel.comboBaseMult;
+    const scoredHits = Math.min(DATA.COMBO_MAX_HITS_CAP || 8, count);
+    let finalPower = scoredHits * duel.comboBaseMult;
+    let traitInfo = { power: finalPower, immuneBlocked: false, weaknessMult: 1, resistedMult: 1 };
 
     if (isSuccess) {
-      factionNotes.push(`⚡ 20s 连击答对 ${count} 题 × 基础倍率 ${duel.comboBaseMult} = ${finalPower}`);
+      factionNotes.push(`⚡ 20s 连击答对 ${count} 题（计伤 ${scoredHits} 题）× ${duel.comboBaseMult} = ${finalPower}`);
       if (caster.mathMulNext) {
-        finalPower *= 2;
+        finalPower = Math.round(finalPower * (DATA.MATH_MUL_COMBO_FACTOR || 1.4));
         caster.mathMulNext = false;
-        factionNotes.push('✖️ 乘法增幅 ×2 生效！');
+        factionNotes.push('✖️ 乘法增幅 ×1.4 生效！');
       }
       if (caster.stance === 'fierce') {
-        finalPower *= 2;
-        factionNotes.push('⚔️ 肃杀意境 伤害×2！');
+        finalPower = Math.round(finalPower * (DATA.FIERCE_DMG_MULT || 1.6));
+        factionNotes.push('⚔️ 肃杀意境 伤害×1.6！');
       }
+      traitInfo = applyTargetTraitModifier(card, target, finalPower, factionNotes);
+      finalPower = traitInfo.power;
       if (count >= 4) caster.stats.fastAnswers += 1;
       caster.mathChain += 1;
       factionNotes.push(`📐 算子连击 → ${caster.mathChain} 层`);
@@ -615,8 +689,11 @@
       correctIndex: q.correct_index,
       correctText: q.numericAnswer || q.options[q.correct_index] || '',
       explain: q.explain || '',
-      basePower: count * duel.comboBaseMult,
+      basePower: scoredHits * duel.comboBaseMult,
       finalPower,
+      immuneBlocked: traitInfo.immuneBlocked,
+      weaknessMult: traitInfo.weaknessMult,
+      resistedMult: traitInfo.resistedMult,
       speedInfo: null,
       pierceShield: false,
       dmgToHp: 0,
@@ -637,14 +714,16 @@
       resolution.dmgToHp = hpDmg;
 
       if (caster.stance === 'serene') {
-        caster.shield = Math.min(99, caster.shield + DATA.SERENE_BONUS_SHIELD);
+        caster.shield = Math.min(DATA.MAX_SHIELD_CAP || 65, caster.shield + DATA.SERENE_BONUS_SHIELD);
         caster.stats.shieldGained += DATA.SERENE_BONUS_SHIELD;
         resolution.shieldAmt += DATA.SERENE_BONUS_SHIELD;
         factionNotes.push(`🪷 空灵意境触发：额外 +${DATA.SERENE_BONUS_SHIELD} 护盾`);
       }
 
       const endTag = reason === 'timeout' ? '⏱ 时间到结算' : '⚡ 答错终止并结算已连击';
-      resolution.effectText = `${endTag}！共连对 ${count} 题，打出 ${finalPower} 点连击伤害！`;
+      resolution.effectText = traitInfo.immuneBlocked
+        ? `🛡️ 对手免疫数学伤害！连对 ${count} 题被完全格挡（0 伤）！`
+        : `${endTag}！共连对 ${count} 题，打出 ${finalPower} 点连击伤害！`;
       pushLog(`${caster.name}【${card.card_name}】连对 ${count} 题，造成 ${finalPower} 点连击伤害！`);
     } else {
       resolution.effectText = reason === 'timeout'
@@ -754,7 +833,11 @@
     let finalPower = shards > 0
       ? DATA.VOCAB_EXPLOSION_PER_SHARD * shards
       : DATA.VOCAB_EXPLOSION_MIN_DMG;
-    if (fierceDoubled) finalPower *= 2;
+    if (fierceDoubled) finalPower = Math.round(finalPower * (DATA.FIERCE_DMG_MULT || 1.6));
+
+    const factionNotes = [shards > 0 ? `消耗 ${shards} 层词汇碎片` : '0 层碎片保底触发', '消耗卡已移出本局'];
+    const traitInfo = applyTargetTraitModifier(card, target, finalPower, factionNotes);
+    finalPower = traitInfo.power;
 
     caster.vocabShards = 0;
     caster.stats.cardsPlayed += 1;
@@ -769,9 +852,11 @@
     if (card.exhaust) caster.exhaustPile.push(card);
     else caster.discard.push(card);
 
-    const effectText = shards > 0
-      ? `💥 引爆 ${shards} 层词汇碎片${fierceDoubled ? ' × 肃杀2倍' : ''}！免答题造成 ${finalPower} 点爆裂伤害！（消耗）`
-      : `💥 词汇熔炉保底爆发！造成 ${finalPower} 点伤害（先叠碎片威力更恐怖！已消耗）`;
+    const effectText = traitInfo.immuneBlocked
+      ? '🛡️ 对手免疫英语伤害！【单词大爆炸】被完全免疫（0 伤）！'
+      : (shards > 0
+        ? `💥 引爆 ${shards} 层词汇碎片${fierceDoubled ? ' × 肃杀1.6倍' : ''}！免答题造成 ${finalPower} 点爆裂伤害！（消耗）`
+        : `💥 词汇熔炉保底爆发！造成 ${finalPower} 点伤害（先叠碎片威力更恐怖！已消耗）`);
 
     const resolution = {
       casterIdx,
@@ -782,6 +867,9 @@
       exhausted: !!card.exhaust,
       shardsConsumed: shards,
       fierceDoubled,
+      immuneBlocked: traitInfo.immuneBlocked,
+      weaknessMult: traitInfo.weaknessMult,
+      resistedMult: traitInfo.resistedMult,
       basePower: finalPower,
       finalPower,
       speedInfo: null,
@@ -789,7 +877,7 @@
       dmgToHp: hpDmg,
       healAmt: 0,
       shieldAmt: 0,
-      factionNotes: [shards > 0 ? `消耗 ${shards} 层词汇碎片` : '0 层碎片保底触发', '消耗卡已移出本局'],
+      factionNotes,
       effectText
     };
 
@@ -833,12 +921,12 @@
     let lifestealRatio = 0;
 
     if (isCorrect) {
-      // 1. 计算派系前置威力
+      // 1. 计算派系前置威力（已做全段位平衡调优）
       if (card.mechanic === 'math_fission') {
-        const effChain = Math.min(DATA.MATH_FISSION_MAX_CHAIN, caster.mathChain + (caster.mathMulNext ? 1 : 0));
-        const powMult = Math.pow(2, effChain);
-        preTimePower = DATA.MATH_FISSION_BASE * powMult;
-        factionNotes.push(`📐 几何裂变 12 × 2^${effChain} = ${preTimePower}${caster.mathMulNext ? '（含乘法增幅）' : ''}`);
+        const steps = DATA.MATH_FISSION_STEPS || [14, 24, 40, 64];
+        const effChain = Math.min(steps.length - 1, caster.mathChain + (caster.mathMulNext ? 1 : 0));
+        preTimePower = steps[effChain];
+        factionNotes.push(`📐 几何裂变（连击 ${effChain} 阶）= ${preTimePower}${caster.mathMulNext ? '（含乘法增幅）' : ''}`);
         caster.mathMulNext = false;
       } else if (card.subject === 'Math') {
         if (card.combo_bonus_per_chain && caster.mathChain > 0) {
@@ -847,29 +935,43 @@
           factionNotes.push(`📐 算子连击(${caster.mathChain}层) +${bonus}`);
         }
         if (caster.mathMulNext) {
-          preTimePower *= 2;
+          preTimePower = Math.round(preTimePower * (DATA.MATH_MUL_FACTOR || 1.6));
           caster.mathMulNext = false;
-          factionNotes.push('✖️ 乘法增幅 ×2 生效！');
+          factionNotes.push('✖️ 乘法增幅 ×1.6 生效！');
         }
+      } else if (card.mechanic === 'en_spell_pierce' && (caster.vocabShards || 0) >= 2) {
+        const bonus = DATA.EN_SPELL_PIERCE_BONUS || 5;
+        preTimePower += bonus;
+        pierceShield = true;
+        factionNotes.push(`🔤 拼写破甲触发（碎片≥2）：穿透护盾 +${bonus} 伤害！`);
+      } else if (card.mechanic === 'en_tense_storm' && (caster.vocabShards || 0) > 0) {
+        const bonus = (DATA.EN_TENSE_STORM_PER_SHARD || 3) * caster.vocabShards;
+        preTimePower += bonus;
+        factionNotes.push(`⏱️ 时态风暴共鸣（${caster.vocabShards}片）：+${bonus} 伤害！`);
       }
 
-      // 2. 语文【肃杀】意境 2× 伤害 & 【千古绝唱】意境终结分支
-      if (caster.stance === 'fierce' && card.action_type === 'attack') {
-        preTimePower *= 2;
-        factionNotes.push('⚔️ 肃杀意境 伤害×2！');
+      // 2. 语文【肃杀】意境 1.6× 伤害 & 【千古绝唱】意境终结分支
+      if (caster.stance === 'fierce' && !DATA.isDefensiveCard(card)) {
+        preTimePower = Math.round(preTimePower * (DATA.FIERCE_DMG_MULT || 1.6));
+        factionNotes.push('⚔️ 肃杀意境 伤害×1.6！');
       }
       if (card.mechanic === 'stance_masterpiece') {
         if (caster.stance === 'fierce') {
           pierceShield = true;
           factionNotes.push('🩸 千古绝唱[肃杀]：穿透护盾真实伤害！');
         } else if (caster.stance === 'serene') {
-          lifestealRatio = 0.5;
-          factionNotes.push('💚 千古绝唱[空灵]：附带 50% 伤害回血！');
+          lifestealRatio = 0.45;
+          factionNotes.push('💚 千古绝唱[空灵]：附带 45% 伤害回血！');
         }
       }
     }
 
-    const finalPower = Math.round(preTimePower * speedInfo.mult);
+    let finalPower = Math.round(preTimePower * speedInfo.mult);
+    let traitInfo = { power: finalPower, immuneBlocked: false, weaknessMult: 1, resistedMult: 1 };
+    if (isCorrect) {
+      traitInfo = applyTargetTraitModifier(card, target, finalPower, factionNotes);
+      finalPower = traitInfo.power;
+    }
 
     const resolution = {
       casterIdx: duel.casterIdx,
@@ -883,6 +985,9 @@
       explain: q.explain || '',
       basePower: preTimePower,
       finalPower,
+      immuneBlocked: traitInfo.immuneBlocked,
+      weaknessMult: traitInfo.weaknessMult,
+      resistedMult: traitInfo.resistedMult,
       speedInfo,
       pierceShield,
       dmgToHp: 0,
@@ -903,7 +1008,7 @@
 
       // 3. 结算伤害/护盾/回血
       if (card.action_type === 'shield') {
-        caster.shield = Math.min(99, caster.shield + finalPower);
+        caster.shield = Math.min(DATA.MAX_SHIELD_CAP || 65, caster.shield + finalPower);
         caster.stats.shieldGained += finalPower;
         resolution.shieldAmt += finalPower;
         resolution.effectText = `${speedTag}获得 ${finalPower} 点护盾！`;
@@ -915,17 +1020,19 @@
         resolution.healAmt += actual;
         resolution.effectText = `${speedTag}${actual > 0 ? `恢复 ${actual} 点生命！` : '生命值已满！'}`;
       } else if (card.action_type === 'heal_shield') {
-        const healVal = Math.round(finalPower * 0.7);
+        const healVal = Math.round(finalPower * 0.65);
         const shieldVal = finalPower - healVal;
         const before = caster.hp;
         caster.hp = Math.min(caster.maxHp, caster.hp + healVal);
         const actualHeal = caster.hp - before;
-        caster.shield = Math.min(99, caster.shield + shieldVal);
+        caster.shield = Math.min(DATA.MAX_SHIELD_CAP || 65, caster.shield + shieldVal);
         caster.stats.healed += actualHeal;
         caster.stats.shieldGained += shieldVal;
         resolution.healAmt += actualHeal;
         resolution.shieldAmt += shieldVal;
         resolution.effectText = `${speedTag}回血 ${actualHeal} + 护盾 ${shieldVal}！`;
+      } else if (traitInfo.immuneBlocked) {
+        resolution.effectText = `🛡️ 对手免疫该学科攻击！本次造成 0 点伤害！`;
       } else {
         if (pierceShield) {
           target.hp = Math.max(0, target.hp - finalPower);
@@ -944,7 +1051,7 @@
             ? `${speedTag}击穿 ${blocked} 盾，造成 ${hpDmg} 点伤害！`
             : `${speedTag}造成 ${hpDmg} 点伤害！`;
         }
-        if (lifestealRatio > 0) {
+        if (lifestealRatio > 0 && finalPower > 0) {
           const lsVal = Math.round(finalPower * lifestealRatio);
           const before = caster.hp;
           caster.hp = Math.min(caster.maxHp, caster.hp + lsVal);
@@ -956,11 +1063,23 @@
       }
 
       // 4. 派系后续状态赋予
-      // 英语：叠加词汇碎片
-      if (card.mechanic === 'grant_vocab_shard') {
+      // 英语：叠加词汇碎片 + 语境共鸣回能
+      if (card.mechanic === 'en_context_echo' && (caster.vocabShards || 0) >= 3) {
+        const beforeEn = caster.energy;
+        caster.energy = Math.min(DATA.MAX_ENERGY_CAP, caster.energy + 1);
+        if (caster.energy > beforeEn) {
+          factionNotes.push('📖 语境共鸣（碎片≥3）：返还 +1 点能量！');
+        }
+      }
+      if (
+        card.mechanic === 'grant_vocab_shard' ||
+        card.mechanic === 'en_spell_pierce' ||
+        card.mechanic === 'en_context_echo' ||
+        card.mechanic === 'en_tense_storm'
+      ) {
         const add = card.mechanic_value || 1;
-        caster.vocabShards += add;
-        factionNotes.push(`💎 获得 +${add} 词汇碎片（当前 ${caster.vocabShards} 层）`);
+        caster.vocabShards = Math.min(DATA.VOCAB_SHARD_CAP || 8, (caster.vocabShards || 0) + add);
+        factionNotes.push(`💎 获得 +${add} 词汇碎片（当前 ${caster.vocabShards}/${DATA.VOCAB_SHARD_CAP || 8} 层）`);
       }
       // 数学：算子连击与乘法增幅
       if (card.mechanic === 'math_add' || card.mechanic === 'math_fission') {
@@ -969,23 +1088,23 @@
       } else if (card.mechanic === 'math_mul') {
         caster.mathChain += 1;
         caster.mathMulNext = true;
-        factionNotes.push(`✖️ 算子连击 ${caster.mathChain} 层 · 下张数学卡 ×2 就绪！`);
+        factionNotes.push(`✖️ 算子连击 ${caster.mathChain} 层 · 下张数学卡 ×1.6 就绪！`);
       }
       // 语文：意境切换 + 空灵护盾被动
       const wasSerene = caster.stance === 'serene';
       if (card.mechanic === 'stance_serene') {
         caster.stance = 'serene';
-        factionNotes.push('🪷 进入【空灵】意境（每次答对额外 +12 护盾）');
+        factionNotes.push(`🪷 进入【空灵】意境（每次答对额外 +${DATA.SERENE_BONUS_SHIELD} 护盾）`);
       } else if (card.mechanic === 'stance_fierce') {
         caster.stance = 'fierce';
-        factionNotes.push('⚔️ 进入【肃杀】意境（下张伤害×2，限时减半）');
+        factionNotes.push('⚔️ 进入【肃杀】意境（攻击伤害×1.6，限时 9 秒）');
       } else if (card.mechanic === 'stance_masterpiece' && caster.stance === 'none') {
         caster.stance = 'serene';
         factionNotes.push('🪷 诗韵余音：进入【空灵】意境');
       }
       // 处于空灵意境（或刚切入空灵）答对题目时，立刻获得空灵护盾！
       if (wasSerene || caster.stance === 'serene') {
-        caster.shield = Math.min(99, caster.shield + DATA.SERENE_BONUS_SHIELD);
+        caster.shield = Math.min(DATA.MAX_SHIELD_CAP || 65, caster.shield + DATA.SERENE_BONUS_SHIELD);
         caster.stats.shieldGained += DATA.SERENE_BONUS_SHIELD;
         resolution.shieldAmt += DATA.SERENE_BONUS_SHIELD;
         factionNotes.push(`🪷 空灵意境触发：额外 +${DATA.SERENE_BONUS_SHIELD} 护盾`);
@@ -1030,7 +1149,33 @@
       state.winnerIdx = state.players[1].hp <= 0 ? 0 : 1;
       state.phaseEndsAt = 0;
 
-      if (KD.Profile && state.mode !== 'online') {
+      if (KD.Profile && state.mode === 'campaign' && state.campaignStage) {
+        const p0 = state.players[0];
+        if (state.winnerIdx === 0) {
+          const hpBeforeHeal = p0.hp;
+          const hpRatio = hpBeforeHeal / Math.max(1, p0.maxHp);
+          const totalAns = p0.stats.correctCount + p0.stats.wrongCount;
+          const acc = totalAns > 0 ? (p0.stats.correctCount / totalAns) : 1;
+          let stars = 1;
+          if ((hpRatio >= 0.72 && acc >= 0.8) || (hpRatio >= 0.5 && state.round <= 5)) stars = 3;
+          else if (hpRatio >= 0.45 || acc >= 0.72) stars = 2;
+
+          // 规则：每通完一关立即回复满血！
+          p0.hpBeforeHeal = hpBeforeHeal;
+          p0.hp = p0.maxHp;
+          state.fullHpRestored = true;
+          state.campaignResult = KD.Profile.recordCampaignClear(state.campaignStage, stars, p0.stats);
+          state.rewardInfo = state.campaignResult;
+          pushLog(`❤️ 通关第 ${state.campaignStage.id} 关，生命值自动恢复至满血 ${p0.hp}/${p0.maxHp}！`);
+        } else {
+          state.rewardInfo = KD.Profile.awardMatchCoins({
+            won: false,
+            isBoss: !!state.campaignStage.isBoss,
+            correctCount: p0.stats.correctCount,
+            fastAnswers: p0.stats.fastAnswers
+          });
+        }
+      } else if (KD.Profile && state.mode !== 'online') {
         const p0 = state.players[0];
         state.rewardInfo = KD.Profile.awardMatchCoins({
           won: state.winnerIdx === 0,
@@ -1094,7 +1239,7 @@
     const lowHp = ai.hp <= ai.maxHp * 0.48;
 
     const scored = affordable.map((c) => {
-      const est = previewCardBasePower(c, ai);
+      const est = previewCardBasePower(c, ai, opp);
       let score = est;
       // 尽量先打低费叠连击/乘法/碎片，再打终结技！
       if (c.mechanic === 'math_add' || c.mechanic === 'math_mul') score += 16;

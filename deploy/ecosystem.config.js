@@ -31,7 +31,9 @@ module.exports = {
     max_memory_restart: '300M',
     env: {
       NODE_ENV: 'production',
-      PORT: 3088                          // 内部端口，由 Nginx 反代 /knowledge-duel/ 与 /ws
+      PORT: 3088,                         // 内部端口，由 Nginx 反代 /knowledge-duel/ 与 /ws
+      CHATROOM_URL: 'http://127.0.0.1:3001',
+      PUBLIC_CHATROOM_URL: 'https://777easyrent.cn'
     }
   }]
 };

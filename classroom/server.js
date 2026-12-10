@@ -3708,6 +3708,45 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ status: "ok" });
 });
 
+app.get("/api/auth/me", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  syncUserCache(auth.account);
+  return res.json({
+    status: "ok",
+    self: serializeUser(auth.account, {
+      isAdmin: !!auth.session.isAdmin || isAdminRole(auth.account.role),
+      isSuperAdmin: !!auth.session.isSuperAdmin
+    })
+  });
+});
+
+app.post("/api/auth/verify", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const clientIP = getRequestClientIP(req);
+  const { account, password } = req.body || {};
+
+  const authRes = authStore.authenticateLogin(account, password, clientIP);
+  if (!authRes.ok) {
+    return res.status(authRes.status || 401).json({
+      status: "error",
+      code: authRes.code,
+      message: authRes.message
+    });
+  }
+
+  const acct = authRes.account;
+  syncUserCache(acct);
+  return res.json({
+    status: "ok",
+    self: serializeUser(acct, {
+      isAdmin: isAdminRole(acct.role),
+      isSuperAdmin: isSuperAdminRole(acct.role)
+    })
+  });
+});
+
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;

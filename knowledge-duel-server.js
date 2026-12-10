@@ -5,6 +5,7 @@
 'use strict';
 
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -12,8 +13,187 @@ const os = require('os');
 
 const PORT = Number(process.env.PORT) || 3088;
 const STATIC_ROOT = path.join(__dirname, 'knowledge-duel');
+const CHATROOM_URL = String(process.env.CHATROOM_URL || 'https://777easyrent.cn').replace(/\/+$/, '');
+const PUBLIC_CHATROOM_URL = String(process.env.PUBLIC_CHATROOM_URL || '').replace(/\/+$/, '');
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_PAYLOAD_BYTES = 128 * 1024; // 128 KB 单包安全上限
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+function getDisplayChatroomUrl(req) {
+  if (PUBLIC_CHATROOM_URL) return PUBLIC_CHATROOM_URL;
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(CHATROOM_URL) && req && req.headers && req.headers.host) {
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+    return `${proto}://${req.headers.host}`;
+  }
+  return CHATROOM_URL;
+}
+
+function getForwardedClientIp(req) {
+  const xff = String((req && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
+  if (xff) return xff;
+  const xri = String((req && req.headers && req.headers['x-real-ip']) || '').trim();
+  if (xri) return xri;
+  const raw = String((req && req.socket && req.socket.remoteAddress) || '').trim();
+  return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+}
+
+// 服务器端已验证的聊天室会话表（防止前端伪造老师权限）
+const authSessions = new Map(); // kdToken -> { user, createdAt, expiresAt }
+
+function sendJsonRes(res, statusCode, obj) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(JSON.stringify(obj));
+}
+
+function readJsonBody(req, maxBytes = 8192) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > maxBytes) {
+        req.destroy();
+        reject(new Error('请求体过大'));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (_e) {
+        reject(new Error('JSON 格式错误'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function extractKdToken(req) {
+  const auth = String(req.headers.authorization || '');
+  if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, '').trim();
+  return String(req.headers['x-kd-token'] || '').trim();
+}
+
+function getVerifiedSession(token) {
+  if (!token) return null;
+  const sess = authSessions.get(token);
+  if (!sess) return null;
+  if (Date.now() > sess.expiresAt) {
+    authSessions.delete(token);
+    return null;
+  }
+  return sess;
+}
+
+function callChatroomApi(apiPath, method, options = {}) {
+  return new Promise((resolve, reject) => {
+    let targetUrl;
+    try {
+      targetUrl = new URL(`${CHATROOM_URL}${apiPath}`);
+    } catch (_e) {
+      reject(new Error('聊天室认证地址配置无效'));
+      return;
+    }
+    const payload = options.body !== undefined ? JSON.stringify(options.body) : '';
+    const headers = {
+      Accept: 'application/json',
+      'User-Agent': 'KnowledgeDuel-Auth-Bridge/4.0'
+    };
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json; charset=utf-8';
+      headers['Content-Length'] = Buffer.byteLength(payload);
+    }
+    if (options.bearerToken) {
+      headers.Authorization = `Bearer ${options.bearerToken}`;
+    }
+    if (options.forwardedFor) {
+      headers['X-Forwarded-For'] = options.forwardedFor;
+    }
+
+    const lib = targetUrl.protocol === 'https:' ? https : http;
+    const req = lib.request(
+      {
+        protocol: targetUrl.protocol,
+        hostname: targetUrl.hostname,
+        port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+        path: `${targetUrl.pathname}${targetUrl.search}`,
+        method: method || 'GET',
+        headers,
+        timeout: 10000
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let json = null;
+          try { json = JSON.parse(text); } catch (_e) {}
+          resolve({ status: res.statusCode || 500, json, text });
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('连接聊天室服务器超时，请检查网络连接'));
+    });
+    req.on('error', (err) => {
+      reject(new Error(`无法连接聊天室服务器 (${CHATROOM_URL})：${err.message}`));
+    });
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+async function verifyWithChatroomServer(account, password, forwardedFor) {
+  // 优先调用非踢出式 /api/auth/verify，避免打断用户在云课堂标签页的实时连接
+  const verifyRes = await callChatroomApi('/api/auth/verify', 'POST', {
+    body: { account, password },
+    forwardedFor
+  });
+  if (verifyRes.status !== 404) return verifyRes;
+  // 兼容旧版尚未部署 /api/auth/verify 的聊天室服务端
+  return callChatroomApi('/api/auth/login', 'POST', {
+    body: { account, password },
+    forwardedFor
+  });
+}
+
+function verifyChatroomSessionToken(chatSessionToken, forwardedFor) {
+  return callChatroomApi('/api/auth/me', 'GET', {
+    bearerToken: chatSessionToken,
+    forwardedFor
+  });
+}
+
+function createVerifiedKdSession(self, fallbackAccount, displayChatroomUrl, source) {
+  const role = String(self.role || 'student');
+  const isTeacher = role === 'teacher' || role === 'super_admin' || self.isAdmin === true || self.isSuperAdmin === true;
+  const verifiedUser = {
+    userId: String(self.userId || self.account || fallbackAccount || 'user'),
+    account: String(self.account || fallbackAccount || ''),
+    username: String(self.username || self.account || fallbackAccount || '同学').slice(0, 16),
+    name: String(self.username || self.account || fallbackAccount || '同学').slice(0, 16),
+    role,
+    isAdmin: isTeacher,
+    isSuperAdmin: role === 'super_admin' || self.isSuperAdmin === true,
+    isTeacher,
+    source: source || 'chatroom-server',
+    chatroomUrl: displayChatroomUrl
+  };
+
+  const kdToken = crypto.randomBytes(24).toString('hex');
+  const now = Date.now();
+  authSessions.set(kdToken, {
+    user: verifiedUser,
+    createdAt: now,
+    expiresAt: now + SESSION_TTL_MS
+  });
+  return { token: kdToken, user: verifiedUser };
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -344,12 +524,102 @@ function attachWsClient(socket) {
   socket.on('error', cleanup);
 }
 
-// ===== HTTP 静态资源服务 + 健康检查 =====
-const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
+// ===== HTTP 静态资源服务 + 聊天室账号认证代理 + 健康检查 =====
+const server = http.createServer(async (req, res) => {
+  const rawUrlPath = (req.url || '/').split('?')[0];
+  const urlPath = rawUrlPath.startsWith('/knowledge-duel/')
+    ? rawUrlPath.slice('/knowledge-duel'.length)
+    : (rawUrlPath === '/knowledge-duel' ? '/' : rawUrlPath);
+  const displayChatroomUrl = getDisplayChatroomUrl(req);
+
   if (urlPath === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, game: 'knowledge-duel', rooms: rooms.size, clients: clients.size }));
+    sendJsonRes(res, 200, {
+      ok: true,
+      game: 'knowledge-duel',
+      chatroomUrl: displayChatroomUrl,
+      rooms: rooms.size,
+      clients: clients.size,
+      activeSessions: authSessions.size
+    });
+    return;
+  }
+
+  if (urlPath === '/api/chatroom/config' && req.method === 'GET') {
+    sendJsonRes(res, 200, { ok: true, chatroomUrl: displayChatroomUrl, authRequired: true });
+    return;
+  }
+
+  if (urlPath === '/api/chatroom/session' && req.method === 'GET') {
+    const token = extractKdToken(req);
+    const sess = getVerifiedSession(token);
+    if (!sess) {
+      sendJsonRes(res, 401, { ok: false, error: '未登录或会话已过期，请登录聊天室账号' });
+      return;
+    }
+    sendJsonRes(res, 200, { ok: true, user: sess.user, chatroomUrl: displayChatroomUrl });
+    return;
+  }
+
+  if (urlPath === '/api/chatroom/logout' && req.method === 'POST') {
+    const token = extractKdToken(req);
+    if (token) authSessions.delete(token);
+    sendJsonRes(res, 200, { ok: true });
+    return;
+  }
+
+  if (urlPath === '/api/chatroom/sso' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const chatToken = String(body.chatSessionToken || extractKdToken(req) || '').trim();
+      if (!chatToken) {
+        sendJsonRes(res, 400, { ok: false, error: '缺少云课堂会话令牌' });
+        return;
+      }
+      const upstream = await verifyChatroomSessionToken(chatToken, getForwardedClientIp(req));
+      const data = upstream.json;
+      if (upstream.status !== 200 || !data || data.status !== 'ok' || !data.self) {
+        sendJsonRes(res, 401, {
+          ok: false,
+          code: (data && data.code) || 'SSO_UNAUTHORIZED',
+          error: (data && data.message) || '云课堂登录态已过期，请重新登录'
+        });
+        return;
+      }
+      const issued = createVerifiedKdSession(data.self, '', displayChatroomUrl, 'chatroom-sso');
+      sendJsonRes(res, 200, { ok: true, token: issued.token, user: issued.user });
+    } catch (err) {
+      sendJsonRes(res, 502, { ok: false, error: err.message || '云课堂认证服务暂不可用' });
+    }
+    return;
+  }
+
+  if (urlPath === '/api/chatroom/login' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const account = String(body.account || '').trim();
+      const password = String(body.password || '');
+      if (!account || !password) {
+        sendJsonRes(res, 400, { ok: false, error: '请输入聊天室账号和密码' });
+        return;
+      }
+
+      const upstream = await verifyWithChatroomServer(account, password, getForwardedClientIp(req));
+      const data = upstream.json;
+      if (upstream.status !== 200 || !data || data.status !== 'ok' || !data.self) {
+        const msg = (data && data.message) || `聊天室账号校验失败（HTTP ${upstream.status}）`;
+        sendJsonRes(res, upstream.status >= 400 && upstream.status < 500 ? upstream.status : 401, {
+          ok: false,
+          code: (data && data.code) || 'AUTH_FAILED',
+          error: msg
+        });
+        return;
+      }
+
+      const issued = createVerifiedKdSession(data.self, account, displayChatroomUrl, 'chatroom-server');
+      sendJsonRes(res, 200, { ok: true, token: issued.token, user: issued.user });
+    } catch (err) {
+      sendJsonRes(res, 502, { ok: false, error: err.message || '聊天室认证服务暂不可用' });
+    }
     return;
   }
 
@@ -388,13 +658,16 @@ server.on('upgrade', (req, socket) => {
   attachWsClient(socket);
 });
 
-// 定期清理超时空房
+// 定期清理超时空房与过期会话
 setInterval(() => {
   const now = Date.now();
   rooms.forEach((r, code) => {
     if (!r.host || r.host.closed || now - r.createdAt > 6 * 3600 * 1000) {
       rooms.delete(code);
     }
+  });
+  authSessions.forEach((s, tok) => {
+    if (now > s.expiresAt) authSessions.delete(tok);
   });
 }, 60000);
 
@@ -418,5 +691,6 @@ server.listen(PORT, '0.0.0.0', () => {
   getLanIps().forEach(({ name, ip }) => {
     console.log(`  局域网访问 (${name})：http://${ip}:${PORT}/`);
   });
+  console.log(`  聊天室账号认证对接：${CHATROOM_URL}`);
   console.log('======================================================');
 });

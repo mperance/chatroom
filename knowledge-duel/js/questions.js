@@ -640,7 +640,163 @@
     );
   }
 
+  // 拼写破甲：把单词中的 2 个关键字母挖空并构造逼真的拼写干扰项
+  function makeSpellingQuestion(entry, unitBadge, timeLimit) {
+    const raw = String(entry.w || '').trim();
+    const letters = raw.split('');
+    if (letters.length < 4 || raw.includes(' ')) return null;
+    const vowels = ['a', 'e', 'i', 'o', 'u'];
+    const idxs = [];
+    for (let i = 1; i < letters.length - 1; i += 1) {
+      if (/[a-z]/i.test(letters[i])) idxs.push(i);
+    }
+    if (idxs.length < 2) return null;
+    const p1 = idxs[Math.floor(idxs.length * 0.35)];
+    const p2 = idxs[Math.min(idxs.length - 1, Math.max(p1 + 1, Math.floor(idxs.length * 0.72)))];
+    const masked = letters.map((ch, idx) => (idx === p1 || idx === p2 ? '_' : ch)).join(' ');
+    const ansPair = `${letters[p1]} , ${letters[p2]}`;
+
+    const wrongPairs = [];
+    const altChar = (ch) => {
+      const low = ch.toLowerCase();
+      if (vowels.includes(low)) {
+        const other = vowels.filter((v) => v !== low);
+        return pick(other);
+      }
+      const confusables = { b: 'd', d: 'b', p: 'q', m: 'n', n: 'm', c: 'k', k: 'c', s: 'z', t: 'd', r: 'l', l: 'r', f: 'v', g: 'j' };
+      return confusables[low] || pick(['e', 'a', 'n', 'r', 't', 'o', 's']);
+    };
+    const candList = [
+      `${altChar(letters[p1])} , ${letters[p2]}`,
+      `${letters[p1]} , ${altChar(letters[p2])}`,
+      `${altChar(letters[p1])} , ${altChar(letters[p2])}`,
+      `${letters[p2]} , ${letters[p1]}`
+    ];
+    candList.forEach((c) => {
+      if (c !== ansPair && !wrongPairs.includes(c)) wrongPairs.push(c);
+    });
+    while (wrongPairs.length < 3) {
+      const c = `${pick(vowels)} , ${pick(['n', 'r', 't', 'l', 'e', 'i'])}`;
+      if (c !== ansPair && !wrongPairs.includes(c)) wrongPairs.push(c);
+    }
+
+    return shuffleOptions(
+      `【${unitBadge}·拼写破甲】补全“${entry.cn}” ${entry.phonetic || ''} 的缺失字母：${masked}`,
+      ansPair,
+      wrongPairs.slice(0, 3),
+      `完整拼写：${entry.w} ${entry.phonetic || ''} (${entry.pos || ''}) = ${entry.cn}。`,
+      timeLimit
+    );
+  }
+
+  function generateFoshanUnitQuestion(cardDef, usedSet, timeLimit) {
+    const words = DATA.WORD_GROUPS[cardDef.word_group] || [];
+    if (words.length === 0) return null;
+
+    const unused = words.filter((w) => !usedSet || !usedSet.has(`en_${cardDef.card_id}_${w.w}`));
+    const entry = unused.length > 0 ? pick(unused) : pick(words);
+    if (usedSet) usedSet.add(`en_${cardDef.card_id}_${entry.w}`);
+
+    const sameUnitOthers = DATA.shuffle(words.filter((w) => w.w !== entry.w));
+    const unitBadge = cardDef.unit_label ? `${cardDef.unit_label}` : '英语单元';
+    const phoneticTag = entry.phonetic ? ` ${entry.phonetic}` : '';
+    const baseExplain = `${entry.w}${phoneticTag} (${entry.pos || ''}) = ${entry.cn}${entry.sentence ? ` · 例句：${entry.sentence.replace('____', entry.w)}` : ''}`;
+    const style = cardDef.en_play_style || 'shard_strike';
+    const roll = Math.random();
+
+    // 1. 拼写破甲流：优先字母拼写补全
+    if (style === 'spell_pierce' && roll < 0.56) {
+      const spQ = makeSpellingQuestion(entry, unitBadge, timeLimit);
+      if (spQ) return spQ;
+    }
+
+    // 2. 时态风暴流：动词全时态变形（过去式 / -ing / 过去分词 / 三单 / 时态语境）
+    const canAskTense = !!(entry.past && entry.ing && entry.pp);
+    if (style === 'tense_storm' && canAskTense && roll < 0.68) {
+      const tenseKind = randInt(1, 5);
+      if (tenseKind === 1) {
+        return shuffleOptions(
+          `【${unitBadge}·动词过去式】动词 “${entry.w}”${phoneticTag}（${entry.cn}）的过去式是？`,
+          entry.past,
+          makeVerbDistractors(entry, entry.past),
+          `${entry.w} 三态：${entry.w} → ${entry.past} → ${entry.pp}（-ing: ${entry.ing}）。`,
+          timeLimit
+        );
+      }
+      if (tenseKind === 2) {
+        return shuffleOptions(
+          `【${unitBadge}·现在分词】动词 “${entry.w}”${phoneticTag}（${entry.cn}）的 -ing 形式是？`,
+          entry.ing,
+          makeVerbDistractors(entry, entry.ing),
+          `${entry.w} 的现在分词为 ${entry.ing}。`,
+          timeLimit
+        );
+      }
+      if (tenseKind === 3) {
+        return shuffleOptions(
+          `【${unitBadge}·过去分词】动词 “${entry.w}”${phoneticTag}（${entry.cn}）的过去分词是？`,
+          entry.pp,
+          makeVerbDistractors(entry, entry.pp),
+          `${entry.w} 的过去分词为 ${entry.pp}。`,
+          timeLimit
+        );
+      }
+      if (tenseKind === 4 && entry.third) {
+        return shuffleOptions(
+          `【${unitBadge}·第三人称单数】He always ___ (${entry.w}) very carefully.`,
+          entry.third,
+          makeVerbDistractors(entry, entry.third),
+          `主语 He 为第三人称单数，${entry.w} 变为 ${entry.third}。`,
+          timeLimit
+        );
+      }
+      return shuffleOptions(
+        `【${unitBadge}·过去时填空】Yesterday, she ___ (${entry.w}) it happily.`,
+        entry.past,
+        makeVerbDistractors(entry, entry.past),
+        `Yesterday 提示一般过去时，${entry.w} 用过去式 ${entry.past}。`,
+        timeLimit
+      );
+    }
+
+    // 3. 语境共鸣流 & 其他流派的情景例句选词填空
+    const contextChance = style === 'context_echo' ? 0.68 : 0.34;
+    if (entry.sentence && roll < contextChance) {
+      return shuffleOptions(
+        `【${unitBadge}·课堂语境填空】${entry.sentence}（提示：${entry.cn}）`,
+        entry.w,
+        sameUnitOthers.slice(0, 3).map((x) => x.w),
+        baseExplain,
+        timeLimit
+      );
+    }
+
+    // 4. 英译中 / 中译英（严格从本单元 10 词抽取干扰项，强化单元辨析！）
+    if (Math.random() < 0.54) {
+      return shuffleOptions(
+        `【${unitBadge}·英译中】“${entry.w}”${phoneticTag} 的中文意思是？`,
+        entry.cn,
+        sameUnitOthers.slice(0, 3).map((x) => x.cn),
+        baseExplain,
+        timeLimit
+      );
+    }
+    return shuffleOptions(
+      `【${unitBadge}·中译英】中文 “${entry.cn}”（${entry.pos || ''}）对应的英文是？`,
+      entry.w,
+      sameUnitOthers.slice(0, 3).map((x) => x.w),
+      baseExplain,
+      timeLimit
+    );
+  }
+
   function generateEnglishQuestion(cardDef, usedSet, timeLimit) {
+    // 佛山课标 40 单元英语卡：严格绑定该单元的 10 个专属单词出题，确保抽不同单元考不同词！
+    if (cardDef.unit_key && DATA.WORD_GROUPS[cardDef.word_group]) {
+      const unitQ = generateFoshanUnitQuestion(cardDef, usedSet, timeLimit);
+      if (unitQ) return unitQ;
+    }
+
     // 初中/高段 30% 概率联动 ai.md 50 初一英语词汇熔炉池（3错1对精准时态干扰项）
     if ((cardDef.grade === 'g79' || cardDef.grade === 'g56') && DATA.VOCAB_G7_50 && DATA.VOCAB_G7_50.length > 0 && Math.random() < 0.32) {
       const entry = pick(DATA.VOCAB_G7_50);

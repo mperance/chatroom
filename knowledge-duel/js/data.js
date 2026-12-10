@@ -14,11 +14,13 @@
   const BASE_DAMAGE = 10;
   const DEFAULT_MAX_HP = 120;
   const BOSS_MAX_HP = 160;
+  const MAX_SHIELD_CAP = 65;
   const MAX_HAND_SIZE = 5;
   const MAX_ENERGY_CAP = 5;
   const TURN_TIME_LIMIT_SEC = 45;
   const QUESTION_TIME_LIMIT_SEC = 15;
   const COMBO_TIME_LIMIT_SEC = 20;
+  const COMBO_MAX_HITS_CAP = 8;
   const INTERRUPT_BACKLASH_BASE = 12;
 
   // 严格固定 15 张卡组，同名最多 2 张
@@ -27,12 +29,20 @@
   const DECK_MAX_SIZE = 15;
   const MAX_COPIES_PER_CARD = 2;
 
-  // 派系数值常量
-  const MATH_FISSION_BASE = 12;
-  const MATH_FISSION_MAX_CHAIN = 3; // 2^3 = ×8 上限，爽感与平衡兼顾
-  const VOCAB_EXPLOSION_PER_SHARD = 18;
-  const VOCAB_EXPLOSION_MIN_DMG = 15;
-  const SERENE_BONUS_SHIELD = 12;
+  // 派系数值常量（已进行全段位伤害平衡调优，杜绝乘区溢出秒杀）
+  const MATH_FISSION_STEPS = [14, 24, 40, 64]; // n=0,1,2,3+ 阶梯爆发
+  const MATH_FISSION_BASE = 14;
+  const MATH_FISSION_MAX_CHAIN = 3;
+  const MATH_MUL_FACTOR = 1.6;        // 乘法算子：下张数学卡 +60%（连击牌 +40%）
+  const MATH_MUL_COMBO_FACTOR = 1.4;
+  const FIERCE_DMG_MULT = 1.6;        // 语文肃杀：攻击伤害 +60%，限时 0.6x (9s)
+  const FIERCE_TIME_RATIO = 0.6;
+  const SERENE_BONUS_SHIELD = 9;      // 语文空灵：答对额外 +9 护盾
+  const VOCAB_SHARD_CAP = 8;          // 英语词汇碎片上限 8 层
+  const VOCAB_EXPLOSION_PER_SHARD = 16;
+  const VOCAB_EXPLOSION_MIN_DMG = 18;
+  const EN_TENSE_STORM_PER_SHARD = 3; // 时态风暴：每层碎片 +3 额外伤害
+  const EN_SPELL_PIERCE_BONUS = 5;    // 拼写破甲：≥2碎片破盾并 +5 伤
 
   function esc(str) {
     return String(str == null ? '' : str)
@@ -412,203 +422,250 @@
     科学探索: ENGLISH_200.filter((w) => w.tag === '科学探索')
   };
 
-  // ==================== 30 张三派系 + 5 张 20秒限时连击卡牌 ====================
-  const CARD_LIST = [
-    // ---------- ⚡ 5 张数学 20 秒限时连击牌（自带草稿纸 + 实时抢答打断！） ----------
+  // 注册佛山课标 40 单元英语词库至 WORD_GROUPS（4 阶段 × 10 单元 × 10 词 = 400 词条）
+  const FOSHAN_EN_UNITS = (KD.BANKS && Array.isArray(KD.BANKS.FOSHAN_EN_UNITS)) ? KD.BANKS.FOSHAN_EN_UNITS : [];
+  const FOSHAN_UNITS_BY_KEY = {};
+  FOSHAN_EN_UNITS.forEach((u) => {
+    WORD_GROUPS[u.unitKey] = u.words;
+    FOSHAN_UNITS_BY_KEY[u.unitKey] = u;
+  });
+
+  // 兼容旧版 5 词英语卡 ID 迁移映射表
+  const LEGACY_CARD_MIGRATION = {
+    EN_G12_W5: 'EN_G12_U01',
+    EN_G12_W8: 'EN_G12_U05',
+    EN_G34_VERB10: 'EN_G34_U08',
+    EN_G34_NAT12: 'EN_G34_U09',
+    EN_G56_IRREG15: 'EN_G56_U08',
+    EN_G56_ACAD16: 'EN_G56_U10',
+    EN_G79_W20: 'EN_G79_U08',
+    EN_G79_PHR18: 'EN_G79_U09'
+  };
+
+  function buildFoshanEnglishUnitCards() {
+    const styleMeta = {
+      shard_strike: {
+        mechanic: 'grant_vocab_shard',
+        badge: (u) => `⚡速译·碎片+${u.shards}`,
+        hint: (u) => `10词速译 · 碎片+${u.shards}`,
+        desc: (u) => `【${u.curriculumRef} · ${u.unitLabel}】含 10 个佛山课标词汇！快节奏英汉互译，答对稳定叠加 +${u.shards} 层词汇碎片。`
+      },
+      spell_pierce: {
+        mechanic: 'en_spell_pierce',
+        badge: (u) => `🔤拼写破甲·片+${u.shards}`,
+        hint: (u) => `10词拼写 · ≥2片破盾+${EN_SPELL_PIERCE_BONUS}`,
+        desc: (u) => `【${u.curriculumRef} · ${u.unitLabel}】考察 10 词字母拼写补全与词义！答对叠 +${u.shards} 碎片；若已持有 ≥2 层碎片，穿透护盾且额外 +${EN_SPELL_PIERCE_BONUS} 伤害！`
+      },
+      vocab_guard: {
+        mechanic: 'grant_vocab_shard',
+        badge: (u) => `💚词韵守护·片+${u.shards}`,
+        hint: (u) => `10词守护 · 续航+碎片+${u.shards}`,
+        desc: (u) => `【${u.curriculumRef} · ${u.unitLabel}】含 10 个高频词汇，答对提供稳健护盾/回血并叠 +${u.shards} 层碎片，为【单词大爆炸】蓄力！`
+      },
+      context_echo: {
+        mechanic: 'en_context_echo',
+        badge: (u) => `📖语境共鸣·片+${u.shards}`,
+        hint: (u) => `10词例句 · ≥3片回1能量`,
+        desc: (u) => `【${u.curriculumRef} · ${u.unitLabel}】真实课堂情景例句选词填空！答对高伤 +${u.shards} 碎片；若已持有 ≥3 层碎片，触发【词韵共鸣】返还 +1 点能量！`
+      },
+      tense_storm: {
+        mechanic: 'en_tense_storm',
+        badge: (u) => `⏱️时态风暴·每片+${EN_TENSE_STORM_PER_SHARD}`,
+        hint: (u) => `10动词全态 · 碎片增伤`,
+        desc: (u) => `【${u.curriculumRef} · ${u.unitLabel}】考察 10 个核心动词过去式/-ing/过去分词与语法！答对叠 +${u.shards} 碎片，且自身每层碎片额外 +${EN_TENSE_STORM_PER_SHARD} 风暴伤害！`
+      }
+    };
+
+    return FOSHAN_EN_UNITS.map((u) => {
+      const gInfo = GRADES[u.grade] || GRADES.g12;
+      const sm = styleMeta[u.playStyle] || styleMeta.shard_strike;
+      const diffMult = u.grade === 'g79' ? 1.95 : (u.grade === 'g56' ? 1.7 : (u.grade === 'g34' ? 1.45 : 1.15));
+      return {
+        card_id: u.cardId,
+        card_name: `${gInfo.short}·${u.unitLabel} ${u.theme}`,
+        subject: 'English',
+        grade: u.grade,
+        rarity: u.rarity,
+        action_type: u.action_type,
+        cost: u.cost,
+        difficulty_multiplier: diffMult,
+        base_damage: BASE_DAMAGE,
+        calculated_damage: u.dmg,
+        art: u.art,
+        mechanic: sm.mechanic,
+        mechanic_value: u.shards,
+        mechanic_badge: sm.badge(u),
+        en_play_style: u.playStyle,
+        unit_key: u.unitKey,
+        unit_num: u.unitNum,
+        unit_label: u.unitLabel,
+        unit_theme: u.theme,
+        curriculum_ref: u.curriculumRef,
+        topic_hint: sm.hint(u),
+        card_desc: sm.desc(u),
+        pool_type: 'words',
+        word_group: u.unitKey,
+        ask_tenses: u.playStyle === 'tense_storm',
+        scope_size: u.words.length,
+        scope_label: `${u.unitLabel}·10词`
+      };
+    });
+  }
+
+  // ==================== 平衡版数学/语文/连击核心卡 + 40 单元佛山英语卡 + 单词大爆炸 ====================
+  const CORE_CARD_LIST = [
+    // ---------- ⚡ 5 张数学 20 秒限时连击牌（自带草稿纸 + 实时抢答打断，已做单题倍率与 8 题封顶平衡！） ----------
     {
       card_id: 'MATH_COMBO_MULDIV10',
       card_name: '10内乘除连击',
       subject: 'Math', grade: 'g12', rarity: 'rare', action_type: 'attack',
-      cost: 1, difficulty_multiplier: 1.35, base_damage: BASE_DAMAGE, calculated_damage: 7,
+      cost: 1, difficulty_multiplier: 1.35, base_damage: BASE_DAMAGE, calculated_damage: 6,
       art: 'assets/art_math_combo.jpg',
-      is_combo: true, combo_base_mult: 7, time_limit_sec: COMBO_TIME_LIMIT_SEC,
-      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击',
+      is_combo: true, combo_base_mult: 6, time_limit_sec: COMBO_TIME_LIMIT_SEC,
+      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×6',
       topic_hint: '10以内乘除 · 20s连刷',
-      card_desc: '【限时连击牌】20 秒内连续刷新「10 以内乘除」口算题并展开右侧草稿纸！总伤害 = 答对题数 × 7，小心对手实时抢答打断！',
-      pool_type: 'math_rule', math_rule: 'combo_muldiv_10', scope_label: '20s连击×7·草稿纸'
+      card_desc: '【限时连击牌】20 秒内连续刷新「10 以内乘除」口算题并展开右侧草稿纸！总伤害 = 答对题数(≤8) × 6，小心对手实时抢答打断！',
+      pool_type: 'math_rule', math_rule: 'combo_muldiv_10', scope_label: '20s连击×6·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_ADD100',
       card_name: '100内加减连击',
       subject: 'Math', grade: 'g34', rarity: 'rare', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 9,
+      cost: 2, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 7,
       art: 'assets/art_math_beam.jpg',
-      is_combo: true, combo_base_mult: 9, time_limit_sec: COMBO_TIME_LIMIT_SEC,
-      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击',
+      is_combo: true, combo_base_mult: 7, time_limit_sec: COMBO_TIME_LIMIT_SEC,
+      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×7',
       topic_hint: '100以内加减 · 20s连刷',
-      card_desc: '【限时连击牌】20 秒内连续刷新「100 以内加减法」并展开草稿纸！总伤害 = 答对题数 × 9，题题可被对手抢答打断！',
-      pool_type: 'math_rule', math_rule: 'combo_addsub_100', scope_label: '20s连击×9·草稿纸'
+      card_desc: '【限时连击牌】20 秒内连续刷新「100 以内加减法」并展开草稿纸！总伤害 = 答对题数(≤8) × 7，题题可被对手抢答打断！',
+      pool_type: 'math_rule', math_rule: 'combo_addsub_100', scope_label: '20s连击×7·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_MULDIV100',
       card_name: '100内乘除连击',
       subject: 'Math', grade: 'g34', rarity: 'epic', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.75, base_damage: BASE_DAMAGE, calculated_damage: 12,
+      cost: 2, difficulty_multiplier: 1.7, base_damage: BASE_DAMAGE, calculated_damage: 9,
       art: 'assets/art_math_wave.jpg',
-      is_combo: true, combo_base_mult: 12, time_limit_sec: COMBO_TIME_LIMIT_SEC,
-      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击',
+      is_combo: true, combo_base_mult: 9, time_limit_sec: COMBO_TIME_LIMIT_SEC,
+      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×9',
       topic_hint: '100以内乘除 · 20s连刷',
-      card_desc: '【史诗连击牌】20 秒内连续刷新「100 以内乘除法」并开启羊皮纸草稿纸！总伤害 = 答对题数 × 12，速算封神！',
-      pool_type: 'math_rule', math_rule: 'combo_muldiv_100', scope_label: '20s连击×12·草稿纸'
+      card_desc: '【史诗连击牌】20 秒内连续刷新「100 以内乘除法」并开启羊皮纸草稿纸！总伤害 = 答对题数(≤8) × 9，速算封神！',
+      pool_type: 'math_rule', math_rule: 'combo_muldiv_100', scope_label: '20s连击×9·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_ADD1000',
       card_name: '千内加减连击',
       subject: 'Math', grade: 'g56', rarity: 'epic', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.85, base_damage: BASE_DAMAGE, calculated_damage: 15,
+      cost: 2, difficulty_multiplier: 1.85, base_damage: BASE_DAMAGE, calculated_damage: 10,
       art: 'assets/art_math_beam.jpg',
-      is_combo: true, combo_base_mult: 15, time_limit_sec: COMBO_TIME_LIMIT_SEC,
-      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击',
+      is_combo: true, combo_base_mult: 10, time_limit_sec: COMBO_TIME_LIMIT_SEC,
+      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×10',
       topic_hint: '1000以内加减 · 20s连刷',
-      card_desc: '【史诗连击牌】20 秒三位数加减法（如 134+278）连刷，右侧草稿纸助你列竖式！总伤害 = 答对题数 × 15！',
-      pool_type: 'math_rule', math_rule: 'combo_addsub_1000', scope_label: '20s连击×15·草稿纸'
+      card_desc: '【史诗连击牌】20 秒三位数加减法（如 134+278）连刷，右侧草稿纸助你列竖式！总伤害 = 答对题数(≤8) × 10！',
+      pool_type: 'math_rule', math_rule: 'combo_addsub_1000', scope_label: '20s连击×10·草稿纸'
     },
     {
       card_id: 'MATH_COMBO_ADD10000',
       card_name: '万内加减连击',
       subject: 'Math', grade: 'g79', rarity: 'legendary', action_type: 'attack',
-      cost: 3, difficulty_multiplier: 2.1, base_damage: BASE_DAMAGE, calculated_damage: 22,
+      cost: 3, difficulty_multiplier: 2.05, base_damage: BASE_DAMAGE, calculated_damage: 12,
       art: 'assets/art_math_wave.jpg',
-      is_combo: true, combo_base_mult: 22, time_limit_sec: COMBO_TIME_LIMIT_SEC,
-      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击',
+      is_combo: true, combo_base_mult: 12, time_limit_sec: COMBO_TIME_LIMIT_SEC,
+      mechanic: 'math_time_combo', mechanic_badge: '⚡20s连击×12',
       topic_hint: '10000以内加减 · 20s连刷',
-      card_desc: '【传说连击牌】20 秒四位数大数加减法极限连击，用草稿纸快速列竖式！总伤害 = 答对题数 × 22，一回合秒杀 Boss！',
-      pool_type: 'math_rule', math_rule: 'combo_addsub_10000', scope_label: '20s连击×22·草稿纸'
+      card_desc: '【传说连击牌】20 秒四位数大数加减法极限连击，用草稿纸快速列竖式！总伤害 = 答对题数(≤8) × 12，稳健爆发！',
+      pool_type: 'math_rule', math_rule: 'combo_addsub_10000', scope_label: '20s连击×12·草稿纸'
     },
-    // ---------- 🌱 1-2年级 (6张) ----------
+
+    // ---------- 🌱 1-2年级 数学 & 语文 ----------
     {
       card_id: 'MATH_G12_ADD10',
       card_name: '十内加减算子',
       subject: 'Math', grade: 'g12', rarity: 'common', action_type: 'attack',
-      cost: 1, difficulty_multiplier: 1.0, base_damage: BASE_DAMAGE, calculated_damage: 10,
+      cost: 1, difficulty_multiplier: 1.0, base_damage: BASE_DAMAGE, calculated_damage: 12,
       art: 'assets/art_math_combo.jpg',
       mechanic: 'math_add', mechanic_badge: '算子+1',
       topic_hint: '10以内加减 · 叠连击+1',
-      card_desc: '【算子连击流】随机生成 10 以内加减法，答对造成伤害并叠加 1 层本回合「算子连击」！',
+      card_desc: '【算子连击流】随机生成 10 以内加减法，答对造成 12 伤害并叠加 1 层本回合「算子连击」！',
       pool_type: 'math_rule', math_rule: 'add_sub_10', scope_label: '10以内加减·连击+1'
     },
     {
       card_id: 'MATH_G12_MUL99',
       card_name: '九九乘法增幅',
       subject: 'Math', grade: 'g12', rarity: 'rare', action_type: 'shield',
-      cost: 1, difficulty_multiplier: 1.4, base_damage: BASE_DAMAGE, calculated_damage: 14,
+      cost: 1, difficulty_multiplier: 1.35, base_damage: BASE_DAMAGE, calculated_damage: 15,
       art: 'assets/art_math_shield.jpg',
-      mechanic: 'math_mul', mechanic_badge: '下张数学×2',
-      topic_hint: '九九乘法 · 下张数学×2',
-      card_desc: '【乘法算子】随机九九乘法口诀！答对获得护盾、算子连击+1，并使本回合下一张数学卡威力翻倍（×2）！',
-      pool_type: 'math_rule', math_rule: 'mul_99', scope_label: '九九乘法·下张×2'
+      mechanic: 'math_mul', mechanic_badge: '下张数学×1.6',
+      topic_hint: '九九乘法 · 下张数学×1.6',
+      card_desc: '【乘法算子】随机九九乘法口诀！答对获得 15 护盾、算子连击+1，并使本回合下一张数学卡威力提升至 1.6 倍！',
+      pool_type: 'math_rule', math_rule: 'mul_99', scope_label: '九九乘法·下张×1.6'
     },
     {
       card_id: 'CN_G12_POEM3',
       card_name: '田园绝句三首',
       subject: 'Chinese', grade: 'g12', rarity: 'common', action_type: 'attack',
-      cost: 1, difficulty_multiplier: 1.1, base_damage: BASE_DAMAGE, calculated_damage: 11,
+      cost: 1, difficulty_multiplier: 1.1, base_damage: BASE_DAMAGE, calculated_damage: 12,
       art: 'assets/art_cn_stance.jpg',
       mechanic: 'stance_serene', mechanic_badge: '🪷空灵',
       topic_hint: '3首古诗 · 入【空灵】',
-      card_desc: '【山水意境】收录 3 首启蒙古诗。答对造成伤害并进入「空灵」意境（此后每次答对额外 +12 护盾）！',
+      card_desc: `【山水意境】收录 3 首启蒙古诗。答对造成 12 伤害并进入「空灵」意境（此后每次答对额外 +${SERENE_BONUS_SHIELD} 护盾）！`,
       pool_type: 'poems', poem_ids: ['p01', 'p02', 'p03'], scope_size: 3, scope_label: '3首古诗·入空灵'
     },
     {
       card_id: 'CN_G12_POEM5',
       card_name: '晨诵豪情五首',
       subject: 'Chinese', grade: 'g12', rarity: 'rare', action_type: 'attack',
-      cost: 1, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 15,
+      cost: 1, difficulty_multiplier: 1.35, base_damage: BASE_DAMAGE, calculated_damage: 14,
       art: 'assets/art_cn_fire.jpg',
       mechanic: 'stance_fierce', mechanic_badge: '⚔️肃杀',
       topic_hint: '5首古诗 · 入【肃杀】',
-      card_desc: '【豪放意境】收录 5 首名诗。答对进入「肃杀」意境：此后伤害翻倍（×2），但答题限时减半（7.5s）！',
+      card_desc: '【豪放意境】收录 5 首名诗。答对进入「肃杀」意境：此后攻击伤害提升至 1.6 倍，但答题限时缩短至 9 秒！',
       pool_type: 'poems', poem_ids: ['p04', 'p05', 'p06', 'p07', 'p08'], scope_size: 5, scope_label: '5首古诗·入肃杀'
     },
-    {
-      card_id: 'EN_G12_W5',
-      card_name: '萌芽词汇 5 词',
-      subject: 'English', grade: 'g12', rarity: 'common', action_type: 'attack',
-      cost: 1, difficulty_multiplier: 1.1, base_damage: BASE_DAMAGE, calculated_damage: 11,
-      art: 'assets/art_en_bolt.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 1, mechanic_badge: '碎片+1',
-      topic_hint: '5个基础词 · 碎片+1',
-      card_desc: '【词汇熔炉流】收录 5 个基础词。答对造成伤害并为自身叠加 +1 层「词汇碎片」用于终结引爆！',
-      pool_type: 'words', word_group: 'en_g12_basic', scope_size: 5, scope_label: '5词·碎片+1'
-    },
-    {
-      card_id: 'EN_G12_W8',
-      card_name: '校园治愈 8 词',
-      subject: 'English', grade: 'g12', rarity: 'rare', action_type: 'heal',
-      cost: 1, difficulty_multiplier: 1.4, base_damage: BASE_DAMAGE, calculated_damage: 14,
-      art: 'assets/art_en_heal.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 1, mechanic_badge: '碎片+1',
-      topic_hint: '8个校园词 · 回血+碎片',
-      card_desc: '【词汇熔炉流】收录 8 个校园高频词。答对回复生命值并叠加 +1 层「词汇碎片」，稳健发育！',
-      pool_type: 'words', word_group: 'en_g12_school', scope_size: 8, scope_label: '8词·回血+碎片'
-    },
 
-    // ---------- 📘 3-4年级 (7张 — 含英语终结技【单词大爆炸】) ----------
+    // ---------- 📘 3-4年级 数学 / 语文 / 英语终结技 ----------
     {
       card_id: 'MATH_G34_DIV',
       card_name: '整除算子护盾',
       subject: 'Math', grade: 'g34', rarity: 'common', action_type: 'shield',
-      cost: 1, difficulty_multiplier: 1.6, base_damage: BASE_DAMAGE, calculated_damage: 16,
+      cost: 1, difficulty_multiplier: 1.45, base_damage: BASE_DAMAGE, calculated_damage: 17,
       art: 'assets/art_math_shield.jpg',
       mechanic: 'math_add', mechanic_badge: '算子+1',
       topic_hint: '表内除法 · 盾+连击+1',
-      card_desc: '【算子连击流】随机表内除法或两位数加减。答对加盾并令本回合「算子连击 +1」！',
+      card_desc: '【算子连击流】随机表内除法或两位数加减。答对加 17 盾并令本回合「算子连击 +1」！',
       pool_type: 'math_rule', math_rule: 'div_and_2digit', scope_label: '整除/两位·连击+1'
     },
     {
       card_id: 'MATH_G34_MIX',
       card_name: '四则乘法射线',
       subject: 'Math', grade: 'g34', rarity: 'rare', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 30,
+      cost: 2, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 26,
       art: 'assets/art_math_beam.jpg',
-      mechanic: 'math_mul', mechanic_badge: '下张数学×2',
-      topic_hint: '四则混合 · 下张数学×2',
-      card_desc: '【乘法算子】随机带括号四则运算！答对造成 30 基础伤害，连击+1 并令下张数学牌威力翻倍！',
-      pool_type: 'math_rule', math_rule: 'mixed_ops', scope_label: '四则混合·下张×2'
+      mechanic: 'math_mul', mechanic_badge: '下张数学×1.6',
+      topic_hint: '四则混合 · 下张数学×1.6',
+      card_desc: '【乘法算子】随机带括号四则运算！答对造成 26 基础伤害，连击+1 并令下张数学牌威力提升至 1.6 倍！',
+      pool_type: 'math_rule', math_rule: 'mixed_ops', scope_label: '四则混合·下张×1.6'
     },
     {
       card_id: 'CN_G34_IDIOM6',
       card_name: '寓言成语六则',
       subject: 'Chinese', grade: 'g34', rarity: 'common', action_type: 'attack',
-      cost: 1, difficulty_multiplier: 1.6, base_damage: BASE_DAMAGE, calculated_damage: 16,
+      cost: 1, difficulty_multiplier: 1.45, base_damage: BASE_DAMAGE, calculated_damage: 16,
       art: 'assets/art_cn_slash.jpg',
       mechanic: 'stance_serene', mechanic_badge: '🪷空灵',
       topic_hint: '6则成语 · 入【空灵】',
-      card_desc: '【诗词意境流】收录 6 则寓言成语典故。答对造成伤害并切入「空灵」意境（每次答对额外 +12 护盾）！',
+      card_desc: `【诗词意境流】收录 6 则寓言成语典故。答对造成 16 伤害并切入「空灵」意境（每次答对额外 +${SERENE_BONUS_SHIELD} 护盾）！`,
       pool_type: 'idioms', idiom_ids: ['i01', 'i02', 'i03', 'i04', 'i05', 'i06'], scope_size: 6, scope_label: '6则成语·入空灵'
     },
     {
       card_id: 'CN_G34_POEM7',
       card_name: '山水诗韵七首',
       subject: 'Chinese', grade: 'g34', rarity: 'rare', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 30,
+      cost: 2, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 26,
       art: 'assets/art_cn_stance.jpg',
       mechanic: 'stance_serene', mechanic_badge: '🪷空灵',
       topic_hint: '7首山水诗 · 入【空灵】',
-      card_desc: '【山水意境】收录 7 首山水田园名诗，范围扩大伤害提升至 30，同时切入「空灵」护盾意境！',
+      card_desc: '【山水意境】收录 7 首山水田园名诗，答对造成 26 基础伤害并切入「空灵」护盾意境！',
       pool_type: 'poems', poem_ids: ['p06', 'p07', 'p09', 'p10', 'p11', 'p12', 'p13'], scope_size: 7, scope_label: '7首山水·入空灵'
-    },
-    {
-      card_id: 'EN_G34_VERB10',
-      card_name: '高频动词 10 词',
-      subject: 'English', grade: 'g34', rarity: 'rare', action_type: 'attack',
-      cost: 1, difficulty_multiplier: 1.6, base_damage: BASE_DAMAGE, calculated_damage: 16,
-      art: 'assets/art_en_bolt.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 2, mechanic_badge: '碎片+2',
-      topic_hint: '10动词时态 · 碎片+2',
-      card_desc: '【词汇熔炉核心】收录 10 个核心动词与过去式/-ing/三单。答对一口气叠加 +2 层「词汇碎片」！',
-      pool_type: 'words', word_group: 'en_g34_verbs', ask_tenses: true, scope_size: 10, scope_label: '10动词·碎片+2'
-    },
-    {
-      card_id: 'EN_G34_NAT12',
-      card_name: '自然风暴 12 词',
-      subject: 'English', grade: 'g34', rarity: 'common', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.4, base_damage: BASE_DAMAGE, calculated_damage: 28,
-      art: 'assets/art_en_storm.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 2, mechanic_badge: '碎片+2',
-      topic_hint: '12个自然词 · 碎片+2',
-      card_desc: '【词汇熔炉流】收录 12 个自然风景与季节单词，答对造成 28 基础伤害并叠加 +2 层「词汇碎片」！',
-      pool_type: 'words', word_group: 'en_g34_nature', scope_size: 12, scope_label: '12词·碎片+2'
     },
     {
       card_id: 'EN_G34_EXPLODE',
@@ -618,43 +675,43 @@
       art: 'assets/art_en_explosion.jpg',
       mechanic: 'vocab_explosion', mechanic_badge: '免答题·消耗',
       no_question: true, exhaust: true,
-      topic_hint: '免答题引爆碎片(18×层数)',
-      card_desc: '【英语派系终结技 · 消耗卡】无需答题！直接引爆自身全部「词汇碎片」，造成 18 × 碎片数 巨额伤害（0层保底15），释放后碎片清零并移出本局牌库！',
-      pool_type: 'faction_finisher', scope_label: '免答题·18×碎片·消耗'
+      topic_hint: `免答题引爆碎片(${VOCAB_EXPLOSION_PER_SHARD}×层数)`,
+      card_desc: `【英语派系终结技 · 消耗卡】无需答题！直接引爆自身全部「词汇碎片」，造成 ${VOCAB_EXPLOSION_PER_SHARD} × 碎片数 巨额伤害（0层保底 ${VOCAB_EXPLOSION_MIN_DMG}），释放后碎片清零并移出本局牌库！`,
+      pool_type: 'faction_finisher', scope_label: `免答题·${VOCAB_EXPLOSION_PER_SHARD}×碎片`
     },
 
-    // ---------- 🔮 5-6年级 (6张 — 含数学终结技【几何裂变】) ----------
+    // ---------- 🔮 5-6年级 数学 & 语文 ----------
     {
       card_id: 'MATH_G56_DEC',
       card_name: '小数百分壁垒',
       subject: 'Math', grade: 'g56', rarity: 'rare', action_type: 'shield',
-      cost: 2, difficulty_multiplier: 1.7, base_damage: BASE_DAMAGE, calculated_damage: 34,
+      cost: 2, difficulty_multiplier: 1.65, base_damage: BASE_DAMAGE, calculated_damage: 28,
       art: 'assets/art_math_shield.jpg',
       mechanic: 'math_add', mechanic_badge: '算子+1',
       topic_hint: '小数/百分数 · 盾+连击',
-      card_desc: '【算子连击流】随机小数乘除或百分数计算。答对筑起 34 点护盾并令本回合「算子连击 +1」！',
+      card_desc: '【算子连击流】随机小数乘除或百分数计算。答对筑起 28 点护盾并令本回合「算子连击 +1」！',
       pool_type: 'math_rule', math_rule: 'decimal_percent', scope_label: '小数百分·连击+1'
     },
     {
       card_id: 'MATH_G56_FISSION',
       card_name: '几何裂变',
       subject: 'Math', grade: 'g56', rarity: 'epic', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 2.0, base_damage: MATH_FISSION_BASE, calculated_damage: MATH_FISSION_BASE,
+      cost: 2, difficulty_multiplier: 1.95, base_damage: MATH_FISSION_BASE, calculated_damage: MATH_FISSION_BASE,
       art: 'assets/art_math_combo.jpg',
-      mechanic: 'math_fission', mechanic_badge: '指数2^n(≤×8)',
-      topic_hint: '一元方程 · 12×2^n爆发',
-      card_desc: '【数学派系终结技】解随机一元方程！根据本回合已打出的数学连击数 n，触发指数伤害 12 × 2^n（最高 n=3 即 ×8 = 96 基础伤，再享极速倍增！）',
-      pool_type: 'math_rule', math_rule: 'linear_eq', scope_label: '方程·12×2^n(≤96)'
+      mechanic: 'math_fission', mechanic_badge: '阶梯14→64',
+      topic_hint: '一元方程 · 连击14/24/40/64',
+      card_desc: '【数学派系终结技】解随机一元方程！按本回合算子连击 n=0/1/2/3+ 触发平衡阶梯爆发 14 → 24 → 40 → 64 基础伤（再享极速倍增！）',
+      pool_type: 'math_rule', math_rule: 'linear_eq', scope_label: '方程·14→64阶梯'
     },
     {
       card_id: 'CN_G56_POEM10',
       card_name: '边塞战诗十首',
       subject: 'Chinese', grade: 'g56', rarity: 'epic', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.9, base_damage: BASE_DAMAGE, calculated_damage: 38,
+      cost: 2, difficulty_multiplier: 1.8, base_damage: BASE_DAMAGE, calculated_damage: 31,
       art: 'assets/art_cn_fire.jpg',
       mechanic: 'stance_fierce', mechanic_badge: '⚔️肃杀',
       topic_hint: '10首边塞诗 · 入【肃杀】',
-      card_desc: '【边塞肃杀流】收录 10 首高年级名篇！答对轰出 38 基础伤并切入「肃杀」意境（全伤×2、限时减半）！',
+      card_desc: '【边塞肃杀流】收录 10 首高年级名篇！答对轰出 31 基础伤并切入「肃杀」意境（攻击伤害 ×1.6、限时 9 秒）！',
       pool_type: 'poems', poem_ids: ['p11', 'p12', 'p13', 'p14', 'p15', 'p16', 'p17', 'p18', 'p19', 'p20'],
       scope_size: 10, scope_label: '10首边塞·入肃杀'
     },
@@ -662,70 +719,48 @@
       card_id: 'CN_G56_IDIOM12',
       card_name: '历史典故十二则',
       subject: 'Chinese', grade: 'g56', rarity: 'epic', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 2.0, base_damage: BASE_DAMAGE, calculated_damage: 40,
+      cost: 2, difficulty_multiplier: 1.85, base_damage: BASE_DAMAGE, calculated_damage: 32,
       art: 'assets/art_cn_slash.jpg',
       mechanic: 'stance_fierce', mechanic_badge: '⚔️肃杀',
       topic_hint: '12则历史成语 · 入【肃杀】',
-      card_desc: '【诗词意境流】收录 12 则历史典故（破釜沉舟、程门立雪等），答对造成 40 基础伤害并切入「肃杀」意境！',
+      card_desc: '【诗词意境流】收录 12 则历史典故（破釜沉舟、程门立雪等），答对造成 32 基础伤害并切入「肃杀」意境！',
       pool_type: 'idioms', idiom_ids: ['i07', 'i08', 'i09', 'i10', 'i11', 'i12', 'i13', 'i14', 'i15', 'i16', 'i17', 'i18'],
       scope_size: 12, scope_label: '12典故·入肃杀'
     },
-    {
-      card_id: 'EN_G56_IRREG15',
-      card_name: '不规则动词 15 词',
-      subject: 'English', grade: 'g56', rarity: 'epic', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 1.9, base_damage: BASE_DAMAGE, calculated_damage: 38,
-      art: 'assets/art_en_bolt.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 2, mechanic_badge: '碎片+2',
-      topic_hint: '15不规则动词 · 碎片+2',
-      card_desc: '【词汇熔炉流】收录 15 个不规则动词全时态考点，答对造成 38 基础伤害并叠加 +2 层「词汇碎片」！',
-      pool_type: 'words', word_group: 'en_g56_irreg', ask_tenses: true, scope_size: 15, scope_label: '15动词·碎片+2'
-    },
-    {
-      card_id: 'EN_G56_ACAD16',
-      card_name: '学术圣典 16 词',
-      subject: 'English', grade: 'g56', rarity: 'rare', action_type: 'heal_shield',
-      cost: 2, difficulty_multiplier: 1.8, base_damage: BASE_DAMAGE, calculated_damage: 36,
-      art: 'assets/art_en_heal.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 2, mechanic_badge: '碎片+2',
-      topic_hint: '16学术词 · 续航+碎片+2',
-      card_desc: '【词汇熔炉续航】收录 16 个高年级学术高频词，答对同时回血+护盾（总值 36）并叠 +2 层词汇碎片！',
-      pool_type: 'words', word_group: 'en_g56_acad', ask_tenses: true, scope_size: 16, scope_label: '16词·续航+碎片2'
-    },
 
-    // ---------- ⚡ 初中进阶 (6张 — 含语文终结技【千古绝唱】) ----------
+    // ---------- ⚡ 初中进阶 数学 & 语文 ----------
     {
       card_id: 'MATH_G79_RAT',
       card_name: '有理数乘方增幅',
       subject: 'Math', grade: 'g79', rarity: 'epic', action_type: 'attack',
-      cost: 2, difficulty_multiplier: 2.1, base_damage: BASE_DAMAGE, calculated_damage: 42,
+      cost: 2, difficulty_multiplier: 1.95, base_damage: BASE_DAMAGE, calculated_damage: 34,
       art: 'assets/art_math_beam.jpg',
-      mechanic: 'math_mul', mechanic_badge: '下张数学×2',
-      topic_hint: '有理数乘方 · 下张数学×2',
-      card_desc: '【乘法算子】随机正负数与乘方混合算式！答对造成 42 基础重击，连击+1 并使下张数学牌威力翻倍！',
-      pool_type: 'math_rule', math_rule: 'rational_power', scope_label: '有理数·下张×2'
+      mechanic: 'math_mul', mechanic_badge: '下张数学×1.6',
+      topic_hint: '有理数乘方 · 下张数学×1.6',
+      card_desc: '【乘法算子】随机正负数与乘方混合算式！答对造成 34 基础重击，连击+1 并使下张数学牌威力提升至 1.6 倍！',
+      pool_type: 'math_rule', math_rule: 'rational_power', scope_label: '有理数·下张×1.6'
     },
     {
       card_id: 'MATH_G79_OLY',
       card_name: '奥数矩阵终极波',
       subject: 'Math', grade: 'g79', rarity: 'legendary', action_type: 'attack',
-      cost: 3, difficulty_multiplier: 2.0, base_damage: BASE_DAMAGE, calculated_damage: 60,
+      cost: 3, difficulty_multiplier: 2.0, base_damage: BASE_DAMAGE, calculated_damage: 44,
       art: 'assets/art_math_wave.jpg',
-      mechanic: 'math_add', mechanic_badge: '连击每层+18',
-      combo_bonus_per_chain: 18,
+      mechanic: 'math_add', mechanic_badge: '连击每层+10',
+      combo_bonus_per_chain: 10,
       topic_hint: '奥数综合 · 连击再增伤',
-      card_desc: '【数学传说王牌】随机鸡兔同笼/等差数列/勾股/二元方程组！基础 60 伤，本回合每层算子连击额外 +18 伤害！',
-      pool_type: 'math_rule', math_rule: 'olympiad_mixed', scope_label: '初中奥数·连击增伤'
+      card_desc: '【数学传说王牌】随机鸡兔同笼/等差数列/勾股/二元方程组！基础 44 伤，本回合每层算子连击额外 +10 伤害！',
+      pool_type: 'math_rule', math_rule: 'olympiad_mixed', scope_label: '初中奥数·连击+10'
     },
     {
       card_id: 'CN_G79_MASTER',
       card_name: '千古绝唱',
       subject: 'Chinese', grade: 'g79', rarity: 'legendary', action_type: 'attack',
-      cost: 3, difficulty_multiplier: 1.95, base_damage: BASE_DAMAGE, calculated_damage: 58,
+      cost: 3, difficulty_multiplier: 2.0, base_damage: BASE_DAMAGE, calculated_damage: 44,
       art: 'assets/art_cn_stance.jpg',
-      mechanic: 'stance_masterpiece', mechanic_badge: '真伤/吸血',
+      mechanic: 'stance_masterpiece', mechanic_badge: '真伤/45%吸血',
       topic_hint: '15首唐宋名篇 · 意境终结',
-      card_desc: '【语文派系终结技】收录 15 首唐宋名篇！在「肃杀」下打出造成 2 倍穿透护盾的真实伤害；在「空灵」下打出造成伤害同时回复 50% 伤害量生命！',
+      card_desc: '【语文派系终结技】收录 15 首唐宋名篇！在「肃杀」下打出造成 1.6 倍穿透护盾的真实伤害；在「空灵」下打出造成伤害同时回复 45% 生命！',
       pool_type: 'poems',
       poem_ids: ['p14', 'p15', 'p16', 'p17', 'p18', 'p19', 'p20', 'p21', 'p22', 'p23', 'p24', 'p25', 'p26', 'p27', 'p28'],
       scope_size: 15, scope_label: '15诗词·穿盾/吸血'
@@ -734,37 +769,17 @@
       card_id: 'CN_G79_ALL18',
       card_name: '博古通今十八典',
       subject: 'Chinese', grade: 'g79', rarity: 'epic', action_type: 'attack',
-      cost: 3, difficulty_multiplier: 1.9, base_damage: BASE_DAMAGE, calculated_damage: 57,
+      cost: 3, difficulty_multiplier: 1.9, base_damage: BASE_DAMAGE, calculated_damage: 42,
       art: 'assets/art_cn_dragon.jpg',
       mechanic: 'stance_serene', mechanic_badge: '🪷空灵',
       topic_hint: '18则全成语 · 入【空灵】',
-      card_desc: '【语文高阶卡】集齐全部 18 则历史寓言成语！答对打出 57 基础重击并进入「空灵」意境立刻附带护盾！',
+      card_desc: '【语文高阶卡】集齐全部 18 则历史寓言成语！答对打出 42 基础重击并进入「空灵」意境立刻附带护盾！',
       pool_type: 'idioms', idiom_ids: IDIOM_LIBRARY.map((x) => x.id),
       scope_size: 18, scope_label: '18典故·入空灵'
-    },
-    {
-      card_id: 'EN_G79_W20',
-      card_name: '中考核心 20 词雷暴',
-      subject: 'English', grade: 'g79', rarity: 'legendary', action_type: 'attack',
-      cost: 3, difficulty_multiplier: 2.05, base_damage: BASE_DAMAGE, calculated_damage: 62,
-      art: 'assets/art_en_bolt.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 3, mechanic_badge: '碎片+3',
-      topic_hint: '20核心动词 · 碎片+3',
-      card_desc: '【英语传说王牌】覆盖 20 个中考核心动词与全时态，答对打出 62 基础伤并直接叠加 +3 层词汇碎片！',
-      pool_type: 'words', word_group: 'en_g79_master', ask_tenses: true, scope_size: 20, scope_label: '20动词·碎片+3'
-    },
-    {
-      card_id: 'EN_G79_PHR18',
-      card_name: '黄金短语 18 组',
-      subject: 'English', grade: 'g79', rarity: 'epic', action_type: 'attack',
-      cost: 3, difficulty_multiplier: 1.95, base_damage: BASE_DAMAGE, calculated_damage: 58,
-      art: 'assets/art_en_storm.jpg',
-      mechanic: 'grant_vocab_shard', mechanic_value: 3, mechanic_badge: '碎片+3',
-      topic_hint: '18组中考短语 · 碎片+3',
-      card_desc: '【词汇熔炉流】收录 18 组中考必考动词短语，答对造成 58 基础伤害并叠加 +3 层词汇碎片！',
-      pool_type: 'words', word_group: 'en_g79_phrases', scope_size: 18, scope_label: '18短语·碎片+3'
     }
-  ].map((c) => ({
+  ];
+
+  const CARD_LIST = CORE_CARD_LIST.concat(buildFoshanEnglishUnitCards()).map((c) => ({
     ...c,
     stars: c.difficulty_multiplier >= 1.9 ? 3 : (c.difficulty_multiplier >= 1.4 ? 2 : 1),
     time_limit_sec: c.time_limit_sec || QUESTION_TIME_LIMIT_SEC
@@ -805,10 +820,17 @@
       guaranteedMinRarity: 'epic',
       color: '#9c5a18', art: 'assets/pack_duo.png',
       desc: '一次开启 5 张全年级卡牌，保底至少获得 1 张【史诗】或【传说】派系终结王牌！'
+    },
+    {
+      id: 'pack_en_foshan', maxGrade: 'g79', focusGrade: 'all', subjectOnly: 'English',
+      name: '佛山英语40单元专精包', badge: '🌍', price: 95, count: 4,
+      guaranteedMinRarity: 'rare',
+      color: '#2e6b3e', art: 'assets/pack_blue.png',
+      desc: '专为收集广东佛山课标 40 单元英语卡牌打造！每次必开 4 张不同单元英语卡（每单元 10 词，覆盖拼写破甲/语境共鸣/时态风暴）！'
     }
   ];
 
-  // 新手初始 15 张卡组（同名 ≤ 2 张，开局即完整体验三大派系流派与连招！）
+  // 新手初始 15 张卡组（同名 ≤ 2 张，开局即体验三大派系与佛山英语单元卡！）
   const STARTER_DECK_IDS = [
     'MATH_G12_ADD10', 'MATH_G12_ADD10',
     'MATH_G12_MUL99', 'MATH_G12_MUL99',
@@ -817,21 +839,21 @@
     'CN_G12_POEM3', 'CN_G12_POEM3',
     'CN_G12_POEM5',
     'CN_G34_POEM7',
-    'EN_G12_W5', 'EN_G12_W5',
-    'EN_G12_W8',
-    'EN_G34_VERB10',
+    'EN_G12_U01', 'EN_G12_U02',
+    'EN_G12_U05',
+    'EN_G34_U08',
     'EN_G34_EXPLODE'
   ];
 
   function describeCardEffect(card) {
     if (card.is_combo || card.mechanic === 'math_time_combo') return `20s连击 题数×${card.combo_base_mult || card.calculated_damage}`;
-    if (card.mechanic === 'vocab_explosion') return `引爆碎片(18×层数)`;
-    if (card.mechanic === 'math_fission') return `裂变 12×2^n(≤96)`;
+    if (card.mechanic === 'vocab_explosion') return `引爆碎片(${VOCAB_EXPLOSION_PER_SHARD}×层数)`;
+    if (card.mechanic === 'math_fission') return `阶梯裂变 14→64`;
     const val = card.calculated_damage;
     if (card.action_type === 'shield') return `护盾 ${val}`;
     if (card.action_type === 'heal') return `生命 +${val}`;
     if (card.action_type === 'heal_shield') {
-      const h = Math.round(val * 0.7);
+      const h = Math.round(val * 0.65);
       return `回血${h}+盾${val - h}`;
     }
     return `伤害 ${val}`;
@@ -868,6 +890,11 @@
       mechanic: cardDef.mechanic || '',
       mechanic_value: cardDef.mechanic_value || 0,
       mechanic_badge: cardDef.mechanic_badge || '',
+      en_play_style: cardDef.en_play_style || '',
+      unit_key: cardDef.unit_key || '',
+      unit_num: cardDef.unit_num || 0,
+      unit_label: cardDef.unit_label || '',
+      curriculum_ref: cardDef.curriculum_ref || '',
       combo_bonus_per_chain: cardDef.combo_bonus_per_chain || 0,
       no_question: !!cardDef.no_question,
       exhaust: !!cardDef.exhaust,
@@ -903,6 +930,17 @@
         'MATH_G56_FISSION'
       ];
       return buildDeckFromIds(comboIds);
+    }
+    if (subject === 'English') {
+      // 佛山英语多单元融合流派（5大玩法齐全：速译叠片 + 拼写破甲 + 词韵守护 + 语境共鸣 + 时态风暴 + 单词大爆炸）
+      const enIds = [
+        'EN_G12_U01', 'EN_G12_U02', 'EN_G12_U03', 'EN_G12_U05',
+        'EN_G34_U01', 'EN_G34_U02', 'EN_G34_U04', 'EN_G34_U07',
+        'EN_G34_U08', 'EN_G34_U10',
+        'EN_G56_U01', 'EN_G56_U04', 'EN_G56_U08',
+        'EN_G79_U02', 'EN_G34_EXPLODE'
+      ];
+      return buildDeckFromIds(enIds);
     }
     if (!SUBJECTS[subject]) return buildDeckFromIds(STARTER_DECK_IDS);
     const subjCards = CARD_LIST.filter((c) => c.subject === subject);
@@ -959,13 +997,16 @@
   };
 
   KD.DATA = {
-    BASE_DAMAGE, DEFAULT_MAX_HP, BOSS_MAX_HP, MAX_HAND_SIZE, MAX_ENERGY_CAP,
-    TURN_TIME_LIMIT_SEC, QUESTION_TIME_LIMIT_SEC, COMBO_TIME_LIMIT_SEC, INTERRUPT_BACKLASH_BASE,
+    BASE_DAMAGE, DEFAULT_MAX_HP, BOSS_MAX_HP, MAX_SHIELD_CAP, MAX_HAND_SIZE, MAX_ENERGY_CAP,
+    TURN_TIME_LIMIT_SEC, QUESTION_TIME_LIMIT_SEC, COMBO_TIME_LIMIT_SEC, COMBO_MAX_HITS_CAP, INTERRUPT_BACKLASH_BASE,
     DECK_EXACT_SIZE, DECK_MIN_SIZE, DECK_MAX_SIZE, MAX_COPIES_PER_CARD,
-    MATH_FISSION_BASE, MATH_FISSION_MAX_CHAIN,
-    VOCAB_EXPLOSION_PER_SHARD, VOCAB_EXPLOSION_MIN_DMG, SERENE_BONUS_SHIELD,
+    MATH_FISSION_STEPS, MATH_FISSION_BASE, MATH_FISSION_MAX_CHAIN, MATH_MUL_FACTOR, MATH_MUL_COMBO_FACTOR,
+    FIERCE_DMG_MULT, FIERCE_TIME_RATIO, SERENE_BONUS_SHIELD,
+    VOCAB_SHARD_CAP, VOCAB_EXPLOSION_PER_SHARD, VOCAB_EXPLOSION_MIN_DMG,
+    EN_TENSE_STORM_PER_SHARD, EN_SPELL_PIERCE_BONUS,
     GRADES, RARITIES, RARITY_ORDER, SPEED_PREVIEW_SAMPLES, SUBJECTS, CHARACTERS, PLAYABLE_CHAR_IDS,
     POEM_LIBRARY, POEMS_BY_ID, IDIOM_LIBRARY, IDIOMS_BY_ID, WORD_GROUPS,
+    FOSHAN_EN_UNITS, FOSHAN_UNITS_BY_KEY, LEGACY_CARD_MIGRATION,
     ENGLISH_200, ENGLISH_TAGS, ENGLISH_BY_TAG, EXT_POEMS, EXT_IDIOMS,
     VOCAB_G7_50, POETRY_BLANK_30,
     CARD_LIST, CARDS, CARD_PACKS, STARTER_DECK_IDS, AI_PRESETS,

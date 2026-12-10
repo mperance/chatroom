@@ -3873,3 +3873,598 @@ button {
   .combo-scratchpad-panel { min-height: 220px; }
   .scratchpad-canvas-wrap { min-height: 160px; }
 }
+
+
+/* ============================================================================
+ * V4.0 新增：云课堂聊天室账号门禁 + 百关手绘水彩「开心消消乐」式闯关地图 + 学科免疫/特攻
+ * ============================================================================ */
+
+/* 1. 聊天室账号角色徽章与三模式大厅卡片 */
+.mode-grid.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.cta-pill.campaign-btn {
+  background: linear-gradient(180deg, #f9e1a3 0%, #e0ab44 100%);
+  color: #3b2308;
+  border-color: var(--ink);
+}
+.cta-pill.campaign-btn:hover {
+  filter: brightness(1.05);
+  transform: translateY(-2px);
+}
+.account-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 rgba(43, 33, 24, 0.35);
+}
+.account-role-badge.is-teacher {
+  background: linear-gradient(180deg, #ffe799 0%, #e7b23c 100%);
+  color: #422404;
+}
+.account-role-badge.is-student {
+  background: linear-gradient(180deg, #eef4f9 0%, #d5e3f0 100%);
+  color: #21405e;
+}
+
+/* 2. 手绘羊皮纸聊天室账号登录门禁 */
+.auth-gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(31, 22, 14, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.auth-gate-card {
+  width: min(490px, 95vw);
+  background: linear-gradient(180deg, #fbf4e4 0%, #ecdab7 100%);
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  padding: 22px 24px;
+  box-shadow: 0 18px 40px rgba(20, 12, 6, 0.55), inset 0 0 0 2px rgba(255, 250, 236, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.auth-gate-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.auth-gate-logo {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.auth-gate-head h2 {
+  font-family: var(--font-book);
+  font-size: 21px;
+  font-weight: 900;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+.auth-gate-head p {
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+.auth-role-tips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.auth-role-chip {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.auth-role-chip strong { font-size: 12.5px; }
+.auth-role-chip.teacher {
+  background: #fdf0c4;
+  color: #543106;
+}
+.auth-role-chip.student {
+  background: #e5eff8;
+  color: #1f4161;
+}
+.auth-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-mid);
+}
+.auth-field .text-input {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fffdf8;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.auth-gate-err {
+  background: #fbe3df;
+  border: 2px solid #a83324;
+  color: #8c1e12;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.auth-submit-btn {
+  width: 100%;
+  padding: 11px 16px;
+  font-size: 15px;
+  margin-top: 2px;
+}
+
+/* 3. 百关手绘水彩「开心消消乐」式闯关地图界面 */
+.cmap-screen {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #efe2c6 0%, #decba4 100%);
+  overflow: hidden;
+}
+.cmap-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, #f8efd9 0%, #e5d2ac 100%);
+  border-bottom: 2.5px solid var(--ink);
+  box-shadow: 0 3px 10px rgba(43, 33, 24, 0.18);
+  z-index: 12;
+}
+.cmap-topbar-left, .cmap-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cmap-title-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cmap-title-block h2 {
+  font-family: var(--font-book);
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.cmap-fullhp-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #dff3e1;
+  border: 1.8px solid #2c6e3b;
+  color: #1f572b;
+  font-size: 11.5px;
+  font-weight: 900;
+}
+.cmap-stat-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff9ea;
+  border: 1.8px solid var(--ink);
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.cmap-chapter-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 14px;
+  background: rgba(235, 217, 181, 0.92);
+  border-bottom: 2px solid rgba(43, 33, 24, 0.35);
+  z-index: 11;
+}
+.cmap-chapter-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 11px;
+  background: #faf2df;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 3px 0 rgba(43, 33, 24, 0.3);
+  transition: transform 0.12s, background 0.15s;
+}
+.cmap-chapter-tab:hover {
+  transform: translateY(-2px);
+  background: #fff8e8;
+}
+.cmap-chapter-tab.active {
+  background: var(--ch-accent, #366f42);
+  color: #fffdf5;
+  box-shadow: 2px 3px 0 #2b2118;
+}
+.cmap-chapter-tab.is-locked {
+  opacity: 0.78;
+}
+.cmap-tab-title {
+  font-family: var(--font-book);
+  font-size: 14px;
+  font-weight: 900;
+}
+.cmap-tab-sub {
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.9;
+}
+
+.cmap-scroll-viewport {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 16px 36px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: radial-gradient(circle at 50% 35%, rgba(250, 243, 227, 0.45) 0%, rgba(163, 134, 92, 0.25) 100%);
+}
+.cmap-canvas-wrap {
+  position: relative;
+  width: min(860px, 95vw);
+  height: 1760px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  border: 3.5px solid var(--ink);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 14px 36px rgba(43, 33, 24, 0.35);
+  background: #ede0c4;
+}
+.cmap-chapter-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(251, 244, 228, 0.94);
+  border: 2.2px solid var(--ink);
+  box-shadow: 0 4px 0 rgba(43, 33, 24, 0.45);
+  font-family: var(--font-book);
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.cmap-bg-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.cmap-svg-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+.cmap-nodes-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+.cmap-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  z-index: 6;
+  transition: transform 0.14s ease;
+}
+.cmap-node:hover {
+  transform: translate(-50%, -56%) scale(1.09);
+  z-index: 15;
+}
+.cmap-node-disc {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2.8px solid var(--ink);
+  background: linear-gradient(180deg, #fff8e6 0%, #e5cda0 100%);
+  box-shadow: 0 4px 0 rgba(43, 33, 24, 0.55), 0 6px 12px rgba(43, 33, 24, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+.cmap-node-num {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.cmap-node.is-cleared .cmap-node-disc {
+  background: linear-gradient(180deg, #ffea9c 0%, #df9d27 100%);
+  color: #3c2105;
+}
+.cmap-node.is-frontier .cmap-node-disc {
+  background: linear-gradient(180deg, #ffe38e 0%, #d96b27 100%);
+  box-shadow: 0 0 0 5px rgba(242, 186, 66, 0.55), 0 4px 0 rgba(43, 33, 24, 0.65);
+  animation: cmapFrontierPulse 1.5s ease-in-out infinite;
+}
+.cmap-node.is-frontier .cmap-node-num {
+  color: #fffdf5;
+  text-shadow: 1px 1px 0 #2b2118;
+}
+.cmap-node.is-locked .cmap-node-disc {
+  background: linear-gradient(180deg, #ddd3c0 0%, #bcb09c 100%);
+  opacity: 0.86;
+}
+.cmap-node.is-boss .cmap-node-disc {
+  width: 56px;
+  height: 56px;
+  border-width: 3.2px;
+  border-color: #7d1d14;
+  background: #f5d6a7;
+}
+.cmap-node.is-chapter-boss .cmap-node-disc {
+  width: 64px;
+  height: 64px;
+  border-color: #9c5808;
+  box-shadow: 0 0 0 4px rgba(235, 178, 56, 0.65), 0 5px 0 rgba(43, 33, 24, 0.65);
+}
+.cmap-boss-ava {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cmap-boss-num {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(43, 33, 24, 0.82);
+  color: #ffe391;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.3;
+  text-align: center;
+}
+.cmap-boss-crown {
+  position: absolute;
+  top: -19px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #9c2418;
+  border: 1.5px solid #2b2118;
+  color: #ffe699;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.cmap-node-stars {
+  margin-top: 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(43, 33, 24, 0.78);
+  color: #d9ccb4;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.cmap-node-stars.lit {
+  color: #ffd65a;
+}
+.cmap-trait-tag {
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  border: 1.4px solid var(--ink);
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 1px 1.5px 0 rgba(43, 33, 24, 0.35);
+}
+.cmap-player-pin {
+  position: absolute;
+  top: -42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  animation: cmapPinBob 1.2s ease-in-out infinite;
+  z-index: 18;
+}
+.cmap-player-pin img {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2.5px solid #e09619;
+  box-shadow: 0 3px 6px rgba(43, 33, 24, 0.5);
+  background: #fff8e6;
+}
+.cmap-player-pin span {
+  margin-top: -5px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: #c84b26;
+  border: 1.3px solid #2b2118;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+}
+
+@keyframes cmapFrontierPulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(242, 186, 66, 0.55), 0 4px 0 rgba(43, 33, 24, 0.65); }
+  50% { box-shadow: 0 0 0 10px rgba(242, 186, 66, 0.25), 0 4px 0 rgba(43, 33, 24, 0.65); }
+}
+@keyframes cmapPinBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+/* 4. 战前选关详情弹窗 */
+.cmap-stage-modal {
+  width: min(620px, 94vw);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.cstage-enemy-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 13px;
+  background: #faf3e3;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+}
+.cstage-enemy-ava {
+  width: 66px;
+  height: 66px;
+  border-radius: 12px;
+  border: 2.5px solid var(--ink);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.cstage-trait-box {
+  margin-top: 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 2px solid var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 700;
+}
+.cstage-deck-box {
+  padding: 10px 12px;
+  background: #f5ebd5;
+  border: 2px solid rgba(43, 33, 24, 0.45);
+  border-radius: 11px;
+}
+.cstage-alert {
+  margin-top: 7px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1.8px solid var(--ink);
+}
+.cstage-alert.warn {
+  background: #fde6df;
+  border-color: #a63424;
+  color: #8a2315;
+}
+.cstage-alert.ok {
+  background: #ddf2e0;
+  border-color: #2c6e3b;
+  color: #1f572b;
+}
+.cstage-reward-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #fdf2cf;
+  border: 2px solid #b57b1b;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #523208;
+}
+
+/* 5. 战斗界面中的闯关标识、敌方特质徽章、手牌克制/免疫角标、满血胜利横幅 */
+.hud-stage-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #fdf0c4;
+  border: 1.8px solid var(--ink);
+  color: #4f2c06;
+  font-size: 11px;
+  font-weight: 900;
+  margin-bottom: 2px;
+  white-space: nowrap;
+}
+.hero-trait-badge {
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  font-size: 11.5px;
+  font-weight: 900;
+  box-shadow: 2px 2px 0 rgba(43, 33, 24, 0.35);
+  white-space: nowrap;
+}
+.card-affinity-tag {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1.5px solid #2b2118;
+  font-size: 10px;
+  font-weight: 900;
+  z-index: 4;
+  box-shadow: 1px 1.5px 0 rgba(43, 33, 24, 0.45);
+}
+.card-affinity-tag.is-immune {
+  background: #5c534a;
+  color: #f8e3dc;
+}
+.card-affinity-tag.is-weak {
+  background: #ffe17a;
+  color: #8f220e;
+}
+.campaign-fullhp-banner {
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #e5f7e6 0%, #cdecd0 100%);
+  border: 2px solid #2c6e3b;
+  color: #194d25;
+  font-size: 13.5px;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 880px) {
+  .mode-grid.is-three { grid-template-columns: 1fr; }
+  .cmap-chapter-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .auth-role-tips { grid-template-columns: 1fr; }
+}

@@ -44,7 +44,7 @@
   const KNOWLEDGE_GLYPHS = ['1', '2', '3', '7', '+', '-', '×', '÷', 'A', 'B', 'E', '诗', '词', '韵', '★', '✦'];
 
   function packTintClass(packId) {
-    if (packId === 'pack_g12') return 'tint-green';
+    if (packId === 'pack_g12' || packId === 'pack_en_foshan') return 'tint-green';
     if (packId === 'pack_g56') return 'tint-purple';
     return '';
   }

@@ -8,13 +8,14 @@
 
   const dom = {};
   let setupCfg = {
-    mode: 'ai',
+    mode: 'campaign', // 'campaign' | 'ai' | 'online'
     aiPreset: 'normal',
-    deckSource: 'custom', // 'custom' | 'Math' | 'Chinese' | 'English'
+    deckSource: 'custom', // 'custom' | 'Math' | 'Chinese' | 'English' | 'Combo'
     redChar: 'boy_mage',
     blueChar: 'boy_tech',
     redName: '红方同学'
   };
+  let deckBuilderOnClose = null;
 
   let builderFilter = { grade: 'all', subject: 'all', rarity: 'all' };
   let selectedCardUid = null;
@@ -151,7 +152,27 @@
     }).join('');
 
     let rightSetupHtml = '';
-    if (setupCfg.mode === 'ai') {
+    const campProg = KD.Profile.getCampaignProgress ? KD.Profile.getCampaignProgress() : { highestUnlocked: 1, stars: {} };
+    const campCleared = Object.values(campProg.stars || {}).filter((v) => v > 0).length;
+    const campTotalStars = Object.values(campProg.stars || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+    const frontierStage = KD.Campaign ? KD.Campaign.getStage(campProg.highestUnlocked || 1) : null;
+
+    if (setupCfg.mode === 'campaign') {
+      const fTrait = frontierStage && frontierStage.trait ? frontierStage.trait : null;
+      rightSetupHtml = `
+        <div class="setup-box">
+          <div class="setup-label">
+            <span>🗺️ 百关手绘大冒险进度</span>
+            <span style="color:#8c3d15;">已通 ${campCleared}/100 关 · ⭐ ${campTotalStars}/300</span>
+          </div>
+          <div style="font-size:12px;color:#3d2f22;line-height:1.55;font-weight:700;">
+            当前前沿：<strong>第 ${campProg.highestUnlocked || 1} 关 · ${esc(frontierStage ? frontierStage.chapterName : '晨光书院村')}</strong>
+            ${fTrait && fTrait.id !== 'none' ? `<span class="grade-tag" style="color:${fTrait.color};background:${fTrait.bg};margin-left:4px;">${fTrait.icon} ${esc(fTrait.name)}</span>` : ''}<br/>
+            ❤️ <strong>每通完一关自动回满血</strong> · 含学科免疫/特攻怪与每 5 关 Boss 赠卡包！
+          </div>
+        </div>
+      `;
+    } else if (setupCfg.mode === 'ai') {
       const aiPills = Object.values(DATA.AI_PRESETS).map((p) => `
         <button type="button" class="opt-pill ${setupCfg.aiPreset === p.id ? 'active' : ''}" data-ai-preset="${p.id}">
           ${esc(p.name)}
@@ -186,35 +207,42 @@
       { id: 'Combo', label: '⚡ 20s限时连击流(15张)' },
       { id: 'Math', label: '📐 数学连击流(15张)' },
       { id: 'Chinese', label: '📜 语文意境流(15张)' },
-      { id: 'English', label: '🌍 英语熔炉流(15张)' }
+      { id: 'English', label: '🌍 佛山英语单元流(15张)' }
     ].map((s) => `
       <button type="button" class="opt-pill ${setupCfg.deckSource === s.id ? 'active' : ''}" data-deck-src="${s.id}">
         ${esc(s.label)}
       </button>
     `).join('');
 
-    const startLabel = setupCfg.mode === 'online' ? '🌐 进入在线对战大厅' : '⚡ 开始人机智斗';
+    const startLabel = setupCfg.mode === 'campaign'
+      ? '🗺️ 进入百关手绘闯关地图'
+      : (setupCfg.mode === 'online' ? '🌐 进入在线对战大厅' : '⚡ 开始人机智斗');
     const isTeacher = KD.Profile.isTeacher();
-    const coinText = isTeacher ? '💰 学分金币：∞ (老师)' : `💰 学分金币：${prof.coins}`;
-    const packCountLabel = isTeacher ? '∞包' : `${KD.Profile.getTotalOwnedPacks()}包`;
+    const authUser = (KD.Auth && KD.Auth.getUser()) || (KD.Profile.getBoundAccount && KD.Profile.getBoundAccount());
+    const displayUserName = authUser ? (authUser.username || authUser.name || authUser.account) : '未登录';
+    const coinText = isTeacher ? '💰 金币：∞ · 卡包：∞' : `💰 学分金币：${prof.coins}`;
+    const packCountLabel = isTeacher ? '∞无限' : `${KD.Profile.getTotalOwnedPacks()}包`;
+    const canSwitchAccount = !(KD.ChatBridge && KD.ChatBridge.embedded) && (location.protocol === 'http:' || location.protocol === 'https:');
 
     dom.stageRoot.innerHTML = `
       <div class="title-screen">
         <div class="title-econ-bar">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="account-role-badge ${isTeacher ? 'is-teacher' : 'is-student'}" title="${authUser ? esc(`聊天室账号：${authUser.account || authUser.userId}（${authUser.role}）`) : '请登录聊天室账号'}">
+              ${isTeacher ? `👩‍🏫 ${esc(displayUserName)} · 老师账号` : `🎓 ${esc(displayUserName)} · 学生账号`}
+            </span>
             <span class="coin-badge ${isTeacher ? 'is-teacher-coin' : ''}" id="title-coin-val">${coinText}</span>
-            <button type="button" class="teacher-pill ${isTeacher ? 'active' : ''}" id="btn-toggle-teacher" title="切换老师特权账号（无限金币、无限免费开启任意年级卡包备课）">
-              ${isTeacher ? '👩‍🏫 老师特权：开' : '🎓 学生模式'}
-            </button>
+            ${canSwitchAccount ? `<button type="button" class="mini-btn" id="btn-switch-account" title="退出当前聊天室账号并重新登录">${authUser ? '🔄 切换账号' : '🔐 登录账号'}</button>` : ''}
             <span style="font-size:12px;color:#5c4938;font-weight:800;">
-              📚 图鉴 ${colProg.unlocked}/${colProg.total} · 胜场 ${prof.stats.wins}
+              🗺️ ${campCleared}/100关 · 📚 图鉴 ${colProg.unlocked}/${colProg.total}
             </span>
           </div>
           <div class="econ-actions">
             ${!isTeacher && KD.Profile.canClaimDaily() ? '<button type="button" class="cta-pill daily-btn" id="btn-claim-daily">✨ 领今日 +120💰</button>' : ''}
-            <button type="button" class="cta-pill ritual-btn ${(isTeacher || KD.Profile.getTotalOwnedPacks() > 0) ? 'has-packs' : ''}" id="btn-open-ritual">🕯️ 炉石开包室 (${packCountLabel})</button>
-            <button type="button" class="cta-pill deck-btn" id="btn-open-builder">🎴 我的卡组 (${deckSum.total}/${deckSum.exact})</button>
-            <button type="button" class="cta-pill pack-btn" id="btn-open-packs">🎁 买年级抽卡包</button>
+            <button type="button" class="cta-pill campaign-btn" id="btn-open-campaign">🗺️ 百关地图 (${campCleared}/100)</button>
+            <button type="button" class="cta-pill ritual-btn ${(isTeacher || KD.Profile.getTotalOwnedPacks() > 0) ? 'has-packs' : ''}" id="btn-open-ritual">🕯️ 开包室 (${packCountLabel})</button>
+            <button type="button" class="cta-pill deck-btn" id="btn-open-builder">🎴 卡组 (${deckSum.total}/${deckSum.exact})</button>
+            <button type="button" class="cta-pill pack-btn" id="btn-open-packs">🎁 买卡包</button>
           </div>
         </div>
 
@@ -225,7 +253,7 @@
           <div class="title-logo-center">
             <img class="title-vs-badge" src="${safeAsset('assets/ui_vs_logo.png')}" alt="VS" decoding="async" />
             <h1 class="game-title">脑力守护者：知识卡牌对决</h1>
-            <p class="game-subtitle">四档品质（传说·史诗·稀有·普通）× 20s 草稿纸连击 × 实时抢答打断</p>
+            <p class="game-subtitle">手绘百关大冒险 × 学科免疫与特攻 × 佛山 40 单元英语 × 20s 实时抢答打断</p>
           </div>
           <div class="title-char-wrap blue-side">
             <img class="title-char" src="${safeAsset(blueChar.sprite)}" alt="${esc(blueChar.name)}" decoding="async" />
@@ -233,14 +261,18 @@
         </div>
 
         <div class="title-panel">
-          <div class="mode-grid">
+          <div class="mode-grid is-three">
+            <button type="button" class="mode-card ${setupCfg.mode === 'campaign' ? 'is-selected' : ''}" data-mode="campaign">
+              <div class="mode-card-title">🗺️ 百关手绘闯关 · 4 大篇章</div>
+              <div class="mode-card-desc">开心消消乐式 100 关蜿蜒地图！每通完一关自动回满血，巧破学科免疫与特攻怪！</div>
+            </button>
             <button type="button" class="mode-card ${setupCfg.mode === 'ai' ? 'is-selected' : ''}" data-mode="ai">
-              <div class="mode-card-title">🤖 人机智斗 · 赚学分</div>
-              <div class="mode-card-desc">挑战各年级 AI 或「错题暗影怪 Boss」，实战练习 20s 草稿纸连击与极速抢答赢金币！</div>
+              <div class="mode-card-title">🤖 人机自由练兵</div>
+              <div class="mode-card-desc">自由挑选 AI 难度或错题暗影怪 Boss，随时演练三大学科连招与 20s 草稿纸速算！</div>
             </button>
             <button type="button" class="mode-card ${setupCfg.mode === 'online' ? 'is-selected' : ''}" data-mode="online">
-              <div class="mode-card-title">🌐 在线实时 PvP · WebSocket 对战</div>
-              <div class="mode-card-desc">独立设备跨屏匹配 1v1，同步题目触发实时「抢答打断 INTERRUPT」与碎屏反击！</div>
+              <div class="mode-card-title">🌐 在线实时 PvP</div>
+              <div class="mode-card-desc">独立设备 WebSocket 跨屏 1v1，同步题目触发实时抢答打断与碎屏反击！</div>
             </button>
           </div>
 
@@ -286,14 +318,18 @@
       } else showToast(res.error);
     });
 
-    document.getElementById('btn-toggle-teacher')?.addEventListener('click', () => {
-      const next = !KD.Profile.isTeacher();
-      KD.Profile.setTeacherMode(next);
-      KD.Audio.playSfx(next ? 'correct' : 'click');
-      showToast(next
-        ? '👩‍🏫 已开启老师特权：金币锁定 ∞，可无限免费开启任意年级卡包备课！'
-        : '🎓 已切回学生模式', 2600);
-      renderTitleScreen();
+    document.getElementById('btn-switch-account')?.addEventListener('click', () => {
+      KD.Audio.playSfx('click');
+      if (KD.Auth) {
+        if (KD.Auth.isLoggedIn()) KD.Auth.logout();
+        else KD.Auth.showLoginGate();
+      }
+    });
+
+    document.getElementById('btn-open-campaign')?.addEventListener('click', () => {
+      KD.Audio.unlock();
+      KD.Audio.playSfx('click');
+      if (KD.CampaignUI) KD.CampaignUI.open();
     });
 
     document.getElementById('btn-open-ritual')?.addEventListener('click', () => {
@@ -369,13 +405,17 @@
     document.getElementById('btn-start-game')?.addEventListener('click', () => {
       KD.Audio.unlock();
       KD.Audio.playSfx('cardCast');
+      if (setupCfg.mode === 'campaign') {
+        if (KD.CampaignUI) KD.CampaignUI.open();
+        return;
+      }
       KD.Audio.startBgm();
       if (setupCfg.mode === 'online') {
         openOnlineLobbyModal();
         return;
       }
-      const chatUser = KD.ChatBridge && KD.ChatBridge.getUser();
-      const redName = (chatUser && chatUser.name) || setupCfg.redName;
+      const authUser = (KD.Auth && KD.Auth.getUser()) || (KD.ChatBridge && KD.ChatBridge.getUser());
+      const redName = (authUser && (authUser.username || authUser.name)) || setupCfg.redName;
       const useCustom = setupCfg.deckSource === 'custom';
       const customDeckIds = useCustom ? KD.Profile.getActiveDeckIds() : null;
       const focus = useCustom ? 'All' : setupCfg.deckSource;
@@ -391,7 +431,8 @@
   }
 
   // ==================== 🎴 严格 15 张卡组构筑器（含四档品质筛选） ====================
-  function openDeckBuilderModal() {
+  function openDeckBuilderModal(onCloseCb) {
+    if (typeof onCloseCb === 'function') deckBuilderOnClose = onCloseCb;
     const prof = KD.Profile.getProfile();
     const isTeacher = KD.Profile.isTeacher();
     const sum = KD.Profile.getDeckSummary();
@@ -603,7 +644,10 @@
       }
       KD.Audio.playSfx('click');
       dom.modalRoot.classList.add('hidden');
-      renderTitleScreen();
+      const cb = deckBuilderOnClose;
+      deckBuilderOnClose = null;
+      if (typeof cb === 'function') cb();
+      else renderTitleScreen();
     });
   }
 
@@ -697,26 +741,32 @@
       `;
     } else if (knowledge.type === 'words') {
       const hasTenses = knowledge.askTenses && knowledge.items.some((w) => w.past);
+      const hasPhonetic = knowledge.items.some((w) => w.phonetic);
+      const hasSentence = knowledge.items.some((w) => w.sentence);
       bodyHtml = `
         <div style="margin-top:8px;">
-          <strong style="color:#255e2c;font-size:14px;">🌍 内含单词共 ${knowledge.items.length} 个（X=${knowledge.items.length}${hasTenses ? ' · 含词义与动词全时态考点' : ' · 词义互译考点'}）</strong>
+          <strong style="color:#255e2c;font-size:14px;">🌍 ${card.curriculum_ref ? `${esc(card.curriculum_ref)} · ` : ''}本单元收录单词共 ${knowledge.items.length} 个（${hasTenses ? '词义 + 动词全时态' : (hasSentence ? '拼写 + 课堂语境例句' : '词义互译')}）</strong>
         </div>
         <table class="word-table">
           <thead>
             <tr>
               <th>单词 / 短语</th>
+              ${hasPhonetic ? '<th>音标</th>' : ''}
               <th>词性</th>
               <th>中文释义</th>
-              ${hasTenses ? '<th>过去式</th><th>-ing</th><th>过去分词</th>' : ''}
+              ${hasTenses ? '<th>过去式</th><th>-ing</th><th>过去分词</th>' : (hasSentence ? '<th>课堂语境例句</th>' : '')}
             </tr>
           </thead>
           <tbody>
             ${knowledge.items.map((w) => `
               <tr>
                 <td style="font-weight:900;color:#2b2118;">${esc(w.w)}</td>
+                ${hasPhonetic ? `<td style="color:#4b6785;font-size:11px;">${esc(w.phonetic || '')}</td>` : ''}
                 <td style="color:#6f5a46;font-weight:700;">${esc(w.pos || '')}</td>
                 <td style="color:#8c3d15;font-weight:800;">${esc(w.cn)}</td>
-                ${hasTenses ? `<td>${esc(w.past || '-')}</td><td>${esc(w.ing || '-')}</td><td>${esc(w.pp || '-')}</td>` : ''}
+                ${hasTenses
+                  ? `<td>${esc(w.past || '-')}</td><td>${esc(w.ing || '-')}</td><td>${esc(w.pp || '-')}</td>`
+                  : (hasSentence ? `<td style="font-size:11.5px;color:#3d2f22;">${esc((w.sentence || '').replace('____', w.w))}</td>` : '')}
               </tr>
             `).join('')}
           </tbody>
@@ -819,7 +869,7 @@
         <div class="modal-card is-wide">
           <div class="modal-title">
             <span>🎉 开启【${esc(revealResult.pack.name)}】成功！</span>
-            <span class="coin-badge" style="font-size:13px;">💰 剩余：${prof.coins}</span>
+            <span class="coin-badge" style="font-size:13px;">💰 剩余：${KD.Profile.formatCoins()}</span>
           </div>
           ${revealResult.totalRefund > 0 ? `<div style="font-size:12.5px;color:#2b598a;font-weight:800;">💎 已满 ${DATA.MAX_COPIES_PER_CARD} 张的重复卡自动分解返还 +${revealResult.totalRefund} 💰！</div>` : ''}
           <div class="reveal-grid">${pullsHtml}</div>
@@ -1028,10 +1078,15 @@
       ? Math.max(0, Math.ceil((st.activeDuel.endsAt - Date.now()) / 1000))
       : Math.max(0, Math.ceil((st.turnTimeLeftMs || 0) / 1000));
 
+    const campStageTag = st.campaignStage
+      ? `<div class="hud-stage-pill">${st.campaignStage.isBoss ? '👑 ' : '🚩 '}第 ${st.campaignStage.id} 关 · ${esc(st.campaignStage.chapterName)}</div>`
+      : '';
+
     dom.topBar.innerHTML = `
       ${renderSide(st.players[0], 'red')}
       <div class="hud-center">
         <div class="hud-vs-block">
+          ${campStageTag}
           <img class="hud-vs-img" src="${safeAsset('assets/ui_vs_logo.png')}" alt="VS" decoding="async" />
           <div class="hud-clock-pill ${secLeft <= 10 && st.phase === 'action' ? 'urgent' : ''}" id="top-timer-pill">
             <span>第 ${st.round} 回合</span>
@@ -1139,6 +1194,7 @@
       const ch = DATA.CHARACTERS[p.charId] || DATA.CHARACTERS.boy_mage;
       const quote = activeQuote[p.idx] || '';
       const stanceCls = p.stance === 'fierce' ? 'stance-fierce' : (p.stance === 'serene' ? 'stance-serene' : '');
+      const trait = p.trait && p.trait.id !== 'none' ? p.trait : null;
       return `
         <div class="hero-zone side-${side} ${stanceCls} ${isCasting ? 'is-casting' : ''}" data-player-idx="${p.idx}">
           <div class="hero-quote ${quote ? '' : 'hidden'}" id="hero-quote-${p.idx}">${esc(quote)}</div>
@@ -1147,16 +1203,18 @@
             <img class="hero-sprite" src="${safeAsset(ch.sprite)}" alt="${esc(ch.name)}" decoding="async" />
           </div>
           <div class="hero-plate">
-            <span>${side === 'red' ? '🔴' : '🔵'} ${esc(ch.name)}</span>
+            <span>${side === 'red' ? '🔴' : '🔵'} ${esc(p.name || ch.name)}</span>
             <span style="opacity:.65">·</span>
             <span style="color:#8c3d15">答对 ${p.stats.correctCount}</span>
           </div>
+          ${trait ? `<div class="hero-trait-badge" style="color:${trait.color};background:${trait.bg};border-color:${trait.color};" title="${esc(trait.desc)}">${trait.icon} ${esc(trait.name)}</div>` : ''}
           ${renderFactionStatusHtml(p)}
         </div>
       `;
     };
 
     const latestLog = st.log && st.log[0] ? st.log[0].text : '拖拽卡牌至目标，巧用三派系连招与极速抢答！';
+    const enemyTarget = st.players[1 - myIdx];
 
     let handHtml = '';
     if (!isMyTurn && myPlayer.hand.length === 0) {
@@ -1165,7 +1223,7 @@
       const cards = myPlayer.hand || [];
       handHtml = cards.length === 0
         ? `<div class="hand-waiting-msg">本回合手牌已全部打出！</div>`
-        : cards.map((card) => renderCardHtml(card, myPlayer, isMyTurn && myPlayer.energy >= card.cost)).join('');
+        : cards.map((card) => renderCardHtml(card, myPlayer, isMyTurn && myPlayer.energy >= card.cost, enemyTarget)).join('');
     }
 
     const pipsHtml = [];
@@ -1229,31 +1287,41 @@
     renderDuelOverlay(st);
   }
 
-  function renderCardHtml(card, owner, playable) {
+  function renderCardHtml(card, owner, playable, enemyTarget) {
     const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
     const grade = DATA.GRADES[card.grade] || DATA.GRADES.g12;
     const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
-    const livePower = KD.Engine.previewCardBasePower(card, owner);
+    const isDef = DATA.isDefensiveCard(card);
+    const livePower = KD.Engine.previewCardBasePower(card, owner, isDef ? null : enemyTarget);
     const boosted = livePower > card.calculated_damage;
     const isSel = selectedCardUid === card.uid;
-    const isDef = DATA.isDefensiveCard(card);
+
+    let affinityTagHtml = '';
+    if (!isDef && enemyTarget && enemyTarget.trait) {
+      const tr = enemyTarget.trait;
+      if (Array.isArray(tr.immuneSubjects) && tr.immuneSubjects.includes(card.subject)) {
+        affinityTagHtml = '<span class="card-affinity-tag is-immune">🚫免疫</span>';
+      } else if (tr.weakSubjects && tr.weakSubjects[card.subject] > 1) {
+        affinityTagHtml = `<span class="card-affinity-tag is-weak">🎯×${tr.weakSubjects[card.subject]}</span>`;
+      }
+    }
 
     let effLabel = '';
     if (card.is_combo || card.mechanic === 'math_time_combo') {
-      effLabel = `⚡ 20s连击 ×${livePower}`;
+      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `⚡ 20s连击 ×${livePower}`;
     } else if (card.mechanic === 'vocab_explosion') {
-      effLabel = `💥 免答题 ${livePower} 伤害`;
+      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `💥 免答题 ${livePower} 伤害`;
     } else if (card.mechanic === 'math_fission') {
-      effLabel = `💥 裂变 ${livePower} 伤害`;
+      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `💥 裂变 ${livePower} 伤害`;
     } else if (card.action_type === 'shield') {
       effLabel = `🛡️ 护盾 ${livePower}`;
     } else if (card.action_type === 'heal') {
       effLabel = `💚 生命 +${livePower}`;
     } else if (card.action_type === 'heal_shield') {
-      const h = Math.round(livePower * 0.7);
+      const h = Math.round(livePower * 0.65);
       effLabel = `💚 回${h}+盾${livePower - h}`;
     } else {
-      effLabel = `${isDef ? '✨' : '⚔️'} 伤害 ${livePower}${boosted ? '↑' : ''}`;
+      effLabel = livePower === 0 ? '🚫 对手免疫' : `${isDef ? '✨' : '⚔️'} 伤害 ${livePower}${boosted ? '↑' : ''}`;
     }
 
     return `
@@ -1266,6 +1334,7 @@
         <div class="card-art-frame">
           <img src="${safeAsset(card.art)}" alt="${esc(card.card_name)}" decoding="async" draggable="false" />
           <span class="card-rarity-gem rarity-${card.rarity || 'common'}" style="color:${rar.color};background:${rar.gemBg};border-color:${rar.border};">${esc(rar.badge)}</span>
+          ${affinityTagHtml}
           ${card.exhaust ? '<span class="card-exhaust-pill">消耗</span>' : ''}
           <button type="button" class="card-info-btn" data-hand-inspect="${esc(card.card_id)}" title="查看法术解析/古诗/单词表">i</button>
         </div>
@@ -1298,12 +1367,15 @@
     });
     document.getElementById('btn-exit-battle')?.addEventListener('click', () => {
       KD.Audio.playSfx('click');
+      const curSt = getActiveState();
+      const returnStageId = curSt && curSt.mode === 'campaign' ? curSt.campaignStageId : null;
       if (KD.MP && KD.MP.isInRoom()) KD.MP.leaveRoom();
       KD.Engine.stopMatch();
       KD.Audio.stopBgm();
       dom.modalRoot.classList.add('hidden');
       closeCardInspector();
-      renderTitleScreen();
+      if (returnStageId && KD.CampaignUI) KD.CampaignUI.open({ focusStageId: returnStageId });
+      else renderTitleScreen();
     });
     document.getElementById('btn-end-turn')?.addEventListener('click', () => {
       if (!canLocalControl(st)) return;
@@ -1624,7 +1696,7 @@
         ${duel.fierceActive ? `
           <div class="duel-fierce-alert">
             <img src="assets/icon_stance_fierce.png" alt="肃杀" />
-            <span>⚔️ 肃杀意境生效中：攻击伤害 ×2，答题限时减半（${duel.timeLimitSec}s）！</span>
+            <span>⚔️ 肃杀意境生效中：攻击伤害 ×1.6，答题限时缩短至 ${duel.timeLimitSec}s！</span>
           </div>
         ` : ''}
 
@@ -1748,38 +1820,101 @@
     };
 
     const rw = st.rewardInfo;
+    const campStage = st.mode === 'campaign' ? st.campaignStage : null;
+    const campRes = st.mode === 'campaign' ? st.campaignResult : null;
+    const isTeacher = KD.Profile.isTeacher();
+
+    const fullHpBannerHtml = (campStage && iWon && st.fullHpRestored) ? `
+      <div class="campaign-fullhp-banner">
+        <div>
+          <strong>❤️ 通关第 ${campStage.id} 关成功！生命值已自动回复满血（${st.players[0].hp} / ${st.players[0].maxHp}）</strong>
+          <div style="font-size:12px;color:#23592f;margin-top:2px;">
+            评价星级：<span style="color:#d98c14;font-size:15px;">${'★'.repeat(campRes?.stars || 1)}${'☆'.repeat(3 - (campRes?.stars || 1))}</span>
+            ${campRes?.bonusPack ? ` · 🎁 守关 Boss 首通额外赠送 1 包【${esc(campRes.bonusPack.name)}】！` : ''}
+          </div>
+        </div>
+      </div>
+    ` : '';
+
+    const defeatTipHtml = (campStage && !iWon && campStage.trait && campStage.trait.id !== 'none') ? `
+      <div class="cstage-alert warn" style="margin:6px 0;">
+        💡 闯关攻略：本关对手拥有【${esc(campStage.trait.name)}】—— ${esc(campStage.trait.desc)}
+      </div>
+    ` : '';
+
     const rewardHtml = rw ? `
       <div class="reward-banner">
         <div>
-          <strong>💰 本局获得 +${rw.total} 学分金币！</strong>
-          <span style="font-size:12px;color:#6b3b10;font-weight:700;margin-left:6px;">
-            （对局 +${rw.baseCoins} · 答对 +${rw.correctCoins} · 极速 +${rw.speedCoins}）
-          </span>
+          <strong>💰 ${isTeacher ? '老师账号：金币余额 ∞（无限）' : `本局获得 +${rw.total} 学分金币！`}</strong>
+          ${!isTeacher ? `<span style="font-size:12px;color:#6b3b10;font-weight:700;margin-left:6px;">
+            （过关/对局 +${rw.baseCoins} · 答对 +${rw.correctCoins} · 极速 +${rw.speedCoins}）
+          </span>` : ''}
         </div>
-        <strong>当前余额：${rw.coinsAfter} 💰</strong>
+        <strong>当前余额：${isTeacher ? '∞' : rw.coinsAfter} 💰</strong>
       </div>
     ` : '';
+
+    let actionBtnsHtml = '';
+    if (campStage) {
+      const nextId = campRes && campRes.nextStageId;
+      actionBtnsHtml = `
+        <button type="button" class="secondary-btn" id="btn-res-map">🗺️ 返回百关地图</button>
+        <button type="button" class="cta-pill ritual-btn" id="btn-res-ritual">🕯️ 去开包</button>
+        ${iWon && nextId
+          ? `<button type="button" class="primary-btn" id="btn-res-next-stage" style="padding:9px 22px;font-size:14.5px;">⚔️ 满血挑战第 ${nextId} 关 →</button>`
+          : `<button type="button" class="primary-btn" id="btn-res-rematch" style="padding:9px 20px;font-size:14px;">🔄 满血重战第 ${campStage.id} 关</button>`}
+      `;
+    } else {
+      actionBtnsHtml = `
+        <button type="button" class="secondary-btn" id="btn-res-home">返回大厅</button>
+        <button type="button" class="cta-pill pack-btn" id="btn-res-packs">🎁 买年级卡包</button>
+        ${st.mode !== 'online' ? '<button type="button" class="primary-btn" id="btn-res-rematch" style="padding:9px 20px;font-size:14px;">再来一局</button>' : ''}
+      `;
+    }
 
     dom.modalRoot.classList.remove('hidden');
     dom.modalRoot.innerHTML = `
       <div class="modal-card">
         <div class="modal-title">
-          <span>${winner.side === 'red' ? '🔴' : '🔵'} ${esc(winner.name)} 获胜！</span>
+          <span>${campStage ? (iWon ? `🏆 第 ${campStage.id} 关通关！` : `💨 第 ${campStage.id} 关惜败`) : `${winner.side === 'red' ? '🔴' : '🔵'} ${esc(winner.name)} 获胜！`}</span>
           <span style="font-size:14px;color:#5c4938;">共 ${st.round} 回合</span>
         </div>
+        ${fullHpBannerHtml}
+        ${defeatTipHtml}
         <div class="result-grid">
           ${pCard(st.players[0])}
           ${pCard(st.players[1])}
         </div>
         ${rewardHtml}
         <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
-          <button type="button" class="secondary-btn" id="btn-res-home">返回大厅</button>
-          <button type="button" class="cta-pill pack-btn" id="btn-res-packs">🎁 买年级卡包</button>
-          ${st.mode !== 'online' ? '<button type="button" class="primary-btn" id="btn-res-rematch" style="padding:9px 20px;font-size:14px;">再来一局</button>' : ''}
+          ${actionBtnsHtml}
         </div>
       </div>
     `;
 
+    document.getElementById('btn-res-map')?.addEventListener('click', () => {
+      dom.modalRoot.classList.add('hidden');
+      KD.Engine.stopMatch();
+      KD.Audio.stopBgm();
+      const targetId = (iWon && campRes && campRes.nextStageId) ? campRes.nextStageId : campStage.id;
+      if (KD.CampaignUI) KD.CampaignUI.open({ focusStageId: targetId });
+      else renderTitleScreen();
+    });
+    document.getElementById('btn-res-ritual')?.addEventListener('click', () => {
+      dom.modalRoot.classList.add('hidden');
+      KD.Engine.stopMatch();
+      KD.Audio.stopBgm();
+      openPackRitualRoom();
+    });
+    document.getElementById('btn-res-next-stage')?.addEventListener('click', () => {
+      dom.modalRoot.classList.add('hidden');
+      const nextId = campRes && campRes.nextStageId;
+      KD.Engine.stopMatch();
+      KD.Audio.stopBgm();
+      if (nextId && KD.CampaignUI) {
+        KD.CampaignUI.open({ focusStageId: nextId, openStageId: nextId });
+      }
+    });
     document.getElementById('btn-res-home')?.addEventListener('click', () => {
       dom.modalRoot.classList.add('hidden');
       if (KD.MP && KD.MP.isInRoom()) KD.MP.leaveRoom();
@@ -1796,6 +1931,10 @@
     });
     document.getElementById('btn-res-rematch')?.addEventListener('click', () => {
       dom.modalRoot.classList.add('hidden');
+      if (campStage && KD.CampaignUI) {
+        KD.CampaignUI.startStageBattle(campStage.id, st.subjectFocus === 'All' ? 'custom' : st.subjectFocus);
+        return;
+      }
       const useCustom = setupCfg.deckSource === 'custom';
       const customDeckIds = useCustom ? KD.Profile.getActiveDeckIds() : null;
       KD.Engine.startMatch({
@@ -1805,8 +1944,7 @@
         p0: { name: st.players[0].name, charId: st.players[0].charId, customDeckIds },
         p1: {
           name: st.players[1].name,
-          charId: st.players[1].charId,
-          customDeckIds: st.mode === 'hotseat' && useCustom ? customDeckIds : null
+          charId: st.players[1].charId
         }
       });
     });
@@ -1823,20 +1961,22 @@
         </div>
         <div style="font-size:13.5px;line-height:1.7;color:#2b2118;display:flex;flex-direction:column;gap:10px;">
           <div><strong>📐 数学派系 · 算子连击流：</strong><br/>
-            每张数学卡答对叠 <code>算子连击 +1</code>；乘法卡额外激活 <strong>下张数学卡威力 ×2</strong>；终结技<strong>【几何裂变】</strong>按连击数触发指数爆发 <code>12 × 2^n</code>（最高 <code>×8 = 96</code> 基础伤）！
+            每张数学卡答对叠 <code>算子连击 +1</code>；乘法卡激活 <strong>下张数学卡威力 ×1.6</strong>（连击牌 ×1.4）；终结技<strong>【几何裂变】</strong>按连击阶梯触发 <code>14 → 24 → 40 → 64</code> 平衡爆发！
           </div>
           <div><strong>📜 语文派系 · 诗词意境流：</strong><br/>
-            • <strong>⚔️ 肃杀意境</strong>（边塞/豪放诗）：所有攻击伤害 <strong>×2</strong>，但答题限时<strong>减半至 7.5 秒</strong>！<br/>
-            • <strong>🪷 空灵意境</strong>（山水/田园诗）：每次答对题目额外获得 <strong>+12 护盾</strong>！<br/>
-            • 终结技<strong>【千古绝唱】</strong>：肃杀下造成 <strong>2倍穿盾真实伤害</strong>，空灵下造成伤害同时<strong>回血 50%</strong>！
+            • <strong>⚔️ 肃杀意境</strong>（边塞/豪放诗）：攻击伤害 <strong>×1.6</strong>，答题限时缩短至 <strong>9 秒</strong>！<br/>
+            • <strong>🪷 空灵意境</strong>（山水/田园诗）：每次答对额外获得 <strong>+9 护盾</strong>！<br/>
+            • 终结技<strong>【千古绝唱】</strong>：肃杀下造成 <strong>1.6倍穿盾真伤</strong>，空灵下附带 <strong>45% 吸血</strong>！
           </div>
-          <div><strong>🌍 英语派系 · 词汇熔炉流：</strong><br/>
-            英语卡答对持续叠加 <strong>💎 词汇碎片</strong>；终结技<strong>【单词大爆炸】</strong>为<strong>免答题消耗卡 (Exhaust)</strong>，直接引爆全部碎片造成 <code>18 × 碎片数</code> 巨额伤害！
+          <div><strong>🌍 英语派系 · 佛山 40 单元词汇熔炉流：</strong><br/>
+            覆盖广东佛山课标 4 阶段 × 10 单元（共 400 词）！拥有 <strong>⚡速译叠片 / 🔤拼写破甲（≥2片穿盾+5伤）/ 📖语境共鸣（≥3片回1能量）/ ⏱️时态风暴（每片+3伤）/ 💚词韵守护</strong> 五大打法，终结技<strong>【单词大爆炸】</strong>免答题引爆全部碎片造成 <code>16 × 碎片数</code> 爆发！
+          </div>
+          <div><strong>🗺️ 百关手绘大冒险与学科克制：</strong><br/>
+            4 大篇章共 100 关，<strong>每通完一关自动回复满血</strong>！留意对手的 <strong>🚫学科免疫（0伤）</strong> 与 <strong>🎯学科特攻（×1.8 / ×2.0）</strong>，善用克制流派轻松通关！
           </div>
           <div><strong>⚡ 连续速度加成：</strong>
             <code>TimeBonus = 1.0 + (剩余时间 / 总限时) × 0.5</code>，答题越快倍率越高（最高 <strong>1.50x</strong>）！
           </div>
-          <div><strong>🎴 15 张精简卡组：</strong>严格固定 15 张出战（同名限 2 张），抽牌轮转飞快；商店按年级段严格隔离难度！</div>
         </div>
       </div>
     `;
@@ -2034,6 +2174,12 @@
         KD.VFX.playHealBurst(fromPt);
         KD.VFX.playShieldBurst(fromPt);
         spawnPopup(res.casterIdx, `${speedPrefix}+${res.healAmt}HP/+${res.shieldAmt}盾`, 'heal');
+      } else if (res.immuneBlocked) {
+        triggerHeroAnim(res.casterIdx, res.casterIdx === 0 ? 'anim-attack-right' : 'anim-attack-left', 420);
+        KD.VFX.playSpellProjectile(fromPt, toPt, res.card.subject, () => {
+          KD.Audio.playSfx('wrong');
+          spawnPopup(res.targetIdx, '🚫 学科免疫! 0 伤', 'fizzle');
+        });
       } else {
         triggerHeroAnim(res.casterIdx, res.casterIdx === 0 ? 'anim-attack-right' : 'anim-attack-left', 480);
         KD.VFX.playSpellProjectile(fromPt, toPt, res.card.subject, () => {
@@ -2041,10 +2187,11 @@
             : (res.card.subject === 'Chinese' ? 'hitChinese' : 'hitEnglish');
           KD.Audio.playSfx(hitSfx);
           triggerHeroAnim(res.targetIdx, 'anim-hit', 460);
-          triggerScreenShake(res.finalPower >= 40 || isFastCrit || res.instantFinisher);
+          triggerScreenShake(res.finalPower >= 38 || isFastCrit || res.instantFinisher || (res.weaknessMult > 1));
           const totalHit = res.dmgToHp + res.dmgToShield;
+          const weakTag = res.weaknessMult > 1 ? `🎯特攻×${res.weaknessMult} ` : '';
           const tag = res.pierceShield ? ' (穿盾真伤!)' : (res.dmgToShield > 0 ? ' (破盾)' : '');
-          spawnPopup(res.targetIdx, `${speedPrefix}-${totalHit}${tag}`, 'dmg');
+          spawnPopup(res.targetIdx, `${weakTag}${speedPrefix}-${totalHit}${tag}`, 'dmg');
         });
         if (res.healAmt > 0) {
           KD.VFX.playHealBurst(fromPt);
@@ -2114,7 +2261,9 @@
 
     KD.Engine.on('matchEnded', (_info, st) => {
       if (KD.MP && KD.MP.isInOnlineMatch()) return;
-      setTimeout(() => showMatchResultModal(st), 750);
+      setTimeout(() => {
+        if (KD.Engine.getState() === st) showMatchResultModal(st);
+      }, 750);
     });
   }
 
@@ -2159,6 +2308,9 @@
     window.addEventListener('pointercancel', clearDrag);
     window.addEventListener('keydown', onGlobalKeyDown);
     renderTitleScreen();
+    if (KD.Auth && KD.Auth.restoreOrPrompt) {
+      KD.Auth.restoreOrPrompt();
+    }
   }
 
   KD.UI = {
@@ -2169,14 +2321,16 @@
     openDeckBuilderModal,
     openCardInspectorModal,
     openPackShopModal,
+    openPackRitualRoom,
     renderOnlineLobbyModal,
     openOnlineLobbyModal,
     showMatchResultModal,
     showTurnBanner,
     updateTimerDisplay,
     handleResolutionFeedback,
+    getSetupCharId: () => setupCfg.redChar,
     setDefaultIdentity(user) {
-      if (user && user.name) setupCfg.redName = String(user.name).slice(0, 16);
+      if (user && (user.username || user.name)) setupCfg.redName = String(user.username || user.name).slice(0, 16);
     },
     destroyAll() {
       KD.Engine.stopMatch();

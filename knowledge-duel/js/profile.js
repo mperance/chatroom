@@ -4,17 +4,47 @@
 
   const KD = (window.KnowledgeDuel = window.KnowledgeDuel || {});
   const DATA = KD.DATA;
-  const STORAGE_KEY = 'kd_profile_v3';
+  const BASE_STORAGE_KEY = 'kd_profile_v3';
 
+  let activeStorageKey = BASE_STORAGE_KEY;
+  let boundAccount = null; // 由聊天室认证锁定的账号对象 { userId, account, username, role, isTeacher }
   let profile = null;
 
-  function hasTeacherUrlParam() {
+  function makeStorageKeyForUser(user) {
+    if (!user || !user.userId) return BASE_STORAGE_KEY;
+    const safeId = String(user.userId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    return safeId ? `${BASE_STORAGE_KEY}_${safeId}` : BASE_STORAGE_KEY;
+  }
+
+  function isAccountTeacher(user) {
+    if (!user) return false;
+    const role = String(user.role || '').toLowerCase();
+    return !!(
+      user.isTeacher === true ||
+      user.isAdmin === true ||
+      user.isSuperAdmin === true ||
+      role === 'teacher' ||
+      role === 'super_admin' ||
+      role === 'admin'
+    );
+  }
+
+  function readGrantUrlParam() {
     try {
       const qs = new URLSearchParams(location.search || '');
-      return qs.get('teacher') === '1' || qs.get('teacher') === 'true' || qs.get('role') === 'teacher';
+      const raw = Number(qs.get('grant') || qs.get('coins') || 0);
+      if (!Number.isFinite(raw) || raw <= 0) return 0;
+      return Math.min(500000, Math.floor(raw));
     } catch (_e) {
-      return false;
+      return 0;
     }
+  }
+
+  function migrateCardId(cid) {
+    if (DATA.CARDS[cid]) return cid;
+    const mapped = DATA.LEGACY_CARD_MIGRATION && DATA.LEGACY_CARD_MIGRATION[cid];
+    if (mapped && DATA.CARDS[mapped]) return mapped;
+    return null;
   }
 
   function buildDefaultProfile() {
@@ -22,18 +52,24 @@
     DATA.STARTER_DECK_IDS.forEach((id) => {
       collection[id] = Math.min(DATA.MAX_COPIES_PER_CARD, (collection[id] || 0) + 1);
     });
-    // 同步赠予 2 张基础限时连击牌，方便玩家立即体验 20s 草稿纸连击与打断机制！
+    // 同步赠予 2 张基础限时连击牌 + 2 张佛山英语单元卡，方便立即体验全流派与学科克制！
     collection.MATH_COMBO_MULDIV10 = 2;
     collection.MATH_COMBO_ADD100 = 2;
+    collection.EN_G12_U03 = Math.max(collection.EN_G12_U03 || 0, 1);
+    collection.EN_G12_U07 = Math.max(collection.EN_G12_U07 || 0, 1);
     return {
-      version: 3,
-      isTeacher: hasTeacherUrlParam(),
+      version: 4,
+      isTeacher: isAccountTeacher(boundAccount),
       coins: 320,
       collection,
       deck: DATA.STARTER_DECK_IDS.slice(),
-      ownedPacks: { pack_g12: 1, pack_deluxe: 1 },
+      ownedPacks: { pack_g12: 1, pack_en_foshan: 1 },
       ritualGiftGranted: true,
       dailyClaimedDate: '',
+      campaign: {
+        highestUnlocked: 1,
+        stars: {}
+      },
       stats: { wins: 0, losses: 0, packsOpened: 0, totalCorrect: 0, fastAnswers: 0 }
     };
   }
@@ -45,10 +81,11 @@
     const coins = DATA.safeNum(raw.coins, 0, 999999, base.coins);
     const collection = {};
     if (raw.collection && typeof raw.collection === 'object') {
-      Object.keys(raw.collection).forEach((cid) => {
-        if (DATA.CARDS[cid]) {
-          const cnt = Math.floor(DATA.safeNum(raw.collection[cid], 0, DATA.MAX_COPIES_PER_CARD, 0));
-          if (cnt > 0) collection[cid] = cnt;
+      Object.keys(raw.collection).forEach((rawCid) => {
+        const cid = migrateCardId(rawCid);
+        if (cid && DATA.CARDS[cid]) {
+          const cnt = Math.floor(DATA.safeNum(raw.collection[rawCid], 0, DATA.MAX_COPIES_PER_CARD, 0));
+          if (cnt > 0) collection[cid] = Math.min(DATA.MAX_COPIES_PER_CARD, Math.max(collection[cid] || 0, cnt));
         }
       });
     }
@@ -64,8 +101,9 @@
     const usedCounts = {};
     const deck = [];
     if (Array.isArray(raw.deck)) {
-      raw.deck.forEach((cid) => {
-        if (!DATA.CARDS[cid]) return;
+      raw.deck.forEach((rawCid) => {
+        const cid = migrateCardId(rawCid);
+        if (!cid || !DATA.CARDS[cid]) return;
         const owned = collection[cid] || 0;
         const cur = usedCounts[cid] || 0;
         if (cur < owned && cur < DATA.MAX_COPIES_PER_CARD && deck.length < DATA.DECK_EXACT_SIZE) {
@@ -82,25 +120,42 @@
         if (n > 0) ownedPacks[pk.id] = n;
       });
     }
-    // 老存档首次升级到炉石开包仪式：赠送 1 包低段卡包 + 1 包豪华五连包体验开包！
     const ritualGiftGranted = !!raw.ritualGiftGranted;
     if (!ritualGiftGranted) {
       ownedPacks.pack_g12 = (ownedPacks.pack_g12 || 0) + 1;
-      ownedPacks.pack_deluxe = (ownedPacks.pack_deluxe || 0) + 1;
+      ownedPacks.pack_en_foshan = (ownedPacks.pack_en_foshan || 0) + 1;
     }
-    // 确保玩家拥有体验 20s 限时连击牌
     if (!collection.MATH_COMBO_MULDIV10) collection.MATH_COMBO_MULDIV10 = 2;
     if (!collection.MATH_COMBO_ADD100) collection.MATH_COMBO_ADD100 = 2;
 
+    const rawCamp = raw.campaign && typeof raw.campaign === 'object' ? raw.campaign : {};
+    const stars = {};
+    if (rawCamp.stars && typeof rawCamp.stars === 'object') {
+      Object.keys(rawCamp.stars).forEach((k) => {
+        const sid = Math.floor(Number(k));
+        const sv = Math.floor(Number(rawCamp.stars[k]));
+        if (sid >= 1 && sid <= 100 && sv >= 1 && sv <= 3) stars[sid] = sv;
+      });
+    }
+    const maxCleared = Object.keys(stars).reduce((m, k) => Math.max(m, Number(k) || 0), 0);
+    const highestUnlocked = Math.max(1, Math.min(100, Math.max(Number(rawCamp.highestUnlocked) || 1, Math.min(100, maxCleared + 1))));
+
+    // 严格由已验证的聊天室账号决定是否老师，禁止从 localStorage 越权继承！
+    const resolvedTeacher = boundAccount ? isAccountTeacher(boundAccount) : false;
+
     return {
-      version: 3,
-      isTeacher: !!(raw.isTeacher || hasTeacherUrlParam()),
+      version: 4,
+      isTeacher: resolvedTeacher,
       coins,
       collection,
-      deck: deck.length > 0 ? deck : base.deck,
+      deck: deck.length === DATA.DECK_EXACT_SIZE ? deck : base.deck,
       ownedPacks,
       ritualGiftGranted: true,
       dailyClaimedDate: typeof raw.dailyClaimedDate === 'string' ? raw.dailyClaimedDate.slice(0, 16) : '',
+      campaign: {
+        highestUnlocked,
+        stars
+      },
       stats: {
         wins: DATA.safeNum(raw.stats?.wins, 0, 99999, 0),
         losses: DATA.safeNum(raw.stats?.losses, 0, 99999, 0),
@@ -113,17 +168,65 @@
 
   function load() {
     try {
-      const txt = localStorage.getItem(STORAGE_KEY);
+      const txt = localStorage.getItem(activeStorageKey);
       profile = txt ? sanitizeProfile(JSON.parse(txt)) : buildDefaultProfile();
     } catch (_e) {
       profile = buildDefaultProfile();
     }
+    let dirty = false;
+    profile.isTeacher = boundAccount ? isAccountTeacher(boundAccount) : false;
+
+    // 仅支持显式 ?grant=50000 教师发奖链接（发放后自动清理 URL 防刷新重复累加）
+    const urlGrant = readGrantUrlParam();
+    if (urlGrant > 0 && !profile.isTeacher) {
+      profile.coins = Math.min(999999, (Number(profile.coins) || 0) + urlGrant);
+      dirty = true;
+      try {
+        const u = new URL(location.href);
+        u.searchParams.delete('grant');
+        u.searchParams.delete('coins');
+        if (window.history && history.replaceState) history.replaceState(null, '', u.toString());
+      } catch (_e) {}
+    }
+    if (dirty) save();
     return profile;
+  }
+
+  function setAccountIdentity(user) {
+    boundAccount = user ? { ...user, isTeacher: isAccountTeacher(user) } : null;
+    activeStorageKey = makeStorageKeyForUser(boundAccount);
+    load();
+    if (profile.isTeacher) {
+      // 老师账号拥有无限金币与无限卡包，无需扣除
+      save();
+    }
+    return profile;
+  }
+
+  function clearAccountIdentity() {
+    boundAccount = null;
+    activeStorageKey = BASE_STORAGE_KEY;
+    load();
+    return profile;
+  }
+
+  function getBoundAccount() {
+    return boundAccount;
+  }
+
+  function grantCoins(amount) {
+    const p = getProfile();
+    if (p.isTeacher) return Infinity;
+    const add = Math.max(0, Math.min(500000, Math.floor(Number(amount) || 0)));
+    if (add <= 0) return p.coins;
+    p.coins = Math.min(999999, (Number(p.coins) || 0) + add);
+    save();
+    return p.coins;
   }
 
   function save() {
     if (!profile) return;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch (_e) {}
+    try { localStorage.setItem(activeStorageKey, JSON.stringify(profile)); } catch (_e) {}
   }
 
   function getProfile() {
@@ -272,17 +375,26 @@
     return { ok: true, count: nextDeck.length };
   }
 
-  // ===== 抽卡系统：严格遵循「该年级及以下」难度隔离 =====
-  function weightedPickCard(pool, minRarity) {
+  // ===== 抽卡系统：严格遵循「该年级及以下」难度隔离 + 三科均衡 + 40 单元英语去重优先 =====
+  function weightedPickCard(pool, minRarity, excludeIds) {
     const rank = { common: 1, rare: 2, epic: 3, legendary: 4 };
     const minRank = minRarity ? (rank[minRarity] || 1) : 1;
     let filtered = pool.filter((c) => (rank[c.rarity] || 1) >= minRank);
+    if (excludeIds && excludeIds.size > 0) {
+      const noDup = filtered.filter((c) => !excludeIds.has(c.card_id));
+      if (noDup.length > 0) filtered = noDup;
+    }
     if (filtered.length === 0) filtered = pool;
+
+    // 学科均衡归一化：40 张英语单元卡与数/语卡池同权竞争，避免英语淹没数语，同时确保每次抽到英语都是新鲜不同单元！
+    const subjCounts = { Math: 0, Chinese: 0, English: 0 };
+    filtered.forEach((c) => { subjCounts[c.subject] = (subjCounts[c.subject] || 0) + 1; });
 
     const weights = filtered.map((c) => {
       const r = DATA.RARITIES[c.rarity] || DATA.RARITIES.common;
-      const ownBonus = getOwnedCount(c.card_id) === 0 ? 1.65 : 1.0;
-      return r.weight * ownBonus;
+      const ownBonus = getOwnedCount(c.card_id) === 0 ? 2.1 : 1.0;
+      const subjNorm = 1 / Math.max(1, subjCounts[c.subject] || 1);
+      return r.weight * ownBonus * subjNorm;
     });
     const total = weights.reduce((s, w) => s + w, 0);
     let roll = Math.random() * total;
@@ -295,8 +407,11 @@
 
   function rollPackPulls(p, pack) {
     const maxOrder = (DATA.GRADES[pack.maxGrade] || DATA.GRADES.g79).order;
-    // 严格隔离：仅包含 maxGrade 及以下年级的卡牌！
-    const allowedPool = DATA.CARD_LIST.filter((c) => (DATA.GRADES[c.grade]?.order || 1) <= maxOrder);
+    // 严格隔离：仅包含 maxGrade 及以下年级的卡牌；英语专精包仅含英语卡！
+    let allowedPool = DATA.CARD_LIST.filter((c) => (DATA.GRADES[c.grade]?.order || 1) <= maxOrder);
+    if (pack.subjectOnly) {
+      allowedPool = allowedPool.filter((c) => c.subject === pack.subjectOnly);
+    }
     const focusPool = pack.focusGrade && pack.focusGrade !== 'all'
       ? allowedPool.filter((c) => c.grade === pack.focusGrade)
       : allowedPool;
@@ -304,20 +419,21 @@
     p.stats.packsOpened += 1;
 
     const pulls = [];
+    const pulledIds = new Set();
     let totalRefund = 0;
     for (let i = 0; i < pack.count; i += 1) {
-      // 年级包前 2 张优先从本年级池抽取，第 3 张从“该年级及以下”池抽取，兼顾公平与满足感
       const slotPool = (pack.focusGrade !== 'all' && i < 2 && focusPool.length > 0) ? focusPool : allowedPool;
       const needGuarantee = i === pack.count - 1 && pack.guaranteedMinRarity &&
         !pulls.some((x) => x.card.rarity === 'epic' || x.card.rarity === 'legendary');
-      const card = weightedPickCard(slotPool, needGuarantee ? pack.guaranteedMinRarity : null);
+      const card = weightedPickCard(slotPool, needGuarantee ? pack.guaranteedMinRarity : null, pulledIds);
+      pulledIds.add(card.card_id);
 
       const before = p.collection[card.card_id] || 0;
       let convertedCoins = 0;
       let isNew = false;
       if (before >= DATA.MAX_COPIES_PER_CARD) {
         convertedCoins = (DATA.RARITIES[card.rarity] || DATA.RARITIES.common).refund;
-        p.coins += convertedCoins;
+        if (!p.isTeacher) p.coins += convertedCoins;
         totalRefund += convertedCoins;
       } else {
         p.collection[card.card_id] = before + 1;
@@ -332,18 +448,76 @@
     return !!getProfile().isTeacher;
   }
 
+  // 严格按聊天室账号控制老师身份：学生账号无法通过任何客户端接口自行开启老师特权
   function setTeacherMode(flag) {
     const p = getProfile();
-    p.isTeacher = !!flag;
-    if (p.isTeacher) {
-      // 老师特权开启时，自动保证每种年级卡包皮袋至少各有 3 包方便演示！
-      if (!p.ownedPacks) p.ownedPacks = {};
-      DATA.CARD_PACKS.forEach((pk) => {
-        if ((p.ownedPacks[pk.id] || 0) < 3) p.ownedPacks[pk.id] = 3;
-      });
+    if (boundAccount && !isAccountTeacher(boundAccount)) {
+      p.isTeacher = false;
+      save();
+      return false;
     }
+    p.isTeacher = !!flag;
     save();
     return p.isTeacher;
+  }
+
+  function getCampaignProgress() {
+    const p = getProfile();
+    if (!p.campaign) p.campaign = { highestUnlocked: 1, stars: {} };
+    return {
+      highestUnlocked: p.campaign.highestUnlocked || 1,
+      stars: { ...(p.campaign.stars || {}) }
+    };
+  }
+
+  function recordCampaignClear(stageObj, stars, stats) {
+    const p = getProfile();
+    if (!p.campaign) p.campaign = { highestUnlocked: 1, stars: {} };
+    const sid = Number(stageObj.id);
+    const prevStars = Number(p.campaign.stars[sid]) || 0;
+    const isFirstClear = prevStars === 0;
+    const clampedStars = Math.max(1, Math.min(3, Math.floor(Number(stars) || 1)));
+    p.campaign.stars[sid] = Math.max(prevStars, clampedStars);
+    if (sid + 1 > (p.campaign.highestUnlocked || 1)) {
+      p.campaign.highestUnlocked = Math.min(100, sid + 1);
+    }
+
+    const baseCoins = isFirstClear ? stageObj.firstClearCoins : stageObj.repeatCoins;
+    const correctCoins = Math.max(0, Number(stats?.correctCount) || 0) * 6;
+    const speedCoins = Math.max(0, Number(stats?.fastAnswers) || 0) * 4;
+    const total = baseCoins + correctCoins + speedCoins;
+
+    if (!p.isTeacher) {
+      p.coins = Math.min(999999, (Number(p.coins) || 0) + total);
+    }
+    p.stats.wins += 1;
+    p.stats.totalCorrect += Math.max(0, Number(stats?.correctCount) || 0);
+    p.stats.fastAnswers += Math.max(0, Number(stats?.fastAnswers) || 0);
+
+    let bonusPack = null;
+    if (isFirstClear && stageObj.firstClearPackId && !p.isTeacher) {
+      const pk = DATA.CARD_PACKS.find((x) => x.id === stageObj.firstClearPackId);
+      if (pk) {
+        if (!p.ownedPacks) p.ownedPacks = {};
+        p.ownedPacks[pk.id] = (p.ownedPacks[pk.id] || 0) + 1;
+        bonusPack = pk;
+      }
+    }
+    save();
+    return {
+      stageId: sid,
+      isFirstClear,
+      stars: clampedStars,
+      baseCoins,
+      correctCoins,
+      speedCoins,
+      total,
+      coinsAfter: p.isTeacher ? Infinity : p.coins,
+      bonusPack,
+      nextStageId: sid < 100 ? sid + 1 : null,
+      highestUnlocked: p.campaign.highestUnlocked,
+      fullHpRestored: true
+    };
   }
 
   function getEffectiveCoins() {
@@ -391,6 +565,7 @@
   }
 
   function getTotalOwnedPacks() {
+    if (isTeacher()) return Infinity;
     const bag = getProfile().ownedPacks || {};
     return Object.values(bag).reduce((s, n) => s + (Number(n) || 0), 0);
   }
@@ -498,6 +673,9 @@
 
   KD.Profile = {
     getProfile,
+    setAccountIdentity,
+    clearAccountIdentity,
+    getBoundAccount,
     isTeacher,
     setTeacherMode,
     getEffectiveCoins,
@@ -508,6 +686,8 @@
     getDeckSummary,
     getActiveDeckIds,
     getCollectionProgress,
+    getCampaignProgress,
+    recordCampaignClear,
     addCardToDeck,
     removeCardFromDeck,
     resetStarterDeck,
@@ -519,6 +699,7 @@
     openOwnedPack,
     canClaimDaily,
     claimDailyCoins,
-    awardMatchCoins
+    awardMatchCoins,
+    grantCoins
   };
 })();

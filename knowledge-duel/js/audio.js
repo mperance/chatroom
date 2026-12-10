@@ -192,10 +192,11 @@
   }
 
   // 本地 RVC v2 渲染的旅店老板真人中文配音引擎（Web Audio Buffer 优先 + HTMLAudio 零延迟回退，彻底告别机械 TTS）
-  const VOICE_ASSET_VER = 'hd7';
+  const VOICE_ASSET_VER = 'hd8';
   const VOICE_FILES = {
     pack_hover: `assets/sfx/voice_pack_hover.mp3?v=${VOICE_ASSET_VER}`,
     epic: `assets/sfx/voice_epic.mp3?v=${VOICE_ASSET_VER}`,
+    legendary_full: `assets/sfx/voice_legendary_full.mp3?v=${VOICE_ASSET_VER}`,
     legendary_1: `assets/sfx/voice_legendary_1.mp3?v=${VOICE_ASSET_VER}`,
     legendary_2: `assets/sfx/voice_legendary_2.mp3?v=${VOICE_ASSET_VER}`,
     interrupt: `assets/sfx/voice_interrupt.mp3?v=${VOICE_ASSET_VER}`
@@ -380,7 +381,7 @@
     if (sfxMuted || !isActive) return;
     const t = String(text || '');
     if (/金色传说|哇哦/.test(t)) {
-      playVoiceSequence(['legendary_1', 'legendary_2'], { gain: 1.22, gapMs: 55 });
+      playVoiceClip('legendary_full', { gain: 1.28 });
     } else if (/史诗/.test(t)) {
       playVoiceClip('epic', { gain: 1.15 });
     } else if (/打断|反击|天呐|抢先/.test(t)) {
@@ -668,14 +669,14 @@
         playVoiceClip('epic', { gain: 1.25, delayMs: 90 });
         break;
       case 'cardFlipLegendary':
-        // ai.md 3. 全场最高潮：骤静 -> 宏大开场钟声 -> 两段独立 RVC v2 清晰人声爆发 -> 尾部轻轻礼花掌声！
-        duckBgm(420, 1.45);
-        tone(98, 0.32, 'triangle', 0.22, 0.02, sfxGain, 48);
+        // ai.md 3. 全场最高潮：骤静 -> 宏大开场钟声 -> 完整无缝高激情「哇——！金色传说！！」爆发 -> 尾部礼花欢呼！
+        duckBgm(420, 1.55);
+        tone(98, 0.34, 'triangle', 0.22, 0.02, sfxGain, 48);
         [261.63, 392.00, 523.25, 783.99, 1046.5].forEach((f, i) => {
-          tone(f, 0.45, 'triangle', 0.15, 0.04 + i * 0.038, sfxGain);
+          tone(f, 0.48, 'triangle', 0.15, 0.04 + i * 0.038, sfxGain);
         });
-        playVoiceSequence(['legendary_1', 'legendary_2'], { gain: 1.32, delayMs: 120, gapMs: 75 });
-        playCrowdGaspAndCheer(1.65, 0.38);
+        playVoiceClip('legendary_full', { gain: 1.35, delayMs: 110 });
+        playCrowdGaspAndCheer(2.45, 0.36);
         break;
       case 'packComplete':
         // 帧⑧ 欢庆小号乐曲 + 卡牌金币入袋

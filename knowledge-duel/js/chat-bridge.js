@@ -73,9 +73,34 @@
       user = msg.user || null;
       chatRoomId = msg.chatRoomId || 'grp_lobby';
       if (KD.MP && user) KD.MP.setIdentity(user);
-      if (KD.Profile && user && (user.isTeacher === true || user.role === 'teacher' || user.role === 'admin')) {
-        KD.Profile.setTeacherMode(true);
-        if (KD.UI && !KD.Engine?.getState()) KD.UI.renderTitleScreen();
+      if (user) {
+        const role = String(user.role || '').toLowerCase();
+        const isTeacher = !!(
+          user.isTeacher === true ||
+          user.isAdmin === true ||
+          user.isSuperAdmin === true ||
+          role === 'teacher' ||
+          role === 'super_admin' ||
+          role === 'admin'
+        );
+        const normalized = {
+          userId: String(user.userId || user.id || user.account || 'chat_user'),
+          account: String(user.account || ''),
+          username: String(user.username || user.name || '同学').slice(0, 16),
+          name: String(user.username || user.name || '同学').slice(0, 16),
+          role: role || (isTeacher ? 'teacher' : 'student'),
+          isAdmin: isTeacher,
+          isSuperAdmin: user.isSuperAdmin === true || role === 'super_admin',
+          isTeacher,
+          source: 'chatroom-iframe'
+        };
+        user = normalized;
+        if (KD.Auth && KD.Auth.adoptExternalUser) {
+          KD.Auth.adoptExternalUser(normalized);
+        } else if (KD.Profile && KD.Profile.setAccountIdentity) {
+          KD.Profile.setAccountIdentity(normalized);
+          if (KD.UI && !KD.Engine?.getState()) KD.UI.renderTitleScreen();
+        }
       }
       return;
     }
