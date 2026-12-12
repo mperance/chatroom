@@ -39,6 +39,40 @@ function getForwardedClientIp(req) {
 
 // 服务器端已验证的聊天室会话表（防止前端伪造老师权限）
 const authSessions = new Map(); // kdToken -> { user, createdAt, expiresAt }
+let teacherLocked = false;
+
+function isLoopbackRemote(req) {
+  const raw = String((req && req.socket && req.socket.remoteAddress) || '').trim();
+  return raw === '127.0.0.1' || raw === '::1' || raw === '::ffff:127.0.0.1';
+}
+
+function setTeacherLockState(locked) {
+  const next = !!locked;
+  teacherLocked = next;
+  if (next) {
+    // 立即终止并清空所有进行中的 1v1 联机房间
+    for (const [code, r] of Array.from(rooms.entries())) {
+      rooms.delete(code);
+      if (r.host) {
+        r.host.roomCode = null;
+        sendJson(r.host, { type: 'room_closed', roomCode: code, reason: '老师已暂停《知识大乱斗》' });
+      }
+      if (r.guest) {
+        r.guest.roomCode = null;
+        sendJson(r.guest, { type: 'room_closed', roomCode: code, reason: '老师已暂停《知识大乱斗》' });
+      }
+    }
+  }
+  for (const c of clients) {
+    if (!c.closed) {
+      sendJson(c, {
+        type: 'teacher_locked',
+        locked: next,
+        message: next ? '老师已暂停《知识大乱斗》' : '老师已重新开放《知识大乱斗》'
+      });
+    }
+  }
+}
 
 function sendJsonRes(res, statusCode, obj) {
   res.writeHead(statusCode, {
@@ -308,11 +342,16 @@ function handleWsMessage(client, rawText) {
   }
 
   if (type === 'list_rooms') {
-    sendJson(client, { type: 'room_list', requestId: msg.requestId, rooms: listPublicRooms() });
+    sendJson(client, { type: 'room_list', requestId: msg.requestId, rooms: teacherLocked ? [] : listPublicRooms() });
     return;
   }
 
   if (type === 'join_room') {
+    if (teacherLocked) {
+      sendJson(client, { type: 'join_ack', requestId: msg.requestId, ok: false, error: '老师已暂停《知识大乱斗》' });
+      sendJson(client, { type: 'teacher_locked', locked: true, message: '老师已暂停《知识大乱斗》' });
+      return;
+    }
     const code = String(msg.roomCode || '').trim();
     if (!/^\d{4,6}$/.test(code)) {
       sendJson(client, { type: 'join_ack', requestId: msg.requestId, ok: false, error: '房间号必须是 4-6 位数字' });
@@ -368,6 +407,10 @@ function handleWsMessage(client, rawText) {
   }
 
   if (type === 'INTERRUPT') {
+    if (teacherLocked) {
+      sendJson(client, { type: 'teacher_locked', locked: true, message: '老师已暂停《知识大乱斗》' });
+      return;
+    }
     const code = String(msg.roomCode || client.roomCode || '').trim();
     const r = rooms.get(code);
     if (r && r.guest === client && r.host) {
@@ -387,6 +430,10 @@ function handleWsMessage(client, rawText) {
   }
 
   if (type === 'net_out') {
+    if (teacherLocked) {
+      sendJson(client, { type: 'teacher_locked', locked: true, message: '老师已暂停《知识大乱斗》' });
+      return;
+    }
     const code = String(msg.roomCode || client.roomCode || '').trim();
     const r = rooms.get(code);
     if (!r) return;
@@ -434,6 +481,9 @@ function attachWsClient(socket) {
     fragOpcode: 0
   };
   clients.add(client);
+  if (teacherLocked) {
+    sendJson(client, { type: 'teacher_locked', locked: true, message: '老师已暂停《知识大乱斗》' });
+  }
 
   function cleanup() {
     if (client.closed) return;
@@ -537,10 +587,26 @@ const server = http.createServer(async (req, res) => {
       ok: true,
       game: 'knowledge-duel',
       chatroomUrl: displayChatroomUrl,
+      teacherLocked,
       rooms: rooms.size,
       clients: clients.size,
       activeSessions: authSessions.size
     });
+    return;
+  }
+
+  if (urlPath === '/internal/game-lock' && req.method === 'POST') {
+    if (!isLoopbackRemote(req)) {
+      sendJsonRes(res, 403, { ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    try {
+      const body = await readJsonBody(req);
+      setTeacherLockState(!!body.locked);
+      sendJsonRes(res, 200, { ok: true, locked: teacherLocked, rooms: rooms.size, clients: clients.size });
+    } catch (err) {
+      sendJsonRes(res, 400, { ok: false, error: err.message || 'INVALID_BODY' });
+    }
     return;
   }
 

@@ -84,16 +84,20 @@
     sendInit();
   }
 
-  function closeKnowledgeDuelStage() {
+  function closeKnowledgeDuelStage(opts) {
     if (!stage) return;
-    const wasOpen = isOpen;
+    const wasOpen = isOpen || stage.style.display !== "none";
     if (typeof window.exitGameFullscreen === "function") window.exitGameFullscreen(stage);
     postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
     postToGame({ type: "DUEL_SET_ACTIVE", active: false });
     isOpen = false;
     stage.style.display = "none";
-    if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
-      window.AppRouter.onStageClosed("knowledge-duel");
+    if (wasOpen) {
+      if (opts && opts.forced && typeof window.AppRouter?.navigateTo === "function") {
+        window.AppRouter.navigateTo("/games", { replace: true, skipTransition: true });
+      } else if (typeof window.AppRouter?.onStageClosed === "function") {
+        window.AppRouter.onStageClosed("knowledge-duel");
+      }
     }
   }
 
@@ -107,6 +111,10 @@
       postToGame({ type: "DUEL_SET_ACTIVE", active: isOpen && !locked });
       if (!isOpen || locked) postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
       sendInit();
+      return;
+    }
+    if (msg.type === "DUEL_TEACHER_LOCKED") {
+      handleKnowledgeDuelGameConfig(false);
       return;
     }
     if (msg.type === "DUEL_OPEN_CASES") {
@@ -136,10 +144,10 @@
     const isEnabled = enabled !== false;
     postToGame({ type: "DUEL_GAME_LOCKED", locked: !isEnabled });
     if (!isEnabled) {
-      const wasOpen = isOpen;
-      closeKnowledgeDuelStage();
+      const wasOpen = isOpen || (stage && stage.style.display !== "none");
+      closeKnowledgeDuelStage({ forced: true });
       if (wasOpen && typeof showToast === "function") {
-        showToast("🔒 老师已关闭【知识大乱斗】，当前已退出游戏。", "teacher", 4200);
+        showToast("🔒 老师已暂停【知识大乱斗】，当前游戏已立即退出。", "teacher", 4200);
       }
     }
   }

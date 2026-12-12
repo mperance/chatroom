@@ -126,6 +126,12 @@
             resetAfterRemoteClose(msg.reason || '对手或房主已离开，房间关闭');
             return;
           }
+          if (msg.type === 'teacher_locked') {
+            if (KD.Auth && KD.Auth.setTeacherLocked) {
+              KD.Auth.setTeacherLocked(!!msg.locked);
+            }
+            return;
+          }
         };
 
         sock.onclose = () => {

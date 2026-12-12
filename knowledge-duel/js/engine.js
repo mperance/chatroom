@@ -243,6 +243,9 @@
   }
 
   function startMatch(options) {
+    if (KD.Auth && KD.Auth.isTeacherLocked && KD.Auth.isTeacherLocked()) {
+      return null;
+    }
     clearAllTimers();
     const opts = options || {};
     const mode = opts.mode || 'ai';
@@ -420,6 +423,9 @@
   }
 
   async function playCard(cardUid, opts) {
+    if (KD.Auth && KD.Auth.isTeacherLocked && KD.Auth.isTeacherLocked()) {
+      return { ok: false, error: '老师已暂停《知识大乱斗》' };
+    }
     if (!state || state.phase !== 'action') return { ok: false, error: '当前阶段不可出牌' };
     const casterIdx = state.activeIdx;
     const caster = state.players[casterIdx];

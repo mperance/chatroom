@@ -23,6 +23,7 @@
   let csPointsBalance = 0;
   let teacherLocked = false;
   let lockPollTimer = null;
+  let lockBc = null;
   let initialized = false;
   let saveTimer = null;
   let pendingSnapshot = null;
@@ -314,18 +315,29 @@
     if (nextLocked) {
       flushCloudSave(true);
       if (KD.Engine && KD.Engine.stopMatch) KD.Engine.stopMatch();
+      if (KD.ComboUI && KD.ComboUI.resetComboKey) KD.ComboUI.resetComboKey();
       if (KD.MP && KD.MP.leaveRoom) {
         try { KD.MP.leaveRoom(); } catch (_e) {}
       }
+      if (KD.VFX && KD.VFX.pause) {
+        try { KD.VFX.pause(); } catch (_e) {}
+      }
       if (KD.Audio) {
+        if (KD.Audio.stopBgm) KD.Audio.stopBgm();
         if (KD.Audio.setMute) KD.Audio.setMute(true, true);
         if (KD.Audio.setActive) KD.Audio.setActive(false);
       }
       document.getElementById('duel-overlay')?.classList.add('hidden');
       document.getElementById('modal-root')?.classList.add('hidden');
       renderTeacherLockOverlay(true);
+      if (!prevLocked && KD.ChatBridge?.embedded && window.parent && window.parent !== window) {
+        try { window.parent.postMessage({ type: 'DUEL_TEACHER_LOCKED' }, location.origin); } catch (_e) {}
+      }
     } else if (prevLocked) {
       renderTeacherLockOverlay(false);
+      if (KD.VFX && KD.VFX.resume && !KD.ChatBridge?.embedded) {
+        try { KD.VFX.resume(); } catch (_e) {}
+      }
       if (KD.UI && !KD.Engine?.getState()) {
         KD.UI.renderTitleScreen();
       }
@@ -348,23 +360,34 @@
     } catch (_e) {}
   }
 
-  function startStandaloneLockWatcher() {
-    if (lockPollTimer || !isSameOriginClassroom()) return;
-    const embedded = !!(KD.ChatBridge && KD.ChatBridge.embedded);
-    if (embedded) return; // 内嵌模式由父页面 WebSocket 实时推送 DUEL_GAME_LOCKED
+  function startGameLockWatcher() {
+    if (!isSameOriginClassroom()) return;
+    if (!lockBc && typeof BroadcastChannel === 'function') {
+      try {
+        lockBc = new BroadcastChannel('qionglang_game_config');
+        lockBc.onmessage = (ev) => {
+          const d = ev && ev.data;
+          if (d && d.type === 'GAME_CONFIG_SYNC' && d.gameConfig && typeof d.gameConfig.knowledgeDuelEnabled === 'boolean') {
+            setTeacherLocked(d.gameConfig.knowledgeDuelEnabled === false);
+          }
+        };
+      } catch (_e) {}
+    }
+    if (lockPollTimer) return;
+    // 内嵌与独立标签页统一开启 2 秒轻量心跳检查，确保即便父页面未刷新或 WS 抖动也能立即暂停正在游玩的对局
     pollClassroomGameConfig();
     lockPollTimer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         pollClassroomGameConfig();
       }
-    }, 6000);
+    }, 2000);
   }
 
   async function restoreOrPrompt() {
     if (initialized) return;
     initialized = true;
 
-    startStandaloneLockWatcher();
+    startGameLockWatcher();
 
     const tok = readSharedChatSessionToken();
     if (isHttpMode()) {
@@ -382,8 +405,9 @@
   window.addEventListener('pagehide', () => flushCloudSave(true));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushCloudSave(true);
-    else if (!KD.ChatBridge?.embedded) pollClassroomGameConfig();
+    else pollClassroomGameConfig();
   });
+  window.addEventListener('focus', () => pollClassroomGameConfig());
 
   function hasCsStageRewarded(stageId) {
     return csRewardedStages.has(Number(stageId));

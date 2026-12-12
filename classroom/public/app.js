@@ -285,6 +285,30 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
+const LOCAL_CLIENT_VERSION = "2026-12-12-kd5";
+const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
+
+function broadcastGameConfigAcrossTabs() {
+  if (!gameConfigChannel) return;
+  try {
+    gameConfigChannel.postMessage({
+      type: "GAME_CONFIG_SYNC",
+      gameConfig: { ...gameConfig }
+    });
+  } catch (_) {}
+}
+
+function maybeAutoReloadForHotUpdate(serverVersion) {
+  if (!serverVersion || serverVersion === LOCAL_CLIENT_VERSION) return;
+  try {
+    const key = "chat_hot_reload_at";
+    const last = Number(sessionStorage.getItem(key) || 0);
+    if (Date.now() - last < 15000) return;
+    sessionStorage.setItem(key, String(Date.now()));
+  } catch (_) {}
+  window.location.reload();
+}
+
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
@@ -558,8 +582,12 @@ function handleIncomingMessage(data) {
       }
       updateProfileUI();
     }
+    if (payload.clientVersion) {
+      maybeAutoReloadForHotUpdate(payload.clientVersion);
+    }
     if (payload.gameConfig) {
       gameConfig = { ...gameConfig, ...payload.gameConfig };
+      broadcastGameConfigAcrossTabs();
       updateGameControlsUI();
     }
     if (typeof payload.isGlobalMuted === "boolean") {
@@ -696,6 +724,7 @@ function handleIncomingMessage(data) {
     if (data.payload?.gameConfig) {
       const wasFps3dOpen = Boolean(window.__fps3dDebug?.isOpen);
       gameConfig = { ...gameConfig, ...data.payload.gameConfig };
+      broadcastGameConfigAcrossTabs();
       const game = data.payload.game;
       const archive = data.payload.archive;
       if (game) pendingGameShutdowns[game] = 0;
@@ -3305,13 +3334,17 @@ async function fetchServerInfo() {
     if (!res.ok) return null;
     const data = await res.json();
     if (data.status === "ok" && data.serverIp && data.port) {
+      if (data.clientVersion) maybeAutoReloadForHotUpdate(data.clientVersion);
       currentServerInfo = data;
       renderServerRoomBadge(data.serverIp, data.port);
       if (data.isHost && data.adminSecret) {
         cachedAdminSecret = data.adminSecret;
         sessionStorage.setItem("chat_admin_secret", cachedAdminSecret);
       }
-      if (data.gameConfig) gameConfig = { ...gameConfig, ...data.gameConfig };
+      if (data.gameConfig) {
+        gameConfig = { ...gameConfig, ...data.gameConfig };
+        broadcastGameConfigAcrossTabs();
+      }
       if (typeof data.isGlobalMuted === "boolean") isGlobalMuted = data.isGlobalMuted;
       if (data.gameShutdowns) {
         pendingGameShutdowns.snake = data.gameShutdowns.snake?.active ? data.gameShutdowns.snake.endsAt : 0;
@@ -4697,6 +4730,14 @@ function updateGameControlsUI() {
       else if (!gameConfig.fps3dEnabled) status.textContent = "管理员已关闭该游戏";
       else status.textContent = "红蓝死斗 · 倍镜机瞄 · 瓦式击杀";
     }
+  }
+  const spirePending = pendingGameShutdowns.spire > Date.now();
+  if (!gameConfig.spireEnabled && !spirePending && typeof window.closeSpireStage === "function") {
+    window.closeSpireStage();
+  }
+  const kdPending = pendingGameShutdowns.knowledgeDuel > Date.now();
+  if (gameConfig.knowledgeDuelEnabled === false && !kdPending && typeof window.handleKnowledgeDuelGameConfig === "function") {
+    window.handleKnowledgeDuelGameConfig(false);
   }
   if (typeof window.AppRouter?.syncPortalUI === "function") {
     window.AppRouter.syncPortalUI();
@@ -7499,7 +7540,7 @@ window.AppRouter = (() => {
       if (typeof showToast === "function") {
         showToast("老师已暂停当前游戏，已退回游戏中心。", "info", 3200);
       }
-      navigateTo("/games", { replace: true });
+      navigateTo("/games", { replace: true, skipTransition: true });
     }
   }
 

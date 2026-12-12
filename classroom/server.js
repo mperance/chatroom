@@ -59,6 +59,8 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
+const CLIENT_BUILD_VERSION = "2026-12-12-kd5";
+const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
 let isGlobalMuted = false;
@@ -3682,6 +3684,7 @@ app.get("/api/info", async (req, res) => {
   const hostHeader = String(reqHost || "").replace(/^\[([^\]]+)\]$/, "$1").toLowerCase();
   res.json({
     status: "ok",
+    clientVersion: CLIENT_BUILD_VERSION,
     serverIp: lanIP,
     port: displayPort,
     serverTime: Date.now(),
@@ -6015,11 +6018,35 @@ function finalizeSpireShutdown(wss, generation) {
   });
 }
 
+function notifyKnowledgeDuelServerLock(locked) {
+  try {
+    const body = JSON.stringify({ locked: !!locked });
+    const req = http.request({
+      hostname: "127.0.0.1",
+      port: KD_INTERNAL_PORT,
+      path: "/internal/game-lock",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(body)
+      },
+      timeout: 1200
+    }, (res) => {
+      res.resume();
+    });
+    req.on("error", () => {});
+    req.on("timeout", () => { try { req.destroy(); } catch (_) {} });
+    req.write(body);
+    req.end();
+  } catch (_) {}
+}
+
 function finalizeKnowledgeDuelShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.knowledgeDuel || gameConfig.knowledgeDuelEnabled) return;
   gameGraceTimers.knowledgeDuel = null;
   gameShutdownEndsAt.knowledgeDuel = 0;
   gameArchives.knowledgeDuel = { game: "knowledgeDuel", archivedAt: Date.now() };
+  notifyKnowledgeDuelServerLock(true);
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",
     payload: {
@@ -6092,6 +6119,9 @@ function resumeGame(wss, gameType, operatorName) {
   }
   gameShutdownEndsAt[gameType] = 0;
   gameConfig[configKey] = true;
+  if (gameType === "knowledgeDuel") {
+    notifyKnowledgeDuelServerLock(false);
+  }
 
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",
@@ -6243,6 +6273,7 @@ function startServer(port, remainingAttempts) {
         safeSend(ws, {
           type: "auth_ack",
           payload: {
+            clientVersion: CLIENT_BUILD_VERSION,
             self: serializeUser(profile, { isAdmin, isSuperAdmin }),
             onlineUsers,
             rosterUsers,
