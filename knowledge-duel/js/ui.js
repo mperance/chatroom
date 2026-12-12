@@ -901,33 +901,47 @@
 
   // ==================== 📖 羊皮纸法术解析 / 知识考纲图鉴 ====================
   function openCardInspectorModal(cardId) {
-    const card = DATA.CARDS[cardId];
+    const card = (DATA.getCardDef && DATA.getCardDef(cardId)) || DATA.CARDS[cardId];
     if (!card) return;
     closeCardInspector();
 
-    const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
-    const grade = DATA.GRADES[card.grade] || DATA.GRADES.g12;
+    const isEnergyCoin = card.subject === 'Bonus' || card.mechanic === 'gain_energy';
+    const subj = isEnergyCoin
+      ? { id: 'Bonus', name: '后手能量币', faction: '先/后手平衡机制', icon: '🪙', borderClass: 'subj-energy' }
+      : (DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math);
+    const grade = isEnergyCoin
+      ? { name: '后手专属', color: '#a86408' }
+      : (DATA.GRADES[card.grade] || DATA.GRADES.g12);
     const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
     const knowledge = DATA.getCardKnowledgeItems(card);
 
-    const speedBoxes = card.no_question
+    const speedBoxes = card.mechanic === 'gain_energy'
       ? `
         <div class="speed-preview-box" style="grid-column:1 / -1;text-align:left;padding:10px 14px;">
-          <strong style="color:#255e2c;">💥 免答题终结技（消耗卡 Exhaust）</strong>：直接引爆当前累积的全部英语「词汇碎片」！
-          <div style="margin-top:4px;color:#8c4212;font-weight:800;">
-            2 层碎片 = 36 伤 · 4 层碎片 = 72 伤 · 6 层碎片 = 108 伤（肃杀意境下再翻倍 ×2！）
+          <strong style="color:#9e5906;">🪙 后手专属补偿牌（0费免答题 · 消耗卡 Exhaust）</strong>：
+          <div style="margin-top:4px;color:#5c3d16;font-weight:800;">
+            打出后本回合立刻额外获得 <strong>+${card.mechanic_value || 1} 点能量</strong>（可临时突破本回合能量上限，如第 1 回合变成 2/1 费！），使用后移出本局。
           </div>
         </div>
       `
-      : DATA.SPEED_PREVIEW_SAMPLES.map((s) => `
-        <div class="speed-preview-box">
-          <div style="color:${s.color};font-weight:900;">${esc(s.label)}</div>
-          <div style="font-size:10.5px;color:#6f5a46;font-weight:700;">连续倍率 ×${s.mult.toFixed(2)}</div>
-          <div style="font-size:14px;font-weight:900;color:#2b2118;margin-top:2px;">
-            ${Math.round(card.calculated_damage * s.mult)}
+      : (card.no_question
+        ? `
+          <div class="speed-preview-box" style="grid-column:1 / -1;text-align:left;padding:10px 14px;">
+            <strong style="color:#255e2c;">💥 免答题终结技（消耗卡 Exhaust）</strong>：直接引爆当前累积的全部英语「词汇碎片」！
+            <div style="margin-top:4px;color:#8c4212;font-weight:800;">
+              2 层碎片 = 32 伤 · 4 层碎片 = 64 伤 · 6 层碎片 = 96 伤（肃杀意境下再提升 ×1.6！）
+            </div>
           </div>
-        </div>
-      `).join('');
+        `
+        : DATA.SPEED_PREVIEW_SAMPLES.map((s) => `
+          <div class="speed-preview-box">
+            <div style="color:${s.color};font-weight:900;">${esc(s.label)}</div>
+            <div style="font-size:10.5px;color:#6f5a46;font-weight:700;">连续倍率 ×${s.mult.toFixed(2)}</div>
+            <div style="font-size:14px;font-weight:900;color:#2b2118;margin-top:2px;">
+              ${Math.round(card.calculated_damage * s.mult)}
+            </div>
+          </div>
+        `).join(''));
 
     let bodyHtml = '';
     if (knowledge.type === 'faction_finisher') {
@@ -1315,6 +1329,7 @@
       `;
     };
 
+    const isUnlimitedTurn = !!(st.turnTimeUnlimited && st.phase !== 'duel');
     const secLeft = st.phase === 'duel' && st.activeDuel
       ? Math.max(0, Math.ceil((st.activeDuel.endsAt - Date.now()) / 1000))
       : Math.max(0, Math.ceil((st.turnTimeLeftMs || 0) / 1000));
@@ -1329,10 +1344,10 @@
         <div class="hud-vs-block">
           ${campStageTag}
           <img class="hud-vs-img" src="${safeAsset('assets/ui_vs_logo.png')}" alt="VS" decoding="async" />
-          <div class="hud-clock-pill ${secLeft <= 10 && st.phase === 'action' ? 'urgent' : ''}" id="top-timer-pill">
+          <div class="hud-clock-pill ${isUnlimitedTurn ? 'is-unlimited' : (secLeft <= 10 && st.phase === 'action' ? 'urgent' : '')}" id="top-timer-pill">
             <span>第 ${st.round} 回合</span>
             <span>·</span>
-            <span id="top-timer-val">⏱ ${secLeft}s</span>
+            <span id="top-timer-val">${isUnlimitedTurn ? '∞ 不限时' : `⏱ ${secLeft}s`}</span>
           </div>
         </div>
       </div>
@@ -1345,7 +1360,10 @@
     const pillEl = document.getElementById('top-timer-pill');
     if (valEl && tick.kind === 'turn') {
       valEl.textContent = `⏱ ${tick.secLeft}s`;
-      if (pillEl) pillEl.classList.toggle('urgent', tick.secLeft <= 10);
+      if (pillEl) {
+        pillEl.classList.remove('is-unlimited');
+        pillEl.classList.toggle('urgent', tick.secLeft <= 10);
+      }
     }
     if (tick.kind === 'duel') {
       const dNum = document.getElementById('duel-timer-val');
@@ -1367,7 +1385,7 @@
       if (tick.projectedPower != null && sPower) {
         sPower.textContent = `预计威力：${tick.projectedPower}`;
       }
-      if (tick.isCombo && KD.ComboUI) {
+      if (KD.ComboUI && KD.ComboUI.updateClashBeamVisual) {
         KD.ComboUI.updateClashBeamVisual(tick);
       }
       const intSec = Math.ceil(tick.msLeft / 1000);
@@ -1477,13 +1495,21 @@
     const noPlayable = isMyTurn && !DATA.hasPlayableCardFallback(myPlayer);
     const perfLabel = KD.VFX.getPerfMode() === 'fast' ? '⚡流畅' : '✨画质';
     const exCnt = (myPlayer.exhaustPile || []).length;
+    const handCount = (myPlayer.hand || []).length;
+    const deckCount = (myPlayer.deck || []).length;
+    const discardCount = (myPlayer.discard || []).length;
+    const isCrowdedHand = handCount >= 6;
+
+    if (st.phase !== 'action' && KD.DrawAnim && KD.DrawAnim.cancelActive) {
+      KD.DrawAnim.cancelActive();
+    }
 
     dom.stageRoot.innerHTML = `
       <div class="hud-tools">
         <button type="button" class="tool-pill" id="btn-perf-mode">${perfLabel}</button>
         <button type="button" class="tool-pill ${KD.Audio.isBgmMuted() ? 'is-muted' : ''}" id="btn-toggle-bgm">${KD.Audio.isBgmMuted() ? '🔇音乐' : '🎵音乐'}</button>
         <button type="button" class="tool-pill ${KD.Audio.isSfxMuted() ? 'is-muted' : ''}" id="btn-toggle-sfx">${KD.Audio.isSfxMuted() ? '🔇音效' : '🔊音效'}</button>
-        <button type="button" class="tool-pill" id="btn-battle-rules">❓派系</button>
+        <button type="button" class="tool-pill" id="btn-battle-rules">❓规则</button>
         <button type="button" class="tool-pill" id="btn-exit-battle">🚪返回</button>
       </div>
 
@@ -1498,26 +1524,33 @@
 
         <section class="action-dock" id="action-dock">
           <div class="energy-panel">
-            <div class="energy-orb ${myPlayer.energy <= 0 ? 'is-empty' : ''}">
+            <div class="energy-orb ${myPlayer.energy <= 0 ? 'is-empty' : ''} ${myPlayer.energy > myPlayer.energyMax ? 'is-overcharged' : ''}">
               <div class="energy-val">${myPlayer.energy}/${myPlayer.energyMax}</div>
               <div class="energy-sub">能量球</div>
             </div>
             <div class="energy-pips">${pipsHtml.join('')}</div>
-            <div class="deck-counters">牌库 ${myPlayer.deck.length} · 弃牌 ${myPlayer.discard.length}${exCnt > 0 ? ` · 消耗 ${exCnt}` : ''}</div>
+            <div class="deck-counters">弃牌 ${discardCount}${exCnt > 0 ? ` · 消耗 ${exCnt}` : ''}</div>
           </div>
 
-          <div class="hand-zone" id="hand-zone">
+          <div class="hand-zone ${isCrowdedHand ? 'is-crowded' : ''}" id="hand-zone">
             ${handHtml}
           </div>
 
-          <div class="end-turn-panel">
-            <button type="button" class="end-turn-btn ${noPlayable ? 'highlight' : ''}" id="btn-end-turn" ${isMyTurn ? '' : 'disabled'}>
-              结束回合
-            </button>
-            <div class="action-tip">
-              ${isMyTurn
-                ? (selectedCardUid ? '点击目标或再点出牌' : '拖牌释放 · 点 i 查法术解析')
-                : (st.players[st.activeIdx].isAI ? '对手 AI 思考中…' : '等待对手行动…')}
+          <div class="right-dock-panel">
+            <div class="end-turn-panel">
+              <button type="button" class="end-turn-btn ${noPlayable ? 'highlight' : ''}" id="btn-end-turn" ${isMyTurn ? '' : 'disabled'}>
+                结束回合
+              </button>
+              <div class="action-tip">
+                ${isMyTurn
+                  ? (selectedCardUid ? '点击目标或再点出牌' : '拖牌释放 · 每回合抽1张')
+                  : (st.players[st.activeIdx].isAI ? '对手行动中 · 准备反打!' : '等待对手行动 · 准备反打!')}
+              </div>
+            </div>
+            <div class="deck-box-widget ${deckCount === 0 ? 'is-empty' : ''}" id="player-deck-box" title="抽卡牌库：剩余 ${deckCount} 张 · 弃牌堆 ${discardCount} 张（每回合开始自动抽 1 张，牌库空时弃牌堆洗回）">
+              <img class="deck-box-img" src="${safeAsset('assets/deck_box.jpg')}" alt="抽卡堆" decoding="async" draggable="false" />
+              <span class="deck-box-count" id="player-deck-count">${deckCount}</span>
+              <span class="deck-box-label">牌库</span>
             </div>
           </div>
         </section>
@@ -1768,7 +1801,14 @@
     const st = getActiveState();
     const myIdx = getLocalSeatIdx(st);
     if (KD.MP && KD.MP.isInOnlineMatch()) KD.MP.sendInterruptCombo(answerVal, questionSeq);
-    else KD.Engine.attemptInterrupt(myIdx, answerVal, questionSeq);
+    else KD.Engine.attemptCounter(myIdx, answerVal, questionSeq);
+  }
+
+  function dispatchCounter(answerVal, questionSeq) {
+    const st = getActiveState();
+    const myIdx = getLocalSeatIdx(st);
+    if (KD.MP && KD.MP.isInOnlineMatch()) KD.MP.sendCounter(answerVal, questionSeq);
+    else KD.Engine.attemptCounter(myIdx, answerVal, questionSeq);
   }
 
   function dispatchEndTurn() {
@@ -1813,6 +1853,9 @@
     const myIdx = getLocalSeatIdx(st);
     const isMyDuel = !caster.isAI && duel.casterIdx === myIdx;
     const res = st.phase === 'resolving' ? st.lastResolution : null;
+    const isDefenderCounter = !isMyDuel && !duel.answered && !res;
+    const canAnswer = !duel.answered && !res && (isMyDuel || (isDefenderCounter && !duel.defenderLockedOut));
+    const showClashBar = !res && (isDefenderCounter || duel.aiCounterActive || st.mode === 'online');
 
     const remMs = duel.answered ? 0 : Math.max(0, duel.endsAt - Date.now());
     const secLeft = Number((remMs / 1000).toFixed(remMs < 5000 ? 1 : 0));
@@ -1828,26 +1871,54 @@
       if (res) {
         if (i === res.correctIndex) cls = 'is-correct';
         else if (i === res.chosenIndex && !res.isCorrect) cls = 'is-wrong';
+      } else if (isDefenderCounter && duel.defenderLockedOut && i === duel.defenderWrongIdx) {
+        cls = 'is-wrong';
       }
-      const disabled = !isMyDuel || duel.answered || !!res;
+      const disabled = !canAnswer;
       return `
-        <button type="button" class="duel-opt-btn ${cls}" data-opt-idx="${i}" ${disabled ? 'disabled' : ''}>
+        <button type="button" class="duel-opt-btn ${isDefenderCounter && !duel.defenderLockedOut ? 'is-counter-opt' : ''} ${cls}" data-opt-idx="${i}" ${disabled ? 'disabled' : ''}>
           <span class="opt-key">${keys[i]}</span>
           <span>${esc(optText)}</span>
         </button>
       `;
     }).join('');
 
+    let counterAlertHtml = '';
+    if (isDefenderCounter) {
+      counterAlertHtml = duel.defenderLockedOut
+        ? `<div class="duel-counter-banner is-locked">🔒 反打答错已锁定本题，等待 ${esc(caster.name)} 作答…</div>`
+        : `<div class="duel-counter-banner is-active">⚡ 实时反打机会！抢在 ${esc(caster.name)} 之前答对，立刻令【${esc(card.card_name)}】失效且不返还能量！（可按 1-4 / A-D 抢答）</div>`;
+    } else if (isMyDuel && !res && (duel.aiCounterActive || st.mode === 'online')) {
+      counterAlertHtml = `<div class="duel-counter-banner is-warning">⚠️ 对手正在同步读题企图反打！抢先答对以免卡牌失效！</div>`;
+    }
+
+    const clashBarHtml = showClashBar ? `
+      <div class="clash-beam-wrap" style="margin-bottom:8px;">
+        <span class="clash-side-label red">🔴 ${esc(st.players[0].name)}</span>
+        <div class="clash-beam-track">
+          <div class="clash-beam-red" id="clash-beam-red" style="width:50%"></div>
+          <div class="clash-beam-spark" id="clash-beam-spark" style="left:50%">⚡</div>
+          <div class="clash-beam-blue" id="clash-beam-blue" style="width:50%"></div>
+        </div>
+        <span class="clash-side-label blue">${esc(st.players[1].name)} 🔵</span>
+      </div>
+    ` : '';
+
+    const counterBubbleHtml = (res && res.interrupted)
+      ? `<div class="interrupt-jagged-bubble">⚡ 反打成功！卡牌失效！COUNTER!</div>`
+      : '';
+
     let bottomHtml = '';
     if (res) {
+      const isInt = !!res.interrupted;
       const notesHtml = (res.factionNotes && res.factionNotes.length > 0)
         ? `<div class="faction-notes-strip">${res.factionNotes.map((n) => `<span class="faction-note-chip">${esc(n)}</span>`).join('')}</div>`
         : '';
       bottomHtml = `
-        <div class="duel-feedback ${res.isCorrect ? 'ok' : 'fail'}">
+        <div class="duel-feedback ${isInt ? 'fail is-interrupted' : (res.isCorrect ? 'ok' : 'fail')}">
           <div style="flex:1;">
             <div class="duel-feedback-title">
-              ${res.isCorrect ? `✨ ${esc(res.effectText)}` : `💨 ${esc(res.effectText)}`}
+              ${isInt ? `⚡ ${esc(res.effectText)}` : (res.isCorrect ? `✨ ${esc(res.effectText)}` : `💨 ${esc(res.effectText)}`)}
             </div>
             <div class="duel-feedback-explain">
               ${!res.isCorrect && res.correctText ? `<strong>正确答案：${esc(res.correctText)}</strong> · ` : ''}
@@ -1858,10 +1929,12 @@
           ${st.mode !== 'online' ? '<button type="button" class="secondary-btn" id="btn-duel-continue">继续</button>' : ''}
         </div>
       `;
-    } else if (!isMyDuel) {
+    } else if (isDefenderCounter) {
       bottomHtml = `
-        <div class="duel-spectator-bar">
-          ⚡ ${esc(caster.name)} 正在蓄力施法【${esc(card.card_name)}】并限时抢答中…
+        <div class="duel-spectator-bar ${duel.defenderLockedOut ? '' : 'is-counter-ready'}">
+          ${duel.defenderLockedOut
+            ? `⏳ ${esc(caster.name)} 正在继续作答【${esc(card.card_name)}】…`
+            : `⚡ ${esc(caster.name)} 正在施法【${esc(card.card_name)}】—— 立刻点选或按 <strong>1-4 / A-D</strong> 抢答反打！`}
         </div>
       `;
     } else {
@@ -1874,7 +1947,8 @@
 
     dom.duelOverlay.classList.remove('hidden');
     dom.duelOverlay.innerHTML = `
-      <div class="duel-board ${subj.borderClass}">
+      <div class="duel-board ${subj.borderClass} ${isDefenderCounter && !duel.defenderLockedOut ? 'is-counter-mode' : ''} ${res && res.interrupted ? 'is-shattered' : ''}">
+        ${counterBubbleHtml}
         <div class="duel-header">
           <div class="duel-card-meta">
             <img class="duel-prop-img" src="${safeAsset(subj.prop)}" alt="${esc(subj.name)}" decoding="async" />
@@ -1890,10 +1964,12 @@
           </div>
           <div class="duel-timer-box">
             <div class="duel-timer-num ${remMs <= 4500 && !res ? 'urgent' : ''}" id="duel-timer-val">
-              ${res ? (res.isCorrect ? '✓' : '✕') : `${secLeft}s`}
+              ${res ? (res.interrupted ? '⚡' : (res.isCorrect ? '✓' : '✕')) : `${secLeft}s`}
             </div>
           </div>
         </div>
+
+        ${counterAlertHtml}
 
         <div class="duel-progress-wrap">
           <span>快</span>
@@ -1902,6 +1978,8 @@
           </div>
           <span>慢</span>
         </div>
+
+        ${clashBarHtml}
 
         ${duel.fierceActive ? `
           <div class="duel-fierce-alert">
@@ -1921,10 +1999,10 @@
         </div>
 
         <div class="duel-question-text">${esc(q.content)}</div>
-        ${q.isAssemble && Array.isArray(q.fragments) && isMyDuel && !duel.answered && !res ? `
+        ${q.isAssemble && Array.isArray(q.fragments) && canAnswer ? `
           <div class="poem-assemble-box" id="poem-assemble-box">
             <div class="poem-assemble-tray">
-              <span class="assemble-label">🧩 依次点击下方诗句碎片拼接：</span>
+              <span class="assemble-label">🧩 ${isDefenderCounter ? '抢答拼接反打：' : '依次点击下方诗句碎片拼接：'}</span>
               <span class="assemble-preview" id="assemble-preview">（点击碎片组合完整诗句）</span>
               <button type="button" class="sp-tool-btn" id="btn-assemble-reset">↩ 重排</button>
             </div>
@@ -1938,7 +2016,7 @@
       </div>
     `;
 
-    // 绑定诗词碎片拼接交互
+    // 绑定诗词碎片拼接交互（施法方与反打方均可抢拼！）
     const asmBox = dom.duelOverlay.querySelector('#poem-assemble-box');
     if (asmBox && Array.isArray(q.fragments)) {
       const picked = [];
@@ -1958,13 +2036,16 @@
           updatePreview();
           if (picked.length === q.fragments.length) {
             const joined = picked.map((i) => q.fragments[i]).join('');
-            const matchIdx = (q.options || []).findIndex((o) => String(o) === joined);
-            if (matchIdx !== -1) {
-              dispatchSubmitAnswer(matchIdx);
+            if (isDefenderCounter) {
+              dispatchCounter(joined, duel.questionSeq);
             } else {
-              // 顺序拼错：提交一个错误项触发错题反馈
-              const wrongIdx = (q.options || []).findIndex((o, idx) => idx !== q.correct_index);
-              dispatchSubmitAnswer(wrongIdx >= 0 ? wrongIdx : 0);
+              const matchIdx = (q.options || []).findIndex((o) => String(o) === joined);
+              if (matchIdx !== -1) {
+                dispatchSubmitAnswer(matchIdx);
+              } else {
+                const wrongIdx = (q.options || []).findIndex((o, idx) => idx !== q.correct_index);
+                dispatchSubmitAnswer(wrongIdx >= 0 ? wrongIdx : 0);
+              }
             }
           }
         });
@@ -1978,9 +2059,11 @@
 
     dom.duelOverlay.querySelectorAll('[data-opt-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (!isMyDuel || duel.answered) return;
+        if (!canAnswer || duel.answered) return;
         KD.Audio.playSfx('click');
-        dispatchSubmitAnswer(Number(btn.dataset.optIdx));
+        const optIdx = Number(btn.dataset.optIdx);
+        if (isDefenderCounter) dispatchCounter(optIdx, duel.questionSeq);
+        else dispatchSubmitAnswer(optIdx);
       });
     });
 
@@ -2254,8 +2337,14 @@
           <div><strong>🌍 英语派系 · 佛山 40 单元词汇熔炉流：</strong><br/>
             覆盖广东佛山课标 4 阶段 × 10 单元（共 400 词）！拥有 <strong>⚡速译叠片 / 🔤拼写破甲（≥2片穿盾+5伤）/ 📖语境共鸣（≥3片回1能量）/ ⏱️时态风暴（每片+3伤）/ 💚词韵守护</strong> 五大打法，终结技<strong>【单词大爆炸】</strong>免答题引爆全部碎片造成 <code>16 × 碎片数</code> 爆发！
           </div>
-          <div><strong>🗺️ 百关手绘大冒险与学科克制：</strong><br/>
-            4 大篇章共 100 关，<strong>每通完一关自动回复满血</strong>！留意对手的 <strong>🚫学科免疫（0伤）</strong> 与 <strong>🎯学科特攻（×1.8 / ×2.0）</strong>，善用克制流派轻松通关！
+          <div><strong>🎴 炉石式抽牌与先后手规则：</strong><br/>
+            开局先手 <strong>3 张牌</strong>、后手 <strong>4 张牌（含 1 张 0 费【灵感能量币】，本回合额外 +1 能量）</strong>；每回合开始从抽卡堆<strong>抽 1 张牌</strong>（先手首回合 <strong>4 张</strong>，后手首回合 <strong>5 张</strong>）！
+          </div>
+          <div><strong>⚡ 全模式 · 全卡牌实时反打机制：</strong><br/>
+            对方出牌做题时，你也可以同步抢答！<strong>只要比对方更快答对</strong>，立即触发反打令该牌<strong>当场失效（0 效果）且消耗能量不返还</strong>！PvE 爬塔前期关卡 NPC 基本不会反打（可放心练习反打），后期关卡 NPC 反打能力会逐步提高！
+          </div>
+          <div><strong>🗺️ 百关手绘爬塔与护眼长考：</strong><br/>
+            4 大篇章共 100 关，<strong>选牌思考不限时（∞）</strong>、<strong>做题时间延长至 30 秒</strong>（纯计算连击牌额外 +10 秒），<strong>每通完一关自动回复满血</strong>！留意对手的 <strong>🚫学科免疫</strong> 与 <strong>🎯学科特攻</strong>！
           </div>
           <div><strong>⚡ 连续速度加成：</strong>
             <code>TimeBonus = 1.0 + (剩余时间 / 总限时) × 0.5</code>，答题越快倍率越高（最高 <strong>1.50x</strong>）！
@@ -2426,14 +2515,16 @@
       ? '💥 大爆炸 '
       : (res.isCombo ? `⚡${res.comboCount}连击 ` : (isFastCrit ? (res.speedInfo.mult >= 1.38 ? '⚡神速 ' : '🔥疾风 ') : ''));
 
-    // 实时抢答打断触发碎屏特效 + 反噬伤害 + 旅店老板配音！
+    // 全卡实时反打触发碎屏特效 + 卡牌失效 + 能量不返还提示！
     if (res.interrupted) {
       KD.Audio.playSfx('interruptClash');
       KD.VFX.playShatterInterrupt({ x: window.innerWidth * 0.5, y: window.innerHeight * 0.45 });
       triggerScreenShake(true);
-      triggerHeroAnim(res.casterIdx, 'anim-hit', 520);
-      spawnPopup(res.casterIdx, `💥 被打断! -${res.backlashDmg || 12}`, 'dmg');
-      showToast(`💥 ${res.interrupterName || '对手'} 抢答打断成功！反噬 ${res.backlashDmg || 12} 伤！`, 2400);
+      triggerHeroAnim(res.casterIdx, 'anim-fizzle', 560);
+      KD.VFX.playFizzleAsh(fromPt);
+      const popText = res.backlashDmg > 0 ? `💥 被反打! -${res.backlashDmg}` : '⚡ 被反打! 卡牌失效';
+      spawnPopup(res.casterIdx, popText, 'fizzle');
+      showToast(`⚡ ${res.interrupterName || '对手'} 实时反打成功！【${res.card?.card_name || '卡牌'}】失效且能量不返还！`, 2400);
       return;
     }
 
@@ -2509,8 +2600,25 @@
       if (!info.hotseatGate) {
         KD.Audio.playSfx('turnStart');
         const p = st.players[info.playerIdx];
-        showTurnBanner(`第 ${st.round} 回合 · ${p.name}`, `能量恢复至 ${p.energy}/${p.energyMax}，手牌已补满！`);
+        const drawTxt = info.drawnCard ? '抽 1 张牌' : '手牌已满';
+        const timeTxt = st.turnTimeUnlimited ? ' · 选牌不限时' : '';
+        showTurnBanner(`第 ${st.round} 回合 · ${p.name}`, `能量 ${p.energy}/${p.energyMax} · ${drawTxt}${timeTxt}`);
       }
+    });
+
+    KD.Engine.on('cardDrawn', (drawInfo, st) => {
+      if (KD.MP && KD.MP.isInOnlineMatch()) return;
+      const myIdx = getLocalSeatIdx(st);
+      if (drawInfo && drawInfo.playerIdx === myIdx && KD.DrawAnim && KD.DrawAnim.playDrawAnimation) {
+        KD.DrawAnim.playDrawAnimation(drawInfo);
+      }
+    });
+
+    KD.Engine.on('energyCoinUsed', (info, st) => {
+      KD.Audio.playSfx('healUp');
+      const p = st && st.players[info.casterIdx];
+      spawnPopup(info.casterIdx, `🪙 能量 +${info.gain || 1}!`, 'heal');
+      showToast(`🪙 ${p ? p.name : ''} 使用【灵感能量币】，本回合额外获得 +${info.gain || 1} 能量！`, 1800);
     });
 
     KD.Engine.on('duelStarted', () => {
@@ -2524,10 +2632,19 @@
       KD.Audio.playComboHit(info.comboCorrectCount);
     });
 
+    KD.Engine.on('counterMissed', (info) => {
+      KD.Audio.playSfx('wrong');
+      if (info && info.isAI) {
+        showToast('😅 对手抢答反打答错了！你可以安心作答！', 1600);
+      } else {
+        showToast('❌ 反打答错！本题已锁定，等待对方作答…', 1500);
+      }
+    });
+
     KD.Engine.on('interruptMissed', () => {
       KD.Audio.playSfx('wrong');
       if (KD.ComboUI) KD.ComboUI.markInterruptCooldown();
-      showToast('❌ 抢答答错！冷却 1.4 秒后可再抢答', 1300);
+      showToast('❌ 抢答答错！冷却 1.4 秒后可再反打', 1300);
     });
 
     KD.Engine.on('autoEndTurn', (info, st) => {
@@ -2565,16 +2682,20 @@
     if (st.phase === 'duel' && st.activeDuel && !st.activeDuel.answered) {
       if (st.activeDuel.isCombo) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-      const caster = st.players[st.activeDuel.casterIdx];
+      const duel = st.activeDuel;
+      const caster = st.players[duel.casterIdx];
       const myIdx = getLocalSeatIdx(st);
-      if (caster.isAI || (st.mode === 'online' && st.activeDuel.casterIdx !== myIdx)) return;
+      const isMyDuel = !caster.isAI && duel.casterIdx === myIdx;
+      const isDefenderCounter = !isMyDuel && !duel.defenderLockedOut;
+      if (!isMyDuel && !isDefenderCounter) return;
 
       const keyMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
       const idx = keyMap[String(e.key || '').toLowerCase()];
       if (idx != null) {
         e.preventDefault();
         KD.Audio.playSfx('click');
-        dispatchSubmitAnswer(idx);
+        if (isDefenderCounter) dispatchCounter(idx, duel.questionSeq);
+        else dispatchSubmitAnswer(idx);
       }
       return;
     }

@@ -15,15 +15,20 @@
   const DEFAULT_MAX_HP = 120;
   const BOSS_MAX_HP = 160;
   const MAX_SHIELD_CAP = 65;
-  const MAX_HAND_SIZE = 5;
+  const MAX_HAND_SIZE = 7;
+  const OPENING_HAND_FIRST = 3;
+  const OPENING_HAND_SECOND = 3; // 后手开局 3 张牌库牌 + 1 张【灵感能量币】= 4 张；首回合再抽 1 张 = 5 张
+  const DRAW_PER_TURN = 1;
   const MAX_ENERGY_CAP = 5;
   const TURN_TIME_LIMIT_SEC = 45;
   const QUESTION_TIME_LIMIT_SEC = 15;
+  const PVE_QUESTION_TIME_LIMIT_SEC = 30; // PvE 爬塔做题时间大幅延长至 30 秒
+  const PVE_COMBO_EXTRA_SEC = 10;         // PvE 爬塔纯计算连击牌额外延长 +10 秒
   const COMBO_TIME_LIMIT_SEC = 20;
   const COMBO_TIME_LIMIT_1000_SEC = 35;  // 百位/三位数加减法延长限时
   const COMBO_TIME_LIMIT_10000_SEC = 45; // 千位/四位数加减法延长限时
   const COMBO_MAX_HITS_CAP = 8;
-  const INTERRUPT_BACKLASH_BASE = 12;
+  const INTERRUPT_BACKLASH_BASE = 0;     // 统一全卡反打规则：反打成功直接令对方卡牌失效且不返还能量
 
   // 严格固定 15 张卡组，同名最多 2 张
   const DECK_EXACT_SIZE = 15;
@@ -55,7 +60,7 @@
       .replace(/'/g, '&#39;');
   }
 
-  const ASSET_VER = (typeof location !== 'undefined' && /^https?:$/i.test(location.protocol)) ? '?v=hd5' : '';
+  const ASSET_VER = (typeof location !== 'undefined' && /^https?:$/i.test(location.protocol)) ? '?v=hd6' : '';
 
   function safeAsset(path, fallback) {
     const raw = String(path || '').split('?')[0];
@@ -789,6 +794,45 @@
   const CARDS = {};
   CARD_LIST.forEach((c) => { CARDS[c.card_id] = c; });
 
+  // ===== 特殊衍生牌（不进卡包/仓库，仅对局规则发放）=====
+  const SPECIAL_ENERGY_COIN = {
+    card_id: 'SPECIAL_ENERGY_COIN',
+    card_name: '灵感能量币',
+    subject: 'Bonus',
+    grade: 'g12',
+    rarity: 'rare',
+    action_type: 'utility',
+    cost: 0,
+    difficulty_multiplier: 1.0,
+    base_damage: 0,
+    calculated_damage: 0,
+    stars: 1,
+    art: 'assets/ui_speed_bonus.png',
+    mechanic: 'gain_energy',
+    mechanic_value: 1,
+    mechanic_badge: '本回合能量+1 · 消耗',
+    no_question: true,
+    exhaust: true,
+    is_special_token: true,
+    topic_hint: '后手专属 · 本回合能量 +1',
+    scope_label: '0费免答题 · 消耗卡',
+    card_desc: '【后手专属能量币】免费打出（0 费、免答题），本回合立即额外获得 +1 点能量（可突破本回合能量上限），使用后消耗移出本局！',
+    pool_type: 'special_token',
+    time_limit_sec: QUESTION_TIME_LIMIT_SEC
+  };
+
+  const SPECIAL_CARDS = {
+    SPECIAL_ENERGY_COIN
+  };
+
+  function getCardDef(cardId) {
+    return CARDS[cardId] || SPECIAL_CARDS[cardId] || null;
+  }
+
+  function createEnergyCoinCard() {
+    return instantiateCard(SPECIAL_ENERGY_COIN, 'coin');
+  }
+
   // ===== 4 大年级卡包（严格实行：仅开出该年级及以下难度！）+ 全年级五连包 =====
   const CARD_PACKS = [
     {
@@ -847,6 +891,9 @@
   ];
 
   function describeCardEffect(card) {
+    if (card.mechanic === 'gain_energy') {
+      return `本回合能量 +${card.mechanic_value || 1}`;
+    }
     if (card.is_combo || card.mechanic === 'math_time_combo') {
       const sec = card.time_limit_sec || COMBO_TIME_LIMIT_SEC;
       return `${sec}s连击 题数×${card.combo_base_mult || card.calculated_damage}`;
@@ -870,6 +917,17 @@
     const val = hasLive ? o.livePower : (card.combo_base_mult || card.calculated_damage || 0);
     const boosted = !!o.boosted;
     const secondary = String(card.mechanic_badge || card.scope_label || card.topic_hint || '').trim();
+
+    if (card.mechanic === 'gain_energy') {
+      return {
+        icon: '⚡',
+        prefix: '能量',
+        num: `+${card.mechanic_value || 1}`,
+        suffix: '',
+        tone: 'energy',
+        secondary: secondary || '本回合+1费 · 消耗'
+      };
+    }
 
     if (card.is_combo || card.mechanic === 'math_time_combo') {
       const cSec = card.time_limit_sec || COMBO_TIME_LIMIT_SEC;
@@ -917,8 +975,13 @@
   // 全场景统一手绘卡面 HTML 渲染器（战斗手牌 / 仓库构筑 / 抽卡仪式 / 拆包揭晓 / 解析预览 100% 同款！）
   function renderUnifiedCardHtml(card, opts) {
     const o = opts || {};
-    const subj = SUBJECTS[card.subject] || SUBJECTS.Math;
-    const grade = GRADES[card.grade] || GRADES.g12;
+    const isEnergyCoin = card.subject === 'Bonus' || card.mechanic === 'gain_energy';
+    const subj = isEnergyCoin
+      ? { id: 'Bonus', name: '能量币', icon: '🪙', borderClass: 'subj-energy' }
+      : (SUBJECTS[card.subject] || SUBJECTS.Math);
+    const grade = isEnergyCoin
+      ? { short: '后手', name: '后手专属' }
+      : (GRADES[card.grade] || GRADES.g12);
     const rarId = card.rarity || 'common';
     const rar = RARITIES[rarId] || RARITIES.common;
     const variant = o.variant || 'vault';
@@ -978,7 +1041,7 @@
   }
 
   function isDefensiveCard(card) {
-    return card.action_type === 'shield' || card.action_type === 'heal' || card.action_type === 'heal_shield';
+    return card.action_type === 'shield' || card.action_type === 'heal' || card.action_type === 'heal_shield' || card.action_type === 'utility';
   }
 
   function shuffle(arr) {
@@ -1076,8 +1139,12 @@
   }
 
   function getCardKnowledgeItems(cardOrId) {
-    const card = typeof cardOrId === 'string' ? CARDS[cardOrId] : CARDS[cardOrId?.card_id];
+    const id = typeof cardOrId === 'string' ? cardOrId : cardOrId?.card_id;
+    const card = getCardDef(id);
     if (!card) return null;
+    if (card.pool_type === 'special_token') {
+      return { type: 'faction_finisher', card };
+    }
     if (card.pool_type === 'poems') {
       return { type: 'poems', items: (card.poem_ids || []).map((id) => POEMS_BY_ID[id]).filter(Boolean) };
     }
@@ -1098,26 +1165,30 @@
       id: 'easy', name: '见习学徒 AI',
       desc: '1-4年级 15张卡组，答题正确率约 62%，适合热身练连招',
       accuracyByDiff: { 1: 0.72, 2: 0.58, 3: 0.44 },
-      thinkMs: 1350, maxHp: DEFAULT_MAX_HP, gradePool: ['g12', 'g34']
+      thinkMs: 6500, npcCounterChance: 0.05, npcCounterAcc: 0.55, npcCounterMs: 12000,
+      maxHp: DEFAULT_MAX_HP, gradePool: ['g12', 'g34']
     },
     normal: {
       id: 'normal', name: '学院优等生 AI',
       desc: '3-6年级 15张派系卡组，答题正确率约 78%，会打意境与连击',
       accuracyByDiff: { 1: 0.88, 2: 0.76, 3: 0.62 },
-      thinkMs: 1150, maxHp: DEFAULT_MAX_HP, gradePool: ['g12', 'g34', 'g56']
+      thinkMs: 5200, npcCounterChance: 0.25, npcCounterAcc: 0.70, npcCounterMs: 9200,
+      maxHp: DEFAULT_MAX_HP, gradePool: ['g12', 'g34', 'g56']
     },
     boss: {
       id: 'boss', name: '错题暗影怪 Boss',
       desc: '160 HP + 全派系传说卡组（胜出奖励高额学分金币！）',
       accuracyByDiff: { 1: 0.90, 2: 0.80, 3: 0.68 },
-      thinkMs: 1100, maxHp: BOSS_MAX_HP, charId: 'shadow_boss', gradePool: ['g34', 'g56', 'g79']
+      thinkMs: 4200, npcCounterChance: 0.65, npcCounterAcc: 0.82, npcCounterMs: 6200,
+      maxHp: BOSS_MAX_HP, charId: 'shadow_boss', gradePool: ['g34', 'g56', 'g79']
     }
   };
 
   KD.DATA = {
-    BASE_DAMAGE, DEFAULT_MAX_HP, BOSS_MAX_HP, MAX_SHIELD_CAP, MAX_HAND_SIZE, MAX_ENERGY_CAP,
-    TURN_TIME_LIMIT_SEC, QUESTION_TIME_LIMIT_SEC, COMBO_TIME_LIMIT_SEC,
-    COMBO_TIME_LIMIT_1000_SEC, COMBO_TIME_LIMIT_10000_SEC, COMBO_MAX_HITS_CAP, INTERRUPT_BACKLASH_BASE,
+    BASE_DAMAGE, DEFAULT_MAX_HP, BOSS_MAX_HP, MAX_SHIELD_CAP, MAX_HAND_SIZE,
+    OPENING_HAND_FIRST, OPENING_HAND_SECOND, DRAW_PER_TURN, MAX_ENERGY_CAP,
+    TURN_TIME_LIMIT_SEC, QUESTION_TIME_LIMIT_SEC, PVE_QUESTION_TIME_LIMIT_SEC, PVE_COMBO_EXTRA_SEC,
+    COMBO_TIME_LIMIT_SEC, COMBO_TIME_LIMIT_1000_SEC, COMBO_TIME_LIMIT_10000_SEC, COMBO_MAX_HITS_CAP, INTERRUPT_BACKLASH_BASE,
     DECK_EXACT_SIZE, DECK_MIN_SIZE, DECK_MAX_SIZE, MAX_COPIES_PER_CARD,
     MATH_FISSION_STEPS, MATH_FISSION_BASE, MATH_FISSION_MAX_CHAIN, MATH_MUL_FACTOR, MATH_MUL_COMBO_FACTOR,
     FIERCE_DMG_MULT, FIERCE_TIME_RATIO, SERENE_BONUS_SHIELD,
@@ -1128,7 +1199,8 @@
     FOSHAN_EN_UNITS, FOSHAN_UNITS_BY_KEY, LEGACY_CARD_MIGRATION,
     ENGLISH_200, ENGLISH_TAGS, ENGLISH_BY_TAG, EXT_POEMS, EXT_IDIOMS,
     VOCAB_G7_50, POETRY_BLANK_30,
-    CARD_LIST, CARDS, CARD_PACKS, STARTER_DECK_IDS, AI_PRESETS,
+    CARD_LIST, CARDS, SPECIAL_CARDS, SPECIAL_ENERGY_COIN, CARD_PACKS, STARTER_DECK_IDS, AI_PRESETS,
+    getCardDef, createEnergyCoinCard,
     calcSpeedBonus, describeCardEffect, getCardEffectDisplay, renderUnifiedCardHtml, isDefensiveCard,
     buildDeckFromIds, buildFactionDeck, instantiateCard, getCardKnowledgeItems,
     shuffle, esc, safeAsset, safeNum

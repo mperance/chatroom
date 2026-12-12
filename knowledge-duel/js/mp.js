@@ -21,6 +21,7 @@
   let guestDuelStartedAt = 0;
   let lastResolutionStamp = '';
   let lastRoundBannerKey = '';
+  let lastDrawSeqSeen = 0;
   let rewardedMatchId = '';
   let availableRooms = [];
   let bc = null;
@@ -267,6 +268,9 @@
         comboBaseMult: d.comboBaseMult || 0,
         comboCorrectCount: d.comboCorrectCount || 0,
         questionSeq: d.questionSeq || 1,
+        counterEnabled: true,
+        defenderLockedOut: !!d.defenderLockedOut,
+        defenderWrongIdx: d.defenderWrongIdx != null ? d.defenderWrongIdx : -1,
         interrupted: !!d.interrupted,
         interruptedByIdx: d.interruptedByIdx,
         interruptBacklash: d.interruptBacklash || 0,
@@ -294,8 +298,10 @@
       round: st.round,
       activeIdx: st.activeIdx,
       phase: st.phase,
+      turnTimeUnlimited: !!st.turnTimeUnlimited,
       players,
       activeDuel: publicDuel,
+      lastDrawEvent: st.lastDrawEvent || null,
       turnSecLeft,
       winnerIdx: st.winnerIdx,
       log: st.log.slice(0, 6),
@@ -488,10 +494,10 @@
     const st = KD.Engine.getState();
     if (!st) return;
 
-    // 实时抢答打断：房主正在 20s 连击答题时，客机（蓝方 1 号位）通过 WebSocket INTERRUPT 事件抢先打断！
-    if (kind === 'interruptCombo' || kind === 'INTERRUPT') {
-      if (st.phase === 'duel' && st.activeDuel && st.activeDuel.isCombo && st.activeDuel.casterIdx === 0) {
-        KD.Engine.attemptInterrupt(1, payload.answerVal, payload.questionSeq);
+    // 全卡实时反打：房主正在答题（普通题/诗句拼接/限时连击）时，客机（蓝方 1 号位）可抢先答对令其卡牌失效！
+    if (kind === 'counterDuel' || kind === 'interruptCombo' || kind === 'INTERRUPT') {
+      if (st.phase === 'duel' && st.activeDuel && !st.activeDuel.answered && st.activeDuel.casterIdx === 0) {
+        KD.Engine.attemptCounter(1, payload.answerVal, payload.questionSeq);
       }
       return;
     }
@@ -536,7 +542,14 @@
       lastRoundBannerKey = turnKey;
       KD.Audio.playSfx('turnStart');
       const ap = viewState.players[snapshot.activeIdx];
-      KD.UI.showTurnBanner(`第 ${snapshot.round} 回合 · ${ap.name}`, `能量 ${ap.energy}/${ap.energyMax}`);
+      KD.UI.showTurnBanner(`第 ${snapshot.round} 回合 · ${ap.name}`, `能量 ${ap.energy}/${ap.energyMax} · 抽 1 张牌`);
+    }
+
+    if (snapshot.lastDrawEvent && snapshot.lastDrawEvent.seq && snapshot.lastDrawEvent.seq !== lastDrawSeqSeen) {
+      lastDrawSeqSeen = snapshot.lastDrawEvent.seq;
+      if (snapshot.lastDrawEvent.playerIdx === 1 && KD.DrawAnim && KD.DrawAnim.playDrawAnimation) {
+        KD.DrawAnim.playDrawAnimation(snapshot.lastDrawEvent);
+      }
     }
 
     if (snapshot.lastResolution && snapshot.resStamp && snapshot.resStamp !== lastResolutionStamp) {
@@ -633,6 +646,7 @@
     viewState = null;
     lastResolutionStamp = '';
     lastRoundBannerKey = '';
+    lastDrawSeqSeen = 0;
     room = {
       code: cleanCode,
       hostId: '',
@@ -681,6 +695,7 @@
     room.started = true;
     lastResolutionStamp = '';
     lastRoundBannerKey = '';
+    lastDrawSeqSeen = 0;
     rewardedMatchId = '';
 
     KD.Engine.startMatch({
@@ -736,7 +751,14 @@
     if (!room || !room.started || !isHostFlag) return;
     KD.Audio.playSfx('turnStart');
     const p = st.players[info.playerIdx];
-    KD.UI.showTurnBanner(`第 ${st.round} 回合 · ${p.name}`, `能量 ${p.energy}/${p.energyMax}`);
+    KD.UI.showTurnBanner(`第 ${st.round} 回合 · ${p.name}`, `能量 ${p.energy}/${p.energyMax} · 抽 1 张牌`);
+  });
+
+  KD.Engine.on('cardDrawn', (drawInfo) => {
+    if (!room || !room.started || !isHostFlag) return;
+    if (drawInfo && drawInfo.playerIdx === 0 && KD.DrawAnim && KD.DrawAnim.playDrawAnimation) {
+      KD.DrawAnim.playDrawAnimation(drawInfo);
+    }
   });
 
   KD.Engine.on('matchEnded', (_info, st) => {
@@ -787,9 +809,16 @@
       if (isHostFlag) KD.Engine.submitComboAnswer(answerVal, false, questionSeq);
       else sendGuestAction({ kind: 'submitCombo', answerVal, questionSeq });
     },
+    sendCounter(answerVal, questionSeq) {
+      if (isHostFlag) {
+        KD.Engine.attemptCounter(0, answerVal, questionSeq);
+      } else {
+        sendGuestAction({ kind: 'counterDuel', answerVal, questionSeq });
+      }
+    },
     sendInterruptCombo(answerVal, questionSeq) {
       if (isHostFlag) {
-        KD.Engine.attemptInterrupt(0, answerVal, questionSeq);
+        KD.Engine.attemptCounter(0, answerVal, questionSeq);
       } else if (isLanHttpMode() && ws && ws.readyState === WebSocket.OPEN && room) {
         wsSend({ type: 'INTERRUPT', roomCode: room.code, senderId: myId, answerVal, questionSeq });
       } else {

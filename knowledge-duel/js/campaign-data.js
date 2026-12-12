@@ -240,11 +240,42 @@
       const baseHp = 75 + chIdx * 35 + Math.round(localIdx * 2.4);
       const enemyHp = isChapterBoss ? baseHp + 45 : (isBoss ? baseHp + 24 : baseHp);
 
-      // AI 答题正确率与思考时间按章节递增
+      // AI 答题正确率、施法窗口与渐进式反打机制按关卡平滑递增
       const baseAcc1 = Math.min(0.92, 0.56 + chIdx * 0.09 + localIdx * 0.004);
       const baseAcc2 = Math.min(0.86, 0.48 + chIdx * 0.09 + localIdx * 0.004);
       const baseAcc3 = Math.min(0.80, 0.40 + chIdx * 0.09 + localIdx * 0.004);
-      const thinkMs = Math.max(850, 1450 - chIdx * 120 - localIdx * 8);
+      // NPC 自身施法做题耗时（给玩家留出充分的读题与实时反打窗口，越往后越快）
+      const thinkMs = Math.max(3600, 7400 - chIdx * 950 - localIdx * 38);
+
+      // PvE 渐进式 NPC 反打难度曲线：
+      // - 第 1~15 关：0% 反打（仅允许玩家反打 NPC，新手安心体验）
+      // - 第 16~25 关：极低概率 5%~12%（缓慢读题热身）
+      // - 第 26~50 关（第2章）：15%~36%
+      // - 第 51~75 关（第3章）：36%~59%
+      // - 第 76~100 关（第4章）：58%~85%
+      let npcCounterChance = 0;
+      if (stageId <= 15) {
+        npcCounterChance = 0;
+      } else if (stageId <= 25) {
+        npcCounterChance = Number((0.05 + (stageId - 16) * 0.008).toFixed(3));
+      } else if (chIdx === 1) {
+        npcCounterChance = Number(Math.min(0.36, 0.15 + localIdx * 0.007 + (isBoss ? 0.04 : 0)).toFixed(3));
+      } else if (chIdx === 2) {
+        npcCounterChance = Number(Math.min(0.60, 0.36 + localIdx * 0.008 + (isBoss ? 0.04 : 0)).toFixed(3));
+      } else {
+        npcCounterChance = Number(Math.min(0.85, 0.58 + localIdx * 0.01 + (isBoss ? 0.04 : 0)).toFixed(3));
+      }
+      const npcCounterAcc = Number(Math.min(0.88, 0.52 + chIdx * 0.10 + localIdx * 0.004).toFixed(3));
+      const npcCounterMs = Math.max(4600, 14000 - chIdx * 2350 - localIdx * 75);
+      const counterTierLabel = npcCounterChance <= 0
+        ? '🛡️ 不会反打'
+        : (npcCounterChance < 0.15
+          ? `⚡ 偶尔反打 (${Math.round(npcCounterChance * 100)}%)`
+          : (npcCounterChance < 0.38
+            ? `⚡ 警戒反打 (${Math.round(npcCounterChance * 100)}%)`
+            : (npcCounterChance < 0.62
+              ? `🔥 积极反打 (${Math.round(npcCounterChance * 100)}%)`
+              : `💀 极速反打 (${Math.round(npcCounterChance * 100)}%)`)));
 
       const bossSlot = Math.floor(localIdx / 5);
       const rosterEntry = ENEMY_ROSTER[(stageId - 1) % ENEMY_ROSTER.length];
@@ -272,6 +303,7 @@
         enemyHp,
         traitId,
         trait,
+        counterTierLabel,
         aiPreset: {
           id: `campaign_${stageId}`,
           name: enemyName,
@@ -280,8 +312,11 @@
           thinkMs,
           gradePool: isBoss ? ch.bossGradePool : ch.gradePool,
           accuracyByDiff: { 1: baseAcc1, 2: baseAcc2, 3: baseAcc3 },
-          interruptAcc: Math.min(0.85, 0.35 + chIdx * 0.12 + localIdx * 0.008),
-          interruptMs: Math.max(4800, 9500 - chIdx * 1100 - localIdx * 60)
+          npcCounterChance,
+          npcCounterAcc,
+          npcCounterMs,
+          interruptAcc: npcCounterAcc,
+          interruptMs: npcCounterMs
         },
         firstClearCoins,
         repeatCoins,

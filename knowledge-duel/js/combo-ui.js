@@ -253,9 +253,9 @@
     const numpadHtml = !res ? `
       <div class="combo-input-row">
         <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="combo-num-input" id="combo-num-input"
-          placeholder="${isDefenderInterrupt ? '直接算出数字抢答打断…' : '直接输入计算结果后回车…'}" />
+          placeholder="${isDefenderInterrupt ? '直接算出数字抢答反打…' : '直接输入计算结果后回车…'}" />
         <button type="button" class="primary-btn combo-submit-btn ${isDefenderInterrupt ? 'is-interrupt-btn' : ''}" id="btn-combo-submit">
-          ${isDefenderInterrupt ? '⚡ 抢答打断!' : '✓ 提交答案'}
+          ${isDefenderInterrupt ? '⚡ 抢答反打!' : '✓ 提交答案'}
         </button>
       </div>
       <div class="combo-numpad combo-numpad-pure">
@@ -265,7 +265,7 @@
     ` : '';
 
     const interruptBannerHtml = res && res.interrupted ? `
-      <div class="interrupt-jagged-bubble">💥 天呐！绝地反击打断！INTERRUPT!</div>
+      <div class="interrupt-jagged-bubble">⚡ 反打成功！卡牌失效！COUNTER!</div>
     ` : '';
 
     duelOverlay.classList.remove('hidden');
@@ -279,13 +279,13 @@
             <div>
               <div class="combo-badge-row">
                 <span class="combo-mode-pill ${isDefenderInterrupt ? 'is-interrupt' : ''}">
-                  ${isDefenderInterrupt ? '⚡ 实时抢答打断 · 纯计算' : `🔥 ${duel.timeLimitSec}s 纯计算连击 · 草稿纸模式`}
+                  ${isDefenderInterrupt ? '⚡ 实时反打 · 纯计算' : `🔥 ${duel.timeLimitSec}s 纯计算连击 · 草稿纸模式`}
                 </span>
                 <span class="combo-card-tag">【${esc(card.card_name)}】</span>
               </div>
               <div class="combo-sub-line">
                 ${isDefenderInterrupt
-                  ? `抢在 ${esc(caster.name)} 之前算出本题答案，立刻<strong>打断其连击</strong>并反噬！`
+                  ? `抢在 ${esc(caster.name)} 之前算出本题答案，立刻<strong>反打令其卡牌失效</strong>（能量不返还）！`
                   : `${esc(caster.name)} 连续心算/草稿计算 · 伤害 = 答对题数 × ${duel.comboBaseMult}${duel.fierceActive ? ' × 肃杀1.6' : ''}`}
               </div>
             </div>
@@ -473,9 +473,18 @@
     const blueBar = document.getElementById('clash-beam-blue');
     const spark = document.getElementById('clash-beam-spark');
     if (!redBar || !blueBar || !spark) return;
-    // 红蓝对撞平衡点：AI 抢答压力越大，蓝光越往中间/红方压迫！
     const aiRatio = Number(tick.aiClashRatio) || 0;
-    const redPct = Math.max(18, Math.min(82, 56 - aiRatio * 34 + (tick.comboCorrectCount || 0) * 3));
+    let redPct = 50;
+    if (tick.isAiCasting) {
+      // 对手 AI 正在施法读题：蓝光逐步压迫红方，提醒玩家抢先答对反打！
+      redPct = Math.max(14, Math.min(82, 76 - aiRatio * 58));
+    } else if (tick.aiCounterActive) {
+      // 玩家施法且 AI 企图反打：AI 读题越久蓝光越逼近
+      redPct = Math.max(18, Math.min(84, 58 - aiRatio * 38 + (tick.comboCorrectCount || 0) * 3));
+    } else {
+      // 仅玩家施法 / 无 AI 反打压力或 PvP 对峙
+      redPct = Math.max(24, Math.min(82, 54 + (tick.comboCorrectCount || 0) * 4));
+    }
     const bluePct = 100 - redPct;
     redBar.style.width = `${redPct.toFixed(1)}%`;
     blueBar.style.width = `${bluePct.toFixed(1)}%`;

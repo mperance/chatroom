@@ -14,6 +14,7 @@
   let tickTimer = null;
   let pendingTimers = new Set();
   let duelTimers = new Set();
+  let drawSeq = 0;
 
   function scheduleDuel(fn, ms) {
     const id = setTimeout(() => {
@@ -135,36 +136,57 @@
         wrongCount: 0,
         fastAnswers: 0,
         cardsPlayed: 0,
+        counterCount: 0,
         streak: 0,
         maxStreak: 0
       }
     };
   }
 
-  function drawCards(player, targetCount, ensureTurnOnePlayable) {
-    while (player.hand.length < targetCount) {
-      if (player.deck.length === 0) {
-        if (player.discard.length === 0) break;
-        player.deck = DATA.shuffle(player.discard);
-        player.discard = [];
-      }
-      player.hand.push(player.deck.pop());
+  function drawOneCard(player) {
+    if (!player) return null;
+    if (player.hand.length >= DATA.MAX_HAND_SIZE) return null;
+    if (player.deck.length === 0) {
+      if (player.discard.length === 0) return null;
+      player.deck = DATA.shuffle(player.discard);
+      player.discard = [];
+      if (state) pushLog(`🔄 ${player.name} 弃牌堆洗回牌库（${player.deck.length} 张）`);
     }
+    const card = player.deck.pop();
+    if (!card) return null;
+    player.hand.push(card);
+    return card;
+  }
 
-    if (ensureTurnOnePlayable && player.turnsTaken <= 1) {
-      const oneCostCount = player.hand.filter((c) => c.cost === 1).length;
-      let needed = Math.max(0, 2 - oneCostCount);
-      for (let i = 0; i < player.hand.length && needed > 0; i += 1) {
-        if (player.hand[i].cost > 1) {
-          const idxInDeck = player.deck.findIndex((c) => c.cost === 1);
-          if (idxInDeck !== -1) {
-            const swapCard = player.deck.splice(idxInDeck, 1)[0];
-            player.deck.unshift(player.hand[i]);
-            player.hand[i] = swapCard;
-            needed -= 1;
-          }
-        }
-      }
+  function ensureOpeningOneCost(player) {
+    if (!player) return;
+    const hasOneCost = player.hand.some((c) => c.cost === 1 && !c.is_special_token);
+    if (hasOneCost) return;
+    const idxInDeck = player.deck.findIndex((c) => c.cost === 1);
+    if (idxInDeck === -1) return;
+    const swapIdx = player.hand.findIndex((c) => c.cost > 1 && !c.is_special_token);
+    if (swapIdx === -1) return;
+    const swapCard = player.deck.splice(idxInDeck, 1)[0];
+    player.deck.unshift(player.hand[swapIdx]);
+    player.hand[swapIdx] = swapCard;
+  }
+
+  function dealOpeningHands(p0, p1) {
+    // 先手玩家：开局发 3 张牌（第 1 回合开始抽 1 张 = 4 张牌）
+    const firstCnt = DATA.OPENING_HAND_FIRST || 3;
+    for (let i = 0; i < firstCnt; i += 1) {
+      drawOneCard(p0);
+    }
+    ensureOpeningOneCost(p0);
+
+    // 后手玩家：开局发 3 张牌 + 1 张【灵感能量币】= 4 张牌（轮到其第 1 回合抽 1 张 = 5 张牌）
+    const secondCnt = DATA.OPENING_HAND_SECOND || 3;
+    for (let i = 0; i < secondCnt; i += 1) {
+      drawOneCard(p1);
+    }
+    ensureOpeningOneCost(p1);
+    if (DATA.createEnergyCoinCard) {
+      p1.hand.push(DATA.createEnergyCoinCard());
     }
   }
 
@@ -297,12 +319,14 @@
       aiPresetId: aiPreset.id,
       aiPresetObj: aiPreset,
       subjectFocus,
+      turnTimeUnlimited: mode === 'campaign',
       round: 0,
       activeIdx: 0,
       phase: 'starting',
       players: [p0, p1],
       activeDuel: null,
-      turnTimeLeftMs: DATA.TURN_TIME_LIMIT_SEC * 1000,
+      lastDrawEvent: null,
+      turnTimeLeftMs: mode === 'campaign' ? 0 : DATA.TURN_TIME_LIMIT_SEC * 1000,
       phaseEndsAt: 0,
       winnerIdx: null,
       rewardInfo: null,
@@ -311,6 +335,10 @@
       lastResolution: null,
       startedAt: Date.now()
     };
+
+    // 开局发牌：先手 3 张，后手 3 张 + 1 张【灵感能量币】= 4 张
+    dealOpeningHands(p0, p1);
+    pushLog(`🎴 开局发牌：${p0.name} 先手 3 张，${p1.name} 后手 4 张（含【灵感能量币】）`);
 
     emit('matchStarted', state);
     startClockLoop();
@@ -326,23 +354,30 @@
 
       if (state.phase === 'duel' && state.activeDuel && !state.activeDuel.answered) {
         const duel = state.activeDuel;
+        const caster = state.players[duel.casterIdx];
         const remMs = Math.max(0, duel.endsAt - now);
         const elapsedSec = Math.max(0.1, (now - duel.startedAt) / 1000);
         const speedBonus = DATA.calcSpeedBonus(elapsedSec, duel.timeLimitSec);
-        const aiClashRatio = duel.isCombo && duel.aiInterruptDurationMs > 0
-          ? Math.max(0, Math.min(1, (now - (duel.questionStartedAt || now)) / duel.aiInterruptDurationMs))
-          : 0;
+        let aiClashRatio = 0;
+        if (caster && !caster.isAI && duel.aiCounterActive && duel.aiCounterDurationMs > 0) {
+          aiClashRatio = Math.max(0, Math.min(1, (now - (duel.questionStartedAt || duel.startedAt || now)) / duel.aiCounterDurationMs));
+        } else if (caster && caster.isAI && duel.aiCastDurationMs > 0) {
+          aiClashRatio = Math.max(0, Math.min(1, (now - (duel.questionStartedAt || duel.startedAt || now)) / duel.aiCastDurationMs));
+        }
         const proj = duel.isCombo
           ? Math.round(
             Math.min(DATA.COMBO_MAX_HITS_CAP || 8, duel.comboCorrectCount) *
             duel.comboBaseMult *
             (duel.fierceActive ? (DATA.FIERCE_DMG_MULT || 1.6) : 1) *
-            (state.players[duel.casterIdx]?.mathMulNext ? (DATA.MATH_MUL_COMBO_FACTOR || 1.4) : 1)
+            (caster?.mathMulNext ? (DATA.MATH_MUL_COMBO_FACTOR || 1.4) : 1)
           )
           : Math.round(duel.previewBasePower * speedBonus.mult);
         emit('timerTick', {
           kind: 'duel',
           isCombo: !!duel.isCombo,
+          casterIdx: duel.casterIdx,
+          isAiCasting: !!(caster && caster.isAI),
+          aiCounterActive: !!duel.aiCounterActive,
           comboCorrectCount: duel.comboCorrectCount || 0,
           aiClashRatio,
           secLeft: Number((remMs / 1000).toFixed(remMs < 5000 ? 1 : 0)),
@@ -355,14 +390,14 @@
         if (remMs <= 0) {
           if (duel.isCombo) {
             submitComboAnswer(null, true);
-          } else if (!state.players[state.activeIdx].isAI) {
+          } else {
             submitAnswer(-1, true);
           }
         }
         return;
       }
 
-      if (state.phase === 'action' && state.phaseEndsAt > 0) {
+      if (state.phase === 'action' && !state.turnTimeUnlimited && state.phaseEndsAt > 0) {
         const remMs = Math.max(0, state.phaseEndsAt - now);
         state.turnTimeLeftMs = remMs;
         emit('timerTick', {
@@ -398,27 +433,34 @@
     p.mathChain = 0;
     p.mathMulNext = false;
 
-    drawCards(p, DATA.MAX_HAND_SIZE, p.turnsTaken === 1);
+    // 炉石风格抽牌：每回合开始抽 1 张牌（先手首回合 3+1=4 张，后手首回合 4+1=5 张）
+    const drawnCard = drawOneCard(p);
+    state.lastDrawEvent = drawnCard
+      ? { seq: ++drawSeq, playerIdx, card: drawnCard, deckCount: p.deck.length, handIndex: p.hand.length - 1 }
+      : null;
 
     state.activeDuel = null;
     state.lastResolution = null;
-    state.turnTimeLeftMs = DATA.TURN_TIME_LIMIT_SEC * 1000;
-    state.phaseEndsAt = Date.now() + state.turnTimeLeftMs;
+    state.turnTimeLeftMs = state.turnTimeUnlimited ? 0 : DATA.TURN_TIME_LIMIT_SEC * 1000;
+    state.phaseEndsAt = state.turnTimeUnlimited ? 0 : (Date.now() + state.turnTimeLeftMs);
 
-    pushLog(`第 ${state.round} 回合 · ${p.name} 行动（能量 ${p.energy}/${p.energyMax}）`);
-    enterActionPhase();
+    pushLog(`第 ${state.round} 回合 · ${p.name} 行动（能量 ${p.energy}/${p.energyMax}${drawnCard ? '，抽 1 张牌' : '，手牌已满'}）`);
+    enterActionPhase(drawnCard);
   }
 
-  function enterActionPhase() {
+  function enterActionPhase(drawnCard) {
     if (!state || state.phase === 'gameover') return;
     state.phase = 'action';
-    state.phaseEndsAt = Date.now() + state.turnTimeLeftMs;
-    emit('turnStarted', { playerIdx: state.activeIdx });
+    state.phaseEndsAt = state.turnTimeUnlimited ? 0 : (Date.now() + state.turnTimeLeftMs);
+    emit('turnStarted', { playerIdx: state.activeIdx, drawnCard: drawnCard || null });
     emit('stateChanged', state);
+    if (drawnCard && state.lastDrawEvent) {
+      emit('cardDrawn', state.lastDrawEvent);
+    }
 
     const active = state.players[state.activeIdx];
     if (active.isAI) {
-      schedule(() => runAiStep(), 750);
+      schedule(() => runAiStep(), 920);
     }
   }
 
@@ -435,7 +477,7 @@
     const card = caster.hand[cardIdx];
     if (caster.energy < card.cost) return { ok: false, error: '能量不足，无法打出此牌' };
 
-    if (state.phaseEndsAt > 0) {
+    if (!state.turnTimeUnlimited && state.phaseEndsAt > 0) {
       state.turnTimeLeftMs = Math.max(5000, state.phaseEndsAt - Date.now());
       state.phaseEndsAt = 0;
     }
@@ -443,9 +485,14 @@
     caster.energy -= card.cost;
     caster.hand.splice(cardIdx, 1);
 
+    // ===== 特例 1：后手专属【灵感能量币】—— 0费免答题，本回合额外 +1 能量 + 消耗 =====
+    if (card.no_question && card.mechanic === 'gain_energy') {
+      return resolveInstantEnergyCoin(casterIdx, card);
+    }
+
     const targetIdx = DATA.isDefensiveCard(card) ? casterIdx : (1 - casterIdx);
 
-    // ===== 特例：英语终结技【单词大爆炸】—— 免答题直接引爆碎片 + 消耗 (Exhaust) =====
+    // ===== 特例 2：英语终结技【单词大爆炸】—— 免答题直接引爆碎片 + 消耗 (Exhaust) =====
     if (card.no_question && card.mechanic === 'vocab_explosion') {
       return resolveInstantVocabExplosion(casterIdx, targetIdx, card);
     }
@@ -457,9 +504,12 @@
     if (!state || state.phase === 'gameover') return { ok: false, error: '对局已结束' };
 
     const isCombo = !!(card.is_combo || card.mechanic === 'math_time_combo');
+    const isPveCampaign = state.mode === 'campaign';
     const baseLimit = isCombo
-      ? (card.time_limit_sec || DATA.COMBO_TIME_LIMIT_SEC)
-      : (question.time_limit_sec || card.time_limit_sec || DATA.QUESTION_TIME_LIMIT_SEC);
+      ? ((card.time_limit_sec || DATA.COMBO_TIME_LIMIT_SEC) + (isPveCampaign ? (DATA.PVE_COMBO_EXTRA_SEC || 10) : 0))
+      : (isPveCampaign
+        ? Math.max(question.time_limit_sec || 0, card.time_limit_sec || 0, DATA.PVE_QUESTION_TIME_LIMIT_SEC || 30)
+        : (question.time_limit_sec || card.time_limit_sec || DATA.QUESTION_TIME_LIMIT_SEC));
     const fierceActive = caster.stance === 'fierce';
     const timeLimitSec = fierceActive ? Number((baseLimit * (DATA.FIERCE_TIME_RATIO || 0.6)).toFixed(1)) : baseLimit;
     const targetObj = state.players[targetIdx];
@@ -467,12 +517,27 @@
     const now = Date.now();
     const isAiBattle = state.mode === 'ai' || state.mode === 'campaign';
     const activePreset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
-    const aiInterruptMap = { easy: 9200, normal: 7000, boss: 5600 };
     const comboTimeScale = isCombo ? Math.max(1, timeLimitSec / DATA.COMBO_TIME_LIMIT_SEC) : 1;
-    const rawAiInterruptMs = activePreset.interruptMs || aiInterruptMap[state.aiPresetId] || 7000;
-    const aiInterruptDurationMs = (isCombo && isAiBattle && !caster.isAI)
-      ? Math.round(rawAiInterruptMs * comboTimeScale)
-      : 0;
+
+    // 渐进式 NPC 反打判定：PvE 前期关卡 npcCounterChance=0（基本不反打），后期逐步递增！
+    let aiCounterActive = false;
+    let aiCounterDurationMs = 0;
+    if (isAiBattle && !caster.isAI) {
+      const counterChance = activePreset.npcCounterChance != null ? activePreset.npcCounterChance : 0;
+      if (counterChance > 0 && Math.random() < counterChance) {
+        aiCounterActive = true;
+        const rawCounterMs = activePreset.npcCounterMs || activePreset.interruptMs || 9500;
+        const jitter = Math.floor(Math.random() * 1400) - 400;
+        const maxWait = Math.max(4000, Math.round(timeLimitSec * 1000) - 1200);
+        aiCounterDurationMs = Math.max(3600, Math.min(maxWait, Math.round(rawCounterMs * comboTimeScale) + jitter));
+      }
+    }
+
+    let aiCastDurationMs = 0;
+    if (!isCombo && caster.isAI) {
+      const baseThink = activePreset.thinkMs || 6200;
+      aiCastDurationMs = Math.max(3200, Math.min(Math.round(timeLimitSec * 1000) - 1500, baseThink + Math.floor(Math.random() * 1100)));
+    }
 
     clearDuelTimers();
     state.phase = 'duel';
@@ -490,14 +555,21 @@
       chosenIndex: null,
       isCorrect: null,
       timedOut: false,
-      // 20 秒限时连击与实时抢答打断字段
+      // 全卡实时反打状态（所有模式 + 所有卡牌通用）
+      counterEnabled: true,
+      defenderLockedOut: false,
+      defenderWrongIdx: -1,
+      aiCounterActive,
+      aiCounterDurationMs,
+      aiInterruptDurationMs: aiCounterDurationMs,
+      aiCastDurationMs,
+      // 限时连击字段
       isCombo,
       comboRule: isCombo ? (card.math_rule || 'combo_addsub_100') : '',
       comboBaseMult: isCombo ? (card.combo_base_mult || card.calculated_damage || 10) : 0,
       comboCorrectCount: 0,
       questionSeq: 1,
       questionStartedAt: now,
-      aiInterruptDurationMs,
       interrupted: false,
       interruptedByIdx: null,
       interruptBacklash: 0
@@ -509,14 +581,14 @@
     if (isCombo) {
       if (caster.isAI) {
         scheduleAiComboStep();
-      } else if (isAiBattle) {
-        scheduleAiInterruptAttempt();
+      } else if (isAiBattle && aiCounterActive) {
+        scheduleAiCounterAttempt();
       }
     } else if (caster.isAI) {
       const preset = activePreset;
       const acc = (preset.accuracyByDiff[card.stars] || 0.72) * (fierceActive ? 0.88 : 1.0);
       const willSucceed = Math.random() < acc;
-      const thinkMs = preset.thinkMs + Math.floor(Math.random() * 750);
+      const thinkMs = aiCastDurationMs;
       scheduleDuel(() => {
         if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) return;
         let pickIdx = question.correct_index;
@@ -524,12 +596,35 @@
           const wrongs = [0, 1, 2, 3].filter((i) => i !== question.correct_index);
           pickIdx = wrongs[Math.floor(Math.random() * wrongs.length)];
         }
-        const simSec = Math.min(timeLimitSec - 0.8, 3.8 + Math.random() * 4.5);
-        submitAnswer(pickIdx, false, Math.max(1.2, simSec));
+        const simSec = Math.min(timeLimitSec - 0.8, Math.max(1.8, thinkMs / 1000));
+        submitAnswer(pickIdx, false, simSec);
       }, thinkMs);
+    } else if (isAiBattle && aiCounterActive) {
+      scheduleAiCounterAttempt();
     }
 
     return { ok: true, duel: state.activeDuel };
+  }
+
+  function resolveInstantEnergyCoin(casterIdx, card) {
+    const caster = state.players[casterIdx];
+    const gain = card.mechanic_value || 1;
+    caster.energy = Math.min((DATA.MAX_ENERGY_CAP || 5) + 1, caster.energy + gain);
+    caster.stats.cardsPlayed += 1;
+    if (card.exhaust) caster.exhaustPile.push(card);
+    else caster.discard.push(card);
+
+    state.phase = 'action';
+    state.phaseEndsAt = state.turnTimeUnlimited ? 0 : (Date.now() + Math.max(8000, state.turnTimeLeftMs));
+
+    pushLog(`🪙 ${caster.name} 打出【${card.card_name}】，本回合额外获得 +${gain} 点能量（${caster.energy}/${caster.energyMax}）！`);
+    emit('energyCoinUsed', { casterIdx, gain, card, energy: caster.energy, energyMax: caster.energyMax });
+    emit('stateChanged', state);
+
+    if (caster.isAI) {
+      schedule(() => runAiStep(), 680);
+    }
+    return { ok: true, instant: true, energyGain: gain };
   }
 
   function matchesQuestionAnswer(q, val) {
@@ -550,27 +645,35 @@
     return correctOpt != null && clean === String(correctOpt).trim();
   }
 
-  function scheduleAiInterruptAttempt() {
+  function scheduleAiCounterAttempt() {
     clearDuelTimers();
-    if (!state || state.phase !== 'duel' || !state.activeDuel || !state.activeDuel.isCombo || state.activeDuel.answered) return;
+    if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) return;
     if (state.mode !== 'ai' && state.mode !== 'campaign') return;
     const duel = state.activeDuel;
+    if (!duel.aiCounterActive || !duel.aiCounterDurationMs) return;
     const seqSnap = duel.questionSeq;
     const preset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
-    const waitMs = duel.aiInterruptDurationMs || 7000;
+    const waitMs = duel.aiCounterDurationMs;
     scheduleDuel(() => {
       if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) return;
       if (state.activeDuel.questionSeq !== seqSnap) return;
-      // 若玩家在一道题上停顿超时，AI 按难度概率尝试实时抢答打断！
-      const acc = preset.interruptAcc != null
-        ? preset.interruptAcc
-        : (preset.id === 'boss' ? 0.82 : (preset.id === 'normal' ? 0.68 : 0.45));
+      const acc = preset.npcCounterAcc != null
+        ? preset.npcCounterAcc
+        : (preset.interruptAcc != null ? preset.interruptAcc : 0.65);
+      const defenderIdx = 1 - state.activeDuel.casterIdx;
       if (Math.random() < acc) {
-        attemptInterrupt(1 - state.activeDuel.casterIdx, state.activeDuel.question.numericAnswer, seqSnap);
-      } else {
-        // AI 抢答失误，给玩家额外喘息时间
+        const ans = duel.isCombo ? duel.question.numericAnswer : duel.question.correct_index;
+        attemptCounter(defenderIdx, ans, seqSnap);
+      } else if (duel.isCombo) {
+        // 连击牌中 AI 抢答失误，给玩家额外喘息时间
         state.activeDuel.questionStartedAt = Date.now();
-        scheduleAiInterruptAttempt();
+        scheduleAiCounterAttempt();
+      } else {
+        // 普通牌中 AI 反打失误：锁定 AI，玩家安心作答
+        duel.defenderLockedOut = true;
+        duel.aiCounterActive = false;
+        emit('counterMissed', { defenderIdx, isAI: true, isCombo: false, lockedOut: true });
+        emit('stateChanged', state);
       }
     }, waitMs);
   }
@@ -580,9 +683,10 @@
     if (!state || state.phase !== 'duel' || !state.activeDuel || !state.activeDuel.isCombo || state.activeDuel.answered) return;
     const duel = state.activeDuel;
     const preset = state.aiPresetObj || DATA.AI_PRESETS[state.aiPresetId] || DATA.AI_PRESETS.normal;
-    const baseStepMs = preset.id === 'boss' ? 2800 : (preset.id === 'normal' ? 3400 : 4100);
+    const baseStepMs = preset.thinkMs ? Math.max(2900, Math.round(preset.thinkMs * 0.62)) : 3800;
     const timeScale = Math.max(1, (duel.timeLimitSec || DATA.COMBO_TIME_LIMIT_SEC) / DATA.COMBO_TIME_LIMIT_SEC);
     const stepMs = Math.round(baseStepMs * timeScale);
+    duel.aiCastDurationMs = stepMs;
     const seqSnap = duel.questionSeq;
     scheduleDuel(() => {
       if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) return;
@@ -641,8 +745,8 @@
 
     if (caster.isAI) {
       scheduleAiComboStep();
-    } else if (state.mode === 'ai' || state.mode === 'campaign') {
-      scheduleAiInterruptAttempt();
+    } else if ((state.mode === 'ai' || state.mode === 'campaign') && duel.aiCounterActive) {
+      scheduleAiCounterAttempt();
     }
     return { ok: true, continued: true, comboCorrectCount: duel.comboCorrectCount, nextQuestion: nextQ };
   }
@@ -758,87 +862,104 @@
     return { ok: true, resolution };
   }
 
-  // ===== 实时抢答打断 (Real-Time Interruption Clash) =====
-  function attemptInterrupt(interrupterIdx, answerOrIdx, expectedSeq) {
-    if (!state || state.phase !== 'duel' || !state.activeDuel || !state.activeDuel.isCombo || state.activeDuel.answered) {
-      return { ok: false, error: '当前没有可打断的连击牌' };
+  // ===== 全模式 · 全卡牌实时反打机制 (Real-Time Counter-Strike) =====
+  function attemptCounter(defenderIdx, answerOrIdx, expectedSeq) {
+    if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) {
+      return { ok: false, error: '当前没有可反打的施法题目' };
     }
     const duel = state.activeDuel;
     const expectedOpp = 1 - duel.casterIdx;
-    if (interrupterIdx !== expectedOpp) {
-      return { ok: false, error: '仅对手可触发抢答打断' };
+    if (defenderIdx !== expectedOpp) {
+      return { ok: false, error: '仅防守方可触发实时反打' };
     }
-    if (expectedSeq != null && Number(expectedSeq) !== duel.questionSeq) {
+    if (duel.isCombo && expectedSeq != null && Number(expectedSeq) !== duel.questionSeq) {
       return { ok: false, stale: true };
+    }
+    if (!duel.isCombo && duel.defenderLockedOut) {
+      return { ok: false, lockedOut: true, error: '本题反打已失误锁定' };
     }
 
     const q = duel.question;
     if (!matchesQuestionAnswer(q, answerOrIdx)) {
-      emit('interruptMissed', { interrupterIdx, questionSeq: duel.questionSeq });
-      return { ok: false, missed: true };
+      if (duel.isCombo) {
+        emit('interruptMissed', { interrupterIdx: defenderIdx, questionSeq: duel.questionSeq, isCombo: true });
+        return { ok: false, missed: true };
+      }
+      duel.defenderLockedOut = true;
+      duel.defenderWrongIdx = typeof answerOrIdx === 'number' ? answerOrIdx : -1;
+      emit('counterMissed', { defenderIdx, isAI: !!state.players[defenderIdx]?.isAI, isCombo: false, lockedOut: true });
+      emit('stateChanged', state);
+      return { ok: false, missed: true, lockedOut: true };
     }
 
-    // 抢答成功！立刻打断玩家 A 的连击牌，伤害归零并触发反噬 + 碎屏特效！
+    // 反打成功！立刻使施法方这张卡牌彻底失效（0 伤害/0 护盾/0 回血/不叠状态），且已消耗能量不返还！
     clearDuelTimers();
     const caster = state.players[duel.casterIdx];
-    const interrupter = state.players[interrupterIdx];
+    const defender = state.players[defenderIdx];
     const card = duel.card;
 
     duel.answered = true;
     duel.interrupted = true;
-    duel.interruptedByIdx = interrupterIdx;
+    duel.interruptedByIdx = defenderIdx;
     duel.isCorrect = false;
+    duel.interruptBacklash = 0;
+
     caster.stats.cardsPlayed += 1;
     caster.stats.streak = 0;
-    interrupter.stats.correctCount += 1;
+    defender.stats.correctCount += 1;
+    defender.stats.counterCount = (defender.stats.counterCount || 0) + 1;
 
-    const backlash = Math.min(30, DATA.INTERRUPT_BACKLASH_BASE + duel.comboCorrectCount * 3);
-    duel.interruptBacklash = backlash;
-    const blocked = Math.min(caster.shield, backlash);
-    caster.shield -= blocked;
-    const hpDmg = Math.max(0, backlash - blocked);
-    caster.hp = Math.max(0, caster.hp - hpDmg);
-    interrupter.stats.dmgDealt += backlash;
+    const correctDisplay = q.numericAnswer != null
+      ? String(q.numericAnswer)
+      : ((q.options && q.options[q.correct_index]) || '');
 
     const resolution = {
       casterIdx: duel.casterIdx,
-      targetIdx: duel.casterIdx, // 反噬打向施法者自己！
+      targetIdx: duel.casterIdx,
       interrupted: true,
-      interruptedByIdx: interrupterIdx,
-      interrupterName: interrupter.name,
+      countered: true,
+      interruptedByIdx: defenderIdx,
+      interrupterName: defender.name,
       card,
-      isCombo: true,
-      comboCount: duel.comboCorrectCount,
+      isCombo: !!duel.isCombo,
+      comboCount: duel.comboCorrectCount || 0,
       isCorrect: false,
       timedOut: false,
       chosenIndex: -1,
       correctIndex: q.correct_index,
-      correctText: q.numericAnswer || (q.options && q.options[q.correct_index]) || '',
+      correctText: correctDisplay,
       explain: q.explain || '',
       basePower: 0,
       finalPower: 0,
-      backlashDmg: backlash,
-      dmgToHp: hpDmg,
-      dmgToShield: blocked,
+      backlashDmg: 0,
+      dmgToHp: 0,
+      dmgToShield: 0,
       healAmt: 0,
       shieldAmt: 0,
       factionNotes: [
-        `💥 ${interrupter.name} 抢先答出 ${q.numericAnswer || (q.options && q.options[q.correct_index]) || ''}！`,
-        `⚡ 原连击（${duel.comboCorrectCount} 题）瞬间归零，${caster.name} 受到 ${backlash} 点反噬伤害！`
+        `⚡ ${defender.name} 抢先答对「${correctDisplay}」，触发实时反打！`,
+        `💨 ${caster.name} 的【${card.card_name}】彻底失效，已消耗的 ${card.cost} 点能量不返还！`
       ],
-      effectText: `💥 打断成功！${interrupter.name} 抢先解题，${caster.name} 连击归零并受到 ${backlash} 点反噬！`
+      effectText: `⚡ 反打成功！${defender.name} 更快答对，【${card.card_name}】当场失效，能量不返还！`
     };
 
-    pushLog(`💥 ${interrupter.name} 抢答打断了 ${caster.name} 的【${card.card_name}】，造成 ${backlash} 点反噬伤害！`);
-    caster.discard.push(card);
+    pushLog(`⚡ ${defender.name} 实时反打成功！${caster.name} 的【${card.card_name}】彻底失效（能量不返还）！`);
+    if (card.exhaust) caster.exhaustPile.push(card);
+    else caster.discard.push(card);
+
     state.lastResolution = resolution;
     state.phase = 'resolving';
 
+    emit('duelCountered', resolution);
     emit('comboInterrupted', resolution);
     emit('duelResolved', resolution);
     emit('stateChanged', state);
-    state._resolveTimerId = schedule(() => finishResolution(), 2200);
-    return { ok: true, interrupted: true, resolution };
+    state._resolveTimerId = schedule(() => finishResolution(), 2100);
+    return { ok: true, interrupted: true, countered: true, resolution };
+  }
+
+  function attemptInterrupt(interrupterIdx, answerOrIdx, expectedSeq) {
+    return attemptCounter(interrupterIdx, answerOrIdx, expectedSeq);
   }
 
   function resolveInstantVocabExplosion(casterIdx, targetIdx, card) {
@@ -912,6 +1033,7 @@
     if (!state || state.phase !== 'duel' || !state.activeDuel || state.activeDuel.answered) {
       return { ok: false };
     }
+    clearDuelTimers();
 
     const duel = state.activeDuel;
     const caster = state.players[duel.casterIdx];
@@ -1220,7 +1342,7 @@
     }
 
     const active = state.players[state.activeIdx];
-    if (active.energy <= 0 || !hasPlayableCard(active)) {
+    if (!hasPlayableCard(active)) {
       const expectedIdx = state.activeIdx;
       const expectedRound = state.round;
       state.phase = 'action';
@@ -1230,14 +1352,14 @@
       schedule(() => {
         if (!state || state.phase !== 'action' || state.activeIdx !== expectedIdx || state.round !== expectedRound) return;
         const pNow = state.players[expectedIdx];
-        if (pNow.energy > 0 && hasPlayableCard(pNow)) return;
+        if (hasPlayableCard(pNow)) return;
         endTurn(true);
       }, 650);
       return;
     }
 
     state.phase = 'action';
-    state.phaseEndsAt = Date.now() + Math.max(8000, state.turnTimeLeftMs);
+    state.phaseEndsAt = state.turnTimeUnlimited ? 0 : (Date.now() + Math.max(8000, state.turnTimeLeftMs));
     emit('stateChanged', state);
 
     if (active.isAI) {
@@ -1257,7 +1379,20 @@
     const ai = state.players[state.activeIdx];
     if (!ai || !ai.isAI) return;
 
-    const affordable = ai.hand.filter((c) => c.cost <= ai.energy);
+    // 评估后手【灵感能量币】：仅当 +1 能量能立刻打出更高费牌或凑出双出牌时才优先使用，不白白浪费
+    const coinCard = ai.hand.find((c) => c.mechanic === 'gain_energy');
+    const nonCoinHand = ai.hand.filter((c) => c.mechanic !== 'gain_energy');
+    const coinHelpful = !!(coinCard && (
+      nonCoinHand.some((c) => c.cost === ai.energy + 1)
+      || (ai.energy === 0 && nonCoinHand.some((c) => c.cost === 1))
+      || (ai.energy >= 1 && nonCoinHand.filter((c) => c.cost === 1).length >= 2 && ai.energy < 2)
+    ));
+    if (coinHelpful) {
+      playCard(coinCard.uid);
+      return;
+    }
+
+    const affordable = nonCoinHand.filter((c) => c.cost <= ai.energy);
     if (affordable.length === 0) {
       endTurn(true);
       return;
@@ -1296,6 +1431,7 @@
     playCard,
     submitAnswer,
     submitComboAnswer,
+    attemptCounter,
     attemptInterrupt,
     finishResolution,
     endTurn,

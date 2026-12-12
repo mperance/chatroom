@@ -5254,3 +5254,353 @@ button {
   .duel-card.kd-card--hand { height: 212px; width: 148px; }
   .duel-card.kd-card--hand .kd-art-frame { height: 66px; }
 }
+
+/* ==================== V4.2 炉石式抽卡堆、翻面爆光序列帧、后手能量币 & 全卡实时反打 ==================== */
+
+/* 1. 后手专属【灵感能量币】鎏金卡面 */
+.kd-card.subj-energy,
+.duel-card.subj-energy {
+  background: linear-gradient(180deg, #d89b24 0%, #ba7815 58%, #8f560c 100%);
+  box-shadow: inset 0 0 0 2px rgba(255, 247, 210, 0.72), 3px 4px 0 rgba(25, 17, 11, 0.72);
+}
+.kd-card.subj-energy .kd-subj-label {
+  color: #fffaf0;
+  text-shadow: 0 1.5px 0 #3a1f00, 1px 0 0 #3a1f00, -1px 0 0 #3a1f00;
+}
+.kd-card.subj-energy .kd-cost-medal {
+  background: radial-gradient(circle at 35% 30%, #fffdf0 0%, #ffe06b 55%, #d69214 100%);
+  color: #4a2400;
+}
+.kd-fx-primary.tone-energy {
+  background: linear-gradient(180deg, #fff5c4 0%, #f7cb52 100%);
+  color: #4a2400;
+}
+.kd-fx-primary.tone-energy .kd-fx-num {
+  color: #9e4500;
+}
+.energy-orb.is-overcharged {
+  background: radial-gradient(circle at 36% 30%, #fffdf2 0%, #f7c954 48%, #c97a16 100%);
+  box-shadow: 0 0 12px rgba(255, 212, 82, 0.85), inset 0 0 0 3px #fff4c4, 3px 4px 0 var(--ink);
+}
+
+/* 2. PvE 选牌不限时状态条 */
+.hud-clock-pill.is-unlimited {
+  background: #e1f2d9;
+  border-color: #246331;
+  color: #194d24;
+}
+
+/* 3. 底部牌桌布局升级：右侧【结束回合 + 实体木质抽卡堆底座】+ 手牌 6~7 张自适应重叠 */
+.action-dock {
+  grid-template-columns: 126px 1fr 164px;
+}
+
+.hand-zone.is-crowded {
+  gap: 0;
+}
+.hand-zone.is-crowded .duel-card {
+  margin-left: -14px;
+}
+.hand-zone.is-crowded .duel-card:first-child {
+  margin-left: 0;
+}
+.hand-zone.is-crowded .duel-card:hover,
+.hand-zone.is-crowded .duel-card.is-selected {
+  z-index: 36;
+}
+
+.right-dock-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 100%;
+  padding: 2px 0 4px;
+}
+
+.right-dock-panel .end-turn-panel {
+  width: 100%;
+  padding-bottom: 0;
+  gap: 3px;
+}
+.right-dock-panel .end-turn-btn {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 13.5px;
+}
+.right-dock-panel .action-tip {
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+/* 实体手绘木质铜角抽卡堆（C:\Users\666\Pictures\抽卡堆.jpeg） */
+.deck-box-widget {
+  position: relative;
+  width: 112px;
+  height: 128px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2.5px solid var(--ink);
+  box-shadow: 3px 4px 0 rgba(25, 17, 11, 0.75), inset 0 0 0 1.5px rgba(255, 232, 182, 0.35);
+  background: #6c4a2b;
+  cursor: default;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s;
+  flex-shrink: 0;
+}
+.deck-box-widget:hover {
+  transform: translateY(-3px) scale(1.03);
+}
+.deck-box-widget.is-empty {
+  filter: grayscale(0.55) brightness(0.8);
+}
+.deck-box-widget.deck-box-pop {
+  animation: deckBoxRecoil 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes deckBoxRecoil {
+  0% { transform: scale(1) translateY(0); }
+  28% { transform: scale(1.09, 0.93) translateY(3px); }
+  65% { transform: scale(0.97, 1.05) translateY(-4px); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+.deck-box-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* 精准贴合木质底座底部黄铜圆形徽章（34.5%, 79.4%）的实时剩余张数 */
+.deck-box-count {
+  position: absolute;
+  left: 34.5%;
+  top: 79.4%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-book);
+  font-size: 16px;
+  font-weight: 900;
+  color: #3a2414;
+  text-shadow: 0 1px 0 rgba(255, 250, 235, 0.9);
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+}
+
+.deck-box-label {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(43, 33, 24, 0.82);
+  border: 1px solid #e6c67c;
+  color: #fff6dc;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+}
+
+/* 4. 炉石风格 3D 抽卡翻面飞行层 & 4x2 序列帧爆光画布 */
+.draw-anim-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 64;
+  pointer-events: none;
+  perspective: 1200px;
+  overflow: hidden;
+}
+
+.draw-vfx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  mix-blend-mode: screen;
+}
+
+/* 回合横幅抬高至上舞台，避免与中央 3D 抽卡翻面特效重叠 */
+.banner-layer:not(.interactive) {
+  align-items: flex-start;
+  padding-top: 84px;
+}
+
+.duel-board .interrupt-jagged-bubble {
+  top: -30px;
+}
+
+.draw-fly-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  will-change: transform;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.draw-fly-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.draw-fly-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 12px;
+}
+
+.draw-fly-back {
+  transform: rotateY(0deg);
+}
+
+.draw-fly-front {
+  transform: rotateY(180deg);
+}
+.draw-fly-front .kd-card {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.draw-fly-front.is-rim-lit .kd-card {
+  box-shadow: 0 0 22px var(--rar-glow, rgba(255, 216, 107, 0.9)), 0 8px 18px rgba(25, 17, 11, 0.55);
+}
+
+/* 与抽卡堆顶牌一致的温馨手绘卡背 */
+.draw-card-back-art {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #faf1da 0%, #f1e2be 100%);
+  border: 2.5px solid #2b2118;
+  box-shadow: 3px 6px 14px rgba(25, 17, 11, 0.55);
+  padding: 7px;
+  display: flex;
+}
+.dcb-sage-frame {
+  flex: 1;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #86a675 0%, #6d8f5d 100%);
+  border: 2px solid #2b2118;
+  padding: 5px;
+  display: flex;
+}
+.dcb-gold-inner {
+  flex: 1;
+  border-radius: 5px;
+  background: radial-gradient(circle at 50% 45%, #fff9e8 0%, #f4e6c6 100%);
+  border: 2px solid #c89b44;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dcb-medallion {
+  width: 84px;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dcb-book-svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 3px rgba(43, 33, 24, 0.35));
+}
+
+/* 手牌新抽卡落地隐身占位 + 落位回弹 */
+.duel-card.is-draw-pending {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.duel-card.just-landed {
+  animation: cardLandSettle 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes cardLandSettle {
+  0% { transform: translateY(-10px) scale(1.06); }
+  55% { transform: translateY(3px) scale(0.98); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+/* 5. 全卡实时反打决斗板样式 */
+.duel-board {
+  position: relative;
+}
+.duel-board.is-counter-mode {
+  border-color: #2b598a;
+  box-shadow: 0 0 0 3px #f4c652, inset 0 0 0 2px var(--ink), 8px 10px 0 rgba(25, 17, 11, 0.65);
+}
+.duel-board.is-shattered {
+  animation: boardShakeHard 0.42s ease-out;
+}
+@keyframes boardShakeHard {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  20% { transform: translate(-8px, 4px) rotate(-1.4deg); }
+  45% { transform: translate(8px, -4px) rotate(1.4deg); }
+  70% { transform: translate(-5px, 2px) rotate(-0.8deg); }
+}
+
+.duel-counter-banner {
+  margin-bottom: 8px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 900;
+  text-align: center;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 rgba(43, 33, 24, 0.35);
+}
+.duel-counter-banner.is-active {
+  background: linear-gradient(90deg, #ffe799 0%, #ffd266 50%, #ffe799 100%);
+  color: #6b2406;
+  border-color: #9e3d0a;
+  animation: counterBannerPulse 1.1s ease-in-out infinite alternate;
+}
+.duel-counter-banner.is-warning {
+  background: #fde5d8;
+  color: #8c2318;
+  border-color: #a63426;
+}
+.duel-counter-banner.is-locked {
+  background: #e8dfd2;
+  color: #6b5848;
+  border-style: dashed;
+}
+@keyframes counterBannerPulse {
+  from { box-shadow: 0 0 0 0 rgba(232, 134, 28, 0.4), 2px 2px 0 rgba(43, 33, 24, 0.35); }
+  to { box-shadow: 0 0 12px 2px rgba(232, 134, 28, 0.65), 2px 2px 0 rgba(43, 33, 24, 0.35); }
+}
+
+.duel-opt-btn.is-counter-opt {
+  border-color: #8c3d0a;
+  background: linear-gradient(180deg, #fffdf4 0%, #fff3d4 100%);
+}
+.duel-opt-btn.is-counter-opt:hover:not(:disabled) {
+  background: #ffe8a3;
+  border-color: #b53414;
+}
+
+.duel-spectator-bar.is-counter-ready {
+  background: #fff3d1;
+  border: 2px solid #b55210;
+  color: #7c2d06;
+}
+
+@media (max-height: 760px) {
+  .deck-box-widget {
+    width: 98px;
+    height: 112px;
+  }
+  .deck-box-count {
+    font-size: 14.5px;
+  }
+}

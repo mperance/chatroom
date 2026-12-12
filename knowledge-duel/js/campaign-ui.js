@@ -271,6 +271,8 @@
               <strong style="font-size:17px;color:#2b2118;">${esc(st.enemyName)}</strong>
               <span class="grade-tag" style="color:#8c2a1e;">❤️ 生命 ${st.enemyHp}</span>
               <span class="grade-tag" style="color:#2b598a;">${esc(DATA.GRADES[st.grade]?.name || '')}</span>
+              <span class="grade-tag" style="color:#7d3d10;" title="对手反打强度随关卡推进逐步提高；你随时可在对手答题时抢答反打！">${esc(st.counterTierLabel || '🛡️ 不会反打')}</span>
+              <span class="grade-tag" style="color:#236b32;">∞ 选牌不限时 · 30s长考</span>
               ${prevStars > 0 ? `<span class="grade-tag" style="color:#b87614;">已获 ${'★'.repeat(prevStars)}${'☆'.repeat(3 - prevStars)}</span>` : ''}
             </div>
             <div class="cstage-trait-box" style="border-color:${trait.color};background:${trait.bg};color:${trait.color};">
