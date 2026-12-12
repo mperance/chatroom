@@ -794,6 +794,17 @@
       const arcRot = rel * (n >= 5 ? 5.5 : 7);
       const arcLift = Math.abs(rel) * Math.abs(rel) * (n >= 5 ? 8 : 11);
 
+      const floatingBadgeHtml = [
+        item.isNew ? '<span class="new-ribbon">NEW!</span>' : '',
+        item.convertedCoins > 0 ? `<span class="ritual-refund-ribbon">+${item.convertedCoins}💰</span>` : ''
+      ].join('');
+      const frontCardHtml = DATA.renderUnifiedCardHtml(c, {
+        variant: 'ritual',
+        extraClasses: 'ritual-card-face ritual-card-front',
+        floatingBadgeHtml,
+        inspectAttr: `data-inspect-cid="${esc(c.card_id)}"`
+      });
+
       return `
         <div class="ritual-card-slot is-dealing rarity-${esc(c.rarity)}"
              data-slot-idx="${idx}"
@@ -806,25 +817,8 @@
               <span class="ritual-tap-hint">点击翻开</span>
             </div>
 
-            <!-- 卡正面（完整手绘水彩卡面 + NEW/金币返还 + 考纲详情） -->
-            <div class="ritual-card-face ritual-card-front ${subj.borderClass}">
-              ${item.isNew ? '<span class="new-ribbon">NEW!</span>' : ''}
-              ${item.convertedCoins > 0 ? `<span class="ritual-refund-ribbon">+${item.convertedCoins}💰</span>` : ''}
-              <div class="ritual-front-header">
-                <span class="ritual-front-cost">${c.cost}</span>
-                <span class="ritual-front-subj">${subj.icon} ${esc(subj.name)}</span>
-                <span class="ritual-front-grade" style="color:${grade.color}">${esc(grade.short)}</span>
-              </div>
-              <div class="ritual-front-art">
-                <img src="${safeAsset(c.art)}" alt="${esc(c.card_name)}" draggable="false" />
-                <button type="button" class="ritual-info-btn" data-inspect-cid="${esc(c.card_id)}" title="查看内含考纲/单词/古诗">i</button>
-              </div>
-              <div class="ritual-front-title">${esc(c.card_name)}</div>
-              <div class="ritual-front-rarity rarity-pill-${esc(c.rarity)}" style="color:${rar.color};background:${rar.gemBg};border-color:${rar.border};">
-                ${esc(rar.badge)} · ${esc(DATA.describeCardEffect(c))}
-              </div>
-              <div class="ritual-front-scope">${esc(c.scope_label || c.topic_hint)}</div>
-            </div>
+            <!-- 卡正面（全场景统一手绘双铭牌卡面 + NEW/金币返还 + 考纲详情） -->
+            ${frontCardHtml}
           </div>
           <div class="ritual-drop-ribbon" id="ritual-ribbon-${idx}">${esc(c.card_name)}</div>
         </div>
@@ -874,13 +868,13 @@
 
       // 点击翻牌！
       slotEl.addEventListener('click', (e) => {
-        if (e.target.closest('.ritual-info-btn')) return;
+        if (e.target.closest('.kd-info-btn, .ritual-info-btn, [data-inspect-cid]')) return;
         flipCardAt(idx);
       });
     });
 
     // 详情图鉴按钮
-    stageLayer.querySelectorAll('.ritual-info-btn').forEach((btn) => {
+    stageLayer.querySelectorAll('[data-inspect-cid]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (onInspectCardCallback) onInspectCardCallback(btn.dataset.inspectCid);

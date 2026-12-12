@@ -577,12 +577,160 @@
     }
   }
 
-  // ==================== 🎴 严格 15 张卡组构筑器（含四档品质筛选） ====================
-  function openDeckBuilderModal(onCloseCb) {
+  // ==================== 🎴 严格 15 张卡组构筑器（统一卡面 + 局部刷新零跳回顶部） ====================
+  function renderVaultCardControlsHtml(cardId, owned, inDeck, deckFull) {
+    if (owned <= 0) {
+      return '<button type="button" class="mini-btn" data-goto-packs="1">🎁 去抽卡解锁</button>';
+    }
+    const canAdd = owned > inDeck && inDeck < DATA.MAX_COPIES_PER_CARD && !deckFull;
+    const isMaxed = inDeck >= DATA.MAX_COPIES_PER_CARD || inDeck >= owned;
+    const addLabel = inDeck > 0
+      ? (isMaxed ? `✓ 已编 ${inDeck}/${DATA.MAX_COPIES_PER_CARD}` : `➕ 再加 (${inDeck}/${DATA.MAX_COPIES_PER_CARD})`)
+      : (deckFull ? '卡组已满 15 张' : '➕ 加入卡组');
+    return `
+      ${inDeck > 0 ? `<button type="button" class="mini-btn rm-inline" data-deck-rm="${esc(cardId)}" title="移出 1 张">➖</button>` : ''}
+      <button type="button" class="mini-btn add ${isMaxed ? 'in-deck-full' : ''}" data-deck-add="${esc(cardId)}" ${canAdd ? '' : 'disabled'}>${addLabel}</button>
+    `;
+  }
+
+  function renderDeckSidebarInnerHtml(prof, sum) {
+    const grouped = [];
+    const seen = new Map();
+    prof.deck.forEach((cid) => {
+      if (!DATA.CARDS[cid]) return;
+      if (seen.has(cid)) seen.get(cid).count += 1;
+      else {
+        const entry = { card: DATA.CARDS[cid], count: 1 };
+        seen.set(cid, entry);
+        grouped.push(entry);
+      }
+    });
+
+    const deckListHtml = grouped.length === 0
+      ? '<div style="font-size:12px;color:#5c4938;text-align:center;padding:24px 8px;">卡组为空，请从左侧选满 15 张卡牌！</div>'
+      : grouped.map(({ card, count }) => {
+        const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
+        const gr = DATA.GRADES[card.grade] || DATA.GRADES.g12;
+        const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
+        return `
+          <div class="deck-slot-row ${subj.borderClass}">
+            <span class="deck-slot-cost">${card.cost}</span>
+            <div class="deck-slot-name" title="${esc(card.card_name)} · ${esc(card.topic_hint)}">
+              <span style="color:${rar.color};margin-right:2px;">${rar.gem}</span>${esc(card.card_name)}
+              <div style="font-size:10px;color:#6f5a46;font-weight:700;">${esc(DATA.describeCardEffect(card))} · ${esc(gr.short)}</div>
+            </div>
+            <span class="deck-slot-cnt">×${count}</span>
+            <button type="button" class="mini-btn info" data-inspect-card="${esc(card.card_id)}" title="查看知识考纲" style="padding:3px 6px;">📖</button>
+            <button type="button" class="mini-btn" data-deck-rm="${esc(card.card_id)}" title="移出 1 张" style="padding:3px 7px;">➖</button>
+          </div>
+        `;
+      }).join('');
+
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:14px;color:#2b2118;">当前卡组 (${sum.total}/${sum.exact})</strong>
+        <span style="font-size:11px;color:${sum.valid ? '#236b32' : '#9c2218'};font-weight:900;">
+          ${sum.valid ? '✓ 满编15张可战' : `需正好 ${sum.exact} 张`}
+        </span>
+      </div>
+      <div class="curve-row">
+        <div class="curve-pill">1费：${sum.costCurve[1]}张</div>
+        <div class="curve-pill">2费：${sum.costCurve[2]}张</div>
+        <div class="curve-pill">3费：${sum.costCurve[3]}张</div>
+      </div>
+      ${sum.warning ? `<div class="deck-warning">⚠️ ${esc(sum.warning)}</div>` : ''}
+      <div class="deck-list-scroll" id="deck-list-scroll">${deckListHtml}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+        <button type="button" class="mini-btn add" id="btn-deck-auto" style="padding:7px;">✨ 智能配15张</button>
+        <button type="button" class="mini-btn" id="btn-deck-reset" style="padding:7px;">🔄 重置新手组</button>
+      </div>
+    `;
+  }
+
+  function refreshDeckBuilderInPlace() {
+    const colScroll = document.getElementById('deck-collection-scroll');
+    const sidebarEl = document.getElementById('deck-sidebar-panel');
+    if (!colScroll || !sidebarEl) {
+      openDeckBuilderModal(null, { preserveScroll: true });
+      return;
+    }
+    const prevColScrollTop = colScroll.scrollTop;
+    const prevDeckScrollTop = document.getElementById('deck-list-scroll')?.scrollTop || 0;
+    const prof = KD.Profile.getProfile();
+    const sum = KD.Profile.getDeckSummary();
+    const deckFull = sum.total >= sum.exact;
+
+    // 1. 仅局部刷新每张仓库卡的持有角标与底部加/减按钮，绝不重建滚动容器（0px 跳动！）
+    colScroll.querySelectorAll('.kd-vault-item[data-vault-cid]').forEach((tile) => {
+      const cid = tile.dataset.vaultCid;
+      const owned = KD.Profile.getOwnedCount(cid);
+      const inDeck = KD.Profile.getDeckCount(cid);
+      const ownBadge = tile.querySelector('.kd-art-badge');
+      if (ownBadge) {
+        if (owned > 0) {
+          ownBadge.className = `kd-art-badge is-own ${inDeck > 0 ? 'in-deck' : ''}`;
+          ownBadge.textContent = inDeck > 0 ? `已编 ${inDeck}/${owned}` : `拥有 ${owned}/${DATA.MAX_COPIES_PER_CARD}`;
+        } else {
+          ownBadge.className = 'kd-art-badge is-locked';
+          ownBadge.textContent = '🔒 未解锁';
+        }
+      }
+      const ctrl = tile.querySelector('.kd-vault-controls');
+      if (ctrl) {
+        ctrl.innerHTML = renderVaultCardControlsHtml(cid, owned, inDeck, deckFull);
+      }
+    });
+
+    // 2. 更新右侧 15 张卡组栏并恢复其滚动位置
+    sidebarEl.innerHTML = renderDeckSidebarInnerHtml(prof, sum);
+    bindDeckSidebarActions(sidebarEl);
+
+    const newDeckList = document.getElementById('deck-list-scroll');
+    if (newDeckList) newDeckList.scrollTop = prevDeckScrollTop;
+    colScroll.scrollTop = prevColScrollTop;
+  }
+
+  function bindDeckSidebarActions(sidebarEl) {
+    if (!sidebarEl) return;
+    sidebarEl.querySelectorAll('[data-inspect-card]').forEach((b) => {
+      b.addEventListener('click', () => { KD.Audio.playSfx('click'); openCardInspectorModal(b.dataset.inspectCard); });
+    });
+    sidebarEl.querySelectorAll('[data-deck-rm]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (KD.Profile.removeCardFromDeck(b.dataset.deckRm).ok) {
+          KD.Audio.playSfx('click');
+          refreshDeckBuilderInPlace();
+        }
+      });
+    });
+    sidebarEl.querySelector('#btn-deck-auto')?.addEventListener('click', () => {
+      const res = KD.Profile.autoBuildDeck(builderFilter.grade);
+      if (res.ok) {
+        KD.Audio.playSfx('correct');
+        showToast(`✨ 已智能配齐 ${res.count} 张派系强力卡组！`);
+        refreshDeckBuilderInPlace();
+      } else {
+        showToast(res.error);
+      }
+    });
+    sidebarEl.querySelector('#btn-deck-reset')?.addEventListener('click', () => {
+      KD.Profile.resetStarterDeck();
+      KD.Audio.playSfx('click');
+      showToast('已恢复 15 张三派系新手平衡组');
+      refreshDeckBuilderInPlace();
+    });
+  }
+
+  function openDeckBuilderModal(onCloseCb, renderOpts) {
     if (typeof onCloseCb === 'function') deckBuilderOnClose = onCloseCb;
+    const preserveScroll = !!(renderOpts && renderOpts.preserveScroll);
+    const savedColScroll = preserveScroll ? (document.getElementById('deck-collection-scroll')?.scrollTop || 0) : 0;
+    const savedDeckScroll = preserveScroll ? (document.getElementById('deck-list-scroll')?.scrollTop || 0) : 0;
+
     const prof = KD.Profile.getProfile();
     const isTeacher = KD.Profile.isTeacher();
     const sum = KD.Profile.getDeckSummary();
+    const deckFull = sum.total >= sum.exact;
 
     const filteredCards = DATA.CARD_LIST.filter((c) => {
       if (builderFilter.grade !== 'all' && c.grade !== builderFilter.grade) return false;
@@ -635,71 +783,30 @@
     const cardsHtml = filteredCards.map((c) => {
       const owned = KD.Profile.getOwnedCount(c.card_id);
       const inDeck = KD.Profile.getDeckCount(c.card_id);
-      const grade = DATA.GRADES[c.grade] || DATA.GRADES.g12;
-      const rar = DATA.RARITIES[c.rarity] || DATA.RARITIES.common;
-      const subj = DATA.SUBJECTS[c.subject] || DATA.SUBJECTS.Math;
-      const canAdd = owned > inDeck && inDeck < DATA.MAX_COPIES_PER_CARD && sum.total < sum.exact;
+      const artTopRightHtml = owned > 0
+        ? `<span class="kd-art-badge is-own ${inDeck > 0 ? 'in-deck' : ''}">${inDeck > 0 ? `已编 ${inDeck}/${owned}` : `拥有 ${owned}/${DATA.MAX_COPIES_PER_CARD}`}</span>`
+        : '<span class="kd-art-badge is-locked">🔒 未解锁</span>';
+      const cardFace = DATA.renderUnifiedCardHtml(c, {
+        variant: 'vault',
+        locked: owned === 0,
+        artTopRightHtml,
+        inspectAttr: `data-inspect-card="${esc(c.card_id)}"`
+      });
       return `
-        <div class="col-card ${subj.borderClass} rarity-${c.rarity} ${owned === 0 ? 'is-locked' : ''}">
-          <div class="col-card-top">
-            <span class="grade-tag" style="color:${grade.color}">${grade.badge} ${esc(grade.name)}</span>
-            <span class="rarity-badge-pill rarity-${c.rarity}" style="color:${rar.color};background:${rar.gemBg};border-color:${rar.border};">${esc(rar.badge)}</span>
-          </div>
-          <div class="col-card-art">
-            <img src="${safeAsset(c.art)}" alt="${esc(c.card_name)}" decoding="async" />
-            <span class="col-cost-pill">${c.cost}</span>
-            <span class="col-own-pill">${owned > 0 ? `拥有 ${owned}/${DATA.MAX_COPIES_PER_CARD}` : '🔒 未解锁'}</span>
-          </div>
-          <div class="col-card-name">${subj.icon} ${esc(c.card_name)}</div>
-          <div class="col-card-meta">${esc(DATA.describeCardEffect(c))} · ${esc(c.mechanic_badge || '')}</div>
-          <div class="col-card-scope">📌 ${esc(c.topic_hint)}</div>
-          <div class="col-card-btns">
-            <button type="button" class="mini-btn info" data-inspect-card="${esc(c.card_id)}">📖 法术解析</button>
-            ${owned > 0
-              ? `<button type="button" class="mini-btn add" data-deck-add="${esc(c.card_id)}" ${canAdd ? '' : 'disabled'}>${inDeck > 0 ? `已编(${inDeck}/${DATA.MAX_COPIES_PER_CARD})` : '➕ 加入'}</button>`
-              : '<button type="button" class="mini-btn" data-goto-packs="1">🎁 去抽卡</button>'}
+        <div class="kd-vault-item" data-vault-cid="${esc(c.card_id)}">
+          ${cardFace}
+          <div class="kd-vault-controls">
+            ${renderVaultCardControlsHtml(c.card_id, owned, inDeck, deckFull)}
           </div>
         </div>
       `;
     }).join('');
 
-    const grouped = [];
-    const seen = new Map();
-    prof.deck.forEach((cid) => {
-      if (!DATA.CARDS[cid]) return;
-      if (seen.has(cid)) seen.get(cid).count += 1;
-      else {
-        const entry = { card: DATA.CARDS[cid], count: 1 };
-        seen.set(cid, entry);
-        grouped.push(entry);
-      }
-    });
-
-    const deckListHtml = grouped.length === 0
-      ? '<div style="font-size:12px;color:#5c4938;text-align:center;padding:24px 8px;">卡组为空，请从左侧选满 15 张卡牌！</div>'
-      : grouped.map(({ card, count }) => {
-        const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
-        const gr = DATA.GRADES[card.grade] || DATA.GRADES.g12;
-        const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
-        return `
-          <div class="deck-slot-row ${subj.borderClass}">
-            <span class="deck-slot-cost">${card.cost}</span>
-            <div class="deck-slot-name" title="${esc(card.card_name)} · ${esc(card.topic_hint)}">
-              <span style="color:${rar.color};margin-right:2px;">${rar.gem}</span>${esc(card.card_name)}
-              <div style="font-size:10px;color:#6f5a46;font-weight:700;">${esc(rar.shortName)} · ${gr.short} · ${esc(card.mechanic_badge || card.scope_label)}</div>
-            </div>
-            <span class="deck-slot-cnt">×${count}</span>
-            <button type="button" class="mini-btn info" data-inspect-card="${esc(card.card_id)}" title="查看知识考纲" style="padding:3px 6px;">📖</button>
-            <button type="button" class="mini-btn" data-deck-rm="${esc(card.card_id)}" title="移出 1 张" style="padding:3px 7px;">➖</button>
-          </div>
-        `;
-      }).join('');
-
     dom.modalRoot.classList.remove('hidden');
     dom.modalRoot.innerHTML = `
-      <div class="modal-card is-wide">
+      <div class="modal-card is-wide" id="deck-builder-modal-card">
         <div class="modal-title" style="margin-bottom:8px;">
-          <span>🎴 我的 15 张卡组构筑与法术图鉴（同名限 ${DATA.MAX_COPIES_PER_CARD} 张）</span>
+          <span>🎴 我的 15 张卡组构筑与法术仓库（同名限 ${DATA.MAX_COPIES_PER_CARD} 张）</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="coin-badge" style="font-size:12.5px;padding:4px 10px;">💰 ${KD.Profile.formatCoins()}</span>
             ${isTeacher ? '<button type="button" class="cta-pill ritual-btn" id="btn-teacher-unlock-all" style="padding:5px 11px;font-size:12px;">🔓 老师备课全解锁</button>' : ''}
@@ -715,29 +822,53 @@
         </div>
 
         <div class="builder-layout">
-          <div class="collection-scroll">${cardsHtml}</div>
-          <aside class="deck-sidebar">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:14px;color:#2b2118;">当前卡组 (${sum.total}/${sum.exact})</strong>
-              <span style="font-size:11px;color:${sum.valid ? '#236b32' : '#9c2218'};font-weight:900;">
-                ${sum.valid ? '✓ 满编15张可战' : `需正好 ${sum.exact} 张`}
-              </span>
-            </div>
-            <div class="curve-row">
-              <div class="curve-pill">1费：${sum.costCurve[1]}张</div>
-              <div class="curve-pill">2费：${sum.costCurve[2]}张</div>
-              <div class="curve-pill">3费：${sum.costCurve[3]}张</div>
-            </div>
-            ${sum.warning ? `<div class="deck-warning">⚠️ ${esc(sum.warning)}</div>` : ''}
-            <div class="deck-list-scroll">${deckListHtml}</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-              <button type="button" class="mini-btn add" id="btn-deck-auto" style="padding:7px;">✨ 智能配15张</button>
-              <button type="button" class="mini-btn" id="btn-deck-reset" style="padding:7px;">🔄 重置新手组</button>
-            </div>
+          <div class="collection-scroll" id="deck-collection-scroll">${cardsHtml}</div>
+          <aside class="deck-sidebar" id="deck-sidebar-panel">
+            ${renderDeckSidebarInnerHtml(prof, sum)}
           </aside>
         </div>
       </div>
     `;
+
+    const colScrollEl = document.getElementById('deck-collection-scroll');
+    const deckListEl = document.getElementById('deck-list-scroll');
+    if (preserveScroll) {
+      if (colScrollEl) colScrollEl.scrollTop = savedColScroll;
+      if (deckListEl) deckListEl.scrollTop = savedDeckScroll;
+    }
+
+    // 左侧仓库采用事件委托：局部刷新按钮后无需重绑监听，且完全不触发滚动条归零！
+    colScrollEl?.addEventListener('click', (ev) => {
+      const inspectBtn = ev.target.closest('[data-inspect-card]');
+      if (inspectBtn) {
+        ev.stopPropagation();
+        KD.Audio.playSfx('click');
+        openCardInspectorModal(inspectBtn.dataset.inspectCard);
+        return;
+      }
+      const addBtn = ev.target.closest('[data-deck-add]');
+      if (addBtn && !addBtn.disabled) {
+        const res = KD.Profile.addCardToDeck(addBtn.dataset.deckAdd);
+        if (!res.ok) showToast(res.error);
+        else { KD.Audio.playSfx('cardPick'); refreshDeckBuilderInPlace(); }
+        return;
+      }
+      const rmBtn = ev.target.closest('[data-deck-rm]');
+      if (rmBtn) {
+        if (KD.Profile.removeCardFromDeck(rmBtn.dataset.deckRm).ok) {
+          KD.Audio.playSfx('click');
+          refreshDeckBuilderInPlace();
+        }
+        return;
+      }
+      const packBtn = ev.target.closest('[data-goto-packs]');
+      if (packBtn) {
+        KD.Audio.playSfx('click');
+        openPackShopModal();
+      }
+    });
+
+    bindDeckSidebarActions(document.getElementById('deck-sidebar-panel'));
 
     dom.modalRoot.querySelectorAll('[data-bf-grade]').forEach((b) => {
       b.addEventListener('click', () => { KD.Audio.playSfx('click'); builderFilter.grade = b.dataset.bfGrade; openDeckBuilderModal(); });
@@ -750,37 +881,7 @@
     });
     document.getElementById('btn-teacher-unlock-all')?.addEventListener('click', () => {
       const r = KD.Profile.unlockAllCardsForTeacher();
-      if (r.ok) { KD.Audio.playSfx('victory'); showToast(`👩‍🏫 备课全解锁完成！全部 ${r.total} 张卡牌已满编！`); openDeckBuilderModal(); }
-    });
-    dom.modalRoot.querySelectorAll('[data-inspect-card]').forEach((b) => {
-      b.addEventListener('click', () => { KD.Audio.playSfx('click'); openCardInspectorModal(b.dataset.inspectCard); });
-    });
-    dom.modalRoot.querySelectorAll('[data-deck-add]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const res = KD.Profile.addCardToDeck(b.dataset.deckAdd);
-        if (!res.ok) showToast(res.error);
-        else { KD.Audio.playSfx('cardPick'); openDeckBuilderModal(); }
-      });
-    });
-    dom.modalRoot.querySelectorAll('[data-deck-rm]').forEach((b) => {
-      b.addEventListener('click', () => {
-        if (KD.Profile.removeCardFromDeck(b.dataset.deckRm).ok) { KD.Audio.playSfx('click'); openDeckBuilderModal(); }
-      });
-    });
-    dom.modalRoot.querySelectorAll('[data-goto-packs]').forEach((b) => {
-      b.addEventListener('click', () => { KD.Audio.playSfx('click'); openPackShopModal(); });
-    });
-
-    document.getElementById('btn-deck-auto')?.addEventListener('click', () => {
-      const res = KD.Profile.autoBuildDeck(builderFilter.grade);
-      if (res.ok) { KD.Audio.playSfx('correct'); showToast(`✨ 已智能配齐 ${res.count} 张派系强力卡组！`); openDeckBuilderModal(); }
-      else showToast(res.error);
-    });
-    document.getElementById('btn-deck-reset')?.addEventListener('click', () => {
-      KD.Profile.resetStarterDeck();
-      KD.Audio.playSfx('click');
-      showToast('已恢复 15 张三派系新手平衡组');
-      openDeckBuilderModal();
+      if (r.ok) { KD.Audio.playSfx('victory'); showToast(`👩‍🏫 备课全解锁完成！全部 ${r.total} 张卡牌已满编！`); openDeckBuilderModal(null, { preserveScroll: true }); }
     });
     document.getElementById('btn-builder-packs')?.addEventListener('click', () => { KD.Audio.playSfx('click'); openPackShopModal(); });
     document.getElementById('btn-builder-done')?.addEventListener('click', () => {
@@ -925,9 +1026,9 @@
     inspectorEl.className = 'inspector-overlay';
     inspectorEl.innerHTML = `
       <div class="inspector-card grimoire-style">
-        <div class="inspector-head">
-          <img class="inspector-art" src="${safeAsset(card.art)}" alt="${esc(card.card_name)}" />
-          <div style="flex:1;">
+        <div class="inspector-head" style="align-items:flex-start;gap:14px;">
+          ${DATA.renderUnifiedCardHtml(card, { variant: 'preview' })}
+          <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
               <span style="font-size:20px;font-weight:900;color:#2b2118;">${subj.icon} ${esc(card.card_name)}</span>
               <span class="grade-tag" style="color:${grade.color}">${grade.badge} ${esc(grade.name)}</span>
@@ -935,7 +1036,7 @@
               <span class="grade-tag" style="color:#2b598a;">费用 ${card.cost}</span>
               ${card.exhaust ? '<span class="grade-tag" style="color:#255e2c;background:#d7ecd0;">消耗卡</span>' : ''}
             </div>
-            <div style="font-size:12.5px;color:#4d3b2b;font-weight:700;margin-top:6px;line-height:1.5;">${esc(card.card_desc)}</div>
+            <div style="font-size:13px;color:#4d3b2b;font-weight:700;margin-top:8px;line-height:1.6;">${esc(card.card_desc)}</div>
           </div>
           <button type="button" class="secondary-btn" id="btn-close-inspector" style="padding:6px 14px;">关闭</button>
         </div>
@@ -983,30 +1084,23 @@
     if (revealResult) {
       const pullsHtml = revealResult.pulls.map((item, idx) => {
         const c = item.card;
-        const subj = DATA.SUBJECTS[c.subject] || DATA.SUBJECTS.Math;
-        const grade = DATA.GRADES[c.grade] || DATA.GRADES.g12;
-        const rar = DATA.RARITIES[c.rarity] || DATA.RARITIES.common;
         const inDeck = KD.Profile.getDeckCount(c.card_id);
         const canAdd = item.ownedAfter > inDeck && inDeck < DATA.MAX_COPIES_PER_CARD && KD.Profile.getDeckSummary().total < DATA.DECK_EXACT_SIZE;
+        const floatingBadgeHtml = [
+          item.isNew ? '<span class="new-ribbon">NEW!</span>' : '',
+          item.convertedCoins > 0 ? `<span class="new-ribbon" style="background:#0ea5e9;">满编 +${item.convertedCoins}💰</span>` : ''
+        ].join('');
+        const cardFace = DATA.renderUnifiedCardHtml(c, {
+          variant: 'vault',
+          floatingBadgeHtml,
+          artTopRightHtml: `<span class="kd-art-badge is-own">现有 ${item.ownedAfter}/${DATA.MAX_COPIES_PER_CARD}</span>`,
+          inspectAttr: `data-rev-inspect="${esc(c.card_id)}"`
+        });
         return `
-          <div class="col-card reveal-item ${subj.borderClass} rarity-${c.rarity}" style="animation-delay:${idx * 0.11}s;">
-            ${item.isNew ? '<span class="new-ribbon">NEW!</span>' : ''}
-            ${item.convertedCoins > 0 ? `<span class="new-ribbon" style="background:#0ea5e9;">满编 +${item.convertedCoins}💰</span>` : ''}
-            <div class="col-card-top">
-              <span class="grade-tag" style="color:${grade.color}">${grade.badge} ${esc(grade.name)}</span>
-              <span class="rarity-dot" style="color:${rar.color}">${esc(rar.name)}</span>
-            </div>
-            <div class="col-card-art">
-              <img src="${safeAsset(c.art)}" alt="${esc(c.card_name)}" />
-              <span class="col-cost-pill">${c.cost}</span>
-              <span class="col-own-pill">现有 ${item.ownedAfter}/${DATA.MAX_COPIES_PER_CARD}</span>
-            </div>
-            <div class="col-card-name">${subj.icon} ${esc(c.card_name)}</div>
-            <div class="col-card-meta">${esc(DATA.describeCardEffect(c))} · ${esc(c.mechanic_badge || '')}</div>
-            <div class="col-card-scope">📌 ${esc(c.topic_hint)}</div>
-            <div class="col-card-btns">
-              <button type="button" class="mini-btn info" data-rev-inspect="${esc(c.card_id)}">📖 解析</button>
-              <button type="button" class="mini-btn add" data-rev-add="${esc(c.card_id)}" ${canAdd ? '' : 'disabled'}>${canAdd ? '➕ 编入组' : '去替换编组'}</button>
+          <div class="kd-vault-item reveal-item" style="animation-delay:${idx * 0.11}s;">
+            ${cardFace}
+            <div class="kd-vault-controls">
+              <button type="button" class="mini-btn add" data-rev-add="${esc(c.card_id)}" ${canAdd ? '' : 'disabled'}>${canAdd ? '➕ 编入卡组' : '去仓库替换'}</button>
             </div>
           </div>
         `;
@@ -1435,62 +1529,30 @@
   }
 
   function renderCardHtml(card, owner, playable, enemyTarget) {
-    const subj = DATA.SUBJECTS[card.subject] || DATA.SUBJECTS.Math;
-    const grade = DATA.GRADES[card.grade] || DATA.GRADES.g12;
-    const rar = DATA.RARITIES[card.rarity] || DATA.RARITIES.common;
     const isDef = DATA.isDefensiveCard(card);
     const livePower = KD.Engine.previewCardBasePower(card, owner, isDef ? null : enemyTarget);
-    const boosted = livePower > card.calculated_damage;
+    const boosted = livePower > (card.combo_base_mult || card.calculated_damage);
     const isSel = selectedCardUid === card.uid;
 
     let affinityTagHtml = '';
     if (!isDef && enemyTarget && enemyTarget.trait) {
       const tr = enemyTarget.trait;
       if (Array.isArray(tr.immuneSubjects) && tr.immuneSubjects.includes(card.subject)) {
-        affinityTagHtml = '<span class="card-affinity-tag is-immune">🚫免疫</span>';
+        affinityTagHtml = '<span class="kd-art-badge is-immune">🚫免疫</span>';
       } else if (tr.weakSubjects && tr.weakSubjects[card.subject] > 1) {
-        affinityTagHtml = `<span class="card-affinity-tag is-weak">🎯×${tr.weakSubjects[card.subject]}</span>`;
+        affinityTagHtml = `<span class="kd-art-badge is-weak">🎯×${tr.weakSubjects[card.subject]}</span>`;
       }
     }
 
-    let effLabel = '';
-    if (card.is_combo || card.mechanic === 'math_time_combo') {
-      const cSec = card.time_limit_sec || DATA.COMBO_TIME_LIMIT_SEC;
-      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `⚡ ${cSec}s连击 ×${livePower}`;
-    } else if (card.mechanic === 'vocab_explosion') {
-      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `💥 免答题 ${livePower} 伤害`;
-    } else if (card.mechanic === 'math_fission') {
-      effLabel = livePower === 0 ? '🚫 免疫 (0伤)' : `💥 裂变 ${livePower} 伤害`;
-    } else if (card.action_type === 'shield') {
-      effLabel = `🛡️ 护盾 ${livePower}`;
-    } else if (card.action_type === 'heal') {
-      effLabel = `💚 生命 +${livePower}`;
-    } else if (card.action_type === 'heal_shield') {
-      const h = Math.round(livePower * 0.65);
-      effLabel = `💚 回${h}+盾${livePower - h}`;
-    } else {
-      effLabel = livePower === 0 ? '🚫 对手免疫' : `${isDef ? '✨' : '⚔️'} 伤害 ${livePower}${boosted ? '↑' : ''}`;
-    }
-
-    return `
-      <div class="duel-card ${subj.borderClass} rarity-${card.rarity || 'common'} ${playable ? 'playable' : 'unplayable'} ${isSel ? 'is-selected' : ''} ${boosted ? 'is-boosted' : ''}"
-           data-card-uid="${esc(card.uid)}" data-card-id="${esc(card.card_id)}"
-           title="${esc(card.card_name)}（${esc(rar.name)} · ${esc(grade.name)}）：${esc(card.topic_hint)}">
-        <div class="card-cost">${card.cost}</div>
-        <div class="card-stars">${esc(grade.short)}</div>
-        <div class="card-subject-tag">${subj.icon} ${esc(subj.name)}</div>
-        <div class="card-art-frame">
-          <img src="${safeAsset(card.art)}" alt="${esc(card.card_name)}" decoding="async" draggable="false" />
-          <span class="card-rarity-gem rarity-${card.rarity || 'common'}" style="color:${rar.color};background:${rar.gemBg};border-color:${rar.border};">${esc(rar.badge)}</span>
-          ${affinityTagHtml}
-          ${card.exhaust ? '<span class="card-exhaust-pill">消耗</span>' : ''}
-          <button type="button" class="card-info-btn" data-hand-inspect="${esc(card.card_id)}" title="查看法术解析/古诗/单词表">i</button>
-        </div>
-        <div class="card-title">${esc(card.card_name)}</div>
-        <div class="card-effect-pill">${esc(effLabel)}</div>
-        <div class="card-topic-box">${esc(card.mechanic_badge || card.scope_label || card.topic_hint)}</div>
-      </div>
-    `;
+    return DATA.renderUnifiedCardHtml(card, {
+      variant: 'hand',
+      extraClasses: `duel-card ${playable ? 'playable' : 'unplayable'} ${isSel ? 'is-selected' : ''}`,
+      attrs: `data-card-uid="${esc(card.uid)}" data-card-id="${esc(card.card_id)}"`,
+      livePower,
+      boosted,
+      artTopRightHtml: affinityTagHtml,
+      inspectAttr: `data-hand-inspect="${esc(card.card_id)}"`
+    });
   }
 
   function bindBattleEvents(st) {

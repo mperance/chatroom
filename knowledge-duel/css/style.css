@@ -990,10 +990,10 @@ button {
 .action-dock {
   position: relative;
   z-index: 18;
-  height: 216px;
+  height: 242px;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: 146px 1fr 148px;
+  grid-template-columns: 144px 1fr 146px;
   align-items: end;
   gap: 10px;
   padding: 6px 10px 6px;
@@ -1818,11 +1818,11 @@ button {
 
 .collection-scroll {
   overflow-y: auto;
-  padding-right: 6px;
+  padding: 8px 8px 12px 6px;
   max-height: 62vh;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(194px, 1fr));
+  gap: 14px;
   align-content: start;
 }
 
@@ -2186,11 +2186,12 @@ button {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
+  gap: 14px;
   margin: 14px 0;
+  padding-top: 6px;
 }
 .reveal-item {
-  width: 176px;
+  width: 196px;
   animation: cardFlipIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 @keyframes cardFlipIn {
@@ -2927,16 +2928,16 @@ button {
 
 .ritual-card-slot {
   position: relative;
-  width: clamp(134px, 13.4vw, 166px);
-  height: clamp(198px, 31vh, 244px);
+  width: clamp(148px, 13.8vw, 178px);
+  height: clamp(218px, 33vh, 260px);
   perspective: 1100px;
   cursor: pointer;
   transform: rotate(var(--arc-rot, 0deg)) translateY(var(--arc-y, 0px));
   transition: transform 0.48s cubic-bezier(0.2, 0.94, 0.3, 1.06), opacity 0.35s;
 }
 .ritual-fan-row.count-5 .ritual-card-slot {
-  width: clamp(122px, 11.8vw, 154px);
-  height: clamp(184px, 29vh, 228px);
+  width: clamp(138px, 12.6vw, 168px);
+  height: clamp(206px, 31vh, 246px);
 }
 .ritual-card-slot.is-dealing {
   opacity: 0;
@@ -4667,4 +4668,589 @@ button {
   font-weight: 800;
   color: #2b2118;
   text-align: center;
+}
+
+
+/* ============================================================================
+ * 🎴 全场景统一手绘双铭牌卡面体系 (.kd-card)
+ * 覆盖：战斗手牌 / 牌库仓库 / 抽卡3D翻牌仪式 / 拆包揭晓 / 法术解析预览（100% 视觉统一！）
+ * ============================================================================ */
+.kd-card {
+  position: relative;
+  border-radius: 14px;
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  border: 2.5px solid #2b2118;
+  box-shadow: 3px 4px 0 rgba(25, 17, 11, 0.72);
+  color: #2b2118;
+  user-select: none;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+/* 三大学科经典手绘厚涂底色 */
+.kd-card.subj-math {
+  background: linear-gradient(180deg, #6e94ba 0%, #587da3 54%, #47688d 100%);
+}
+.kd-card.subj-chinese {
+  background: linear-gradient(180deg, #bf5744 0%, #a54334 54%, #8d3427 100%);
+}
+.kd-card.subj-english {
+  background: linear-gradient(180deg, #569160 0%, #42784c 54%, #33613c 100%);
+}
+
+/* 精致双线装饰内框 */
+.kd-card-inner-frame {
+  position: absolute;
+  inset: 4px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(250, 240, 214, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(43, 33, 24, 0.2);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 四档品质专属外框与内框饰边 */
+.kd-card.rarity-common {
+  border-color: #3d2e22;
+}
+.kd-card.rarity-rare {
+  border-color: #214e82;
+  box-shadow: inset 0 0 0 2px #9ac4eb, 3px 4px 0 rgba(20, 36, 56, 0.72);
+}
+.kd-card.rarity-rare .kd-card-inner-frame {
+  border-color: rgba(212, 234, 255, 0.85);
+}
+.kd-card.rarity-epic {
+  border-color: #5b2b82;
+  outline: none !important;
+  box-shadow: inset 0 0 0 2.5px #c595eb, 0 0 8px rgba(152, 92, 208, 0.42), 3px 4px 0 rgba(46, 20, 68, 0.72);
+}
+.kd-card.rarity-epic .kd-card-inner-frame {
+  border-color: rgba(242, 212, 134, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(114, 58, 166, 0.45);
+}
+.kd-card.rarity-legendary {
+  border-color: #8f520a;
+  outline: none !important;
+  box-shadow: inset 0 0 0 2.5px #f5c851, 0 0 14px rgba(244, 194, 66, 0.62), 3px 4px 0 rgba(62, 34, 6, 0.76);
+}
+.kd-card.rarity-legendary .kd-card-inner-frame {
+  border: 1.8px solid #ffe08a;
+  box-shadow: inset 0 0 0 1px rgba(168, 98, 12, 0.45);
+}
+.kd-card.rarity-legendary::after {
+  display: none !important;
+}
+
+/* 锁定/未解锁态 */
+.kd-card.is-locked {
+  filter: grayscale(0.55) brightness(0.84);
+  opacity: 0.84;
+}
+
+/* 左上角双环圆形费用徽章 */
+.kd-cost-medal {
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fff8e6 0%, #ead6b0 100%);
+  border: 2.5px solid #2b2118;
+  box-shadow: inset 0 0 0 2.5px #f8eed8, inset 0 0 0 4px rgba(140, 108, 68, 0.45), 2px 3px 0 rgba(25, 17, 11, 0.68);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-book);
+  font-size: 18px;
+  font-weight: 900;
+  color: #2b2118;
+  z-index: 9;
+  line-height: 1;
+}
+.kd-card.rarity-rare .kd-cost-medal {
+  background: linear-gradient(145deg, #f3f9ff 0%, #bfd8f2 100%);
+  border-color: #234d7d;
+  box-shadow: inset 0 0 0 2.5px #e8f3fc, inset 0 0 0 4px rgba(68, 118, 172, 0.45), 2px 3px 0 rgba(20, 36, 56, 0.68);
+}
+.kd-card.rarity-epic .kd-cost-medal {
+  background: linear-gradient(145deg, #fbf4ff 0%, #e7d19f 100%);
+  border-color: #5b2b82;
+  box-shadow: inset 0 0 0 2.5px #f7ebff, inset 0 0 0 4px rgba(196, 152, 68, 0.55), 2px 3px 0 rgba(44, 20, 64, 0.7);
+}
+.kd-card.rarity-legendary .kd-cost-medal {
+  background: linear-gradient(145deg, #ffefb0 0%, #e0a732 100%);
+  border-color: #7c4408;
+  box-shadow: inset 0 0 0 2.5px #fff5cc, inset 0 0 0 4px rgba(164, 98, 12, 0.55), 2px 3px 0 rgba(62, 34, 6, 0.72);
+}
+.duel-card.unplayable .kd-cost-medal {
+  background: #cfa29b;
+  color: #54140e;
+}
+
+/* 顶栏：学科居中 + 右上角年级胶囊 */
+.kd-card-head {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 24px;
+  min-height: 22px;
+  gap: 4px;
+}
+.kd-subj-label {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-family: var(--font-book);
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #fffaf0;
+  letter-spacing: 0.5px;
+  text-shadow:
+    -1.2px -1.2px 0 #2b2118,
+     1.2px -1.2px 0 #2b2118,
+    -1.2px  1.2px 0 #2b2118,
+     1.2px  1.2px 0 #2b2118,
+     0 2px 0 rgba(25, 17, 11, 0.65);
+  white-space: nowrap;
+}
+.kd-subj-ico {
+  font-size: 13px;
+  text-shadow: none;
+  filter: drop-shadow(0 1px 0 rgba(25, 17, 11, 0.7));
+}
+.kd-grade-pill {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fffcf3;
+  border: 2px solid #2b2118;
+  color: #2b2118;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 1.35;
+  box-shadow: 1px 1.5px 0 rgba(25, 17, 11, 0.55);
+}
+
+/* 插画区 + 叠压顶部的羊皮纸卷轴名称横幅 */
+.kd-art-wrap {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 1px;
+}
+.kd-title-ribbon {
+  position: relative;
+  z-index: 7;
+  max-width: 92%;
+  min-width: 64%;
+  margin-bottom: -9px;
+  padding: 1.5px 10px;
+  background: linear-gradient(180deg, #fffdf6 0%, #f3e4c3 100%);
+  border: 2px solid #2b2118;
+  border-radius: 5px;
+  box-shadow: 0 2px 0 rgba(25, 17, 11, 0.45);
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kd-title-ribbon::before,
+.kd-title-ribbon::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  width: 7px;
+  height: calc(100% - 2px);
+  background: #dec89c;
+  border: 1.5px solid #2b2118;
+  z-index: -1;
+}
+.kd-title-ribbon::before {
+  left: -6px;
+  border-right: none;
+  border-radius: 3px 0 0 3px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 35% 50%);
+}
+.kd-title-ribbon::after {
+  right: -6px;
+  border-left: none;
+  border-radius: 0 3px 3px 0;
+  clip-path: polygon(0 0, 100% 0, 65% 50%, 100% 100%, 0 100%);
+}
+.kd-ribbon-text {
+  font-family: var(--font-book);
+  font-size: 12px;
+  font-weight: 900;
+  color: #2b2118;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-art-frame {
+  position: relative;
+  width: 100%;
+  height: 78px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 2.2px solid #2b2118;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 245, 215, 0.6), 0 2px 0 rgba(25, 17, 11, 0.45);
+  background: #efe3c6;
+}
+.kd-art-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 插画窗内角标：左上稀有度、右上克制/持有数、左下消耗、右下圆形 i 按钮 */
+.kd-rarity-pill {
+  position: absolute;
+  top: 11px;
+  left: 4px;
+  z-index: 6;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1.6px solid #2b2118;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  box-shadow: 1px 1.5px 0 rgba(25, 17, 11, 0.55);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.kd-rarity-pill.rarity-common { background: #f3e8d0; color: #4d3b2b; border-color: #6b5540; }
+.kd-rarity-pill.rarity-rare { background: linear-gradient(180deg, #e5f2ff 0%, #bfdcf8 100%); color: #194d88; border-color: #215b99; }
+.kd-rarity-pill.rarity-epic { background: linear-gradient(180deg, #f1e3ff 0%, #d8bdf7 100%); color: #5b2288; border-color: #6b309c; }
+.kd-rarity-pill.rarity-legendary { background: linear-gradient(180deg, #fff0a8 0%, #f2bf42 100%); color: #6e3604; border-color: #8f4e06; }
+
+.kd-art-badge {
+  position: absolute;
+  top: 11px;
+  right: 4px;
+  z-index: 6;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1.6px solid #2b2118;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  box-shadow: 1px 1.5px 0 rgba(25, 17, 11, 0.55);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.kd-art-badge.is-weak { background: #ffe46b; color: #6e2b00; border-color: #8c3d06; }
+.kd-art-badge.is-immune { background: #4a2323; color: #ffd4ce; border-color: #2b1212; }
+.kd-art-badge.is-own { background: rgba(255, 250, 236, 0.94); color: #2b2118; }
+.kd-art-badge.is-own.in-deck { background: #d4f0cf; color: #1a5926; border-color: #1f6b2e; }
+.kd-art-badge.is-locked { background: rgba(46, 36, 28, 0.88); color: #f6e7c8; }
+
+.kd-exhaust-tag {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  z-index: 6;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #d7ecd0;
+  border: 1.5px solid #2b2118;
+  color: #1c4a1c;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.kd-info-btn {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  z-index: 8;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fffdf7;
+  border: 2px solid #2b2118;
+  color: #2b2118;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 1px 1.5px 0 rgba(25, 17, 11, 0.55);
+  cursor: pointer;
+  transition: transform 0.12s, background 0.12s;
+  padding: 0;
+  line-height: 1;
+}
+.kd-info-btn:hover {
+  transform: scale(1.14);
+  background: #ffe38e;
+}
+
+/* 装饰性【技能效果】分隔横条 */
+.kd-fx-divider {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+.kd-fx-flourish {
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent 0%, rgba(248, 224, 152, 0.92) 70%, #fff3ca 100%);
+}
+.kd-fx-flourish.right {
+  background: linear-gradient(270deg, transparent 0%, rgba(248, 224, 152, 0.92) 70%, #fff3ca 100%);
+}
+.kd-fx-tag {
+  padding: 0.5px 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffdf5 0%, #f3e4c2 100%);
+  border: 1.5px solid #2b2118;
+  color: #2b2118;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.3;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  box-shadow: 0 1.5px 0 rgba(25, 17, 11, 0.45);
+}
+
+/* 英雄级双层【技能效果】大铭牌 */
+.kd-fx-stack {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kd-fx-plaque {
+  position: relative;
+  border-radius: 7px;
+  border: 1.8px solid #2b2118;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 252, 240, 0.72), 0 2px 0 rgba(25, 17, 11, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.15;
+}
+
+/* 主效果大铭牌：突出伤害 / 护盾 / 裂变 / 连击大数字！ */
+.kd-fx-primary {
+  padding: 4px 5px;
+  gap: 3px;
+  background: linear-gradient(180deg, #fff3c7 0%, #f4d682 100%);
+  color: #2b2118;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.kd-fx-primary.tone-attack {
+  background: linear-gradient(180deg, #fff2c2 0%, #f5d47b 100%);
+}
+.kd-fx-primary.tone-fission,
+.kd-fx-primary.tone-combo,
+.kd-fx-primary.tone-boosted {
+  background: linear-gradient(180deg, #ffe68e 0%, #f2b944 100%);
+}
+.kd-fx-primary.tone-shield {
+  background: linear-gradient(180deg, #f4f9ff 0%, #d4e8fa 100%);
+}
+.kd-fx-primary.tone-heal {
+  background: linear-gradient(180deg, #eefbf0 0%, #c8eccd 100%);
+}
+.kd-fx-primary.tone-immune {
+  background: linear-gradient(180deg, #ece5db 0%, #d6cbc0 100%);
+  color: #6b241d;
+}
+
+.kd-fx-ico {
+  font-size: 13.5px;
+  line-height: 1;
+}
+.kd-fx-prefix,
+.kd-fx-suffix {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #2b2118;
+}
+.kd-fx-num {
+  font-family: var(--font-book);
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1;
+  color: #c44314;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.kd-fx-primary.tone-shield .kd-fx-num { color: #1562b8; }
+.kd-fx-primary.tone-heal .kd-fx-num { color: #167a38; }
+.kd-fx-primary.tone-fission .kd-fx-num,
+.kd-fx-primary.tone-combo .kd-fx-num,
+.kd-fx-primary.tone-boosted .kd-fx-num { color: #a8280a; }
+.kd-fx-primary.tone-immune .kd-fx-num { color: #7a231a; }
+
+/* 次效果机制铭牌：清晰突出特殊词条 */
+.kd-fx-secondary {
+  padding: 3.5px 5px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f5ebd4 100%);
+  min-height: 23px;
+}
+.kd-fx-sub {
+  font-size: 11px;
+  font-weight: 900;
+  color: #36271a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* ===== 场景尺寸微调（保证视觉结构 100% 一致，同时贴合各容器空间） ===== */
+
+/* 1. 战斗手牌 */
+.duel-card.kd-card--hand {
+  width: clamp(148px, 12.4vw, 168px);
+  height: 228px;
+  padding: 6px 7px 7px;
+}
+.duel-card.kd-card--hand .kd-art-frame {
+  height: 76px;
+}
+.duel-card.kd-card--hand .kd-fx-num {
+  font-size: 16.5px;
+}
+.duel-card.kd-card--hand.is-boosted .kd-fx-primary {
+  box-shadow: 0 0 8px rgba(247, 198, 66, 0.85), inset 0 0 0 1.5px #fff7d6, 0 2px 0 rgba(25, 17, 11, 0.5);
+}
+
+/* 2. 牌库仓库 & 拆包揭晓卡片单元（上方完整同款卡牌 + 底部精简编组操作条） */
+.kd-vault-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  padding-left: 5px;
+}
+.kd-card--vault {
+  width: 100%;
+  min-height: 252px;
+  padding: 7px 8px 8px;
+  gap: 4px;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.kd-vault-item:hover .kd-card--vault {
+  transform: translateY(-2px);
+}
+.kd-card--vault .kd-cost-medal {
+  width: 36px;
+  height: 36px;
+  font-size: 19px;
+}
+.kd-card--vault .kd-subj-label {
+  font-size: 14.5px;
+}
+.kd-card--vault .kd-ribbon-text {
+  font-size: 13px;
+}
+.kd-card--vault .kd-art-frame {
+  height: 88px;
+}
+.kd-card--vault .kd-fx-primary {
+  padding: 5px 6px;
+}
+.kd-card--vault .kd-fx-prefix,
+.kd-card--vault .kd-fx-suffix {
+  font-size: 13.5px;
+}
+.kd-card--vault .kd-fx-num {
+  font-size: 19px;
+}
+.kd-card--vault .kd-fx-secondary {
+  padding: 4.5px 6px;
+  min-height: 26px;
+}
+.kd-card--vault .kd-fx-sub {
+  font-size: 12px;
+}
+
+.kd-vault-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.kd-vault-controls .mini-btn {
+  flex: 1;
+  padding: 6px 7px;
+  font-size: 11.5px;
+}
+.kd-vault-controls .mini-btn.rm-inline {
+  flex: 0 0 34px;
+  background: #f5d8ce;
+  color: #7c2416;
+  padding: 6px 0;
+}
+.kd-vault-controls .mini-btn.in-deck-full {
+  background: #d8edd2;
+  color: #1c5a26;
+}
+
+/* 3. 抽卡 3D 翻牌仪式正面 */
+.ritual-card-front.kd-card--ritual {
+  padding: 6px 7px 7px;
+  gap: 3px;
+}
+.ritual-card-front.kd-card--ritual .kd-cost-medal {
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  top: -5px;
+  left: -5px;
+}
+.ritual-card-front.kd-card--ritual .kd-art-frame {
+  flex: 1;
+  height: auto;
+  min-height: 64px;
+}
+.ritual-card-front.kd-card--ritual .kd-fx-num {
+  font-size: 16px;
+}
+
+/* 4. 法术解析弹窗左上完整卡面缩略预览 */
+.kd-card--preview {
+  width: 158px;
+  min-height: 214px;
+  flex-shrink: 0;
+  padding: 6px 7px 7px;
+}
+.kd-card--preview .kd-art-frame {
+  height: 68px;
+}
+.kd-card--preview .kd-fx-num {
+  font-size: 16px;
+}
+
+@media (max-height: 760px) {
+  .action-dock { height: 224px; }
+  .duel-card.kd-card--hand { height: 212px; width: 148px; }
+  .duel-card.kd-card--hand .kd-art-frame { height: 66px; }
 }
