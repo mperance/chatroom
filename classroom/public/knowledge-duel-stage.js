@@ -68,10 +68,17 @@
 
   function openKnowledgeDuelStage() {
     if (!stage) return;
+    if (typeof gameConfig !== "undefined" && gameConfig.knowledgeDuelEnabled === false) {
+      if (typeof showToast === "function") {
+        showToast("老师已关闭【知识大乱斗】，暂不可进入。", "info");
+      }
+      return;
+    }
     ensureFrame();
     stage.style.display = "flex";
     isOpen = true;
     updateStatusLabel();
+    postToGame({ type: "DUEL_GAME_LOCKED", locked: false });
     postToGame({ type: "DUEL_SET_ACTIVE", active: true });
     postToGame({ type: "DUEL_SET_MUTE", bgmMuted: false, sfxMuted: false });
     sendInit();
@@ -95,8 +102,10 @@
     const msg = event.data || {};
     if (msg.type === "DUEL_READY") {
       frameReady = true;
-      postToGame({ type: "DUEL_SET_ACTIVE", active: isOpen });
-      if (!isOpen) postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
+      const locked = typeof gameConfig !== "undefined" && gameConfig.knowledgeDuelEnabled === false;
+      postToGame({ type: "DUEL_GAME_LOCKED", locked });
+      postToGame({ type: "DUEL_SET_ACTIVE", active: isOpen && !locked });
+      if (!isOpen || locked) postToGame({ type: "DUEL_SET_MUTE", bgmMuted: true, sfxMuted: true });
       sendInit();
       return;
     }
@@ -123,10 +132,26 @@
   document.getElementById("kd-close-btn")?.addEventListener("click", closeKnowledgeDuelStage);
   document.getElementById("kd-back-games-btn")?.addEventListener("click", closeKnowledgeDuelStage);
 
+  function handleKnowledgeDuelGameConfig(enabled) {
+    const isEnabled = enabled !== false;
+    postToGame({ type: "DUEL_GAME_LOCKED", locked: !isEnabled });
+    if (!isEnabled) {
+      const wasOpen = isOpen;
+      closeKnowledgeDuelStage();
+      if (wasOpen && typeof showToast === "function") {
+        showToast("🔒 老师已关闭【知识大乱斗】，当前已退出游戏。", "teacher", 4200);
+      }
+    }
+  }
+
   window.openKnowledgeDuelStage = openKnowledgeDuelStage;
   window.closeKnowledgeDuelStage = closeKnowledgeDuelStage;
+  window.handleKnowledgeDuelGameConfig = handleKnowledgeDuelGameConfig;
   window.handleKnowledgeDuelAuthAck = () => {
     sendInit();
+    if (typeof gameConfig !== "undefined") {
+      handleKnowledgeDuelGameConfig(gameConfig.knowledgeDuelEnabled !== false);
+    }
   };
   window.handleKnowledgeDuelLogout = () => {
     closeKnowledgeDuelStage();

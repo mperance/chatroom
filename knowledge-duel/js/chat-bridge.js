@@ -153,6 +153,12 @@
       if (KD.Audio) KD.Audio.setMute(!!msg.bgmMuted, !!msg.sfxMuted);
       return;
     }
+    if (msg.type === 'DUEL_GAME_LOCKED') {
+      if (KD.Auth && KD.Auth.setTeacherLocked) {
+        KD.Auth.setTeacherLocked(!!msg.locked);
+      }
+      return;
+    }
     if (msg.type === 'DUEL_SET_ACTIVE') {
       const active = !!msg.active;
       if (KD.VFX) {

@@ -70,7 +70,8 @@ const gameConfig = {
   arenaEnabled: true,
   fps3dEnabled: true,
   pveEnabled: true,
-  spireEnabled: true
+  spireEnabled: true,
+  knowledgeDuelEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
   ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
@@ -81,7 +82,8 @@ const gameGraceTimers = {
   arena: null,
   fps3d: null,
   pve: null,
-  spire: null
+  spire: null,
+  knowledgeDuel: null
 };
 const gameShutdownGenerations = {
   snake: 0,
@@ -89,7 +91,8 @@ const gameShutdownGenerations = {
   arena: 0,
   fps3d: 0,
   pve: 0,
-  spire: 0
+  spire: 0,
+  knowledgeDuel: 0
 };
 const gameShutdownEndsAt = {
   snake: 0,
@@ -97,7 +100,8 @@ const gameShutdownEndsAt = {
   arena: 0,
   fps3d: 0,
   pve: 0,
-  spire: 0
+  spire: 0,
+  knowledgeDuel: 0
 };
 const gameArchives = {
   snake: null,
@@ -105,7 +109,8 @@ const gameArchives = {
   arena: null,
   fps3d: null,
   pve: null,
-  spire: null
+  spire: null,
+  knowledgeDuel: null
 };
 const GAME_CONFIG_KEYS = {
   snake: "snakeEnabled",
@@ -113,7 +118,8 @@ const GAME_CONFIG_KEYS = {
   arena: "arenaEnabled",
   fps3d: "fps3dEnabled",
   pve: "pveEnabled",
-  spire: "spireEnabled"
+  spire: "spireEnabled",
+  knowledgeDuel: "knowledgeDuelEnabled"
 };
 const GAME_DISPLAY_NAMES = {
   snake: "多人贪吃蛇大作战",
@@ -121,7 +127,8 @@ const GAME_DISPLAY_NAMES = {
   arena: "平台枪战",
   fps3d: "3D团队死斗(Dust2)",
   pve: "反应堆核心(PvE)",
-  spire: "深渊尖塔"
+  spire: "深渊尖塔",
+  knowledgeDuel: "知识大乱斗"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
@@ -630,6 +637,14 @@ function getGameShutdownSnapshot() {
     pve: {
       active: !!gameGraceTimers.pve,
       endsAt: gameShutdownEndsAt.pve || 0
+    },
+    spire: {
+      active: !!gameGraceTimers.spire,
+      endsAt: gameShutdownEndsAt.spire || 0
+    },
+    knowledgeDuel: {
+      active: !!gameGraceTimers.knowledgeDuel,
+      endsAt: gameShutdownEndsAt.knowledgeDuel || 0
     }
   };
 }
@@ -3837,7 +3852,13 @@ app.get("/api/knowledge-duel/profile", (req, res) => {
   const auth = authStore.verifySessionToken(token);
   if (!auth) {
     if (req.query && String(req.query.optional || "") === "1") {
-      return res.json({ status: "guest", authenticated: false, self: null, profile: null });
+      return res.json({
+        status: "guest",
+        authenticated: false,
+        self: null,
+        profile: null,
+        gameEnabled: !!gameConfig.knowledgeDuelEnabled
+      });
     }
     return res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
   }
@@ -3856,7 +3877,8 @@ app.get("/api/knowledge-duel/profile", (req, res) => {
     self: { ...self, isTeacher, isSuperAdmin },
     profile: kdProfileStore.getProfile(auth.account.userId),
     csPoints: ecoSnap ? Number(ecoSnap.points) || 0 : 0,
-    csUnlimited: isTeacher
+    csUnlimited: isTeacher,
+    gameEnabled: !!gameConfig.knowledgeDuelEnabled
   });
 });
 
@@ -3897,6 +3919,13 @@ app.post("/api/knowledge-duel/campaign-clear-reward", (req, res) => {
       reason: "TEACHER_UNLIMITED",
       pointsAwarded: 0,
       message: "教师/超管账号在 CS 武器库已享 ∞ 无限积分"
+    });
+  }
+  if (!gameConfig.knowledgeDuelEnabled) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_DISABLED",
+      message: "老师已关闭知识大乱斗，当前暂不可领取闯关奖励"
     });
   }
 
@@ -3985,6 +4014,13 @@ app.post("/api/knowledge-duel/exchange", (req, res) => {
       status: "error",
       code: "TEACHER_UNLIMITED",
       message: "老师 / 超管账号在 CS 武器库和知识大乱斗均已享 ∞ 无限资源，无需兑换"
+    });
+  }
+  if (!gameConfig.knowledgeDuelEnabled) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_DISABLED",
+      message: "老师已关闭知识大乱斗，当前暂不可兑换积分或金币"
     });
   }
 
@@ -5979,6 +6015,22 @@ function finalizeSpireShutdown(wss, generation) {
   });
 }
 
+function finalizeKnowledgeDuelShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.knowledgeDuel || gameConfig.knowledgeDuelEnabled) return;
+  gameGraceTimers.knowledgeDuel = null;
+  gameShutdownEndsAt.knowledgeDuel = 0;
+  gameArchives.knowledgeDuel = { game: "knowledgeDuel", archivedAt: Date.now() };
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "knowledgeDuel",
+      phase: "locked",
+      archive: gameArchives.knowledgeDuel
+    }
+  });
+}
+
 function finalizeGameShutdownByType(wss, gameType, generation) {
   const finalizers = {
     snake: finalizeSnakeShutdown,
@@ -5986,7 +6038,8 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     fps3d: finalizeFps3dShutdown,
     pve: finalizePveShutdown,
     arena: finalizeArenaShutdown,
-    spire: finalizeSpireShutdown
+    spire: finalizeSpireShutdown,
+    knowledgeDuel: finalizeKnowledgeDuelShutdown
   };
   const handler = finalizers[gameType];
   if (handler) handler(wss, generation);

@@ -13,6 +13,7 @@
   const PROFILE_API_URL = '/api/knowledge-duel/profile';
   const CAMPAIGN_CS_REWARD_API_URL = '/api/knowledge-duel/campaign-clear-reward';
   const EXCHANGE_API_URL = '/api/knowledge-duel/exchange';
+  const CLASSROOM_INFO_API_URL = '/api/info';
 
   let currentUser = null;
   let chatSessionToken = '';
@@ -20,6 +21,8 @@
   let cloudReady = false; // 必须先完成首次服务端拉取后才允许回写，防止空档案覆盖旧云端存档
   let csRewardedStages = new Set();
   let csPointsBalance = 0;
+  let teacherLocked = false;
+  let lockPollTimer = null;
   let initialized = false;
   let saveTimer = null;
   let pendingSnapshot = null;
@@ -118,6 +121,9 @@
       });
       if (mySeq !== syncSeq) return null;
       const data = await resp.json().catch(() => null);
+      if (data && typeof data.gameEnabled === 'boolean') {
+        setTeacherLocked(data.gameEnabled === false);
+      }
       if (!resp.ok || !data || data.status !== 'ok' || !data.self) {
         return null;
       }
@@ -267,9 +273,98 @@
     applyGuestFallback();
   }
 
+  function renderTeacherLockOverlay(locked) {
+    const existing = document.getElementById('kd-teacher-lock-overlay');
+    if (!locked) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing) return;
+    const overlay = document.createElement('div');
+    overlay.id = 'kd-teacher-lock-overlay';
+    overlay.setAttribute('role', 'alertdialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = [
+      'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;',
+      'background:rgba(16,12,9,0.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);'
+    ].join('');
+    overlay.innerHTML = `
+      <div style="max-width:440px;width:100%;background:#faf1dc;border:3px solid #2b2118;border-radius:18px;padding:28px 24px;text-align:center;box-shadow:6px 8px 0 rgba(20,14,10,0.65);color:#2b2118;font-family:system-ui,-apple-system,sans-serif;">
+        <div style="font-size:44px;line-height:1;margin-bottom:10px;">🔒</div>
+        <h2 style="margin:0 0 10px;font-size:22px;font-weight:900;color:#8c281a;">老师已暂停《知识大乱斗》</h2>
+        <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#544232;font-weight:700;">
+          当前课堂暂未开放游戏，请先回到云课堂聊天室认真听讲。<br/>
+          待老师在课堂管控台重新开启后，本页面将自动解锁恢复！
+        </p>
+        <button type="button" id="kd-lock-return-chatroom" style="padding:10px 22px;border-radius:10px;background:linear-gradient(180deg,#e06d38 0%,#b84222 100%);color:#fffaf0;border:2.5px solid #2b2118;font-size:15px;font-weight:900;cursor:pointer;box-shadow:2px 3px 0 rgba(43,33,24,0.45);">
+          返回云课堂聊天室
+        </button>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#kd-lock-return-chatroom')?.addEventListener('click', () => {
+      try { window.top.location.href = '/'; } catch (_e) { window.location.href = '/'; }
+    });
+  }
+
+  function setTeacherLocked(locked) {
+    const nextLocked = !!locked;
+    const prevLocked = teacherLocked;
+    teacherLocked = nextLocked;
+    if (nextLocked) {
+      flushCloudSave(true);
+      if (KD.Engine && KD.Engine.stopMatch) KD.Engine.stopMatch();
+      if (KD.MP && KD.MP.leaveRoom) {
+        try { KD.MP.leaveRoom(); } catch (_e) {}
+      }
+      if (KD.Audio) {
+        if (KD.Audio.setMute) KD.Audio.setMute(true, true);
+        if (KD.Audio.setActive) KD.Audio.setActive(false);
+      }
+      document.getElementById('duel-overlay')?.classList.add('hidden');
+      document.getElementById('modal-root')?.classList.add('hidden');
+      renderTeacherLockOverlay(true);
+    } else if (prevLocked) {
+      renderTeacherLockOverlay(false);
+      if (KD.UI && !KD.Engine?.getState()) {
+        KD.UI.renderTitleScreen();
+      }
+      if (!KD.ChatBridge?.embedded && KD.Audio) {
+        if (KD.Audio.setMute) KD.Audio.setMute(false, false);
+        if (KD.Audio.setActive) KD.Audio.setActive(true);
+      }
+    }
+  }
+
+  async function pollClassroomGameConfig() {
+    if (!isSameOriginClassroom()) return;
+    try {
+      const resp = await fetch(CLASSROOM_INFO_API_URL, { method: 'GET', cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json().catch(() => null);
+      if (data && data.status === 'ok' && data.gameConfig && typeof data.gameConfig.knowledgeDuelEnabled === 'boolean') {
+        setTeacherLocked(data.gameConfig.knowledgeDuelEnabled === false);
+      }
+    } catch (_e) {}
+  }
+
+  function startStandaloneLockWatcher() {
+    if (lockPollTimer || !isSameOriginClassroom()) return;
+    const embedded = !!(KD.ChatBridge && KD.ChatBridge.embedded);
+    if (embedded) return; // 内嵌模式由父页面 WebSocket 实时推送 DUEL_GAME_LOCKED
+    pollClassroomGameConfig();
+    lockPollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        pollClassroomGameConfig();
+      }
+    }, 6000);
+  }
+
   async function restoreOrPrompt() {
     if (initialized) return;
     initialized = true;
+
+    startStandaloneLockWatcher();
 
     const tok = readSharedChatSessionToken();
     if (isHttpMode()) {
@@ -287,6 +382,7 @@
   window.addEventListener('pagehide', () => flushCloudSave(true));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushCloudSave(true);
+    else if (!KD.ChatBridge?.embedded) pollClassroomGameConfig();
   });
 
   function hasCsStageRewarded(stageId) {
@@ -439,6 +535,8 @@
     adoptExternalUser,
     handleExternalLogout,
     syncFromChatroomAccount,
+    setTeacherLocked,
+    isTeacherLocked: () => teacherLocked,
     scheduleCloudSave,
     flushCloudSave,
     flushCloudSaveAsync,

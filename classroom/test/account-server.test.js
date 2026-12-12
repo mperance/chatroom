@@ -434,6 +434,29 @@ test("account system enforces HTTP/WS auth, single-IP switch, offline DM history
   );
   assert.equal(resumedMsg.payload.gameConfig.fps3dEnabled, true);
 
+  // Hot-toggling Knowledge Duel locks immediately and updates /api/info & /api/knowledge-duel/profile
+  connMaster.ws.send(JSON.stringify({ type: "admin_toggle_game", payload: { game: "knowledgeDuel", enable: false } }));
+  const kdLockedMsg = await waitForMsg(
+    connMaster.messages,
+    (m) => m.type === "admin_game_config_update" && m.payload?.game === "knowledgeDuel" && m.payload?.phase === "locked",
+    800
+  );
+  assert.equal(kdLockedMsg.payload.gameConfig.knowledgeDuelEnabled, false);
+  const kdInfoDisabled = await requestJson(baseUrl, "GET", "/api/info");
+  assert.equal(kdInfoDisabled.status, 200);
+  assert.equal(kdInfoDisabled.data.gameConfig.knowledgeDuelEnabled, false);
+  const kdGuestDisabled = await requestJson(baseUrl, "GET", "/api/knowledge-duel/profile?optional=1");
+  assert.equal(kdGuestDisabled.status, 200);
+  assert.equal(kdGuestDisabled.data.gameEnabled, false);
+
+  connMaster.ws.send(JSON.stringify({ type: "admin_toggle_game", payload: { game: "knowledgeDuel", enable: true } }));
+  const kdResumedMsg = await waitForMsg(
+    connMaster.messages,
+    (m) => m.type === "admin_game_config_update" && m.payload?.game === "knowledgeDuel" && m.payload?.phase === "resumed",
+    800
+  );
+  assert.equal(kdResumedMsg.payload.gameConfig.knowledgeDuelEnabled, true);
+
   try { connMaster.ws.close(); } catch (_) {}
   try { connWang.ws.close(); } catch (_) {}
   await new Promise((r) => setTimeout(r, 40));
@@ -715,6 +738,43 @@ test("account system enforces HTTP/WS auth, single-IP switch, offline DM history
     }, cloudTeacherHeaders);
     assert.equal(tCreateTeacherDenied.status, 403);
     assert.equal(tCreateTeacherDenied.data.code, "SUPER_ADMIN_ONLY");
+
+    // Regular teacher hot-toggles Knowledge Duel off -> online student receives live WS lock & reward/exchange return 403
+    const cloudStuLogin = await requestJson(baseUrl, "POST", "/api/auth/login", {
+      account: "202509",
+      password: tCreateStu.data.initialPassword || "123456"
+    }, remoteProxyHeaders);
+    assert.equal(cloudStuLogin.status, 200);
+    const cloudStuHeaders = { Authorization: `Bearer ${cloudStuLogin.data.sessionToken}`, ...remoteProxyHeaders };
+    const connCloudTeacher = await connectWsAndAuth(wsUrl, cloudTeacherLogin.data.sessionToken);
+    const connCloudStu = await connectWsAndAuth(wsUrl, cloudStuLogin.data.sessionToken);
+    try {
+      connCloudTeacher.ws.send(JSON.stringify({ type: "admin_toggle_game", payload: { game: "knowledgeDuel", enable: false } }));
+      const stuLockedNotice = await waitForMsg(
+        connCloudStu.messages,
+        (m) => m.type === "admin_game_config_update" && m.payload?.game === "knowledgeDuel" && m.payload?.phase === "locked",
+        800
+      );
+      assert.equal(stuLockedNotice.payload.gameConfig.knowledgeDuelEnabled, false);
+
+      const stuKdRewardDenied = await requestJson(baseUrl, "POST", "/api/knowledge-duel/campaign-clear-reward", { stageId: 1, stars: 3 }, cloudStuHeaders);
+      assert.equal(stuKdRewardDenied.status, 403);
+      assert.equal(stuKdRewardDenied.data.code, "GAME_DISABLED");
+      const stuKdExDenied = await requestJson(baseUrl, "POST", "/api/knowledge-duel/exchange", { direction: "points_to_coins", points: 10 }, cloudStuHeaders);
+      assert.equal(stuKdExDenied.status, 403);
+      assert.equal(stuKdExDenied.data.code, "GAME_DISABLED");
+
+      connCloudTeacher.ws.send(JSON.stringify({ type: "admin_toggle_game", payload: { game: "knowledgeDuel", enable: true } }));
+      const stuResumedNotice = await waitForMsg(
+        connCloudStu.messages,
+        (m) => m.type === "admin_game_config_update" && m.payload?.game === "knowledgeDuel" && m.payload?.phase === "resumed",
+        800
+      );
+      assert.equal(stuResumedNotice.payload.gameConfig.knowledgeDuelEnabled, true);
+    } finally {
+      try { connCloudTeacher.ws.close(); } catch (_) {}
+      try { connCloudStu.ws.close(); } catch (_) {}
+    }
   } finally {
     if (prevCloudMode === undefined) delete process.env.CHAT_CLOUD_MODE;
     else process.env.CHAT_CLOUD_MODE = prevCloudMode;

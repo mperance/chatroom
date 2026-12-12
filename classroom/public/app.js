@@ -288,7 +288,7 @@ function updateProfileUI() {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true };
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -297,7 +297,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0 };
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -576,6 +576,7 @@ function handleIncomingMessage(data) {
       pendingGameShutdowns.fps3d = payload.gameShutdowns.fps3d?.active ? payload.gameShutdowns.fps3d.endsAt : 0;
       pendingGameShutdowns.pve = payload.gameShutdowns.pve?.active ? payload.gameShutdowns.pve.endsAt : 0;
       pendingGameShutdowns.spire = payload.gameShutdowns.spire?.active ? payload.gameShutdowns.spire.endsAt : 0;
+      pendingGameShutdowns.knowledgeDuel = payload.gameShutdowns.knowledgeDuel?.active ? payload.gameShutdowns.knowledgeDuel.endsAt : 0;
     }
     if (typeof payload.globalMuteUndoUntil === "number") {
       globalMuteUndoUntil = payload.globalMuteUndoUntil;
@@ -714,11 +715,16 @@ function handleIncomingMessage(data) {
         if (typeof window.closeFps3dArchiveModal === "function") {
           window.closeFps3dArchiveModal();
         }
+        if (game === "knowledgeDuel" && typeof window.handleKnowledgeDuelGameConfig === "function") {
+          window.handleKnowledgeDuelGameConfig(true);
+        }
       } else if (showFps3dArchive && typeof window.showFps3dArchiveModal === "function") {
         document.getElementById("game-shutdown-overlay")?.classList.remove("show");
         window.showFps3dArchiveModal(archive);
       } else if (game && gameConfig[`${game}Enabled`] === false) {
         if (game === "spire" && typeof window.closeSpireStage === "function") window.closeSpireStage();
+        else if (game === "knowledgeDuel" && typeof window.handleKnowledgeDuelGameConfig === "function") window.handleKnowledgeDuelGameConfig(false);
+        else if (game === "knowledgeDuel" && typeof window.closeKnowledgeDuelStage === "function") window.closeKnowledgeDuelStage();
         else showGameShutdownOverlay(game, "locked");
       }
       updateGameControlsUI();
@@ -729,7 +735,7 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_phased_shutdown") {
     const game = data.payload?.game;
-    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire") {
+    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel") {
       pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
       showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
       updateGameControlsUI();
@@ -3313,6 +3319,8 @@ async function fetchServerInfo() {
         pendingGameShutdowns.arena = data.gameShutdowns.arena?.active ? data.gameShutdowns.arena.endsAt : 0;
         pendingGameShutdowns.fps3d = data.gameShutdowns.fps3d?.active ? data.gameShutdowns.fps3d.endsAt : 0;
         pendingGameShutdowns.pve = data.gameShutdowns.pve?.active ? data.gameShutdowns.pve.endsAt : 0;
+        pendingGameShutdowns.spire = data.gameShutdowns.spire?.active ? data.gameShutdowns.spire.endsAt : 0;
+        pendingGameShutdowns.knowledgeDuel = data.gameShutdowns.knowledgeDuel?.active ? data.gameShutdowns.knowledgeDuel.endsAt : 0;
       }
       if (typeof data.globalMuteUndoUntil === "number") {
         globalMuteUndoUntil = data.globalMuteUndoUntil;
@@ -4431,7 +4439,7 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
 
   const gameName = game === "snake"
     ? "贪吃蛇大作战"
-    : (game === "arena" ? "平台枪战" : (game === "fps3d" ? "3D团队死斗" : "你画我猜"));
+    : (game === "arena" ? "平台枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : "你画我猜")));
   overlay.classList.add("show");
 
   if (phase === "countdown") {
@@ -4571,6 +4579,21 @@ function updateAdminUI() {
       pveText.textContent = "PvE已关闭";
     }
   }
+  const kdBtn = document.getElementById("admin-toggle-kd-btn");
+  const kdText = document.getElementById("admin-kd-text");
+  if (kdBtn && kdText) {
+    const pending = pendingGameShutdowns.knowledgeDuel > Date.now();
+    if (pending) {
+      kdBtn.className = "admin-pill-btn active-danger";
+      kdText.textContent = "大乱斗封盘中";
+    } else if (gameConfig.knowledgeDuelEnabled !== false) {
+      kdBtn.className = "admin-pill-btn active-success";
+      kdText.textContent = "大乱斗运行中";
+    } else {
+      kdBtn.className = "admin-pill-btn active-danger";
+      kdText.textContent = "大乱斗已关闭";
+    }
+  }
   if (typeof window.AppRouter?.syncPortalUI === "function") {
     window.AppRouter.syncPortalUI();
   }
@@ -4687,6 +4710,7 @@ const adminToggleSnakeBtn = document.getElementById("admin-toggle-snake-btn");
 const adminToggleArenaBtn = document.getElementById("admin-toggle-arena-btn");
 const adminToggleFps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
 const adminTogglePveBtn = document.getElementById("admin-toggle-pve-btn");
+const adminToggleKdBtn = document.getElementById("admin-toggle-kd-btn");
 const adminPanelToggle = document.getElementById("admin-panel-toggle");
 const adminUndoBtn = document.getElementById("admin-undo-btn");
 
@@ -4804,6 +4828,24 @@ if (adminTogglePveBtn) {
         type: "admin_toggle_game",
         payload: {
           game: "pve",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleKdBtn) {
+  adminToggleKdBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        gameConfig.knowledgeDuelEnabled === false || pendingGameShutdowns.knowledgeDuel > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "knowledgeDuel",
           enable: currentlyUnavailable
         }
       }));
@@ -6995,6 +7037,7 @@ window.AppRouter = (() => {
     if (gameId === "snake") return !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
     if (gameId === "spire") return !gameConfig.spireEnabled || pendingGameShutdowns.spire > Date.now();
+    if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false || pendingGameShutdowns.knowledgeDuel > Date.now();
     return false;
   }
 
@@ -7004,6 +7047,7 @@ window.AppRouter = (() => {
     if (gameId === "snake") return !gameConfig.snakeEnabled && pendingGameShutdowns.snake <= Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled && pendingGameShutdowns.draw <= Date.now();
     if (gameId === "spire") return !gameConfig.spireEnabled && pendingGameShutdowns.spire <= Date.now();
+    if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false && pendingGameShutdowns.knowledgeDuel <= Date.now();
     return false;
   }
 
@@ -7324,6 +7368,7 @@ window.AppRouter = (() => {
     syncAdminBtnPair("hub-admin-snake-btn", "hub-admin-snake-text", "admin-toggle-snake-btn", "admin-snake-text");
     syncAdminBtnPair("hub-admin-fps3d-btn", "hub-admin-fps3d-text", "admin-toggle-fps3d-btn", "admin-fps3d-text");
     syncAdminBtnPair("hub-admin-arena-btn", "hub-admin-arena-text", "admin-toggle-arena-btn", "admin-arena-text");
+    syncAdminBtnPair("hub-admin-kd-btn", "hub-admin-kd-text", "admin-toggle-kd-btn", "admin-kd-text");
 
     // Game Center cards + Hub 2x2 mini tiles state sync
     const drawBusy = latestLiveGames.drawStatus && latestLiveGames.drawStatus !== "idle";
@@ -7364,6 +7409,15 @@ window.AppRouter = (() => {
         latestLiveGames.spireRooms > 0
           ? `${latestLiveGames.spireRooms} 个房间 · ${latestLiveGames.spirePlayers} 人在线`
           : "2–4 人合作或竞技场对决"
+      ],
+      [
+        "knowledge-duel",
+        gameConfig.knowledgeDuelEnabled !== false,
+        pendingGameShutdowns.knowledgeDuel > Date.now(),
+        "百关手绘 · 卡牌闯关",
+        gameConfig.knowledgeDuelEnabled !== false
+          ? "免登录直进 · 存档绑定云课堂账号"
+          : "老师已暂停该游戏"
       ]
     ];
     let runningCount = 0;
@@ -7400,7 +7454,7 @@ window.AppRouter = (() => {
       quickFpsBtn.disabled = isGameUnavailable("fps3d");
     }
     const hubGamesCount = document.getElementById("hub-games-active-count");
-    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/5 运行中`;
+    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/6 运行中`;
     if (typeof window.syncSpireAdminUI === "function") window.syncSpireAdminUI();
 
     // Asymmetric KPI telemetry + Holographic Dock badges
@@ -7411,7 +7465,7 @@ window.AppRouter = (() => {
       const cnt = Math.max(1, onlineUsersMap.size || 1);
       kpiOnline.textContent = String(cnt).padStart(2, "0");
     }
-    if (kpiGames) kpiGames.textContent = `${runningCount}/5`;
+    if (kpiGames) kpiGames.textContent = `${runningCount}/6`;
     if (kpiPoints) {
       kpiPoints.textContent = latestEcoSnapshot?.unlimitedPoints ? "∞" : String(latestEcoSnapshot?.points || 0);
     }
@@ -7543,6 +7597,7 @@ window.AppRouter = (() => {
     bindProxyClick("hub-admin-snake-btn", "admin-toggle-snake-btn");
     bindProxyClick("hub-admin-fps3d-btn", "admin-toggle-fps3d-btn");
     bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
+    bindProxyClick("hub-admin-kd-btn", "admin-toggle-kd-btn");
     bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");
     bindProxyClick("hub-quick-admin-btn", "admin-accounts-btn");
 
