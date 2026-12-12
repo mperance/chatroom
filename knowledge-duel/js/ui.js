@@ -1547,6 +1547,15 @@
               <span class="deck-box-count" id="player-deck-count">${deckCount}</span>
               <span class="deck-box-label">牌库</span>
             </div>
+            <div class="mana-bar-wrap">
+              <div class="mana-bar-widget ${myPlayer.energy <= 0 ? 'is-empty' : ''} ${isManaOvercharged ? 'is-overcharged' : ''}" id="mana-bar-widget" data-mana-frame="${manaFrame}" style="--mana-frame:${manaFrame};background-image:url('${safeAsset('assets/ui_mana_bar_sheet.png')}');" title="当前能量 ${myPlayer.energy}/${myPlayer.energyMax}（每回合上限 +1，最高 5 颗法力水晶）">
+                <div class="mana-shield-text">
+                  <span class="mana-shield-num">${myPlayer.energy}/${myPlayer.energyMax}</span>
+                  <span class="mana-shield-sub">能量</span>
+                </div>
+              </div>
+              <div class="mana-discard-line">弃牌 ${discardCount}${exCnt > 0 ? ` · 消耗 ${exCnt}` : ''}</div>
+            </div>
           </div>
 
           <div class="hand-zone ${isCrowdedHand ? 'is-crowded' : ''}" id="hand-zone">
@@ -1563,15 +1572,6 @@
                   ? (selectedCardUid ? '点击目标或再点出牌' : '拖牌释放 · 每回合抽1张')
                   : (st.players[st.activeIdx].isAI ? '对手行动中 · 准备反打!' : '等待对手行动 · 准备反打!')}
               </div>
-            </div>
-            <div class="mana-bar-wrap">
-              <div class="mana-bar-widget ${myPlayer.energy <= 0 ? 'is-empty' : ''} ${isManaOvercharged ? 'is-overcharged' : ''}" id="mana-bar-widget" data-mana-frame="${manaFrame}" style="--mana-frame:${manaFrame};background-image:url('${safeAsset('assets/ui_mana_bar_sheet.png')}');" title="当前能量 ${myPlayer.energy}/${myPlayer.energyMax}（每回合上限 +1，最高 5 颗法力水晶）">
-                <div class="mana-shield-text">
-                  <span class="mana-shield-num">${myPlayer.energy}/${myPlayer.energyMax}</span>
-                  <span class="mana-shield-sub">能量</span>
-                </div>
-              </div>
-              <div class="mana-discard-line">弃牌 ${discardCount}${exCnt > 0 ? ` · 消耗 ${exCnt}` : ''}</div>
             </div>
           </div>
         </section>
