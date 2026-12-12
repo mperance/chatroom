@@ -955,6 +955,22 @@
           </div>
         </div>
       `;
+    } else if (knowledge.type === 'draw_bank') {
+      const sampleItems = DATA.shuffle(knowledge.items || []).slice(0, 6);
+      bodyHtml = `
+        <div style="margin-top:8px;">
+          <strong style="color:#8c3d15;font-size:14px;">🃏 过牌专属新题库 · 共收录 ${(knowledge.items || []).length} 道精选题目（答对立刻抽 ${card.draw_count || 1} 张牌！）</strong>
+        </div>
+        <div class="knowledge-grid">
+          ${sampleItems.map((it, idx) => `
+            <div class="knowledge-item-box">
+              <div style="font-weight:900;color:#2b2118;">示例 ${idx + 1}：${esc(it.q)}</div>
+              <div style="color:#236b32;font-weight:900;margin-top:4px;">答案：${esc(it.ans)}</div>
+              <div style="color:#5c4938;font-size:11px;margin-top:2px;">${esc(it.exp || '')}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
     } else if (knowledge.type === 'math_rule') {
       const examples = KD.Questions.getMathRuleExamples(knowledge.rule, 3);
       bodyHtml = `
@@ -1499,6 +1515,8 @@
     const deckCount = (myPlayer.deck || []).length;
     const discardCount = (myPlayer.discard || []).length;
     const isCrowdedHand = handCount >= 6;
+    const manaFrame = Math.max(0, Math.min(5, Number(myPlayer.energy) || 0));
+    const isManaOvercharged = myPlayer.energy > myPlayer.energyMax;
 
     if (st.phase !== 'action' && KD.DrawAnim && KD.DrawAnim.cancelActive) {
       KD.DrawAnim.cancelActive();
@@ -1523,13 +1541,12 @@
         </section>
 
         <section class="action-dock" id="action-dock">
-          <div class="energy-panel">
-            <div class="energy-orb ${myPlayer.energy <= 0 ? 'is-empty' : ''} ${myPlayer.energy > myPlayer.energyMax ? 'is-overcharged' : ''}">
-              <div class="energy-val">${myPlayer.energy}/${myPlayer.energyMax}</div>
-              <div class="energy-sub">能量球</div>
+          <div class="left-dock-panel">
+            <div class="deck-box-widget ${deckCount === 0 ? 'is-empty' : ''}" id="player-deck-box" title="抽卡牌库：剩余 ${deckCount} 张 · 弃牌堆 ${discardCount} 张（每回合开始从左侧牌库自动抽 1 张，牌库空时弃牌堆洗回）">
+              <img class="deck-box-img" src="${safeAsset('assets/deck_box.jpg')}" alt="抽卡堆" decoding="async" draggable="false" />
+              <span class="deck-box-count" id="player-deck-count">${deckCount}</span>
+              <span class="deck-box-label">牌库</span>
             </div>
-            <div class="energy-pips">${pipsHtml.join('')}</div>
-            <div class="deck-counters">弃牌 ${discardCount}${exCnt > 0 ? ` · 消耗 ${exCnt}` : ''}</div>
           </div>
 
           <div class="hand-zone ${isCrowdedHand ? 'is-crowded' : ''}" id="hand-zone">
@@ -1547,10 +1564,14 @@
                   : (st.players[st.activeIdx].isAI ? '对手行动中 · 准备反打!' : '等待对手行动 · 准备反打!')}
               </div>
             </div>
-            <div class="deck-box-widget ${deckCount === 0 ? 'is-empty' : ''}" id="player-deck-box" title="抽卡牌库：剩余 ${deckCount} 张 · 弃牌堆 ${discardCount} 张（每回合开始自动抽 1 张，牌库空时弃牌堆洗回）">
-              <img class="deck-box-img" src="${safeAsset('assets/deck_box.jpg')}" alt="抽卡堆" decoding="async" draggable="false" />
-              <span class="deck-box-count" id="player-deck-count">${deckCount}</span>
-              <span class="deck-box-label">牌库</span>
+            <div class="mana-bar-wrap">
+              <div class="mana-bar-widget ${myPlayer.energy <= 0 ? 'is-empty' : ''} ${isManaOvercharged ? 'is-overcharged' : ''}" id="mana-bar-widget" data-mana-frame="${manaFrame}" style="--mana-frame:${manaFrame};background-image:url('${safeAsset('assets/ui_mana_bar_sheet.png')}');" title="当前能量 ${myPlayer.energy}/${myPlayer.energyMax}（每回合上限 +1，最高 5 颗法力水晶）">
+                <div class="mana-shield-text">
+                  <span class="mana-shield-num">${myPlayer.energy}/${myPlayer.energyMax}</span>
+                  <span class="mana-shield-sub">能量</span>
+                </div>
+              </div>
+              <div class="mana-discard-line">弃牌 ${discardCount}${exCnt > 0 ? ` · 消耗 ${exCnt}` : ''}</div>
             </div>
           </div>
         </section>
@@ -2337,8 +2358,8 @@
           <div><strong>🌍 英语派系 · 佛山 40 单元词汇熔炉流：</strong><br/>
             覆盖广东佛山课标 4 阶段 × 10 单元（共 400 词）！拥有 <strong>⚡速译叠片 / 🔤拼写破甲（≥2片穿盾+5伤）/ 📖语境共鸣（≥3片回1能量）/ ⏱️时态风暴（每片+3伤）/ 💚词韵守护</strong> 五大打法，终结技<strong>【单词大爆炸】</strong>免答题引爆全部碎片造成 <code>16 × 碎片数</code> 爆发！
           </div>
-          <div><strong>🎴 炉石式抽牌与先后手规则：</strong><br/>
-            开局先手 <strong>3 张牌</strong>、后手 <strong>4 张牌（含 1 张 0 费【灵感能量币】，本回合额外 +1 能量）</strong>；每回合开始从抽卡堆<strong>抽 1 张牌</strong>（先手首回合 <strong>4 张</strong>，后手首回合 <strong>5 张</strong>）！
+          <div><strong>🎴 炉石式抽牌、过牌新题型与先后手规则：</strong><br/>
+            开局先手 <strong>3 张牌</strong>、后手 <strong>4 张牌（含 1 张 0 费【灵感能量币】）</strong>；每回合开始从左侧抽卡堆<strong>抽 1 张牌</strong>！全阶段卡包新增 <strong>9 张三科过牌卡</strong>（数列找规律/周长面积/逻辑比例、错别字/修辞/文史病句、情景问答/核心语法/近反义词），答对即刻连抽 1~2 张牌！
           </div>
           <div><strong>⚡ 全模式 · 全卡牌实时反打机制：</strong><br/>
             对方出牌做题时，你也可以同步抢答！<strong>只要比对方更快答对</strong>，立即触发反打令该牌<strong>当场失效（0 效果）且消耗能量不返还</strong>！PvE 爬塔前期关卡 NPC 基本不会反打（可放心练习反打），后期关卡 NPC 反打能力会逐步提高！

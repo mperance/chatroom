@@ -235,6 +235,8 @@
         mechanic: c.mechanic || '',
         mechanic_value: c.mechanic_value || 0,
         mechanic_badge: c.mechanic_badge || '',
+        draw_count: c.draw_count || 0,
+        draw_bank_key: c.draw_bank_key || '',
         combo_bonus_per_chain: c.combo_bonus_per_chain || 0,
         no_question: !!c.no_question,
         exhaust: !!c.exhaust,

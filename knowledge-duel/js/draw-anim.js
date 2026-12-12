@@ -32,7 +32,8 @@
 
   let activeAnim = null;
   let rafId = null;
-  let pendingHideUid = '';
+  let pendingHideUids = [];
+  let drawQueue = [];
   let lastPlayedInfo = null;
 
   function ensureLayers() {
@@ -146,11 +147,12 @@
     };
     spriteImg.src = url;
 
-    // 同步预加载木质抽卡堆底座贴图，进战斗即刻零闪烁显示
-    const deckUrl = DATA ? DATA.safeAsset('assets/deck_box.jpg') : 'assets/deck_box.jpg';
-    const deckPre = new Image();
-    deckPre.decoding = 'async';
-    deckPre.src = deckUrl;
+    // 同步预加载木质抽卡堆底座与炉石法力水晶能量条贴图，进战斗即刻零闪烁显示
+    ['assets/deck_box.jpg', 'assets/ui_mana_bar_sheet.png'].forEach((p) => {
+      const pre = new Image();
+      pre.decoding = 'async';
+      pre.src = DATA ? DATA.safeAsset(p) : p;
+    });
   }
 
   // 与木质抽卡堆底座 100% 同款的温馨手绘卡背（奶白羊皮纸 + 鼠尾草绿藤蔓框 + 翻开书本徽章）
@@ -196,9 +198,10 @@
       cancelAnimationFrame(rafId);
       rafId = null;
     }
-    if (pendingHideUid) {
-      revealHiddenSlot(pendingHideUid, false);
-      pendingHideUid = '';
+    drawQueue = [];
+    if (pendingHideUids.length > 0) {
+      pendingHideUids.forEach((uid) => revealHiddenSlot(uid, false));
+      pendingHideUids = [];
     }
     if (activeAnim && activeAnim.cardEl && activeAnim.cardEl.parentNode) {
       activeAnim.cardEl.parentNode.removeChild(activeAnim.cardEl);
@@ -223,15 +226,43 @@
   }
 
   function playDrawAnimation(drawInfo) {
-    if (!drawInfo || !drawInfo.card) return;
-    const DATA = KD.DATA;
-    if (!DATA) return;
+    if (!drawInfo) return;
+    const cardsList = Array.isArray(drawInfo.cards) && drawInfo.cards.length > 0
+      ? drawInfo.cards.filter(Boolean)
+      : (drawInfo.card ? [drawInfo.card] : []);
+    if (cardsList.length === 0) return;
 
     preloadAssets();
     ensureLayers();
     cancelActive();
 
-    const card = drawInfo.card;
+    // 连抽多张时，先把所有待落位的手牌槽统一隐藏，依次从左侧牌库逐张抽出翻面落位！
+    cardsList.forEach((c) => {
+      const sel = `.duel-card[data-card-uid="${CSS.escape ? CSS.escape(c.uid) : c.uid}"]`;
+      const el = document.querySelector(sel);
+      if (el) {
+        el.classList.add('is-draw-pending');
+        pendingHideUids.push(c.uid);
+      }
+    });
+
+    drawQueue = cardsList.map((c, idx) => ({
+      card: c,
+      seq: drawInfo.seq || 0,
+      isMulti: cardsList.length > 1,
+      batchTotal: cardsList.length,
+      batchIndex: idx
+    }));
+    runNextQueuedDraw();
+  }
+
+  function runNextQueuedDraw() {
+    if (drawQueue.length === 0) return;
+    const DATA = KD.DATA;
+    if (!DATA) return;
+
+    const item = drawQueue.shift();
+    const card = item.card;
     const rarId = (card.rarity && RARITY_TINT[card.rarity]) ? card.rarity : 'common';
     const rarSpec = RARITY_TINT[rarId];
 
@@ -246,28 +277,26 @@
       deckEl.classList.add('deck-box-pop');
     }
 
-    if (slotEl) {
-      slotEl.classList.add('is-draw-pending');
-      pendingHideUid = card.uid;
-    }
-
     const deckRect = deckEl
       ? deckEl.getBoundingClientRect()
-      : { left: window.innerWidth - 110, top: window.innerHeight - 130, width: 96, height: 112 };
+      : { left: 22, top: window.innerHeight - 165, width: 118, height: 136 };
     const slotRect = slotEl
       ? slotEl.getBoundingClientRect()
       : { left: window.innerWidth * 0.5 - 78, top: window.innerHeight - 230, width: 156, height: 224 };
 
     const startX = deckRect.left + deckRect.width * 0.5;
     const startY = deckRect.top + deckRect.height * 0.42;
+    const fromLeft = startX < window.innerWidth * 0.5;
     const endX = slotRect.left + slotRect.width * 0.5;
     const endY = slotRect.top + slotRect.height * 0.5;
 
-    // 展示顶点：屏幕偏中下方，高于手牌区，保证玩家一眼看清翻面爆光与卡面
+    // 展示顶点：屏幕中央偏下，高于手牌区，保证从左侧牌库向右上方优雅划出弧线！
     const midX = window.innerWidth * 0.5;
     const midY = Math.max(190, Math.min(window.innerHeight * 0.48, endY - 195));
-    const ctrlX = Math.min(window.innerWidth - 90, Math.max(startX - 40, midX + 110));
-    const ctrlY = Math.min(startY - 170, midY - 90);
+    const ctrlX = fromLeft
+      ? Math.max(80, Math.min(midX - 110, startX + 95))
+      : Math.min(window.innerWidth - 90, Math.max(startX - 40, midX + 110));
+    const ctrlY = Math.min(startY - 175, midY - 95);
 
     const cardW = Math.max(148, Math.min(168, slotRect.width || 156));
     const cardH = Math.max(212, Math.min(228, slotRect.height || 224));
@@ -296,7 +325,7 @@
       KD.Audio.playSfx('cardDeal');
     }
 
-    const totalMs = 1040;
+    const totalMs = item.isMulti ? 820 : 1020;
     const t0 = performance.now();
     let burstStartedAt = 0;
     let burstTriggered = false;
@@ -320,12 +349,14 @@
       let rotX = 0;
 
       if (p < 0.34) {
-        // 阶段 1（0%~34%）：从抽卡堆蓄力抽出 → 弧线飞向空中展示点
+        // 阶段 1（0%~34%）：从左侧木质抽卡堆蓄力抽出 → 划出向右上方跃起的自然弧线
         const u = easeOutCubic(p / 0.34);
         cx = quadBezier(startX, ctrlX, midX, u);
         cy = quadBezier(startY, ctrlY, midY, u);
         scale = 0.44 + 0.62 * u;
-        rotZ = -16 * (1 - u) + Math.sin(u * Math.PI) * 7;
+        rotZ = fromLeft
+          ? (16 * (1 - u) - Math.sin(u * Math.PI) * 6)
+          : (-16 * (1 - u) + Math.sin(u * Math.PI) * 7);
         rotX = 14 * (1 - u);
         rotY = 0;
 
@@ -336,7 +367,7 @@
         cx = midX;
         cy = midY - Math.sin(u * Math.PI) * 14;
         scale = 1.06 + Math.sin(u * Math.PI) * 0.12;
-        rotZ = Math.sin(u * Math.PI) * 3;
+        rotZ = Math.sin(u * Math.PI) * (fromLeft ? -3 : 3);
         rotY = 180 * u;
         rotX = Math.sin(u * Math.PI) * 8;
 
@@ -353,7 +384,7 @@
           }
         }
       } else if (p < 0.78) {
-        // 阶段 3（68%~78%）：亮面悬停展示（让余辉星尘散落）
+        // 阶段 3（68%~78%）：亮面悬停展示
         const u = (p - 0.68) / 0.10;
         cx = midX;
         cy = midY - 4 * (1 - u);
@@ -364,7 +395,6 @@
       } else {
         // 阶段 4（78%~100%）：平滑飞落至手牌目标槽位
         const u = easeOutCubic((p - 0.78) / 0.22);
-        // 动态跟踪当前真实手牌槽位（防止窗口缩放/重排漂移）
         const liveSlot = document.querySelector(slotSelector);
         const liveEndX = liveSlot ? (liveSlot.getBoundingClientRect().left + liveSlot.getBoundingClientRect().width * 0.5) : endX;
         const liveEndY = liveSlot ? (liveSlot.getBoundingClientRect().top + liveSlot.getBoundingClientRect().height * 0.5) : endY;
@@ -372,11 +402,11 @@
         cy = midY + (liveEndY - midY) * u - Math.sin(u * Math.PI) * 28;
         scale = 1.08 - 0.08 * u;
         rotY = 180;
-        rotZ = (1 - u) * 2;
+        rotZ = (1 - u) * (fromLeft ? -2 : 2);
         rotX = 0;
       }
 
-      // 绘制阶段 1 纸张飞行弧线残影（手绘暖金色速度线）
+      // 绘制阶段 1 纸张飞行弧线残影
       if (trailPts.length > 1) {
         vfxCtx.save();
         for (let i = trailPts.length - 1; i >= 0; i -= 1) {
@@ -399,13 +429,12 @@
         vfxCtx.restore();
       }
 
-      // 应用 3D 卡牌位移与翻面变换
       flyWrap.style.transform = `translate3d(${(cx - cardW * 0.5).toFixed(1)}px, ${(cy - cardH * 0.5).toFixed(1)}px, 0) scale(${scale.toFixed(3)}) rotateZ(${rotZ.toFixed(2)}deg)`;
       if (innerEl) {
         innerEl.style.transform = `rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
       }
 
-      // 绘制 4×2 (8帧 @ 20 FPS) 翻面爆光序列帧（Additive / Screen 去黑底 + 四档稀有度染色）
+      // 绘制 4×2 (8帧 @ 20 FPS) 翻面爆光序列帧（纯透明底 + Screen 混合 + 四档稀有度染色）
       if (burstTriggered && burstStartedAt > 0) {
         const vfxElapsed = now - burstStartedAt;
         const frameIdx = Math.floor(vfxElapsed / FRAME_MS);
@@ -431,7 +460,6 @@
               col * fw, row * fh, fw, fh,
               cx - drawSize * 0.5, cy - drawH * 0.5, drawSize, drawH
             );
-            // 史诗与传说额外叠加一层柔和 Additive 高光增强璀璨感
             if (rarId === 'epic' || rarId === 'legendary') {
               vfxCtx.globalCompositeOperation = 'lighter';
               vfxCtx.globalAlpha = rarId === 'legendary' ? 0.55 : 0.32;
@@ -449,26 +477,34 @@
       if (p < 1) {
         rafId = requestAnimationFrame(step);
       } else {
-        // 动画落地：显示手牌区真实卡牌 + 轻弹落位反馈
-        const finishedUid = pendingHideUid;
-        pendingHideUid = '';
         if (flyWrap.parentNode) flyWrap.parentNode.removeChild(flyWrap);
         activeAnim = null;
         rafId = null;
         vfxCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-        revealHiddenSlot(finishedUid, true);
+
+        const idxInPending = pendingHideUids.indexOf(card.uid);
+        if (idxInPending !== -1) pendingHideUids.splice(idxInPending, 1);
+        revealHiddenSlot(card.uid, true);
 
         lastPlayedInfo = {
-          seq: drawInfo.seq || 0,
+          seq: item.seq || 0,
           cardId: card.card_id,
           cardName: card.card_name,
           rarity: rarId,
           tintHex: rarSpec.hex,
           scale: rarSpec.scale,
+          fromLeft,
+          startX: Math.round(startX),
+          batchTotal: item.batchTotal,
+          batchIndex: item.batchIndex,
           usedSpriteSheet: spriteReady,
           framesPlayed: maxFrameIdxSeen + 1,
           timestamp: Date.now()
         };
+
+        if (drawQueue.length > 0) {
+          runNextQueuedDraw();
+        }
       }
     }
 

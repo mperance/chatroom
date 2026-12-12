@@ -380,6 +380,162 @@
         );
       }
 
+      case 'pattern_g12': {
+        // 新题型：低段数列找规律填数（等差递增 / 等差递减 / 差值递增 / 倍数）
+        const kind = randInt(1, 4);
+        if (kind === 1) {
+          const a1 = randInt(1, 12);
+          const d = randInt(2, 6);
+          const seq = [a1, a1 + d, a1 + 2 * d, a1 + 3 * d];
+          const ans = a1 + 4 * d;
+          return shuffleOptions(
+            `【数列找规律】按规律填数：${seq.join('，')}，（ ? ）`,
+            String(ans),
+            numDistractors(ans, [-d, -2, -1, 1, 2, d], false).map(String),
+            `后一个数比前一个数多 ${d}，${seq[3]} + ${d} = ${ans}。`,
+            timeLimit
+          );
+        }
+        if (kind === 2) {
+          const d = randInt(2, 5);
+          const a1 = randInt(20, 45);
+          const seq = [a1, a1 - d, a1 - 2 * d, a1 - 3 * d];
+          const ans = a1 - 4 * d;
+          return shuffleOptions(
+            `【数列找规律】按规律填数：${seq.join('，')}，（ ? ）`,
+            String(ans),
+            numDistractors(ans, [-d, -2, 1, 2, d], false).map(String),
+            `依次递减 ${d}，${seq[3]} - ${d} = ${ans}。`,
+            timeLimit
+          );
+        }
+        if (kind === 3) {
+          const a1 = randInt(1, 5);
+          const seq = [a1, a1 + 1, a1 + 3, a1 + 6, a1 + 10];
+          const ans = a1 + 15;
+          return shuffleOptions(
+            `【进阶找规律】按规律填数：${seq.join('，')}，（ ? ）`,
+            String(ans),
+            numDistractors(ans, [-2, -1, 1, 2, 4], false).map(String),
+            `相邻差依次为 +1、+2、+3、+4、+5，故 ${seq[4]} + 5 = ${ans}。`,
+            timeLimit
+          );
+        }
+        const a1 = randInt(1, 3);
+        const seq = [a1, a1 * 2, a1 * 4, a1 * 8];
+        const ans = a1 * 16;
+        return shuffleOptions(
+          `【倍增找规律】按规律填数：${seq.join('，')}，（ ? ）`,
+          String(ans),
+          numDistractors(ans, [-4, -2, 2, 4, 8], false).map(String),
+          `每个数都是前一个数的 2 倍，${seq[3]} × 2 = ${ans}。`,
+          timeLimit
+        );
+      }
+
+      case 'geometry_g34': {
+        // 新题型：中段图形周长与面积巧算
+        const kind = randInt(1, 4);
+        if (kind === 1) {
+          const l = randInt(6, 16);
+          const w = randInt(3, l - 1);
+          const ans = (l + w) * 2;
+          return shuffleOptions(
+            `【长方形周长】一个长 ${l}cm、宽 ${w}cm 的长方形，周长是多少 cm？`,
+            `${ans} cm`,
+            [l * w, l + w, ans + 4, Math.max(4, ans - 4)].filter((v) => v !== ans).slice(0, 3).map((v) => `${v} cm`),
+            `长方形周长 = (长 + 宽) × 2 = (${l} + ${w}) × 2 = ${ans} cm。`,
+            timeLimit
+          );
+        }
+        if (kind === 2) {
+          const s = randInt(4, 12);
+          const ans = s * s;
+          return shuffleOptions(
+            `【正方形面积】边长为 ${s}m 的正方形花坛，占地面积是多少 m²？`,
+            `${ans} m²`,
+            [s * 4, s * 2, ans + s, Math.max(4, ans - s)].filter((v) => v !== ans).slice(0, 3).map((v) => `${v} m²`),
+            `正方形面积 = 边长 × 边长 = ${s} × ${s} = ${ans} m²。`,
+            timeLimit
+          );
+        }
+        if (kind === 3) {
+          const l = randInt(5, 13);
+          const w = randInt(3, 9);
+          const ans = l * w;
+          return shuffleOptions(
+            `【长方形面积】一块长 ${l}m、宽 ${w}m 的黑板，面积是多少 m²？`,
+            `${ans} m²`,
+            [(l + w) * 2, ans + w, Math.max(4, ans - l), ans + 6].filter((v) => v !== ans).slice(0, 3).map((v) => `${v} m²`),
+            `长方形面积 = 长 × 宽 = ${l} × ${w} = ${ans} m²。`,
+            timeLimit
+          );
+        }
+        const s = randInt(4, 15);
+        const perim = s * 4;
+        return shuffleOptions(
+          `【周长反推边长】一个正方形相框的周长是 ${perim}cm，它的边长是多少 cm？`,
+          `${s} cm`,
+          numDistractors(s, [-2, -1, 1, 2, 4], false).map((v) => `${v} cm`),
+          `正方形边长 = 周长 ÷ 4 = ${perim} ÷ 4 = ${s} cm。`,
+          timeLimit
+        );
+      }
+
+      case 'logic_ratio_g56': {
+        // 新题型：高段比例、折扣百分数与行程相遇逻辑题
+        const kind = randInt(1, 4);
+        if (kind === 1) {
+          const v1 = randInt(4, 9);
+          const v2 = randInt(5, 11);
+          const t = randInt(2, 5);
+          const ans = (v1 + v2) * t;
+          return shuffleOptions(
+            `【相遇行程】甲每小时走 ${v1}km，乙每小时走 ${v2}km，两人相向而行 ${t} 小时相遇，两地相距多少 km？`,
+            `${ans} km`,
+            [(v1 + v2), Math.abs(v2 - v1) * t + 6, ans + v1, Math.max(4, ans - v2)].filter((v) => v !== ans).slice(0, 3).map((v) => `${v} km`),
+            `速度和 × 时间 = (${v1} + ${v2}) × ${t} = ${ans} km。`,
+            timeLimit
+          );
+        }
+        if (kind === 2) {
+          const price = pick([60, 80, 100, 120, 150, 200]);
+          const disc = pick([7, 8, 9]);
+          const ans = Math.round(price * disc / 10);
+          return shuffleOptions(
+            `【打折百分数】一件原价 ${price} 元的书包打 ${disc} 折出售，现价是多少元？`,
+            `${ans} 元`,
+            numDistractors(ans, [-10, -5, 5, 10, 15], false).map((v) => `${v} 元`),
+            `打 ${disc} 折即按原价的 ${disc * 10}% 计算：${price} × ${disc * 10}% = ${ans} 元。`,
+            timeLimit
+          );
+        }
+        if (kind === 3) {
+          const a = randInt(2, 5);
+          const b = randInt(3, 7);
+          const k = randInt(2, 6);
+          const ans = b * k;
+          return shuffleOptions(
+            `【比例求解】如果 ${a} : ${b} = ${a * k} : x，那么 x 等于多少？`,
+            String(ans),
+            numDistractors(ans, [-b, -2, 2, b, 4], false).map(String),
+            `前项扩大了 ${k} 倍，后项同样扩大 ${k} 倍：${b} × ${k} = ${ans}。`,
+            timeLimit
+          );
+        }
+        const gap = pick([4, 5, 6, 8]);
+        const segs = randInt(5, 11);
+        const totalLen = gap * segs;
+        const ans = segs + 1;
+        return shuffleOptions(
+          `【植树问题】在长 ${totalLen}m 的小路一侧每隔 ${gap}m 栽一棵树（两端都栽），一共需要栽几棵树？`,
+          `${ans} 棵`,
+          [segs, segs - 1, segs + 2].map((v) => `${v} 棵`),
+          `两端都栽：棵数 = 间隔数 + 1 = ${totalLen} ÷ ${gap} + 1 = ${ans} 棵。`,
+          timeLimit
+        );
+      }
+
       case 'olympiad_mixed':
       default: {
         const kind = randInt(1, 4);
@@ -900,6 +1056,18 @@
     );
   }
 
+  // ==================== 4. 过牌卡专属新题型（错别字/修辞/文史病句/情景交际/语法/近反义词） ====================
+  function generateDrawBankQuestion(cardDef, usedSet, timeLimit) {
+    const banks = KD.DRAW_BANKS || {};
+    const list = banks[cardDef.draw_bank_key] || [];
+    if (list.length === 0) return generateMathByRule('pattern_g12', timeLimit);
+    const fresh = list.filter((it, idx) => !usedSet || !usedSet.has(`db_${cardDef.draw_bank_key}_${idx}`));
+    const chosen = fresh.length > 0 ? pick(fresh) : pick(list);
+    const chosenIdx = list.indexOf(chosen);
+    if (usedSet && chosenIdx !== -1) usedSet.add(`db_${cardDef.draw_bank_key}_${chosenIdx}`);
+    return shuffleOptions(chosen.q, chosen.ans, chosen.w || [], chosen.exp || '', timeLimit);
+  }
+
   // ===== 主入口：根据卡牌对象动态生成题目 =====
   async function fetchQuestion(card, usedSet) {
     const cardDef = DATA.CARDS[card.card_id] || card;
@@ -931,6 +1099,9 @@
 
     if (cardDef.pool_type === 'math_rule') {
       return generateMathByRule(cardDef.math_rule, timeLimit);
+    }
+    if (cardDef.pool_type === 'draw_bank') {
+      return generateDrawBankQuestion(cardDef, usedSet, timeLimit);
     }
     if (cardDef.pool_type === 'poems') {
       return generatePoemQuestion(cardDef, usedSet, timeLimit);

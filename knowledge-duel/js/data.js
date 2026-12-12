@@ -60,7 +60,7 @@
       .replace(/'/g, '&#39;');
   }
 
-  const ASSET_VER = (typeof location !== 'undefined' && /^https?:$/i.test(location.protocol)) ? '?v=hd6' : '';
+  const ASSET_VER = (typeof location !== 'undefined' && /^https?:$/i.test(location.protocol)) ? '?v=hd7' : '';
 
   function safeAsset(path, fallback) {
     const raw = String(path || '').split('?')[0];
@@ -782,6 +782,107 @@
       card_desc: '【语文高阶卡】集齐全部 18 则历史寓言成语！答对打出 42 基础重击并进入「空灵」意境立刻附带护盾！',
       pool_type: 'idioms', idiom_ids: IDIOM_LIBRARY.map((x) => x.id),
       scope_size: 18, scope_label: '18典故·入空灵'
+    },
+
+    // ---------- 🃏 三大学科专属过牌卡 × 9（每学科 3 张，覆盖全阶段卡包 + 9 大全新题型！） ----------
+    {
+      card_id: 'MATH_DRAW_G12',
+      card_name: '数列寻宝',
+      subject: 'Math', grade: 'g12', rarity: 'rare', action_type: 'attack',
+      cost: 1, difficulty_multiplier: 1.25, base_damage: BASE_DAMAGE, calculated_damage: 10,
+      art: 'assets/art_math_beam.jpg',
+      mechanic: 'math_add', draw_count: 1, mechanic_badge: '🃏 抽1张牌 · 算子+1',
+      topic_hint: '新题型·找规律填数 · 过牌+1',
+      card_desc: '【数学低段过牌卡】全新题型「数列找规律」！答对造成 10 伤害、算子连击 +1，并立刻从牌库抽 1 张牌！',
+      pool_type: 'math_rule', math_rule: 'pattern_g12', scope_label: '找规律·抽1张'
+    },
+    {
+      card_id: 'MATH_DRAW_G34',
+      card_name: '几何测绘',
+      subject: 'Math', grade: 'g34', rarity: 'rare', action_type: 'shield',
+      cost: 2, difficulty_multiplier: 1.45, base_damage: BASE_DAMAGE, calculated_damage: 16,
+      art: 'assets/art_math_shield.jpg',
+      mechanic: 'math_add', draw_count: 2, mechanic_badge: '🃏 抽2张牌 · 算子+1',
+      topic_hint: '新题型·周长面积巧算 · 过牌+2',
+      card_desc: '【数学中段过牌卡】全新题型「图形周长与面积巧算」！答对获得 16 护盾、算子连击 +1，并立刻抽 2 张牌！',
+      pool_type: 'math_rule', math_rule: 'geometry_g34', scope_label: '周长面积·抽2张'
+    },
+    {
+      card_id: 'MATH_DRAW_G56',
+      card_name: '逻辑推演',
+      subject: 'Math', grade: 'g56', rarity: 'epic', action_type: 'attack',
+      cost: 2, difficulty_multiplier: 1.75, base_damage: BASE_DAMAGE, calculated_damage: 22,
+      art: 'assets/art_math_wave.jpg',
+      mechanic: 'math_mul', draw_count: 2, mechanic_badge: '🃏 抽2张 · 下张×1.6',
+      topic_hint: '新题型·比例行程折扣 · 过牌+2',
+      card_desc: '【数学高段过牌卡】全新题型「比例、折扣与行程相遇逻辑」！答对造成 22 伤、激活下张数学牌 ×1.6，并立刻抽 2 张牌！',
+      pool_type: 'math_rule', math_rule: 'logic_ratio_g56', scope_label: '逻辑应用·抽2张'
+    },
+    {
+      card_id: 'CN_DRAW_G12',
+      card_name: '火眼识字',
+      subject: 'Chinese', grade: 'g12', rarity: 'rare', action_type: 'attack',
+      cost: 1, difficulty_multiplier: 1.25, base_damage: BASE_DAMAGE, calculated_damage: 10,
+      art: 'assets/art_cn_slash.jpg',
+      mechanic: 'cn_draw', draw_count: 1, mechanic_badge: '🃏 抽1张牌 · 识字辨形',
+      topic_hint: '新题型·错别字辨析(24题) · 过牌+1',
+      card_desc: '【语文低段过牌卡】全新题型「火眼金睛辨错别字」！答对造成 10 伤害并立刻从牌库抽 1 张牌！',
+      pool_type: 'draw_bank', draw_bank_key: 'cn_typo', scope_size: 24, scope_label: '错别字·抽1张'
+    },
+    {
+      card_id: 'CN_DRAW_G34',
+      card_name: '修辞妙笔',
+      subject: 'Chinese', grade: 'g34', rarity: 'rare', action_type: 'heal_shield',
+      cost: 2, difficulty_multiplier: 1.5, base_damage: BASE_DAMAGE, calculated_damage: 16,
+      art: 'assets/art_cn_stance.jpg',
+      mechanic: 'stance_serene', draw_count: 2, mechanic_badge: '🃏 抽2张 · 入空灵',
+      topic_hint: '新题型·修辞手法辨析(24题) · 过牌+2',
+      card_desc: '【语文中段过牌卡】全新题型「比喻/拟人/夸张/排比/设问修辞辨析」！答对回血+护盾、入【空灵】意境并立刻抽 2 张牌！',
+      pool_type: 'draw_bank', draw_bank_key: 'cn_rhetoric', scope_size: 24, scope_label: '修辞辨析·抽2张'
+    },
+    {
+      card_id: 'CN_DRAW_G79',
+      card_name: '文史通鉴',
+      subject: 'Chinese', grade: 'g79', rarity: 'epic', action_type: 'attack',
+      cost: 2, difficulty_multiplier: 1.8, base_damage: BASE_DAMAGE, calculated_damage: 26,
+      art: 'assets/art_cn_fire.jpg',
+      mechanic: 'stance_fierce', draw_count: 2, mechanic_badge: '🃏 抽2张 · 入肃杀',
+      topic_hint: '新题型·文史/病句/文言(24题) · 过牌+2',
+      card_desc: '【语文初中过牌卡】全新题型「文学常识、病句诊断与文言实词」！答对造成 26 伤、入【肃杀】意境并立刻抽 2 张牌！',
+      pool_type: 'draw_bank', draw_bank_key: 'cn_lit_bug', scope_size: 24, scope_label: '文史病句·抽2张'
+    },
+    {
+      card_id: 'EN_DRAW_G12',
+      card_name: '情景速递',
+      subject: 'English', grade: 'g12', rarity: 'rare', action_type: 'attack',
+      cost: 1, difficulty_multiplier: 1.25, base_damage: BASE_DAMAGE, calculated_damage: 10,
+      art: 'assets/art_en_bolt.jpg',
+      mechanic: 'grant_vocab_shard', mechanic_value: 1, draw_count: 1, mechanic_badge: '🃏 抽1张 · 碎片+1',
+      topic_hint: '新题型·情景交际问答(24题) · 过牌+1',
+      card_desc: '【英语低段过牌卡】全新题型「日常情景交际问答」！答对造成 10 伤、词汇碎片 +1 并立刻抽 1 张牌！',
+      pool_type: 'draw_bank', draw_bank_key: 'en_dialogue', scope_size: 24, scope_label: '情景问答·抽1张'
+    },
+    {
+      card_id: 'EN_DRAW_G56',
+      card_name: '语法罗盘',
+      subject: 'English', grade: 'g56', rarity: 'rare', action_type: 'shield',
+      cost: 2, difficulty_multiplier: 1.55, base_damage: BASE_DAMAGE, calculated_damage: 18,
+      art: 'assets/art_en_heal.jpg',
+      mechanic: 'grant_vocab_shard', mechanic_value: 1, draw_count: 2, mechanic_badge: '🃏 抽2张 · 碎片+1',
+      topic_hint: '新题型·介词冠词语法(24题) · 过牌+2',
+      card_desc: '【英语高段过牌卡】全新题型「介词/冠词/时态/比较级核心语法填空」！答对获得 18 护盾、碎片 +1 并立刻抽 2 张牌！',
+      pool_type: 'draw_bank', draw_bank_key: 'en_grammar', scope_size: 24, scope_label: '核心语法·抽2张'
+    },
+    {
+      card_id: 'EN_DRAW_G79',
+      card_name: '词义解码',
+      subject: 'English', grade: 'g79', rarity: 'epic', action_type: 'attack',
+      cost: 2, difficulty_multiplier: 1.8, base_damage: BASE_DAMAGE, calculated_damage: 26,
+      art: 'assets/art_en_storm.jpg',
+      mechanic: 'grant_vocab_shard', mechanic_value: 2, draw_count: 2, mechanic_badge: '🃏 抽2张 · 碎片+2',
+      topic_hint: '新题型·近反义词短语(24题) · 过牌+2',
+      card_desc: '【英语初中过牌卡】全新题型「近义词/反义词替换与高频短语搭配」！答对造成 26 伤、碎片 +2 并立刻抽 2 张牌！',
+      pool_type: 'draw_bank', draw_bank_key: 'en_synonym', scope_size: 24, scope_label: '近反短语·抽2张'
     }
   ];
 
@@ -839,39 +940,39 @@
       id: 'pack_g12', maxGrade: 'g12', focusGrade: 'g12',
       name: '小学低段卡包 (1-2年级)', badge: '🌱', price: 80, count: 3,
       color: '#2e6e3e', art: 'assets/pack_blue.png',
-      desc: '难度隔离：仅开出【1-2年级】卡牌！含 10 以内加减算子、九九乘法增幅、启蒙古诗与基础词汇碎片卡。'
+      desc: '难度隔离：仅开出【1-2年级】卡牌！新增数/语/英三科低段过牌卡（数列寻宝/火眼识字/情景速递）与全新题型！'
     },
     {
       id: 'pack_g34', maxGrade: 'g34', focusGrade: 'g34',
       name: '小学中段卡包 (3-4年级)', badge: '📘', price: 100, count: 3,
       color: '#2b598a', art: 'assets/pack_blue.png',
-      desc: '难度隔离：仅开出【3-4年级及以下】卡牌（保底≥2张中段卡），可开出英语终结技【单词大爆炸】！'
+      desc: '难度隔离：仅开出【3-4年级及以下】卡牌！新增中段过牌卡（几何测绘/修辞妙笔）与【单词大爆炸】！'
     },
     {
       id: 'pack_g56', maxGrade: 'g56', focusGrade: 'g56',
       name: '小学高段卡包 (5-6年级)', badge: '🔮', price: 120, count: 3,
       color: '#6b3b8c', art: 'assets/pack_red.png',
-      desc: '难度隔离：仅开出【5-6年级及以下】卡牌（保底≥2张高段卡），可开出数学终结技【几何裂变】与边塞肃杀流！'
+      desc: '难度隔离：仅开出【5-6年级及以下】卡牌！新增高段过牌卡（逻辑推演/语法罗盘）与【几何裂变】！'
     },
     {
       id: 'pack_g79', maxGrade: 'g79', focusGrade: 'g79',
       name: '初中王者卡包 (7-9年级)', badge: '⚡', price: 150, count: 3,
       color: '#9c3624', art: 'assets/pack_red.png',
-      desc: '全年级开放（保底≥2张初中卡），可开出语文传说终结技【千古绝唱】、【奥数矩阵终极波】与【中考20词】！'
+      desc: '全年级开放！新增初中史诗过牌卡（文史通鉴/词义解码），更可开出【千古绝唱】与【奥数终极波】！'
     },
     {
       id: 'pack_deluxe', maxGrade: 'g79', focusGrade: 'all',
       name: '全派系豪华五连包', badge: '🌈', price: 180, count: 5,
       guaranteedMinRarity: 'epic',
       color: '#9c5a18', art: 'assets/pack_duo.png',
-      desc: '一次开启 5 张全年级卡牌，保底至少获得 1 张【史诗】或【传说】派系终结王牌！'
+      desc: '一次开启 5 张全年级卡牌（含全部 9 张三科过牌新题型卡），保底至少获得 1 张【史诗】或【传说】！'
     },
     {
       id: 'pack_en_foshan', maxGrade: 'g79', focusGrade: 'all', subjectOnly: 'English',
       name: '佛山英语40单元专精包', badge: '🌍', price: 95, count: 4,
       guaranteedMinRarity: 'rare',
       color: '#2e6b3e', art: 'assets/pack_blue.png',
-      desc: '专为收集广东佛山课标 40 单元英语卡牌打造！每次必开 4 张不同单元英语卡（每单元 10 词，覆盖拼写破甲/语境共鸣/时态风暴）！'
+      desc: '佛山课标 40 单元 + 3 张英语过牌新题型卡（情景速递/语法罗盘/词义解码）！每次必开 4 张不重复英语卡！'
     }
   ];
 
@@ -1016,6 +1117,7 @@
             <img src="${safeAsset(card.art)}" alt="${esc(card.card_name)}" decoding="async" draggable="false" />
             <span class="kd-rarity-pill rarity-${rarId}">${esc(rar.badge)}</span>
             ${o.artTopRightHtml || ''}
+            ${card.draw_count > 0 ? `<span class="kd-draw-tag">🃏抽${card.draw_count}</span>` : ''}
             ${card.exhaust ? '<span class="kd-exhaust-tag">消耗</span>' : ''}
             ${infoBtnHtml}
           </div>
@@ -1071,6 +1173,8 @@
       mechanic: cardDef.mechanic || '',
       mechanic_value: cardDef.mechanic_value || 0,
       mechanic_badge: cardDef.mechanic_badge || '',
+      draw_count: cardDef.draw_count || 0,
+      draw_bank_key: cardDef.draw_bank_key || '',
       en_play_style: cardDef.en_play_style || '',
       unit_key: cardDef.unit_key || '',
       unit_num: cardDef.unit_num || 0,
@@ -1153,6 +1257,10 @@
     }
     if (card.pool_type === 'words') {
       return { type: 'words', askTenses: !!card.ask_tenses, items: WORD_GROUPS[card.word_group] || [] };
+    }
+    if (card.pool_type === 'draw_bank') {
+      const bank = (KD.DRAW_BANKS && KD.DRAW_BANKS[card.draw_bank_key]) || [];
+      return { type: 'draw_bank', bankKey: card.draw_bank_key, items: bank };
     }
     if (card.pool_type === 'faction_finisher') {
       return { type: 'faction_finisher', card };

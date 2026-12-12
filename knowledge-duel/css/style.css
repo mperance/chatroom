@@ -5290,16 +5290,25 @@ button {
   color: #194d24;
 }
 
-/* 3. 底部牌桌布局升级：右侧【结束回合 + 实体木质抽卡堆底座】+ 手牌 6~7 张自适应重叠 */
+/* 3. 底部牌桌布局升级：左侧【实体木质抽卡堆】 | 中央手牌 | 右侧【结束回合 + 炉石 5 槽法力水晶条】 */
 .action-dock {
-  grid-template-columns: 126px 1fr 164px;
+  grid-template-columns: 142px 1fr 252px;
+}
+
+.left-dock-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding-bottom: 4px;
 }
 
 .hand-zone.is-crowded {
   gap: 0;
 }
 .hand-zone.is-crowded .duel-card {
-  margin-left: -14px;
+  margin-left: -16px;
 }
 .hand-zone.is-crowded .duel-card:first-child {
   margin-left: 0;
@@ -5316,7 +5325,7 @@ button {
   justify-content: space-between;
   gap: 6px;
   height: 100%;
-  padding: 2px 0 4px;
+  padding: 4px 0 4px;
 }
 
 .right-dock-panel .end-turn-panel {
@@ -5326,20 +5335,113 @@ button {
 }
 .right-dock-panel .end-turn-btn {
   width: 100%;
-  padding: 7px 10px;
-  font-size: 13.5px;
+  padding: 8px 12px;
+  font-size: 14px;
 }
 .right-dock-panel .action-tip {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.25;
 }
 
-/* 实体手绘木质铜角抽卡堆（C:\Users\666\Pictures\抽卡堆.jpeg） */
+/* 炉石风格 5 槽法力水晶能量条（6 帧序列图 0/5 ~ 5/5 + 盾牌实时浮雕数字 + 底部纯白阴影弃牌文字，无杂乱小圆点） */
+.mana-bar-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.mana-bar-widget {
+  position: relative;
+  width: 242px;
+  height: 88px;
+  background-repeat: no-repeat;
+  background-size: 100% 600%;
+  background-position: 0 calc(var(--mana-frame, 0) * 20%);
+  filter: drop-shadow(0 4px 6px rgba(18, 12, 6, 0.62));
+  transition: filter 0.2s ease, transform 0.16s ease;
+  user-select: none;
+  flex-shrink: 0;
+}
+.mana-bar-widget.is-empty {
+  filter: drop-shadow(0 3px 4px rgba(18, 12, 6, 0.55)) saturate(0.82);
+}
+.mana-bar-widget.is-overcharged {
+  filter: drop-shadow(0 0 11px rgba(255, 214, 92, 0.92)) drop-shadow(0 4px 6px rgba(18, 12, 6, 0.65));
+}
+
+.mana-shield-text {
+  position: absolute;
+  left: 16%;
+  top: 50.5%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  pointer-events: none;
+  width: 58px;
+}
+
+.mana-shield-num {
+  font-family: var(--font-book);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  color: #fff6d2;
+  text-shadow:
+    0 2px 0 #2b1808,
+    1.5px 0 0 #2b1808,
+    -1.5px 0 0 #2b1808,
+    0 -1px 0 #2b1808,
+    0 0 6px rgba(255, 224, 130, 0.45);
+}
+.mana-bar-widget.is-overcharged .mana-shield-num {
+  color: #ffe26a;
+}
+
+.mana-shield-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #f9e8b8;
+  text-shadow: 0 1.5px 0 #2b1808, 1px 0 0 #2b1808, -1px 0 0 #2b1808;
+}
+
+.mana-discard-line {
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 2px 3px rgba(15, 9, 4, 0.95), 1px 1px 0 #1f140a, -1px -1px 0 #1f140a;
+  letter-spacing: 0.4px;
+  line-height: 1.1;
+}
+
+/* 过牌卡角标（醒目暖金提示 🃏抽1 / 🃏抽2） */
+.kd-draw-tag {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  z-index: 6;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff1ba 0%, #f0c24f 100%);
+  border: 1.5px solid #2b2118;
+  color: #4f2502;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.2;
+  box-shadow: 1px 1.5px 0 rgba(25, 17, 11, 0.55);
+}
+
+/* 实体手绘木质铜角抽卡堆（放置在牌桌左侧！） */
 .deck-box-widget {
   position: relative;
-  width: 112px;
-  height: 128px;
-  border-radius: 12px;
+  width: 122px;
+  height: 140px;
+  border-radius: 13px;
   overflow: hidden;
   border: 2.5px solid var(--ink);
   box-shadow: 3px 4px 0 rgba(25, 17, 11, 0.75), inset 0 0 0 1.5px rgba(255, 232, 182, 0.35);
@@ -5596,11 +5698,22 @@ button {
 }
 
 @media (max-height: 760px) {
+  .action-dock { grid-template-columns: 124px 1fr 228px; }
   .deck-box-widget {
-    width: 98px;
-    height: 112px;
+    width: 106px;
+    height: 122px;
   }
   .deck-box-count {
     font-size: 14.5px;
+  }
+  .mana-bar-widget {
+    width: 218px;
+    height: 79px;
+  }
+  .mana-shield-num {
+    font-size: 18px;
+  }
+  .mana-shield-sub {
+    font-size: 10px;
   }
 }

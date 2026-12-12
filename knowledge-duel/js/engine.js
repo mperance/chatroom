@@ -1248,6 +1248,30 @@
         factionNotes.push(`🪷 空灵意境触发：额外 +${DATA.SERENE_BONUS_SHIELD} 护盾`);
       }
 
+      // 5. 过牌卡效果（答对后立刻从左侧牌库抽取 draw_count 张牌，结算关闭后播放连抽动画！）
+      if (card.draw_count > 0) {
+        const drawnList = [];
+        for (let di = 0; di < card.draw_count; di += 1) {
+          const dc = drawOneCard(caster);
+          if (dc) drawnList.push(dc);
+        }
+        resolution.drawnCards = drawnList;
+        if (drawnList.length > 0) {
+          factionNotes.push(`🃏 过牌触发：抽取 ${drawnList.length} 张卡牌！`);
+          resolution.effectText += ` 🃏抽 ${drawnList.length} 张牌！`;
+          state._pendingResolutionDraw = {
+            seq: ++drawSeq,
+            playerIdx: duel.casterIdx,
+            card: drawnList[0],
+            cards: drawnList,
+            deckCount: caster.deck.length,
+            fromEffect: true
+          };
+        } else {
+          factionNotes.push(`🃏 手牌已满（${DATA.MAX_HAND_SIZE}张），暂未抽牌`);
+        }
+      }
+
       pushLog(`${caster.name} 答对【${card.card_name}】(${speedInfo.elapsedSec}s ×${speedInfo.mult})，${resolution.effectText}`);
     } else {
       caster.stats.wrongCount += 1;
@@ -1342,6 +1366,12 @@
     }
 
     const active = state.players[state.activeIdx];
+    const pendingDraw = state._pendingResolutionDraw || null;
+    state._pendingResolutionDraw = null;
+    if (pendingDraw) {
+      state.lastDrawEvent = pendingDraw;
+    }
+
     if (!hasPlayableCard(active)) {
       const expectedIdx = state.activeIdx;
       const expectedRound = state.round;
@@ -1349,21 +1379,23 @@
       state.phaseEndsAt = 0;
       emit('autoEndTurn', { playerIdx: expectedIdx });
       emit('stateChanged', state);
+      if (pendingDraw) emit('cardDrawn', pendingDraw);
       schedule(() => {
         if (!state || state.phase !== 'action' || state.activeIdx !== expectedIdx || state.round !== expectedRound) return;
         const pNow = state.players[expectedIdx];
         if (hasPlayableCard(pNow)) return;
         endTurn(true);
-      }, 650);
+      }, pendingDraw ? 1100 : 650);
       return;
     }
 
     state.phase = 'action';
     state.phaseEndsAt = state.turnTimeUnlimited ? 0 : (Date.now() + Math.max(8000, state.turnTimeLeftMs));
     emit('stateChanged', state);
+    if (pendingDraw) emit('cardDrawn', pendingDraw);
 
     if (active.isAI) {
-      schedule(() => runAiStep(), 700);
+      schedule(() => runAiStep(), pendingDraw ? 950 : 700);
     }
   }
 
