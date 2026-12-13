@@ -285,4 +285,10 @@ test("Boss audio manifest registers all 7 cues with Web Audio synth fallbacks an
   assert.match(fps3dSrc, /seqNum\s*<=\s*prevBossSoundSeq/);
   assert.match(fps3dSrc, /nowMs\s*-\s*lastPlayed\s*<\s*300/);
   assert.match(fps3dSrc, /Fps3dBossModel/);
+
+  // Ensure every skin registered in SHARED.SKINS has a dedicated 3D procedural renderer in fps3d.js
+  const SHARED = require("../public/fps3d-map.js");
+  for (const skinId of Object.keys(SHARED.SKINS)) {
+    assert.ok(fps3dSrc.includes(skinId), `fps3d.js getSkinMaterials missing renderer for skin ${skinId}`);
+  }
 });

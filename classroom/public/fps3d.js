@@ -1504,7 +1504,38 @@
         case_hardened: { bg: "#94a3b8", p1: "#2563eb", p2: "#eab308", p3: "#7c3aed", sec: 0x334155, acc: 0x3b82f6, shiny: 84, spec: 0xffffff, pattern: "case_hardened", bump: "metal" },
         tiger_tooth: { bg: "#f59e0b", p1: "#fef08a", p2: "#78350f", sec: 0x1c1917, acc: 0xfbbf24, shiny: 88, spec: 0xfef08a, pattern: "tiger", bump: "metal" },
         marble_fade: { bg: "#dc2626", p1: "#eab308", p2: "#2563eb", sec: 0x1e293b, acc: 0xfacc15, shiny: 92, spec: 0xffffff, pattern: "marble", bump: "metal" },
-        crimson_web: { bg: "#7f1d1d", p1: "#dc2626", p2: "#111827", sec: 0x111827, acc: 0xef4444, shiny: 70, spec: 0xfca5a5, pattern: "web", bump: "metal" }
+        crimson_web: { bg: "#7f1d1d", p1: "#dc2626", p2: "#111827", sec: 0x111827, acc: 0xef4444, shiny: 70, spec: 0xfca5a5, pattern: "web", bump: "metal" },
+        // --- Expanded Collection (+30 Skins) ---
+        glacier_ddpat: { bg: "#cbd5e1", p1: "#7dd3fc", p2: "#334155", sec: 0x1e293b, acc: 0x38bdf8, shiny: 24, spec: 0x93c5fd, pattern: "ddpat", bump: "polymer" },
+        desert_viper: { bg: "#ca8a04", p1: "#92400e", p2: "#fde047", sec: 0x422006, acc: 0xd97706, shiny: 22, spec: 0x78350f, pattern: "camo", bump: "polymer" },
+        graphite_slate: { bg: "#1e293b", p1: "#334155", p2: "#64748b", sec: 0x0f172a, acc: 0x94a3b8, shiny: 62, spec: 0xcbd5e1, pattern: "hex_matrix", bump: "metal" },
+        copper_oxide: { bg: "#78350f", p1: "#b45309", p2: "#2dd4bf", p3: "#451a03", sec: 0x292524, acc: 0x5eead4, shiny: 48, spec: 0xfdba74, pattern: "patina", bump: "metal" },
+        night_ops: { bg: "#0f172a", p1: "#1e3a8a", p2: "#020617", sec: 0x020617, acc: 0x3b82f6, shiny: 20, spec: 0x334155, pattern: "camo", bump: "polymer" },
+        citrus_strike: { bg: "#18181b", p1: "#a3e635", p2: "#3f6212", sec: 0x09090b, acc: 0xbef264, shiny: 54, spec: 0xd9f99d, pattern: "diag", bump: "metal" },
+        carbon_gold: { bg: "#141417", p1: "#232329", p2: "#f59e0b", sec: 0x09090b, acc: 0xfbbf24, shiny: 58, spec: 0xfde68a, pattern: "carbon_stripe", bump: "carbon" },
+        aurora_pulse: { bg: "#0f172a", p1: "#2dd4bf", p2: "#a855f7", p3: "#38bdf8", sec: 0x1e1b4b, acc: 0x5eead4, shiny: 68, spec: 0xc084fc, pattern: "waves", bump: "metal" },
+        mecha_industries: { bg: "#f8fafc", p1: "#0f172a", p2: "#ef4444", sec: 0x0f172a, acc: 0xef4444, shiny: 62, spec: 0xffffff, pattern: "mecha_panel", bump: "metal" },
+        crimson_bloom: { bg: "#18181b", p1: "#e11d48", p2: "#fb923c", sec: 0x27272a, acc: 0xf43f5e, shiny: 60, spec: 0xfda4af, pattern: "diag", bump: "metal" },
+        kumicho_dragon: { bg: "#e2e8f0", p1: "#6d28d9", p2: "#94a3b8", sec: 0x312e81, acc: 0xc4b5fd, shiny: 76, spec: 0xffffff, pattern: "hex_matrix", bump: "metal" },
+        cobalt_disruption: { bg: "#1e3a8a", p1: "#3b82f6", p2: "#93c5fd", sec: 0x0f172a, acc: 0x60a5fa, shiny: 78, spec: 0xbfdbfe, pattern: "hex_matrix", bump: "metal" },
+        toxic_biohazard: { bg: "#09090b", p1: "#22c55e", p2: "#bef264", p3: "#15803d", sec: 0x14532d, acc: 0x4ade80, shiny: 54, spec: 0xbef264, pattern: "graffiti_splash", bump: "metal" },
+        vulcan: { bg: "#f8fafc", p1: "#0f172a", p2: "#38bdf8", p3: "#64748b", sec: 0x0f172a, acc: 0x38bdf8, shiny: 68, spec: 0xe0f2fe, pattern: "vulcan_sport", bump: "metal" },
+        fuel_injector: { bg: "#facc15", p1: "#334155", p2: "#f59e0b", sec: 0x1e293b, acc: 0xfde047, shiny: 66, spec: 0xfef08a, pattern: "mecha_panel", bump: "metal" },
+        neon_revolution: { bg: "#18181b", p1: "#ec4899", p2: "#22d3ee", p3: "#84cc16", sec: 0x09090b, acc: 0xf472b6, shiny: 62, spec: 0xf9a8d4, pattern: "graffiti_splash", bump: "metal" },
+        kill_confirmed: { bg: "#7f1d1d", p1: "#ef4444", p2: "#cbd5e1", p3: "#18181b", sec: 0x18181b, acc: 0xfca5a5, shiny: 64, spec: 0xfee2e2, pattern: "waves", bump: "metal" },
+        the_traitor: { bg: "#7f1d1d", p1: "#f59e0b", p2: "#1e1b4b", sec: 0x450a0a, acc: 0xfbbf24, shiny: 74, spec: 0xfde68a, pattern: "imperial_filigree", bump: "metal" },
+        decimator: { bg: "#09090b", p1: "#06b6d4", p2: "#e879f9", sec: 0x18181b, acc: 0x22d3ee, shiny: 72, spec: 0xf5d0fe, pattern: "hex_matrix", bump: "metal" },
+        howl: { bg: "#18181b", p1: "#dc2626", p2: "#f97316", p3: "#fde047", sec: 0x09090b, acc: 0xef4444, shiny: 72, spec: 0xfdba74, pattern: "howl_flame", bump: "metal" },
+        medusa: { bg: "#0c4a6e", p1: "#0284c7", p2: "#5eead4", p3: "#164e63", sec: 0x082f49, acc: 0x2dd4bf, shiny: 76, spec: 0x99f6e4, pattern: "medusa_coil", bump: "metal" },
+        bloodsport: { bg: "#dc2626", p1: "#f8fafc", p2: "#18181b", p3: "#facc15", sec: 0x09090b, acc: 0xf8fafc, shiny: 70, spec: 0xffffff, pattern: "vulcan_sport", bump: "metal" },
+        emperor: { bg: "#1e3a8a", p1: "#facc15", p2: "#3b82f6", sec: 0x172554, acc: 0xfde047, shiny: 82, spec: 0xfef08a, pattern: "imperial_filigree", bump: "metal" },
+        wild_lotus: { bg: "#064e3b", p1: "#f43f5e", p2: "#fb923c", sec: 0x022c22, acc: 0xfda4af, shiny: 72, spec: 0xfecdd3, pattern: "imperial_filigree", bump: "metal" },
+        oni_taiji: { bg: "#4c1d95", p1: "#dc2626", p2: "#facc15", sec: 0x1e1b4b, acc: 0xf43f5e, shiny: 78, spec: 0xfde047, pattern: "imperial_filigree", bump: "metal" },
+        doppler_ruby: { bg: "#450a0a", p1: "#dc2626", p2: "#fda4af", p3: "#7f1d1d", sec: 0x18181b, acc: 0xef4444, shiny: 98, spec: 0xffffff, pattern: "doppler_gem", bump: "metal" },
+        doppler_sapphire: { bg: "#172554", p1: "#2563eb", p2: "#38bdf8", p3: "#1e3a8a", sec: 0x0f172a, acc: 0x60a5fa, shiny: 98, spec: 0xffffff, pattern: "doppler_gem", bump: "metal" },
+        doppler_black_pearl: { bg: "#09090b", p1: "#581c87", p2: "#0f766e", p3: "#312e81", sec: 0x09090b, acc: 0xa855f7, shiny: 96, spec: 0xe9d5ff, pattern: "doppler_gem", bump: "metal" },
+        lore: { bg: "#b45309", p1: "#facc15", p2: "#fef08a", sec: 0x14532d, acc: 0xfde047, shiny: 92, spec: 0xfef9c3, pattern: "celtic_lore", bump: "metal" },
+        gamma_doppler: { bg: "#022c22", p1: "#10b981", p2: "#22d3ee", p3: "#064e3b", sec: 0x0f172a, acc: 0x34d399, shiny: 98, spec: 0xa7f3d0, pattern: "doppler_gem", bump: "metal" }
       };
       const sp = specs[skinId];
       if (sp) {
@@ -1742,6 +1773,164 @@
                 const h = ((x / tile) * 7 + (y / tile) * 13) % 7;
                 if (h < 2) { g.fillStyle = sp.p1; g.fillRect(x, y, tile, tile); }
                 else if (h === 4 || h === 5) { g.fillStyle = sp.p2; g.fillRect(x, y, tile, tile); }
+              }
+            }
+          } else if (sp.pattern === "doppler_gem") {
+            const dGrad = g.createLinearGradient(0, 0, s, s);
+            dGrad.addColorStop(0, sp.bg);
+            dGrad.addColorStop(0.5, sp.p1);
+            dGrad.addColorStop(1, sp.p3 || sp.bg);
+            g.fillStyle = dGrad;
+            g.fillRect(0, 0, s, s);
+            for (let i = 0; i < 14; i++) {
+              const cx = (i * 107) % s;
+              const cy = (i * 151) % s;
+              const rg = g.createRadialGradient(cx, cy, 8, cx, cy, 155);
+              rg.addColorStop(0, sp.p2);
+              rg.addColorStop(0.45, sp.p1);
+              rg.addColorStop(1, "rgba(0,0,0,0)");
+              g.globalAlpha = i % 2 === 0 ? 0.45 : 0.28;
+              g.fillStyle = rg;
+              g.fillRect(0, 0, s, s);
+            }
+            g.globalAlpha = 0.22;
+            g.strokeStyle = "#ffffff";
+            g.lineWidth = 6;
+            for (let i = 0; i < 5; i++) {
+              g.beginPath();
+              g.moveTo(0, i * 110);
+              g.bezierCurveTo(s * 0.35, i * 110 - 65, s * 0.65, i * 110 + 65, s, i * 110);
+              g.stroke();
+            }
+            g.globalAlpha = 1.0;
+          } else if (sp.pattern === "celtic_lore") {
+            const lGrad = g.createLinearGradient(0, 0, s, 0);
+            lGrad.addColorStop(0, sp.bg);
+            lGrad.addColorStop(0.5, sp.p1);
+            lGrad.addColorStop(1, sp.bg);
+            g.fillStyle = lGrad;
+            g.fillRect(0, 0, s, s);
+            g.strokeStyle = sp.p2;
+            g.lineWidth = 4;
+            for (let y = 32; y < s; y += 64) {
+              for (let x = 32; x < s; x += 64) {
+                g.strokeRect(x - 18, y - 18, 36, 36);
+                g.beginPath();
+                g.arc(x, y, 16, 0, Math.PI * 2);
+                g.stroke();
+              }
+            }
+            g.fillStyle = "#14532d";
+            g.fillRect(0, s * 0.80, s, s * 0.20);
+          } else if (sp.pattern === "howl_flame") {
+            const hGrad = g.createLinearGradient(0, 0, s, s * 0.6);
+            hGrad.addColorStop(0, "#18181b");
+            hGrad.addColorStop(0.45, sp.p1);
+            hGrad.addColorStop(1, sp.p2);
+            g.fillStyle = hGrad;
+            g.fillRect(0, 0, s, s);
+            g.lineCap = "round";
+            for (let i = 0; i < 6; i++) {
+              const yb = s * (0.14 + i * 0.14);
+              g.strokeStyle = i % 2 === 0 ? sp.p3 : sp.p2;
+              g.lineWidth = 14 - i;
+              g.beginPath();
+              g.moveTo(s * 0.08, yb);
+              g.bezierCurveTo(s * 0.35, yb - 42, s * 0.70, yb + 34, s, yb - 24);
+              g.stroke();
+            }
+          } else if (sp.pattern === "medusa_coil") {
+            const mGrad = g.createLinearGradient(0, 0, s, s);
+            mGrad.addColorStop(0, sp.bg);
+            mGrad.addColorStop(0.55, sp.p1);
+            mGrad.addColorStop(1, sp.p3 || sp.bg);
+            g.fillStyle = mGrad;
+            g.fillRect(0, 0, s, s);
+            g.lineCap = "round";
+            for (let i = 0; i < 8; i++) {
+              g.strokeStyle = i % 2 === 0 ? sp.p2 : "rgba(14, 165, 233, 0.55)";
+              g.lineWidth = 10;
+              g.beginPath();
+              g.arc(s * 0.5, s * 0.5, 36 + i * 28, i * 0.6, i * 0.6 + Math.PI * 1.35);
+              g.stroke();
+            }
+          } else if (sp.pattern === "vulcan_sport") {
+            g.fillStyle = sp.bg;
+            g.fillRect(0, 0, s, s);
+            g.fillStyle = sp.p1;
+            g.beginPath();
+            g.moveTo(0, s * 0.25); g.lineTo(s * 0.55, 0); g.lineTo(s, 0);
+            g.lineTo(s, s * 0.45); g.lineTo(s * 0.32, s); g.lineTo(0, s);
+            g.closePath();
+            g.fill();
+            g.fillStyle = sp.p2;
+            for (let i = 0; i < 5; i++) {
+              const offset = i * 44;
+              g.fillRect(s * 0.06 + offset, s * 0.14 + offset * 0.5, 110, 10);
+            }
+            if (sp.p3) {
+              g.fillStyle = sp.p3;
+              g.fillRect(0, s * 0.72, s, 12);
+            }
+          } else if (sp.pattern === "mecha_panel") {
+            g.fillStyle = sp.bg;
+            g.fillRect(0, 0, s, s);
+            g.fillStyle = sp.p1;
+            g.fillRect(0, s * 0.76, s, s * 0.24);
+            g.strokeStyle = sp.p2;
+            g.lineWidth = 6;
+            g.strokeRect(s * 0.06, s * 0.10, s * 0.44, s * 0.54);
+            g.fillStyle = sp.p2;
+            g.fillRect(s * 0.56, s * 0.18, s * 0.36, 16);
+            g.fillRect(s * 0.56, s * 0.28, s * 0.24, 8);
+            for (let i = 0; i < 6; i++) {
+              g.beginPath();
+              g.arc(s * 0.14 + i * 64, s * 0.88, 9, 0, Math.PI * 2);
+              g.fill();
+            }
+          } else if (sp.pattern === "graffiti_splash") {
+            g.fillStyle = sp.bg;
+            g.fillRect(0, 0, s, s);
+            const cols = [sp.p1, sp.p2, sp.p3 || sp.p1];
+            for (let i = 0; i < 16; i++) {
+              g.fillStyle = cols[i % cols.length];
+              g.beginPath();
+              g.arc(((i * 97) % s), ((i * 131) % s), 22 + (i % 4) * 14, 0, Math.PI * 2);
+              g.fill();
+              g.fillRect(((i * 97) % s) - 6, ((i * 131) % s), 12, 48 + (i % 3) * 26);
+            }
+          } else if (sp.pattern === "imperial_filigree") {
+            g.fillStyle = sp.bg;
+            g.fillRect(0, 0, s, s);
+            g.strokeStyle = sp.p1;
+            g.lineWidth = 3.5;
+            const cx = s * 0.5, cy = s * 0.48;
+            for (let r = 34; r < s * 0.48; r += 38) {
+              g.beginPath();
+              g.arc(cx, cy, r, 0, Math.PI * 2);
+              g.stroke();
+            }
+            for (let a = 0; a < 12; a++) {
+              const ang = (a / 12) * Math.PI * 2;
+              g.beginPath();
+              g.moveTo(cx, cy);
+              g.lineTo(cx + Math.cos(ang) * s * 0.48, cy + Math.sin(ang) * s * 0.48);
+              g.stroke();
+            }
+            g.strokeStyle = sp.p2;
+            g.lineWidth = 8;
+            g.strokeRect(18, 18, s - 36, s - 36);
+          } else if (sp.pattern === "hex_matrix") {
+            g.fillStyle = sp.bg;
+            g.fillRect(0, 0, s, s);
+            const step = 36;
+            for (let row = 0; row < s / step + 1; row++) {
+              for (let col = 0; col < s / step + 1; col++) {
+                const hx = col * step + (row % 2 ? step * 0.5 : 0);
+                const hy = row * step;
+                g.strokeStyle = (row + col) % 3 === 0 ? sp.p1 : sp.p2;
+                g.lineWidth = 2.4;
+                g.strokeRect(hx - 12, hy - 12, 24, 24);
               }
             }
           } else {

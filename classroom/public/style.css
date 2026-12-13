@@ -8608,6 +8608,9 @@ html.has-game-presentation body {
 .fps3d-skin-row {
   margin-bottom: 0 !important;
   gap: 5px !important;
+  max-height: 76px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .fps3d-skin-chip {
@@ -9204,8 +9207,8 @@ html.has-game-presentation body {
 }
 
 .cases-selector-card {
-  flex: 1;
-  min-width: 210px;
+  flex: 1 1 175px;
+  min-width: 175px;
   padding: 10px 14px;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.22);

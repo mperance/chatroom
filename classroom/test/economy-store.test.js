@@ -12,10 +12,23 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "chatroom-eco-"));
 }
 
-test("shared catalog defines rarities, wears, 14+ skins, 2 cases, and recycle values", () => {
-  assert.ok(Object.keys(SHARED.SKINS).length >= 16);
+test("shared catalog defines rarities, wears, 50+ skins, 5 cases without PvE weapons, and recycle values", () => {
+  assert.ok(Object.keys(SHARED.SKINS).length >= 50, `expected >=50 skins, got ${Object.keys(SHARED.SKINS).length}`);
+  assert.ok(Object.keys(SHARED.CASES).length >= 5);
   assert.ok(SHARED.CASES.case_dust2_classic);
   assert.ok(SHARED.CASES.case_mirage_legend);
+  assert.ok(SHARED.CASES.case_cyber_reactor);
+  assert.ok(SHARED.CASES.case_crimson_abyss);
+  assert.ok(SHARED.CASES.case_imperial_vault);
+  for (const c of Object.values(SHARED.CASES)) {
+    for (const pool of Object.values(c.pools || {})) {
+      for (const entry of pool) {
+        assert.ok(SHARED.WEAPONS[entry.weaponId], `missing weapon ${entry.weaponId}`);
+        assert.ok(SHARED.SKINS[entry.skinId], `missing skin ${entry.skinId}`);
+        assert.ok(!SHARED.WEAPONS[entry.weaponId].pveOnly, `PvE weapon ${entry.weaponId} must not be in case pools`);
+      }
+    }
+  }
   assert.equal(SHARED.isWeaponFreeToUse("ak47"), true);
   assert.equal(SHARED.isWeaponFreeToUse("knife"), true);
   assert.equal(SHARED.isWeaponFreeToUse("butterfly"), false);

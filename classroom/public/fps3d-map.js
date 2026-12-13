@@ -517,7 +517,38 @@
     emerald: { id: "emerald", name: "翡翠多普勒", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #064e3b, #10b981, #6ee7b7)" },
     tiger_tooth: { id: "tiger_tooth", name: "虎牙", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #f59e0b, #fef08a, #78350f)" },
     marble_fade: { id: "marble_fade", name: "大理石渐变", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #ef4444, #eab308, #2563eb)" },
-    crimson_web: { id: "crimson_web", name: "深红之网", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #7f1d1d 55%, #dc2626 80%, #111827 100%)" }
+    crimson_web: { id: "crimson_web", name: "深红之网", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #7f1d1d 55%, #dc2626 80%, #111827 100%)" },
+    // --- Expanded Collection (+30 Skins -> 50 Total) ---
+    glacier_ddpat: { id: "glacier_ddpat", name: "冰川数码", rarity: "milspec", swatch: "linear-gradient(135deg, #e0f2fe, #7dd3fc, #475569)" },
+    desert_viper: { id: "desert_viper", name: "荒漠蝰蛇", rarity: "milspec", swatch: "linear-gradient(135deg, #ca8a04, #a16207, #422006)" },
+    graphite_slate: { id: "graphite_slate", name: "石墨幽影", rarity: "milspec", swatch: "linear-gradient(135deg, #334155, #1e293b, #0f172a)" },
+    copper_oxide: { id: "copper_oxide", name: "赤铜氧化", rarity: "milspec", swatch: "linear-gradient(135deg, #b45309, #2dd4bf, #451a03)" },
+    night_ops: { id: "night_ops", name: "夜幕战术", rarity: "milspec", swatch: "linear-gradient(135deg, #0f172a, #1e3a8a, #020617)" },
+    citrus_strike: { id: "citrus_strike", name: "酸橙风暴", rarity: "milspec", swatch: "linear-gradient(135deg, #18181b 55%, #a3e635 80%, #18181b 100%)" },
+    carbon_gold: { id: "carbon_gold", name: "暗金碳纤", rarity: "restricted", swatch: "linear-gradient(135deg, #18181b 55%, #f59e0b 78%, #18181b 100%)" },
+    aurora_pulse: { id: "aurora_pulse", name: "极光脉冲", rarity: "restricted", swatch: "linear-gradient(135deg, #0f172a, #2dd4bf, #a855f7)" },
+    mecha_industries: { id: "mecha_industries", name: "机械工业", rarity: "restricted", swatch: "linear-gradient(135deg, #f8fafc 55%, #ef4444 72%, #1e293b 95%)" },
+    crimson_bloom: { id: "crimson_bloom", name: "绯红之花", rarity: "restricted", swatch: "linear-gradient(135deg, #18181b, #e11d48, #fb923c)" },
+    kumicho_dragon: { id: "kumicho_dragon", name: "银龙跃纹", rarity: "restricted", swatch: "linear-gradient(135deg, #e2e8f0 45%, #94a3b8 70%, #6d28d9 100%)" },
+    cobalt_disruption: { id: "cobalt_disruption", name: "钴蓝裂变", rarity: "restricted", swatch: "linear-gradient(135deg, #1e3a8a, #3b82f6, #93c5fd)" },
+    toxic_biohazard: { id: "toxic_biohazard", name: "生化毒液", rarity: "restricted", swatch: "linear-gradient(135deg, #09090b 45%, #22c55e 75%, #bef264 100%)" },
+    vulcan: { id: "vulcan", name: "火神", rarity: "classified", swatch: "linear-gradient(135deg, #f8fafc 40%, #0f172a 65%, #38bdf8 95%)" },
+    fuel_injector: { id: "fuel_injector", name: "燃料喷射器", rarity: "classified", swatch: "linear-gradient(135deg, #facc15 55%, #334155 80%, #f59e0b 100%)" },
+    neon_revolution: { id: "neon_revolution", name: "霓虹革命", rarity: "classified", swatch: "linear-gradient(135deg, #ec4899, #22d3ee, #84cc16)" },
+    kill_confirmed: { id: "kill_confirmed", name: "击杀确认", rarity: "classified", swatch: "linear-gradient(135deg, #991b1b, #ef4444, #cbd5e1)" },
+    the_traitor: { id: "the_traitor", name: "叛逆者", rarity: "classified", swatch: "linear-gradient(135deg, #7f1d1d, #f59e0b, #1e1b4b)" },
+    decimator: { id: "decimator", name: "量子破坏者", rarity: "classified", swatch: "linear-gradient(135deg, #09090b, #06b6d4, #e879f9)" },
+    howl: { id: "howl", name: "咆哮", rarity: "covert", swatch: "linear-gradient(135deg, #18181b 30%, #dc2626 65%, #f97316 100%)" },
+    medusa: { id: "medusa", name: "美杜莎", rarity: "covert", swatch: "linear-gradient(135deg, #0c4a6e, #0284c7, #5eead4)" },
+    bloodsport: { id: "bloodsport", name: "血腥运动", rarity: "covert", swatch: "linear-gradient(135deg, #dc2626 48%, #f8fafc 74%, #18181b 100%)" },
+    emperor: { id: "emperor", name: "皇帝", rarity: "covert", swatch: "linear-gradient(135deg, #1e3a8a 45%, #2563eb 72%, #facc15 100%)" },
+    wild_lotus: { id: "wild_lotus", name: "幽兰野荷", rarity: "covert", swatch: "linear-gradient(135deg, #064e3b 45%, #f43f5e 76%, #fb923c 100%)" },
+    oni_taiji: { id: "oni_taiji", name: "鬼面太极", rarity: "covert", swatch: "linear-gradient(135deg, #4c1d95, #dc2626, #facc15)" },
+    doppler_ruby: { id: "doppler_ruby", name: "多普勒·红宝石", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #7f1d1d, #ef4444, #fda4af)" },
+    doppler_sapphire: { id: "doppler_sapphire", name: "多普勒·蓝宝石", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #1e3a8a, #2563eb, #38bdf8)" },
+    doppler_black_pearl: { id: "doppler_black_pearl", name: "多普勒·黑珍珠", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #09090b, #4c1d95, #0f766e)" },
+    lore: { id: "lore", name: "传说", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #facc15 55%, #b45309 80%, #14532d 100%)" },
+    gamma_doppler: { id: "gamma_doppler", name: "伽马多普勒", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #022c22, #10b981, #22d3ee)" }
   };
 
   const FPS3D_CASES = {
@@ -593,6 +624,125 @@
           { weaponId: "butterfly", skinId: "marble_fade" },
           { weaponId: "knife", skinId: "crimson_web" },
           { weaponId: "m9", skinId: "case_hardened" }
+        ]
+      }
+    },
+    case_cyber_reactor: {
+      id: "case_cyber_reactor",
+      name: "赛博反应堆典藏箱",
+      subtitle: "未来竞技工业涂装 · 含宝石多普勒与传说刀池",
+      accentColor: "#22d3ee",
+      badgeText: "CYBER",
+      pricePoints: 90,
+      pools: {
+        milspec: [
+          { weaponId: "usp", skinId: "glacier_ddpat" },
+          { weaponId: "nova", skinId: "graphite_slate" },
+          { weaponId: "mp9", skinId: "citrus_strike" },
+          { weaponId: "deagle", skinId: "night_ops" }
+        ],
+        restricted: [
+          { weaponId: "m4a1", skinId: "mecha_industries" },
+          { weaponId: "ak47", skinId: "carbon_gold" },
+          { weaponId: "awp", skinId: "aurora_pulse" },
+          { weaponId: "deagle", skinId: "cobalt_disruption" }
+        ],
+        classified: [
+          { weaponId: "ak47", skinId: "fuel_injector" },
+          { weaponId: "m4a1", skinId: "vulcan" },
+          { weaponId: "mp9", skinId: "decimator" },
+          { weaponId: "usp", skinId: "kill_confirmed" }
+        ],
+        covert: [
+          { weaponId: "ak47", skinId: "bloodsport" },
+          { weaponId: "m4a1", skinId: "emperor" }
+        ],
+        exceedingly_rare: [
+          { weaponId: "butterfly", skinId: "doppler_ruby" },
+          { weaponId: "butterfly", skinId: "doppler_sapphire" },
+          { weaponId: "knife", skinId: "lore" },
+          { weaponId: "m9", skinId: "gamma_doppler" },
+          { weaponId: "m9", skinId: "doppler_black_pearl" }
+        ]
+      }
+    },
+    case_crimson_abyss: {
+      id: "case_crimson_abyss",
+      name: "赤焰深渊珍藏箱",
+      subtitle: "咆哮 / 美杜莎限定池 · 双宝石与传说出金",
+      accentColor: "#f43f5e",
+      badgeText: "ABYSS",
+      pricePoints: 110,
+      pools: {
+        milspec: [
+          { weaponId: "ak47", skinId: "graphite_slate" },
+          { weaponId: "m4a1", skinId: "night_ops" },
+          { weaponId: "mp9", skinId: "copper_oxide" },
+          { weaponId: "usp", skinId: "desert_viper" }
+        ],
+        restricted: [
+          { weaponId: "deagle", skinId: "kumicho_dragon" },
+          { weaponId: "usp", skinId: "crimson_bloom" },
+          { weaponId: "nova", skinId: "toxic_biohazard" },
+          { weaponId: "mp9", skinId: "aurora_pulse" }
+        ],
+        classified: [
+          { weaponId: "awp", skinId: "neon_revolution" },
+          { weaponId: "ak47", skinId: "neon_revolution" },
+          { weaponId: "usp", skinId: "the_traitor" },
+          { weaponId: "m4a1", skinId: "decimator" }
+        ],
+        covert: [
+          { weaponId: "m4a1", skinId: "howl" },
+          { weaponId: "awp", skinId: "medusa" }
+        ],
+        exceedingly_rare: [
+          { weaponId: "butterfly", skinId: "lore" },
+          { weaponId: "knife", skinId: "doppler_ruby" },
+          { weaponId: "knife", skinId: "doppler_sapphire" },
+          { weaponId: "m9", skinId: "doppler_ruby" },
+          { weaponId: "m9", skinId: "doppler_sapphire" },
+          { weaponId: "butterfly", skinId: "gamma_doppler" }
+        ]
+      }
+    },
+    case_imperial_vault: {
+      id: "case_imperial_vault",
+      name: "皇室秘境传世箱",
+      subtitle: "幽兰野荷 / 鬼面太极典藏 · 全金涂装臻选",
+      accentColor: "#eab308",
+      badgeText: "ROYAL",
+      pricePoints: 120,
+      pools: {
+        milspec: [
+          { weaponId: "awp", skinId: "desert_viper" },
+          { weaponId: "deagle", skinId: "copper_oxide" },
+          { weaponId: "ak47", skinId: "glacier_ddpat" },
+          { weaponId: "nova", skinId: "citrus_strike" }
+        ],
+        restricted: [
+          { weaponId: "ak47", skinId: "kumicho_dragon" },
+          { weaponId: "awp", skinId: "carbon_gold" },
+          { weaponId: "m4a1", skinId: "cobalt_disruption" },
+          { weaponId: "nova", skinId: "crimson_bloom" }
+        ],
+        classified: [
+          { weaponId: "ak47", skinId: "the_traitor" },
+          { weaponId: "deagle", skinId: "fuel_injector" },
+          { weaponId: "awp", skinId: "hyper_beast" },
+          { weaponId: "m4a1", skinId: "vulcan" }
+        ],
+        covert: [
+          { weaponId: "ak47", skinId: "wild_lotus" },
+          { weaponId: "awp", skinId: "oni_taiji" }
+        ],
+        exceedingly_rare: [
+          { weaponId: "butterfly", skinId: "doppler_black_pearl" },
+          { weaponId: "m9", skinId: "lore" },
+          { weaponId: "knife", skinId: "gamma_doppler" },
+          { weaponId: "knife", skinId: "doppler_black_pearl" },
+          { weaponId: "butterfly", skinId: "marble_fade" },
+          { weaponId: "m9", skinId: "tiger_tooth" }
         ]
       }
     }
