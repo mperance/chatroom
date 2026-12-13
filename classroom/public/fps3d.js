@@ -42,7 +42,8 @@
     slot1: "Digit1",
     slot2: "Digit2",
     slot3: "Digit3",
-    slot4: "Digit4"
+    slot4: "Digit4",
+    stim: "KeyH"
   });
 
   const KEYBIND_DEFS = [
@@ -61,7 +62,8 @@
     { action: "slot1", label: "主武器" },
     { action: "slot2", label: "副武器" },
     { action: "slot3", label: "近战刀具" },
-    { action: "slot4", label: "投掷物" }
+    { action: "slot4", label: "投掷物" },
+    { action: "stim", label: "战地急救针 (5/H)" }
   ];
 
   function loadStoredJson(key, fallback) {
@@ -241,9 +243,11 @@
     utilHe: document.getElementById("util-he"),
     utilSmoke: document.getElementById("util-smoke"),
     utilFlash: document.getElementById("util-flash"),
+    utilStim: document.getElementById("util-stim"),
     crosshair: document.getElementById("fps3d-crosshair"),
     hitmarker: document.getElementById("fps3d-hitmarker"),
     hurtVignette: document.getElementById("fps3d-hurt-vignette"),
+    stimVignette: document.getElementById("fps3d-stim-vignette"),
     damageIndicators: document.getElementById("fps3d-damage-indicators"),
     damageFloats: document.getElementById("fps3d-damage-floats"),
     vitalsHud: document.getElementById("fps3d-vitals-hud"),
@@ -496,7 +500,8 @@
     pendingReload: false,
     pendingSlot: 0,
     holdingAds: false,
-    lastWheelSwitchAt: 0
+    lastWheelSwitchAt: 0,
+    localStimUntil: 0
   };
 
   // ========================================================================
@@ -659,9 +664,10 @@
     },
     playPveCue(key, volume = 0.45) {
       const ctx = this.getCtx();
-      if (!ctx) return;
+      if (!ctx) return false;
       const bank = window.FPS3D_AUDIO_BANK;
-      if (bank) bank.play(ctx, key, volume, 0.03);
+      if (bank) return bank.play(ctx, key, volume, 0.03);
+      return false;
     },
     playHit(headshot, melee) {
       const ctx = this.getCtx();
@@ -756,6 +762,7 @@
   let cachedMapMaterials = null;
   let weaponAnchor = null;
   let inspectGroup = null; // Holds weapon + rightHand + leftHand together
+  let stimSyringeGroup = null;
   let handsRig = null;
   let muzzleLight = null;
   let muzzleMesh = null;
@@ -775,8 +782,9 @@
   let pveCenterCore = null;
   let pveCenterElevator = null;
   let prevPvePhase = "";
-  let prevPveSkill = "";
   let prevRailgunCd = 0;
+  let prevBossSoundSeq = 0;
+  const bossCueLastPlayedAt = new Map();
   const pveMobMeshes = new Map();
   const pveOrbMeshes = new Map();
   const pveProjMeshes = new Map();
@@ -4475,6 +4483,11 @@
       if (pveWorldGroup) pveWorldGroup.visible = false;
       if (pveDynamicGroup) pveDynamicGroup.visible = false;
     }
+    if (!isReactor && pveBossRig) {
+      if (typeof pveBossRig.dispose === "function") pveBossRig.dispose();
+      if (pveBossRig.root?.parent) pveBossRig.root.parent.remove(pveBossRig.root);
+      pveBossRig = null;
+    }
     state.renderedMapId = targetMapId;
     state.buyBgFrozen = false;
   }
@@ -4552,6 +4565,12 @@
       inspectGroup.add(handsRig.userData.rightHand);
       inspectGroup.add(handsRig.userData.leftHand);
       weaponAnchor.add(handsRig.userData.armLimbsGroup);
+
+      stimSyringeGroup = buildStimSyringeRig();
+      if (stimSyringeGroup) {
+        stimSyringeGroup.visible = false;
+        weaponAnchor.add(stimSyringeGroup);
+      }
 
       // Lazy-build initial primary weapon only to avoid multi-second startup freeze on entry
       ensureWeaponRig(state.loadout?.primary || "ak47");
@@ -5933,6 +5952,11 @@
     let speed = downed ? 1.2 : (crouch ? 3.6 : 6.4);
     if (!downed && wDef?.speedMult) speed *= wDef.speedMult;
     if (!downed && state.adsLevel > 0) speed *= 0.72;
+    const isStimSlowed = Boolean(
+      !downed && state.activeMode === "pve_boss" &&
+      ((me.stimChannelPct || 0) > 0 || performance.now() < (state.localStimUntil || 0))
+    );
+    if (isStimSlowed) speed *= 0.75;
 
     const sinY = Math.sin(state.yaw);
     const cosY = Math.cos(state.yaw);
@@ -6482,209 +6506,37 @@
     }
   }
 
-  function createPveBossRig() {
-    // CF Titan-Inspired Half-Biological / Half-Mechanical Cybernetic Behemoth
-    const root = new THREE.Group();
-    const fleshMat = new THREE.MeshLambertMaterial({ color: 0x6b2737 });     // Mutated crimson-purple bio-muscle
-    const fleshDarkMat = new THREE.MeshLambertMaterial({ color: 0x451a25 }); // Sinew/dark tissue
-    const boneMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });      // Exposed bio-bone jaw/crests
-    const darkArmor = new THREE.MeshLambertMaterial({ color: 0x1e293b });    // Cybernetic black steel armor
-    const slateArmor = new THREE.MeshLambertMaterial({ color: 0x475569 });   // Brushed dark alloy
-    const crimsonTrim = new THREE.MeshLambertMaterial({ color: 0x991b1b });  // Blood-stained plate accents
-    const hazardArmor = new THREE.MeshLambertMaterial({ color: 0xf59e0b });  // Containment clamps
-    const furnaceMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });     // Chest bio-reactor veins
-    const eyeBioMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });      // Mutated yellow-amber organic eye
-    const visorMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });       // Cybernetic crimson optic visor
-    const coreGlow = new THREE.MeshBasicMaterial({ color: 0x22d3ee });       // Weakspot exposed bio-core sack
-    const coreInner = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
-    const cannonGlow = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    const shieldMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
-    const shieldWireMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42, wireframe: true });
+  function buildStimSyringeRig() {
+    if (!THREE) return null;
+    const grp = new THREE.Group();
+    const tubeMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.85 });
+    const metalMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 10), glassMat);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 10), tubeMat);
+    cap.position.y = 0.072;
+    const baseCap = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.026, 10), tubeMat);
+    baseCap.position.y = -0.072;
+    const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.05, 6), metalMat);
+    needle.position.y = 0.105;
+    const plunger = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 8), metalMat);
+    plunger.position.y = -0.105;
+    grp.add(body, cap, baseCap, needle, plunger);
+    grp.userData.plunger = plunger;
+    return grp;
+  }
 
-    const bodyPivot = new THREE.Group();
-    root.add(bodyPivot);
-
-    // Reverse-jointed half-flesh half-cybernetic titan legs
-    function makeBossLeg(side) {
-      const legPivot = new THREE.Group();
-      legPivot.position.set(side * 0.58, 1.72, 0);
-      const thighMuscle = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.86, 0.72), fleshMat);
-      thighMuscle.position.y = -0.36;
-      const thighClamp = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.78), darkArmor);
-      thighClamp.position.set(0, -0.40, 0);
-      const knee = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.36, 0.30), hazardArmor);
-      knee.position.set(0, -0.82, -0.32);
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.84, 0.54), side < 0 ? darkArmor : fleshDarkMat);
-      shin.position.set(0, -1.24, 0.08);
-      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.78, 6), slateArmor);
-      piston.position.set(side * 0.26, -1.22, 0.28);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 1.06), darkArmor);
-      foot.position.set(0, -1.60, -0.10);
-      const toeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.32), boneMat);
-      toeL.position.set(-0.22, -1.64, -0.66);
-      const toeR = toeL.clone();
-      toeR.position.x = 0.22;
-      legPivot.add(thighMuscle, thighClamp, knee, shin, piston, foot, toeL, toeR);
-      return legPivot;
-    }
-    const legL = makeBossLeg(-1);
-    const legR = makeBossLeg(1);
-    bodyPivot.add(legL, legR);
-
-    // Muscular pelvis + asymmetric hunched bio-mechanical torso
-    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.48, 1.02), fleshDarkMat);
-    pelvis.position.set(0, 1.76, 0);
-    const torsoGroup = new THREE.Group();
-    torsoGroup.position.set(0, 2.02, 0);
-    bodyPivot.add(pelvis, torsoGroup);
-
-    const torsoCore = new THREE.Mesh(new THREE.BoxGeometry(1.86, 1.56, 1.24), fleshMat);
-    torsoCore.position.y = 0.78;
-    // Left half clad in heavy bolted cyber-plate armor; right half rippling mutated flesh strapped with steel ribs
-    const chestArmorL = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.22, 1.32), darkArmor);
-    chestArmorL.position.set(-0.52, 0.90, 0);
-    const chestArmorRibR = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.24, 1.30), slateArmor);
-    chestArmorRibR.position.set(0.52, 1.12, 0);
-    chestArmorRibR.rotation.z = -0.12;
-    const chestRib2 = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.20, 1.26), crimsonTrim);
-    chestRib2.position.set(0.50, 0.62, 0);
-    chestRib2.rotation.z = 0.08;
-    // Glowing biological reactor heart slit embedded into chest cavity
-    const chestFurnace = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), furnaceMat);
-    chestFurnace.position.set(-0.04, 0.88, -0.54);
-    const chestCage = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.24), hazardArmor);
-    chestCage.position.set(-0.04, 0.88, -0.64);
-    // Asymmetric shoulders: massive spiked cyber-pauldron on left (-x) & giant fleshy bio-hump + containment clamps on right (+x)
-    const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.72, 1.28), darkArmor);
-    pauldronL.position.set(-1.32, 1.48, 0);
-    pauldronL.rotation.z = 0.22;
-    const spikeL = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.56, 6), slateArmor);
-    spikeL.position.set(-1.42, 1.98, 0);
-    spikeL.rotation.z = 0.35;
-    const bioShoulderR = new THREE.Mesh(new THREE.OctahedronGeometry(0.66, 1), fleshMat);
-    bioShoulderR.position.set(1.26, 1.44, 0);
-    const clampRingR = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.07, 6, 12), hazardArmor);
-    clampRingR.rotation.y = Math.PI / 2;
-    clampRingR.position.set(1.16, 1.38, 0);
-    // Coolant hoses running from shoulders down to spine
-    const pipeL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.92, 8), slateArmor);
-    pipeL.position.set(-0.62, 1.84, 0.38);
-    const pipeR = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.92, 8), fleshDarkMat);
-    pipeR.position.set(0.62, 1.84, 0.38);
-    torsoGroup.add(torsoCore, chestArmorL, chestArmorRibR, chestRib2, chestFurnace, chestCage, pauldronL, spikeL, bioShoulderR, clampRingR, pipeL, pipeR);
-
-    // Split Half-Organic / Half-Cyborg Skull Head + Bone Jaw + Robotic Visor & Neck Coolant Plugs
-    const head = new THREE.Group();
-    head.position.set(0, 1.92, -0.10);
-    const skullBioR = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.74, 0.84), fleshMat);
-    skullBioR.position.set(0.22, 0, 0);
-    const skullCyberL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.78, 0.90), darkArmor);
-    skullCyberL.position.set(-0.22, 0.02, 0);
-    const jawTeeth = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.32), boneMat);
-    jawTeeth.position.set(0, -0.26, -0.34);
-    const eyeOrganicR = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), eyeBioMat);
-    eyeOrganicR.position.set(0.22, 0.08, -0.42);
-    const visorL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.16), visorMat);
-    visorL.position.set(-0.22, 0.10, -0.44);
-    const skullBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.62, 6), hazardArmor);
-    skullBolt.position.set(-0.34, 0.42, 0.12);
-    head.add(skullBioR, skullCyberL, jawTeeth, eyeOrganicR, visorL, skullBolt);
-    torsoGroup.add(head);
-
-    // LEFT ARM (-x): Heavy Cybernetic Implant Multi-Tube Laser Cannon Arm
-    const armL = new THREE.Group();
-    armL.position.set(-1.38, 1.24, 0);
-    const armLUpper = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.72, 0.52), slateArmor);
-    armLUpper.position.y = -0.34;
-    const cannonBody = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.62, 1.32), darkArmor);
-    cannonBody.position.set(0, -0.92, -0.36);
-    const cannonBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.02, 8), crimsonTrim);
-    cannonBarrel.rotation.x = Math.PI / 2;
-    cannonBarrel.position.set(0, -0.92, -1.24);
-    const cannonRing = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.055, 6, 14), cannonGlow);
-    cannonRing.position.set(0, -0.92, -1.56);
-    armL.add(armLUpper, cannonBody, cannonBarrel, cannonRing);
-    torsoGroup.add(armL);
-
-    // RIGHT ARM (+x): Gigantic Mutated Bio-Claw Smasher Arm (CF Titan Giant Arm silhouette!)
-    const armR = new THREE.Group();
-    armR.position.set(1.36, 1.24, 0);
-    const armRUpper = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.76, 0.58), fleshMat);
-    armRUpper.position.y = -0.36;
-    const armRFore = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.92, 0.82), fleshDarkMat);
-    armRFore.position.set(0.06, -1.06, -0.14);
-    const forearmStrap = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.24, 0.88), darkArmor);
-    forearmStrap.position.set(0.06, -0.88, -0.14);
-    const veinBand = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.14, 0.86), cannonGlow);
-    veinBand.position.set(0.06, -1.16, -0.14);
-    const claw1 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.62, 5), boneMat);
-    claw1.position.set(-0.24, -1.68, -0.26);
-    claw1.rotation.x = Math.PI + 0.3;
-    const claw2 = claw1.clone();
-    claw2.position.set(0.06, -1.72, -0.32);
-    const claw3 = claw1.clone();
-    claw3.position.set(0.34, -1.68, -0.24);
-    armR.add(armRUpper, armRFore, forearmStrap, veinBand, claw1, claw2, claw3);
-    torsoGroup.add(armR);
-
-    // Exposed Mutated Bio-Reactor Spine Sac on Back (+z in local space = 2.0x Crit Core) w/ 4 Articulated Spine Ribs
-    const backCore = new THREE.Group();
-    backCore.position.set(0, 0.84, 0.78);
-    const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 1), coreGlow);
-    const coreCenter = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), coreInner);
-    const coreRingA = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.06, 6, 18), coreGlow);
-    const coreRingB = new THREE.Mesh(new THREE.TorusGeometry(0.90, 0.05, 6, 18), furnaceMat);
-    coreRingB.rotation.x = Math.PI / 3;
-    const petalOffsets = [[0, 0.62], [0, -0.62], [-0.62, 0], [0.62, 0]];
-    const corePetals = petalOffsets.map(([px, py]) => {
-      const pMesh = new THREE.Mesh(new THREE.BoxGeometry(px ? 0.24 : 0.68, py ? 0.24 : 0.68, 0.22), darkArmor);
-      pMesh.position.set(px, py, 0.10);
-      pMesh.userData.baseX = px;
-      pMesh.userData.baseY = py;
-      backCore.add(pMesh);
-      return pMesh;
-    });
-    backCore.add(coreOrb, coreCenter, coreRingA, coreRingB);
-    torsoGroup.add(backCore);
-
-    const shieldGroup = new THREE.Group();
-    shieldGroup.position.set(0, 2.25, 0);
-    const shieldSphere = new THREE.Mesh(new THREE.SphereGeometry(2.75, 16, 12), shieldMat);
-    const shieldWire = new THREE.Mesh(new THREE.IcosahedronGeometry(2.79, 1), shieldWireMat);
-    shieldGroup.add(shieldSphere, shieldWire);
-    shieldGroup.visible = false;
-
-    const shadow = createBlobShadowMesh(2.9);
-    shadow.position.y = 0.03;
-
-    root.add(shieldGroup, shadow);
-    return {
-      root,
-      bodyPivot,
-      torsoGroup,
-      head,
-      legL,
-      legR,
-      armL,
-      armR,
-      cannonRing,
-      backCore,
-      coreOrb,
-      coreRingA,
-      coreRingB,
-      corePetals,
-      furnaceMat,
-      coreGlow,
-      darkArmor: fleshMat, // Hit flash shifts outer flesh/armor cleanly
-      slateArmor,
-      crimsonTrim: darkArmor,
-      shieldSphere: shieldGroup,
-      lastPos: null,
-      walkPhase: 0,
-      lastHpSeen: -1,
-      hitFlashUntil: 0,
-      lastDeathBurstAt: 0
-    };
+  function handleBossSoundCue(cue, nowMs = performance.now()) {
+    if (!cue || !cue.key || !Number.isFinite(Number(cue.seq))) return false;
+    const seqNum = Number(cue.seq);
+    if (seqNum <= prevBossSoundSeq) return false;
+    prevBossSoundSeq = seqNum;
+    const lastPlayed = bossCueLastPlayedAt.get(cue.key) || 0;
+    if (nowMs - lastPlayed < 300) return false;
+    bossCueLastPlayedAt.set(cue.key, nowMs);
+    const vol = cue.key === "boss_overload" || cue.key === "boss_death" ? 0.62 : 0.52;
+    fpsAudio.playPveCue(cue.key, vol);
+    return true;
   }
 
   function createPveMobMesh(kind) {
@@ -6881,17 +6733,17 @@
       }
     }
 
-    // One-shot Boss cinematic SFX & Railgun boom detection
-    if (pve.phase !== prevPvePhase) {
-      if (pve.phase === "spawn_intro") fpsAudio.playPveCue("boss_roar", 0.55);
+    // Server-authoritative Boss sound cues with seq deduplication + 300ms per-key debounce
+    if (pve.phase === "prep") {
+      prevBossSoundSeq = 0;
+    }
+    if (pve.boss?.soundCue) {
+      handleBossSoundCue(pve.boss.soundCue, nowMs);
+    } else if (pve.phase !== prevPvePhase) {
+      if (pve.phase === "spawn_intro") fpsAudio.playPveCue("boss_spawn", 0.55);
       else if (pve.phase === "ending") fpsAudio.playPveCue("boss_death", 0.62);
-      prevPvePhase = pve.phase;
     }
-    const bSkillNow = pve.boss?.skill || "";
-    if (bSkillNow !== prevPveSkill) {
-      if (bSkillNow === "charge_dash" || bSkillNow === "overload_pulse") fpsAudio.playPveCue("boss_roar", 0.42);
-      prevPveSkill = bSkillNow;
-    }
+    prevPvePhase = pve.phase;
     const curRailCd = (pve.turrets || []).find((t) => t.kind === "railgun")?.cooldownMs || 0;
     if (prevRailgunCd <= 100 && curRailCd > 10000) {
       fpsAudio.playShot("turret_railgun");
@@ -7009,142 +6861,36 @@
       }
     }
 
-    // Titan Boss Rig (strictly absent from arena during prep; rises on central elevator during spawn_intro!)
+    // Titan Boss Rig (strictly absent from arena during prep; high-voxel 16-joint 60Hz animator)
     const b = pve.boss;
     const hideBossForPrep = pve.phase === "prep";
     if (b && !hideBossForPrep && (b.hp > 0 || pve.phase === "ending")) {
-      if (!pveBossRig) {
-        pveBossRig = createPveBossRig();
+      if (!pveBossRig && window.Fps3dBossModel?.createFps3dBossRig) {
+        pveBossRig = window.Fps3dBossModel.createFps3dBossRig(THREE, {
+          onFootstep: (pos) => {
+            spawnVoxelParticles(
+              pos.x,
+              pos.y + 0.12,
+              pos.z,
+              6,
+              { colors: [0x94a3b8, 0x64748b, 0x475569], speed: 2.4, gravity: 4.5, ttl: 380 }
+            );
+          },
+          onDeathBurst: (pos, shardCount = 20) => {
+            spawnVoxelParticles(
+              pos.x,
+              pos.y,
+              pos.z,
+              shardCount,
+              { colors: [0x22d3ee, 0xf97316, 0xfef08a, 0xef4444], speed: 7.5, gravity: 7.5, ttl: 780 }
+            );
+          }
+        });
         pveDynamicGroup.add(pveBossRig.root);
       }
-      const br = pveBossRig;
-      br.root.visible = true;
-      br.root.rotation.set(0, b.yaw || 0, 0);
-      br.shieldSphere.visible = (b.shield || 0) > 0 || (!!b.invulnerable && pve.phase !== "ending");
-      if (br.shieldSphere.visible) {
-        br.shieldSphere.rotation.y += dt * 0.9;
+      if (pveBossRig) {
+        pveBossRig.update(dt, { ...b, phase: pve.phase });
       }
-
-      // Hit flash tracking
-      const totalHpNow = (b.hp || 0) + (b.shield || 0);
-      if (br.lastHpSeen >= 0 && totalHpNow < br.lastHpSeen) {
-        br.hitFlashUntil = nowMs + 85;
-      }
-      br.lastHpSeen = totalHpNow;
-      const isFlashing = br.hitFlashUntil > nowMs;
-      br.darkArmor.color.setHex(isFlashing ? 0xbe123c : 0x6b2737);
-      br.slateArmor.color.setHex(isFlashing ? 0x94a3b8 : 0x475569);
-      br.crimsonTrim.color.setHex(isFlashing ? 0x64748b : 0x1e293b);
-
-      // Phase reactor veins tint + spinning weakspot core sack
-      const phaseHex = pve.phase === "p3" || pve.phase === "ending" ? 0xef4444 : (pve.phase === "p2" ? 0xf59e0b : 0x22d3ee);
-      br.furnaceMat.color.setHex(phaseHex);
-      br.coreOrb.rotation.y += dt * (b.stunned ? 6.5 : 2.2);
-      br.coreRingA.rotation.z += dt * (b.stunned ? 5.2 : 1.8);
-      br.coreRingB.rotation.x += dt * (b.stunned ? 4.4 : 1.4);
-      const petalSpread = b.stunned ? 0.42 : 0;
-      for (const pMesh of br.corePetals) {
-        pMesh.position.x = pMesh.userData.baseX * (1 + petalSpread);
-        pMesh.position.y = pMesh.userData.baseY * (1 + petalSpread);
-      }
-
-      // Stride walk cycle + Cinematic Elevator Rise + Attack Poses + Death Collapse
-      let distMoved = 0;
-      if (br.lastPos) {
-        distMoved = Math.hypot(b.x - br.lastPos.x, b.z - br.lastPos.z);
-      }
-      br.lastPos = { x: b.x, z: b.z };
-      if (distMoved > 0.01 && !b.stunned && b.skill !== "laser_fire" && pve.phase !== "ending") {
-        br.walkPhase += Math.min(0.65, distMoved * 1.45);
-      }
-      const walkSin = Math.sin(br.walkPhase);
-      br.legL.rotation.x = walkSin * 0.45;
-      br.legR.rotation.x = -walkSin * 0.45;
-
-      let posY = b.y;
-      if (pve.phase === "spawn_intro") {
-        // Boss stands atop the rising circular elevator (smoothly lifts from -4.2m -> 0.44m) then roars
-        const introProg = clamp(1 - (b.introRemainMs || 0) / 3200, 0, 1);
-        const liftT = smoothStep(clamp(introProg / 0.72, 0, 1));
-        posY = -4.2 + liftT * (0.44 + 4.2);
-        const roarAnim = introProg > 0.72 ? Math.sin(((introProg - 0.72) / 0.28) * Math.PI) : 0;
-        br.bodyPivot.position.y = 0;
-        br.bodyPivot.rotation.set(-roarAnim * 0.24, 0, 0);
-        br.armL.rotation.set(0.45 + roarAnim * 0.85, 0, -0.35);
-        br.armR.rotation.set(0.55 + roarAnim * 0.95, 0, 0.35);
-      } else if (pve.phase === "ending") {
-        // Boss death collapse: kneel trembling, emit continuous bio-reactor explosion bursts, then topple forward
-        const deathProg = clamp(1 - (b.endingRemainMs || 0) / 3200, 0, 1);
-        const topple = deathProg > 0.62 ? smoothStep((deathProg - 0.62) / 0.38) : 0;
-        const kneel = Math.min(1, deathProg * 2.5);
-        br.bodyPivot.position.y = -kneel * 0.45;
-        br.bodyPivot.rotation.set(0.28 * kneel + topple * 1.25, 0, topple * 0.25);
-        br.armL.rotation.set(-0.5 * kneel, 0, -0.3);
-        br.armR.rotation.set(-0.6 * kneel, 0, 0.3);
-        if (deathProg < 0.78 && nowMs - (br.lastDeathBurstAt || 0) > 150) {
-          br.lastDeathBurstAt = nowMs;
-          spawnVoxelParticles(
-            b.x + (Math.random() - 0.5) * 1.6,
-            b.y + 1.2 + Math.random() * 2.2,
-            b.z + (Math.random() - 0.5) * 1.6,
-            10,
-            { colors: [0x22d3ee, 0xf97316, 0xfef08a, 0xef4444], speed: 5.5, gravity: 6.0, ttl: 550 }
-          );
-        }
-      } else if (b.stunned) {
-        br.bodyPivot.position.y = -0.35;
-        br.bodyPivot.rotation.set(0.36, 0, 0);
-        br.armR.rotation.set(0.45, 0, 0.25);
-        br.armL.rotation.set(0.35, 0, -0.25);
-      } else if (b.skill === "leap_prep" && b.warnTarget) {
-        const leapProg = clamp(1 - (b.skillTimerMs || 0) / 2000, 0, 1);
-        if (leapProg > 0.72) {
-          const arcT = (leapProg - 0.72) / 0.28;
-          posY = b.y + Math.sin(arcT * Math.PI) * 5.2;
-          br.bodyPivot.position.y = 0;
-          br.bodyPivot.rotation.set(0.22, 0, 0);
-        } else {
-          br.bodyPivot.position.y = -0.38;
-          br.bodyPivot.rotation.set(0.28, 0, 0);
-        }
-        br.armL.rotation.set(0.6, 0, -0.3);
-        br.armR.rotation.set(0.8, 0, 0.3);
-      } else if (b.skill === "charge_prep") {
-        const shake = Math.sin(nowMs * 0.04) * 0.06;
-        br.bodyPivot.position.y = -0.22;
-        br.bodyPivot.rotation.set(0.26, shake, 0);
-        br.armL.rotation.set(-0.35, 0, 0);
-        br.armR.rotation.set(0.95, 0, 0.2);
-      } else if (b.skill === "charge_dash") {
-        br.bodyPivot.position.y = 0;
-        br.bodyPivot.rotation.set(0.34, 0, 0);
-        br.armL.rotation.set(-0.75, 0, 0);
-        br.armR.rotation.set(1.15, 0, 0);
-      } else if (b.skill === "laser_prep" || b.skill === "laser_fire") {
-        br.bodyPivot.position.y = 0;
-        br.bodyPivot.rotation.set(0, 0, 0);
-        br.armL.rotation.set(1.48, 0, 0);
-        br.armR.rotation.set(-walkSin * 0.22, 0, 0);
-        br.cannonRing.rotation.z += dt * (b.skill === "laser_fire" ? 16.0 : 5.5);
-      } else if (b.skill === "overload_pulse") {
-        br.bodyPivot.position.y = 0;
-        br.bodyPivot.rotation.set(-0.18, 0, 0);
-        br.armL.rotation.set(1.05, 0, -0.45);
-        br.armR.rotation.set(1.05, 0, 0.45);
-      } else if (b.meleeing) {
-        // Right Giant Bio-Claw heavy overhead cleave animation
-        const swing = Math.sin(nowMs * 0.022) * 0.95 + 0.55;
-        br.bodyPivot.position.y = 0;
-        br.bodyPivot.rotation.set(0.18, -0.22, 0);
-        br.armR.rotation.set(swing * 1.45, 0, 0.25);
-        br.armL.rotation.set(-0.35, 0, 0);
-      } else {
-        br.bodyPivot.position.y = 0;
-        br.bodyPivot.rotation.set(0, 0, 0);
-        br.armL.rotation.set(-walkSin * 0.28, 0, 0);
-        br.armR.rotation.set(walkSin * 0.36, 0, 0);
-      }
-      br.root.position.set(b.x, posY, b.z);
 
       if (!pveTelegraphGroup) {
         pveTelegraphGroup = new THREE.Group();
@@ -7526,8 +7272,30 @@
 
     if (weaponAnchor) {
       const isScoped = Boolean(wDef?.adsType === "scope" && state.adsLevel > 0);
-      weaponAnchor.visible = Boolean(!isRoundEnded && state.joined && me && me.alive && !isScoped && !me.operatingTurretId && !me.downed);
-      if (weaponAnchor.visible) {
+      const stimPct = state.activeMode === "pve_boss"
+        ? (me?.stimChannelPct || (nowMs < (state.localStimUntil || 0) ? clamp(1 - (state.localStimUntil - nowMs) / 1200, 0.01, 1) : 0))
+        : 0;
+      const isStimInjecting = Boolean(!isRoundEnded && state.joined && me && me.alive && !me.downed && !me.operatingTurretId && stimPct > 0);
+      if (inspectGroup) inspectGroup.visible = !isStimInjecting;
+      if (handsRig?.userData?.armLimbsGroup) handsRig.userData.armLimbsGroup.visible = !isStimInjecting;
+      if (stimSyringeGroup) {
+        stimSyringeGroup.visible = isStimInjecting;
+        if (isStimInjecting) {
+          const raiseT = smoothStep(Math.min(1, stimPct / 0.28));
+          const plungeT = clamp((stimPct - 0.28) / 0.72, 0, 1);
+          stimSyringeGroup.position.set(
+            0.22 - raiseT * 0.05,
+            -0.34 + raiseT * 0.16,
+            -0.36 + raiseT * 0.06
+          );
+          stimSyringeGroup.rotation.set(0.32 - raiseT * 0.55, 0.22, 0.42);
+          if (stimSyringeGroup.userData.plunger) {
+            stimSyringeGroup.userData.plunger.position.y = -0.105 + plungeT * 0.036;
+          }
+        }
+      }
+      weaponAnchor.visible = Boolean(!isRoundEnded && state.joined && me && me.alive && (!isScoped || isStimInjecting) && !me.operatingTurretId && !me.downed);
+      if (weaponAnchor.visible && !isStimInjecting) {
         const rig = hudCache.visibleWeaponId === state.activeWeaponId
           ? weaponRigs.get(state.activeWeaponId)
           : syncActiveViewmodelWeapon(state.activeWeaponId);
@@ -8542,6 +8310,31 @@
       setClassCached(ui.utilSmoke, "smokeClass", `util-chip${me.weaponId === "smokegrenade" ? " active" : ""}${!gr.smokegrenade ? " empty" : ""}`);
       setTextCached(ui.utilFlash, "flashText", `闪×${gr.flashbang || 0}`);
       setClassCached(ui.utilFlash, "flashClass", `util-chip${me.weaponId === "flashbang" ? " active" : ""}${!gr.flashbang ? " empty" : ""}`);
+      if (ui.utilStim) {
+        setDisplayCached(ui.utilStim, "stimDisplay", isPveMode ? "inline-flex" : "none");
+        if (isPveMode) {
+          const sCount = Number(me.stimCount ?? 0);
+          const sCdMs = Math.max(0, Number(me.stimCooldownMs || 0));
+          const sChanPct = Number(me.stimChannelPct || 0);
+          const sHot = Boolean(me.stimHotActive);
+          const sLabel = sChanPct > 0
+            ? `注射 ${Math.round(sChanPct * 100)}%`
+            : (sCdMs > 0 ? `5/H 针×${sCount} (${Math.ceil(sCdMs / 1000)}s)` : `5/H 针×${sCount}`);
+          setTextCached(ui.utilStim, "stimText", sLabel);
+          setClassCached(
+            ui.utilStim,
+            "stimClass",
+            `util-chip util-stim${sChanPct > 0 ? " is-channeling" : (sCdMs > 0 ? " is-cooldown" : (sHot ? " active" : ""))}${sCount <= 0 && sChanPct <= 0 ? " empty" : ""}`
+          );
+        }
+      }
+      if (ui.stimVignette) {
+        const showGreenVignette = Boolean(
+          isPveMode && snap?.status === "running" && me.alive && !me.downed &&
+          ((me.stimChannelPct || 0) > 0 || me.stimHotActive)
+        );
+        ui.stimVignette.classList.toggle("is-active", showGreenVignette);
+      }
 
       const isScope = wDef?.adsType === "scope";
       const isMelee = wDef?.type === "melee";
@@ -9256,8 +9049,33 @@
     state.adsLevel = 0;
     state.holdingAds = false;
     state.localReloadUntil = 0;
+    state.localStimUntil = 0;
     cancelInspect();
     publishInput();
+    updateHUD();
+  }
+
+  function triggerUseStim() {
+    const me = getSelfPlayer();
+    if (!state.joined || state.activeMode !== "pve_boss" || !me || !me.alive || me.downed || me.operatingTurretId) return;
+    if ((me.hp || 0) >= 100) {
+      if (typeof showToast === "function") showToast("生命值已满，无需使用战地急救针。", "info");
+      return;
+    }
+    if ((me.stimCount || 0) <= 0) {
+      if (typeof showToast === "function") showToast("急救针已耗尽，请前往 1F 补给站补充。", "info");
+      return;
+    }
+    if ((me.stimCooldownMs || 0) > 0 || (me.stimChannelPct || 0) > 0 || performance.now() < (state.localStimUntil || 0)) return;
+    cancelInspect();
+    state.adsLevel = 0;
+    state.localStimUntil = performance.now() + 1200;
+    fpsAudio.playPveCue("stim_use", 0.42);
+    sendWs("fps3d_interact", {
+      roomId: state.activeRoomId || PVE_ROOM_ID,
+      controlToken: state.controlToken,
+      action: "use_stim"
+    });
     updateHUD();
   }
 
@@ -9353,6 +9171,7 @@
       return;
     }
     if (isCurrentlyReloading(me)) return;
+    if (state.activeMode === "pve_boss" && ((me.stimChannelPct || 0) > 0 || nowMs < (state.localStimUntil || 0))) return;
 
     cancelInspect();
     if (wDef.type === "melee" || wDef.type === "grenade") {
@@ -9637,6 +9456,10 @@
     state.serverClockOffsetMs = 0;
     state.predHistory = [];
     state.inputSeq = 0;
+    state.localStimUntil = 0;
+    prevBossSoundSeq = 0;
+    bossCueLastPlayedAt.clear();
+    if (ui.stimVignette) ui.stimVignette.classList.remove("is-active");
     state.prevLocalJump = false;
     state.lastSpawnedTracerId = 0;
     state.lastKillFeedSig = "";
@@ -10221,6 +10044,12 @@
       switchToSlot(3);
     } else if (matchesKeyAction(e, "slot4")) {
       switchToSlot(4);
+    } else if (!e.repeat && state.activeMode === "pve_boss" && (
+      matchesKeyAction(e, "stim") ||
+      ((e.code === "Digit5" || e.code === "KeyQ") && !Object.values(state.settings.keybinds).includes(e.code))
+    )) {
+      e.preventDefault();
+      triggerUseStim();
     } else if (matchesKeyAction(e, "scoreboard")) {
       e.preventDefault();
       if (ui.sbOverlay) {
@@ -10281,6 +10110,10 @@
       state.selfUserId = p.selfUserId || "";
       state.controlToken = p.controlToken || state.controlToken;
       state.inputSeq = 0;
+    state.localStimUntil = 0;
+    prevBossSoundSeq = 0;
+    bossCueLastPlayedAt.clear();
+    if (ui.stimVignette) ui.stimVignette.classList.remove("is-active");
       state.predHistory.length = 0;
       if (p.team === "red" || p.team === "blue") state.selectedTeam = p.team;
       if (state.controlToken) sessionStorage.setItem(TOKEN_KEY, state.controlToken);
@@ -10445,6 +10278,10 @@
     state.snapshotHistory = [];
     state.predHistory = [];
     state.inputSeq = 0;
+    state.localStimUntil = 0;
+    prevBossSoundSeq = 0;
+    bossCueLastPlayedAt.clear();
+    if (ui.stimVignette) ui.stimVignette.classList.remove("is-active");
     state.prevLocalJump = false;
     resetInputs();
   }
@@ -11269,6 +11106,7 @@
       state.snapshot = mockSnap;
       hudCache.roundSig = "";
       updateHUD();
-    }
+    },
+    handleBossSoundCue
   };
 })();

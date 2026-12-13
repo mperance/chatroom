@@ -1264,6 +1264,7 @@ function createFps3dEngine(deps) {
       const activeWeapon = getActiveWeapon(p);
       if (!p.downed && activeWeapon.speedMult) speed *= activeWeapon.speedMult;
       if (!p.downed && p.adsLevel > 0) speed *= 0.72;
+      if (!p.downed && room.mode === "pve_boss" && p.stimChannel) speed *= 0.75;
 
       const sinY = Math.sin(p.yaw);
       const cosY = Math.cos(p.yaw);
@@ -1402,6 +1403,11 @@ function createFps3dEngine(deps) {
         entry.operatingTurretId = p.operatingTurretId || null;
         entry.ammoCooldownMs = Math.max(0, (p.ammoCooldownUntil || 0) - now);
         entry.supplyChannelPct = p.supplyChannel ? round2(clamp((now - p.supplyChannel.startedAt) / 1500, 0, 1)) : 0;
+        entry.stimCount = p.stimCount || 0;
+        entry.stimMax = 2;
+        entry.stimCooldownMs = Math.max(0, (p.stimCooldownUntil || 0) - now);
+        entry.stimChannelPct = p.stimChannel ? round2(clamp((now - p.stimChannel.startedAt) / 1200, 0, 1)) : 0;
+        entry.stimHotActive = Array.isArray(p.stimHotQueue) && p.stimHotQueue.length > 0;
       }
       if (isEnded) {
         const top = resolvePlayerTopShowcase(p);
@@ -1841,6 +1847,7 @@ function createFps3dEngine(deps) {
         }
       }
       if (!player.downed && !player.operatingTurretId && (p.slot === 1 || p.slot === 2 || p.slot === 3 || p.slot === 4)) {
+        if (player.stimChannel) player.stimChannel = null;
         if (p.slot === 4) {
           if (player.activeSlot === 4) {
             const idx = SHARED.GRENADE_ORDER.indexOf(player.activeGrenade);

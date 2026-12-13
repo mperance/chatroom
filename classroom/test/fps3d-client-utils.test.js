@@ -126,3 +126,163 @@ test("grouping all Dust2 solid blocks by material merges cleanly with zero inval
     }
   }
 });
+
+test("Fps3dBossRig enforces <=28 batched meshes, 240~280 voxels, 16-joint animation without NaN, and dispose cleanup", () => {
+  const BossModel = require("../public/fps3d-boss-model.js");
+  let disposedGeomCount = 0;
+  let disposedMatCount = 0;
+
+  class MockVec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  }
+  class MockEuler {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  }
+  class MockObj {
+    constructor() {
+      this.position = new MockVec3();
+      this.rotation = new MockEuler();
+      this.scale = new MockVec3(1, 1, 1);
+      this.children = [];
+      this.parent = null;
+      this.visible = true;
+    }
+    add(...items) {
+      for (const it of items) {
+        if (!it) continue;
+        it.parent = this;
+        this.children.push(it);
+      }
+      return this;
+    }
+  }
+  class MockGroup extends MockObj {
+    constructor() { super(); this.isGroup = true; }
+  }
+  class MockMesh extends MockObj {
+    constructor(geometry, material) {
+      super();
+      this.isMesh = true;
+      this.geometry = geometry;
+      this.material = material;
+    }
+  }
+  class MockBufferGeometry {
+    constructor() { this.attributes = {}; this.index = null; }
+    setAttribute(k, v) { this.attributes[k] = v; }
+    setIndex(idx) { this.index = idx; }
+    computeBoundingSphere() {}
+    dispose() { disposedGeomCount += 1; }
+  }
+  class MockMat {
+    constructor(opts = {}) {
+      this.opts = opts;
+      this.color = { hex: opts.color || 0xffffff, setHex(h) { this.hex = h; } };
+      this.emissive = { hex: 0x000000, setHex(h) { this.hex = h; } };
+    }
+    dispose() { disposedMatCount += 1; }
+  }
+
+  const mockTHREE = {
+    Group: MockGroup,
+    Mesh: MockMesh,
+    BufferGeometry: MockBufferGeometry,
+    BufferAttribute: class { constructor(arr, itemSize) { this.array = arr; this.itemSize = itemSize; } },
+    Uint32BufferAttribute: class { constructor(arr, itemSize) { this.array = arr; this.itemSize = itemSize; } },
+    IcosahedronGeometry: MockBufferGeometry,
+    CircleGeometry: MockBufferGeometry,
+    MeshLambertMaterial: MockMat,
+    MeshBasicMaterial: MockMat
+  };
+
+  let footstepCalls = 0;
+  let deathBurstShards = 0;
+  const rig = BossModel.createFps3dBossRig(mockTHREE, {
+    onFootstep: () => { footstepCalls += 1; },
+    onDeathBurst: (_pos, n) => { deathBurstShards = n; }
+  });
+
+  assert.ok(rig.voxelCount >= 240 && rig.voxelCount <= 280, `expected 240~280 voxels, got ${rig.voxelCount}`);
+  assert.ok(rig.meshCount <= 24, `expected <= 24 draw-call meshes, got ${rig.meshCount}`);
+  assert.ok(Object.keys(rig.joints).length >= 16, "expected 16 hierarchical joint groups");
+
+  // Count actual Mesh instances attached under root
+  let traversedMeshes = 0;
+  function walkTree(node) {
+    if (node.isMesh) traversedMeshes += 1;
+    for (const c of node.children) walkTree(c);
+  }
+  walkTree(rig.root);
+  assert.ok(traversedMeshes <= 28, `traversed mesh count ${traversedMeshes} exceeded 28`);
+
+  // Step 0.016s across every animation state and ensure all joint rotations remain finite (no NaN)
+  rig.triggerHitFlash(false);
+  rig.triggerHitFlash(true);
+  for (const stateName of BossModel.ANIM_STATES) {
+    for (let step = 0; step < 8; step++) {
+      rig.update(0.016, {
+        animState: stateName,
+        animElapsedMs: step * 350,
+        animDurationMs: 2800,
+        x: step * 0.2,
+        y: 0.43,
+        z: 0,
+        yaw: 0.4,
+        targetYaw: 0.75,
+        hpRatio: 0.5,
+        hp: 3000,
+        maxHp: 6000,
+        coreExposed: stateName === "stunned" || stateName === "overload_channel"
+      });
+      for (const [jName, jNode] of Object.entries(rig.joints)) {
+        assert.ok(Number.isFinite(jNode.rotation.x), `${stateName}.${jName}.rx NaN`);
+        assert.ok(Number.isFinite(jNode.rotation.y), `${stateName}.${jName}.ry NaN`);
+        assert.ok(Number.isFinite(jNode.rotation.z), `${stateName}.${jName}.rz NaN`);
+      }
+    }
+  }
+  assert.ok(footstepCalls >= 1, "expected walk gait to trigger onFootstep dust hook");
+  assert.equal(deathBurstShards, 20, "expected death burst to emit 20 shards");
+
+  rig.dispose();
+  assert.ok(disposedGeomCount >= 18 && disposedMatCount >= 4);
+});
+
+test("Boss audio manifest registers all 7 cues with Web Audio synth fallbacks and client soundCue seq deduplication", () => {
+  globalThis.window = globalThis;
+  require("../public/assets/audio/builtin-sfx.js");
+  const bank = globalThis.FPS3D_AUDIO_BANK;
+
+  const requiredBossKeys = [
+    "boss_spawn",
+    "boss_charge_prep",
+    "boss_laser_prep",
+    "boss_leap_prep",
+    "boss_overload",
+    "boss_stunned",
+    "boss_death"
+  ];
+  const mockCtx = {
+    sampleRate: 22050,
+    currentTime: 0,
+    destination: {},
+    createBuffer(channels, len) {
+      const ch = new Float32Array(len);
+      return { length: len, numberOfChannels: channels, getChannelData: () => ch };
+    }
+  };
+  for (const key of requiredBossKeys) {
+    assert.ok(bank.BOSS_CUE_MANIFEST[key], `missing manifest entry for ${key}`);
+    const buf = bank.getBuffer(mockCtx, key);
+    assert.ok(buf && buf.length > 5000, `expected procedural PCM fallback buffer for ${key}`);
+  }
+  assert.ok(bank.getBuffer(mockCtx, "stim_use")?.length > 1000, "missing stim_use audio fallback");
+
+  const fps3dSrc = fs.readFileSync(path.join(ROOT, "public", "fps3d.js"), "utf8");
+  assert.match(fps3dSrc, /function handleBossSoundCue/);
+  assert.match(fps3dSrc, /seqNum\s*<=\s*prevBossSoundSeq/);
+  assert.match(fps3dSrc, /nowMs\s*-\s*lastPlayed\s*<\s*300/);
+  assert.match(fps3dSrc, /Fps3dBossModel/);
+});

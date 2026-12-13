@@ -1191,8 +1191,9 @@
           <!-- 闪光弹致盲全屏白屏遮罩 -->
           <div id="fps3d-flash-overlay" class="fps3d-flash-overlay" style="opacity:0;" aria-hidden="true"></div>
 
-          <!-- 受击红屏暗角与方向指示、浮动掉血数字 -->
+          <!-- 受击红屏暗角与方向指示、回血绿晕、浮动掉血数字 -->
           <div id="fps3d-hurt-vignette" class="fps3d-hurt-vignette" style="opacity:0;" aria-hidden="true"></div>
+          <div id="fps3d-stim-vignette" class="fps3d-stim-vignette" aria-hidden="true"></div>
           <div id="fps3d-damage-indicators" class="fps3d-damage-indicators" aria-hidden="true"></div>
           <div id="fps3d-damage-floats" class="fps3d-damage-floats" aria-hidden="true"></div>
 
@@ -1320,6 +1321,7 @@
           <!-- 右下角武器剪影、弹药与投掷物 -->
           <div class="fps3d-weapon-hud" id="fps3d-weapon-hud">
             <div class="fps3d-utility-strip" id="fps3d-utility-strip">
+              <span class="util-chip util-stim" id="util-stim" style="display:none;">5/H针×1</span>
               <span class="util-chip" id="util-he">4×1</span>
               <span class="util-chip" id="util-smoke">烟×1</span>
               <span class="util-chip" id="util-flash">闪×1</span>
@@ -2763,6 +2765,7 @@
     </div>
   </div>
 
+  <script src="fps3d-boss-model.js"></script>
   <script src="fps3d.js"></script>
   <script src="cases.js?v=kd3"></script>
 </body>

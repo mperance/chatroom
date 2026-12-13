@@ -425,3 +425,99 @@ test("mobs & Boss pursue players across 2F ramps cleanly, and Boss spawn/death c
     mock.timers.reset();
   }
 });
+
+test("mob_rusher & mob_bomber respect player base speed cap, Stim Shot heals 35+25 HP, and Boss emits monotonic soundCue seq", () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"] });
+  try {
+    const { MOB_DEFS, PVE_PLAYER_BASE_SPEED } = require("../fps3d_pve.js");
+    // 1. Speed redline check: V_rusher < V_player and <= 4.5 m/s; bomber <= 0.85 * V_player
+    assert.ok(MOB_DEFS.mob_rusher.speed <= 4.5, `rusher speed ${MOB_DEFS.mob_rusher.speed} > 4.5`);
+    assert.ok(MOB_DEFS.mob_rusher.speed < PVE_PLAYER_BASE_SPEED, `rusher ${MOB_DEFS.mob_rusher.speed} must be < player ${PVE_PLAYER_BASE_SPEED}`);
+    assert.ok(MOB_DEFS.mob_bomber.speed <= PVE_PLAYER_BASE_SPEED * 0.85 + 0.01, `bomber speed ${MOB_DEFS.mob_bomber.speed} exceeds 0.85x player speed`);
+
+    const { engine } = makeEngine();
+    const ws1 = makeMockWs("10.0.0.1");
+    engine.handleMessage(ws1, { type: "fps3d_join", payload: { mode: "pve_boss", mapId: "reactor_core" } }, { userId: "u1", username: "甲" });
+    const room = engine._getRooms().get(PVE_ROOM_ID);
+    const p1 = room.players.get("u1");
+
+    // 2. Initial stim count = 1; reject when full HP or downed
+    assert.equal(p1.stimCount, 1);
+    const fullRes = engine.pveEngine.handleInteract(room, p1, "use_stim", "", room.logicalNowMs);
+    assert.equal(fullRes.ok, false);
+    assert.equal(fullRes.reason, "full_hp");
+
+    p1.hp = 25;
+    p1.downed = true;
+    const downedRes = engine.pveEngine.handleInteract(room, p1, "use_stim", "", room.logicalNowMs);
+    assert.equal(downedRes.ok, false);
+    p1.downed = false;
+
+    // 3. Weapon switch cancels stim channel without consuming a charge
+    const chanStart = engine.pveEngine.handleInteract(room, p1, "use_stim", "", room.logicalNowMs);
+    assert.equal(chanStart.ok, true);
+    assert.ok(p1.stimChannel);
+    engine.handleMessage(ws1, { type: "fps3d_input", payload: { roomId: PVE_ROOM_ID, controlToken: p1.controlToken, slot: 2 } }, { userId: "u1", username: "甲" });
+    assert.equal(p1.stimChannel, null);
+    assert.equal(p1.stimCount, 1);
+
+    // 4. Complete 1.2s channel: +35 HP instant, shooting blocked while injecting, then +25 HP over 3.0s
+    const startAmmo = p1.ammo[p1.activeSlot];
+    engine.handleMessage(ws1, { type: "fps3d_interact", payload: { roomId: PVE_ROOM_ID, controlToken: p1.controlToken, action: "use_stim" } }, { userId: "u1", username: "甲" });
+    engine.handleMessage(ws1, { type: "fps3d_input", payload: { roomId: PVE_ROOM_ID, controlToken: p1.controlToken, shoot: true } }, { userId: "u1", username: "甲" });
+    assert.equal(p1.ammo[p1.activeSlot], startAmmo, "shooting must be blocked while channeling stim");
+
+    for (let t = 0; t < 1300; t += 100) mock.timers.tick(100);
+    assert.equal(p1.stimCount, 0);
+    assert.equal(p1.hp, 60, "expected instant +35 HP (25 -> 60)");
+    assert.ok(p1.stimCooldownUntil > room.logicalNowMs + 10000);
+
+    for (let t = 0; t < 3100; t += 100) mock.timers.tick(100);
+    assert.equal(p1.hp, 85, "expected +25 HP HoT over 3.0s (60 -> 85)");
+
+    // 5. Resupply stations replenish stim up to max 2; cooldown blocks immediate reuse even with charge
+    const st = SHARED.MAPS.reactor_core.supplyStations[0];
+    p1.x = st.x; p1.y = st.y; p1.z = st.z;
+    p1.ammoCooldownUntil = 0;
+    engine.handleMessage(ws1, { type: "fps3d_interact", payload: { roomId: PVE_ROOM_ID, controlToken: p1.controlToken, action: "ammo_start", targetId: st.id } }, { userId: "u1", username: "甲" });
+    for (let t = 0; t < 1600; t += 100) mock.timers.tick(100);
+    assert.equal(p1.stimCount, 1);
+
+    // Cooldown still active (only ~4.7s elapsed out of 12s) -> reject use_stim
+    const cdRes = engine.pveEngine.handleInteract(room, p1, "use_stim", "", room.logicalNowMs);
+    assert.equal(cdRes.ok, false);
+    assert.equal(cdRes.reason, "cooldown");
+
+    // Second resupply brings count to max 2, third caps at 2
+    p1.ammoCooldownUntil = 0;
+    engine.handleMessage(ws1, { type: "fps3d_interact", payload: { roomId: PVE_ROOM_ID, controlToken: p1.controlToken, action: "ammo_start", targetId: st.id } }, { userId: "u1", username: "甲" });
+    for (let t = 0; t < 1600; t += 100) mock.timers.tick(100);
+    assert.equal(p1.stimCount, 2);
+
+    p1.ammoCooldownUntil = 0;
+    engine.handleMessage(ws1, { type: "fps3d_interact", payload: { roomId: PVE_ROOM_ID, controlToken: p1.controlToken, action: "ammo_start", targetId: st.id } }, { userId: "u1", username: "甲" });
+    for (let t = 0; t < 1600; t += 100) mock.timers.tick(100);
+    assert.equal(p1.stimCount, 2);
+
+    // 6. Boss emits monotonic soundCue.seq on spawn_intro (15.0s~18.2s) & death
+    // Prior stim + resupply steps consumed ~9200ms out of 15000ms prep; tick 6400ms to enter spawn_intro window
+    for (let t = 0; t < 6400; t += 100) mock.timers.tick(100);
+    const introSnap = engine.pveEngine.buildPveSnapshot(room, p1);
+    assert.equal(introSnap.boss.animState, "spawn_intro");
+    assert.equal(introSnap.boss.soundCue?.key, "boss_spawn");
+    const spawnSeq = introSnap.boss.soundCue.seq;
+    assert.ok(spawnSeq >= 1);
+
+    for (let t = 0; t < 3400; t += 100) mock.timers.tick(100);
+    room.pve.boss.invulnerable = false;
+    engine.pveEngine.applyBossDamage(room, p1, 99999, "core", room.logicalNowMs);
+    const deathSnap = engine.pveEngine.buildPveSnapshot(room, p1);
+    assert.equal(deathSnap.boss.animState, "death");
+    assert.equal(deathSnap.boss.soundCue?.key, "boss_death");
+    assert.ok(deathSnap.boss.soundCue.seq > spawnSeq);
+
+    engine.shutdown();
+  } finally {
+    mock.timers.reset();
+  }
+});

@@ -201,7 +201,7 @@
   }
 
   function buildBossRoarBuffer(ctx, isDeath = false) {
-    const dur = isDeath ? 1.45 : 0.95;
+    const dur = isDeath ? 2.5 : 1.5;
     const len = Math.floor(SR * dur);
     const buffer = ctx.createBuffer(1, len, SR);
     const out = buffer.getChannelData(0);
@@ -211,21 +211,185 @@
       const t = i / SR;
       const n = Math.random() * 2 - 1;
       lp += 0.08 * (n - lp);
-      const baseF = isDeath ? (110 * Math.exp(-t * 1.4) + 28) : (78 + 42 * Math.sin(t * 9));
+      const baseF = isDeath ? (110 * Math.exp(-t * 1.1) + 28) : (78 + 42 * Math.sin(t * 9));
       p += (2 * Math.PI * baseF) / SR;
-      const growl = (Math.sin(p) * 0.7 + Math.sin(p * 1.52) * 0.4) * Math.min(1, t / 0.12) * Math.exp(-Math.max(0, t - 0.2) * (isDeath ? 2.1 : 3.2));
-      const grit = lp * 1.2 * Math.exp(-t * (isDeath ? 1.8 : 3.4));
-      out[i] = Math.tanh((growl + grit) * 1.4) * 0.9;
+      const growl = (Math.sin(p) * 0.7 + Math.sin(p * 1.52) * 0.4) * Math.min(1, t / 0.12) * Math.exp(-Math.max(0, t - 0.25) * (isDeath ? 1.15 : 2.2));
+      const grit = lp * 1.2 * Math.exp(-t * (isDeath ? 1.1 : 2.6));
+      let subBurst = 0;
+      if (isDeath && (t < 0.25 || (t > 0.72 && t < 1.05) || (t > 1.52 && t < 1.95))) {
+        subBurst = Math.sin(2 * Math.PI * 46 * t) * 0.65 + lp * 0.8;
+      }
+      out[i] = Math.tanh((growl + grit + subBurst) * 1.4) * 0.9;
     }
     return buffer;
   }
+
+  function buildBossSpawnBuffer(ctx) {
+    // Low heavy industrial horn + metallic elevator gate rumble (~2.2s)
+    const len = Math.floor(SR * 2.2);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    let pHorn = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.06 * (n - lp);
+      const hornF = t < 0.9 ? 62 : 55;
+      pHorn += (2 * Math.PI * hornF) / SR;
+      const hornEnv = Math.min(1, t / 0.22) * Math.exp(-Math.max(0, t - 1.1) * 1.8);
+      const horn = (Math.sin(pHorn) * 0.75 + Math.sin(pHorn * 1.5) * 0.35 + Math.sin(pHorn * 2.0) * 0.22) * hornEnv;
+      const clank = (t > 0.18 && t < 0.55) ? lp * Math.exp(-(t - 0.18) * 5.0) * 1.1 : 0;
+      const rumble = lp * 0.55 * Math.exp(-t * 0.9);
+      out[i] = Math.tanh((horn + clank + rumble) * 1.35) * 0.88;
+    }
+    return buffer;
+  }
+
+  function buildBossChargePrepBuffer(ctx) {
+    // Rapid hydraulic pressurization + mechanical bull snort (1.5s)
+    const len = Math.floor(SR * 1.5);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    let p = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.14 * (n - lp);
+      const f = 82 + 260 * (t / 1.5);
+      p += (2 * Math.PI * f) / SR;
+      const pumpPulse = 0.6 + 0.4 * Math.sin(t * 28);
+      const hydro = (Math.sin(p) * 0.6 + Math.sin(p * 2.02) * 0.3) * pumpPulse * Math.min(1, t / 0.1);
+      const roar = t > 0.85 ? Math.sin(2 * Math.PI * 96 * t) * Math.exp(-(t - 0.85) * 2.5) * 0.8 : 0;
+      const env = Math.exp(-Math.max(0, t - 1.2) * 4.5);
+      out[i] = Math.tanh((hydro + lp * 0.45 + roar) * env * 1.35) * 0.86;
+    }
+    return buffer;
+  }
+
+  function buildBossLaserPrepBuffer(ctx) {
+    // Rising high-frequency electromagnetic whine (2.2s)
+    const len = Math.floor(SR * 2.2);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let p1 = 0;
+    let p2 = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const progress = t / 2.2;
+      const f1 = 260 + 1950 * (progress * progress);
+      const f2 = f1 * 1.505;
+      p1 += (2 * Math.PI * f1) / SR;
+      p2 += (2 * Math.PI * f2) / SR;
+      const env = Math.min(1, t / 0.15) * (t > 2.0 ? Math.max(0, (2.2 - t) / 0.2) : 1);
+      const whine = Math.sin(p1) * 0.55 + Math.sin(p2) * 0.28;
+      const hum = Math.sin(2 * Math.PI * 110 * t) * 0.22;
+      out[i] = Math.tanh((whine + hum) * env * 1.25) * 0.78;
+    }
+    return buffer;
+  }
+
+  function buildBossLeapPrepBuffer(ctx) {
+    // Heavy spring compression + jet thruster ignition whoosh (0.8s)
+    const len = Math.floor(SR * 0.8);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let hp = 0;
+    let prev = 0;
+    let p = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      hp = 0.78 * (hp + n - prev);
+      prev = n;
+      const f = t < 0.35 ? 160 - 70 * (t / 0.35) : 110 + 480 * ((t - 0.35) / 0.45);
+      p += (2 * Math.PI * f) / SR;
+      const spring = t < 0.35 ? Math.sin(p) * 0.65 : 0;
+      const jet = t >= 0.30 ? (hp * 0.95 + Math.sin(p) * 0.45) * Math.exp(-(t - 0.30) * 3.2) : 0;
+      out[i] = Math.tanh((spring + jet) * 1.4) * 0.85;
+    }
+    return buffer;
+  }
+
+  function buildBossOverloadBuffer(ctx) {
+    // Triple urgent nuclear alarm klaxon siren (~1.8s)
+    const len = Math.floor(SR * 1.8);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let p = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const slot = t % 0.58;
+      const gate = slot < 0.36 ? 1 : 0;
+      const f = slot < 0.18 ? 880 : 660;
+      p += (2 * Math.PI * f) / SR;
+      const siren = (Math.sin(p) * 0.65 + Math.sin(p * 2) * 0.25) * gate;
+      out[i] = Math.tanh(siren * 1.25) * 0.82;
+    }
+    return buffer;
+  }
+
+  function buildBossStunnedBuffer(ctx) {
+    // Heavy metallic slam + electrical short-circuit crackle (1.2s)
+    const len = Math.floor(SR * 1.2);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.18 * (n - lp);
+      const clang = Math.sin(2 * Math.PI * (145 * Math.exp(-t * 6) + 42) * t) * Math.exp(-t * 5.2) * 1.1;
+      const zapGate = Math.sin(t * 75) > 0.25 ? 1 : 0.15;
+      const spark = t > 0.12 ? (n * zapGate * 0.55 + Math.sin(2 * Math.PI * 1950 * t) * zapGate * 0.2) * Math.exp(-t * 2.4) : 0;
+      out[i] = Math.tanh((clang + lp * Math.exp(-t * 4.5) * 0.8 + spark) * 1.35) * 0.88;
+    }
+    return buffer;
+  }
+
+  function buildStimUseBuffer(ctx) {
+    // Crisp pneumatic syringe hiss + clean bio-boost chime (0.45s)
+    const len = Math.floor(SR * 0.45);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let hp = 0;
+    let prev = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      hp = 0.86 * (hp + n - prev);
+      prev = n;
+      const hiss = hp * Math.min(1, t / 0.04) * Math.exp(-t * 7.5) * 1.1;
+      const chime = t > 0.08 ? Math.sin(2 * Math.PI * (880 + 440 * Math.min(1, (t - 0.08) * 6)) * t) * Math.exp(-(t - 0.08) * 8.0) * 0.35 : 0;
+      out[i] = Math.tanh(hiss + chime) * 0.72;
+    }
+    return buffer;
+  }
+
+  const BOSS_CUE_MANIFEST = {
+    boss_spawn: "boss_spawn.ogg",
+    boss_charge_prep: "boss_charge.ogg",
+    boss_laser_prep: "boss_laser_charge.ogg",
+    boss_leap_prep: "boss_leap.ogg",
+    boss_overload: "boss_overload_alarm.ogg",
+    boss_stunned: "boss_stunned.ogg",
+    boss_death: "boss_death.ogg"
+  };
 
   const SYNTH_ONLY_BUILDERS = {
     mgl_pve: buildMglBuffer,
     arc_rifle_pve: buildArcRifleBuffer,
     medgun_pve: buildMedgunBuffer,
     turret_railgun: buildRailgunBuffer,
+    stim_use: buildStimUseBuffer,
     boss_roar: (ctx) => buildBossRoarBuffer(ctx, false),
+    boss_spawn: buildBossSpawnBuffer,
+    boss_charge_prep: buildBossChargePrepBuffer,
+    boss_laser_prep: buildBossLaserPrepBuffer,
+    boss_leap_prep: buildBossLeapPrepBuffer,
+    boss_overload: buildBossOverloadBuffer,
+    boss_stunned: buildBossStunnedBuffer,
     boss_death: (ctx) => buildBossRoarBuffer(ctx, true)
   };
 
@@ -260,6 +424,8 @@
       this.buffers = new Map();
       this.loading = new Map();
       this.externalProbed = new Set();
+      this.BOSS_CUE_MANIFEST = { ...BOSS_CUE_MANIFEST };
+      this.SYNTH_KEYS = Object.freeze(Object.keys(SYNTH_ONLY_BUILDERS));
     }
 
     getBuffer(ctx, key) {

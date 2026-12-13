@@ -29,13 +29,19 @@ const PVE_GATLING_COOL_DELAY_MS = 600;
 const PVE_GATLING_OVERHEAT_MS = 4000;
 const PVE_DAILY_CAP = 150;
 const PVE_MIN_REWARD_MS = 90000;
+const PVE_PLAYER_BASE_SPEED = 6.4;
+const PVE_STIM_MAX = 2;
+const PVE_STIM_CHANNEL_MS = 1200;
+const PVE_STIM_COOLDOWN_MS = 12000;
+const PVE_STIM_INSTANT_HEAL = 35;
+const PVE_STIM_HOT_TICKS = [4, 4, 4, 4, 4, 5]; // +25 HP over 3.0s (6 x 500ms)
 
 const MOB_DEFS = Object.freeze({
   mob_rusher: {
     id: "mob_rusher",
     name: "疾跑突击兵",
     hp: 75,
-    speed: 6.4,
+    speed: Math.min(4.5, Math.round(PVE_PLAYER_BASE_SPEED * 0.88 * 100) / 100),
     scale: 0.85,
     radius: 0.36,
     height: 1.55,
@@ -62,7 +68,7 @@ const MOB_DEFS = Object.freeze({
     id: "mob_bomber",
     name: "自爆工兵",
     hp: 90,
-    speed: 5.6,
+    speed: Math.min(4.3, Math.round(PVE_PLAYER_BASE_SPEED * 0.85 * 100) / 100),
     scale: 0.95,
     radius: 0.42,
     height: 1.72,
@@ -327,6 +333,12 @@ function createPveEngine(deps) {
     onPveEconomySync
   } = deps;
 
+  function emitBossSound(boss, key) {
+    if (!boss || !key) return;
+    boss.soundSeq = (boss.soundSeq || 0) + 1;
+    boss.soundKey = key;
+  }
+
   function calcBossMaxHp(playerCount) {
     return 4000 + 2600 * Math.max(1, playerCount);
   }
@@ -350,6 +362,12 @@ function createPveEngine(deps) {
       skillStartedAt: 0,
       skillEndsAt: 0,
       skillWarnTarget: null,
+      animState: "hidden",
+      animStartedAt: now,
+      animDurationMs: 0,
+      isMoving: false,
+      soundSeq: 0,
+      soundKey: "",
       chargeDirX: 0,
       chargeDirZ: 1,
       laserBaseYaw: Math.PI,
@@ -450,6 +468,12 @@ function createPveEngine(deps) {
     player.reviveChannel = null;
     player.supplyChannel = null;
     player.ammoCooldownUntil = 0;
+    player.stimCount = 1;
+    player.stimMax = PVE_STIM_MAX;
+    player.stimCooldownUntil = 0;
+    player.stimChannel = null;
+    player.stimHotQueue = [];
+    player.stimHotNextAt = 0;
     player.operatingTurretId = null;
     player.smokeHiddenUntil = 0;
     player.arcHits = new Map();
@@ -626,6 +650,7 @@ function createPveEngine(deps) {
         boss.skill = "stun";
         boss.stunUntil = now + 2000;
         boss.skillEndsAt = now + 2000;
+        emitBossSound(boss, "boss_stunned");
         if (attacker) attacker.bossInterrupts = (attacker.bossInterrupts || 0) + 1;
       }
     }
@@ -678,6 +703,7 @@ function createPveEngine(deps) {
       boss.skill = "dying";
       boss.skillStartedAt = now;
       boss.skillEndsAt = pve.endingEndsAt;
+      emitBossSound(boss, "boss_death");
       pve.mobs = [];
       pve.pendingSpawns = [];
       pve.orbs = [];
@@ -1069,6 +1095,7 @@ function createPveEngine(deps) {
           boss.skill = "stun";
           boss.stunUntil = now + PVE_RAILGUN_STUN_MS;
           boss.skillEndsAt = now + PVE_RAILGUN_STUN_MS;
+          emitBossSound(boss, "boss_stunned");
           if (player) player.bossInterrupts = (player.bossInterrupts || 0) + 1;
         }
         if (player) player.turretDamage = (player.turretDamage || 0) + totalDmg;
@@ -1104,6 +1131,7 @@ function createPveEngine(deps) {
   function processPveShot(room, shooter, weapon, now, isHeavy = false) {
     const pve = room.pve;
     if (!pve || !shooter.alive || shooter.downed) return true;
+    if (shooter.stimChannel && now < shooter.stimChannel.endsAt) return true;
 
     const activeTurret = getActiveTurretForPlayer(room, shooter);
     if (activeTurret) {
@@ -1505,7 +1533,31 @@ function createPveEngine(deps) {
       player.reloadingUntil = 0;
       player.supplyChannel = null;
       player.reviveChannel = null;
+      player.stimChannel = null;
       return { ok: true, turretId: turret.id };
+    }
+
+    if (action === "use_stim") {
+      if (player.downed || player.operatingTurretId) return { ok: false, reason: "busy" };
+      if ((player.hp || 0) >= 100) return { ok: false, reason: "full_hp" };
+      if ((player.stimCount || 0) <= 0) return { ok: false, reason: "no_stim" };
+      if (now < (player.stimCooldownUntil || 0)) return { ok: false, reason: "cooldown" };
+      if (player.stimChannel) return { ok: false, reason: "already_channeling" };
+
+      player.supplyChannel = null;
+      player.reviveChannel = null;
+      player.reloadingUntil = 0;
+      player.adsLevel = 0;
+      player.stimChannel = {
+        startedAt: now,
+        endsAt: now + PVE_STIM_CHANNEL_MS
+      };
+      return { ok: true, action: "use_stim", endsAt: player.stimChannel.endsAt };
+    }
+
+    if (action === "cancel_stim") {
+      player.stimChannel = null;
+      return { ok: true, canceled: true };
     }
 
     if (action === "ammo_start") {
@@ -1737,6 +1789,9 @@ function createPveEngine(deps) {
       }
 
       if (p.downed) {
+        p.stimChannel = null;
+        p.stimHotQueue = [];
+        p.stimHotNextAt = 0;
         if (now >= p.downedEndsAt) {
           p.alive = false;
           p.downed = false;
@@ -1745,7 +1800,34 @@ function createPveEngine(deps) {
         continue;
       }
 
-      if (!p.alive) continue;
+      if (!p.alive) {
+        p.stimChannel = null;
+        p.stimHotQueue = [];
+        p.stimHotNextAt = 0;
+        continue;
+      }
+
+      if (p.stimChannel) {
+        if (p.operatingTurretId) {
+          p.stimChannel = null;
+        } else if (now >= p.stimChannel.endsAt) {
+          p.stimCount = Math.max(0, (p.stimCount || 0) - 1);
+          p.stimCooldownUntil = now + PVE_STIM_COOLDOWN_MS;
+          const beforeHp = Number(p.hp) || 0;
+          p.hp = Math.min(100, beforeHp + PVE_STIM_INSTANT_HEAL);
+          p.stimHotQueue = PVE_STIM_HOT_TICKS.slice();
+          p.stimHotNextAt = now + 500;
+          p.stimChannel = null;
+        }
+      }
+
+      if (Array.isArray(p.stimHotQueue) && p.stimHotQueue.length > 0 && now >= (p.stimHotNextAt || 0)) {
+        while (p.stimHotQueue.length > 0 && now >= p.stimHotNextAt) {
+          const tickHeal = p.stimHotQueue.shift();
+          p.hp = Math.min(100, (p.hp || 0) + tickHeal);
+          p.stimHotNextAt += 500;
+        }
+      }
 
       if (p.supplyChannel) {
         const ch = p.supplyChannel;
@@ -1775,6 +1857,7 @@ function createPveEngine(deps) {
           if (cand) {
             p.grenades[cand] = Math.min(2, (p.grenades[cand] || 0) + 1);
           }
+          p.stimCount = Math.min(PVE_STIM_MAX, (p.stimCount || 0) + 1);
           p.ammoCooldownUntil = now + supplyCd;
           p.supplyChannel = null;
         }
@@ -1828,6 +1911,7 @@ function createPveEngine(deps) {
     const pve = room.pve;
     const boss = pve.boss;
     if (!boss) return;
+    boss.isMoving = false;
 
     if (pve.phase === "ending") {
       if (now >= pve.endingEndsAt) {
@@ -1906,6 +1990,7 @@ function createPveEngine(deps) {
           boss.skill = "stun";
           boss.stunUntil = now + 3500;
           boss.skillEndsAt = now + 3500;
+          emitBossSound(boss, "boss_stunned");
           return;
         }
       }
@@ -1962,9 +2047,25 @@ function createPveEngine(deps) {
 
     if (boss.skill === "leap_prep") {
       if (now >= boss.skillEndsAt && boss.leapTargetPos) {
-        boss.x = boss.leapTargetPos.x;
-        boss.y = boss.leapTargetPos.y;
-        boss.z = boss.leapTargetPos.z;
+        boss.skill = "leap_air";
+        boss.skillStartedAt = now;
+        boss.skillEndsAt = now + 700;
+        boss.leapStartPos = { x: boss.x, y: boss.y, z: boss.z };
+      }
+      return;
+    }
+
+    if (boss.skill === "leap_air") {
+      const startPos = boss.leapStartPos || { x: boss.x, y: boss.y, z: boss.z };
+      const dst = boss.leapTargetPos || startPos;
+      const frac = clamp((now - boss.skillStartedAt) / 700, 0, 1);
+      boss.x = startPos.x + (dst.x - startPos.x) * frac;
+      boss.z = startPos.z + (dst.z - startPos.z) * frac;
+      boss.y = startPos.y + (dst.y - startPos.y) * frac;
+      if (now >= boss.skillEndsAt) {
+        boss.x = dst.x;
+        boss.y = dst.y;
+        boss.z = dst.z;
         for (const p of room.players.values()) {
           if (!p.alive || p.downed) continue;
           if (Math.hypot(p.x - boss.x, p.y - boss.y, p.z - boss.z) <= 5.0) {
@@ -1972,6 +2073,7 @@ function createPveEngine(deps) {
           }
         }
         boss.skill = "leap_hold";
+        boss.skillStartedAt = now;
         boss.leapReturnAt = now + 4000;
         boss.skillEndsAt = boss.leapReturnAt;
       }
@@ -2020,6 +2122,7 @@ function createPveEngine(deps) {
       boss.skill = "overload_pulse";
       boss.skillStartedAt = now;
       boss.skillEndsAt = now + 5000;
+      emitBossSound(boss, "boss_overload");
       return;
     }
 
@@ -2029,9 +2132,10 @@ function createPveEngine(deps) {
         boss.highGroundPlayersSince = 0;
         boss.skill = "leap_prep";
         boss.skillStartedAt = now;
-        boss.skillEndsAt = now + 2000;
+        boss.skillEndsAt = now + 1300;
         boss.leapTargetPos = { x: highTarget.x, y: 4.0, z: highTarget.z };
         boss.skillWarnTarget = { ...boss.leapTargetPos, radius: 5.0 };
+        emitBossSound(boss, "boss_leap_prep");
         return;
       }
     }
@@ -2042,6 +2146,7 @@ function createPveEngine(deps) {
       boss.skill = "laser_prep";
       boss.skillStartedAt = now;
       boss.skillEndsAt = now + 2500;
+      emitBossSound(boss, "boss_laser_prep");
       return;
     }
 
@@ -2051,6 +2156,7 @@ function createPveEngine(deps) {
       boss.skill = "charge_prep";
       boss.skillStartedAt = now;
       boss.skillEndsAt = now + 1800;
+      emitBossSound(boss, "boss_charge_prep");
       return;
     }
 
@@ -2060,7 +2166,7 @@ function createPveEngine(deps) {
       const dyTarget = Math.abs(target.y - boss.y);
       if (flatDist <= 3.2 && dyTarget < 2.2 && now >= boss.nextMeleeAt) {
         boss.nextMeleeAt = now + 1500;
-        boss.meleeAnimUntil = now + 560;
+        boss.meleeAnimUntil = now + 1100;
         boss.yaw = Math.atan2(-(target.x - boss.x), -(target.z - boss.z));
         handlePlayerHitDamage(room, target, 30, { x: boss.x, z: boss.z }, now, { weaponName: "泰坦重击" });
       } else if (flatDist > 2.3 || dyTarget >= 1.5) {
@@ -2119,6 +2225,7 @@ function createPveEngine(deps) {
           boss.x = resolved.x;
           boss.z = resolved.z;
           boss.y = SHARED.getSupportingGroundY(boss.x, boss.y, boss.z, 0.88, room.mapId);
+          boss.isMoving = Math.hypot(boss.x - prevX, boss.z - prevZ) > 0.005;
           if (Math.hypot(boss.x - prevX, boss.z - prevZ) < moveSpd * dtSec * 0.18) {
             boss.stuckTicks = (boss.stuckTicks || 0) + 1;
             if (boss.stuckTicks === 5) {
@@ -2425,6 +2532,7 @@ function createPveEngine(deps) {
       pve.boss.skill = "spawn_intro";
       pve.boss.skillStartedAt = now;
       pve.boss.skillEndsAt = pve.introEndsAt;
+      emitBossSound(pve.boss, "boss_spawn");
       pve.boss.maxHp = calcBossMaxHp(room.players.size);
       pve.boss.hp = pve.boss.maxHp;
       pve.waveAlertText = "⚠ 警报：反应堆中心升降梯启动，「反应堆泰坦」正在升入战场！";
@@ -2455,6 +2563,63 @@ function createPveEngine(deps) {
     const now = room.logicalNowMs;
     const boss = pve.boss;
     const railgunCdMs = Math.max(0, (pve.railgunCooldownUntil || 0) - now);
+
+    let animState = "idle";
+    let animDurationMs = 0;
+    if (pve.phase === "prep" || boss.skill === "hidden") {
+      animState = "hidden";
+    } else if (pve.phase === "spawn_intro" || boss.skill === "spawn_intro") {
+      animState = "spawn_intro";
+      animDurationMs = 3200;
+    } else if (pve.phase === "ending" || boss.skill === "dying") {
+      animState = "death";
+      animDurationMs = 3200;
+    } else if (boss.stunUntil > now || boss.skill === "stun") {
+      animState = "stunned";
+      animDurationMs = Math.max(2000, (boss.skillEndsAt || now) - (boss.animStartedAt || now));
+    } else if (boss.skill === "charge_prep") {
+      animState = "charge_prep";
+      animDurationMs = 1800;
+    } else if (boss.skill === "charge_dash") {
+      animState = "charge_run";
+      animDurationMs = 1100;
+    } else if (boss.skill === "laser_prep") {
+      animState = "laser_prep";
+      animDurationMs = 2500;
+    } else if (boss.skill === "laser_fire") {
+      animState = "laser_sweep";
+      animDurationMs = 2800;
+    } else if (boss.skill === "leap_prep") {
+      animState = "leap_prep";
+      animDurationMs = 1300;
+    } else if (boss.skill === "leap_air") {
+      animState = "leap_air";
+      animDurationMs = 700;
+    } else if (boss.skill === "leap_hold") {
+      animState = now - (boss.skillStartedAt || 0) < 450 ? "leap_slam" : "idle";
+      animDurationMs = 450;
+    } else if (boss.skill === "overload_pulse") {
+      animState = "overload_channel";
+      animDurationMs = 5000;
+    } else if ((boss.meleeAnimUntil || 0) > now) {
+      animState = "melee_smash";
+      animDurationMs = 1100;
+    } else if (boss.isMoving) {
+      animState = "walk";
+    }
+    if (boss.animState !== animState) {
+      boss.animState = animState;
+      boss.animStartedAt = now;
+      boss.animDurationMs = animDurationMs;
+    }
+    const animElapsedMs = Math.max(0, now - (boss.animStartedAt || now));
+    const aggroTarget = boss.targetId ? room.players.get(boss.targetId) : null;
+    const targetYaw = aggroTarget && aggroTarget.alive
+      ? Math.atan2(-(aggroTarget.x - boss.x), -(aggroTarget.z - boss.z))
+      : boss.yaw;
+    const hpRatio = boss.maxHp > 0 ? clamp(boss.hp / boss.maxHp, 0, 1) : 0;
+    const coreExposed = Boolean(boss.stunUntil > now || boss.skill === "stun" || boss.skill === "overload_pulse");
+
     return {
       phase: pve.phase,
       prepRemainMs: pve.phase === "prep" ? Math.max(0, pve.prepEndsAt - now) : 0,
@@ -2478,7 +2643,14 @@ function createPveEngine(deps) {
         introRemainMs: pve.phase === "spawn_intro" ? Math.max(0, (pve.introEndsAt || 0) - now) : 0,
         endingRemainMs: pve.phase === "ending" ? Math.max(0, (pve.endingEndsAt || 0) - now) : 0,
         targetId: boss.targetId || "",
-        warnTarget: boss.skillWarnTarget || null
+        warnTarget: boss.skillWarnTarget || null,
+        animState,
+        animElapsedMs,
+        animDurationMs: boss.animDurationMs || animDurationMs,
+        targetYaw: round2(targetYaw),
+        hpRatio: round2(hpRatio),
+        coreExposed,
+        soundCue: boss.soundSeq > 0 ? { seq: boss.soundSeq, key: boss.soundKey } : null
       },
       mobs: pve.mobs.map((m) => [
         m.id,
@@ -2554,6 +2726,10 @@ module.exports = {
   PVE_MAX_PLAYERS,
   PVE_ROUND_MS,
   PVE_DAILY_CAP,
+  PVE_PLAYER_BASE_SPEED,
+  PVE_STIM_MAX,
+  PVE_STIM_CHANNEL_MS,
+  PVE_STIM_COOLDOWN_MS,
   MOB_DEFS,
   getReserveMaxForWeapon,
   findActiveRamp,
