@@ -430,10 +430,12 @@ test("mob_rusher & mob_bomber respect player base speed cap, Stim Shot heals 35+
   mock.timers.enable({ apis: ["setInterval", "Date"] });
   try {
     const { MOB_DEFS, PVE_PLAYER_BASE_SPEED } = require("../fps3d_pve.js");
-    // 1. Speed redline check: V_rusher < V_player and <= 4.5 m/s; bomber <= 0.85 * V_player
+    // 1. Speed & drone balance check: V_rusher < V_player and <= 4.5 m/s; bomber <= 0.85 * V_player; drone halved damage & slower cadence
     assert.ok(MOB_DEFS.mob_rusher.speed <= 4.5, `rusher speed ${MOB_DEFS.mob_rusher.speed} > 4.5`);
     assert.ok(MOB_DEFS.mob_rusher.speed < PVE_PLAYER_BASE_SPEED, `rusher ${MOB_DEFS.mob_rusher.speed} must be < player ${PVE_PLAYER_BASE_SPEED}`);
     assert.ok(MOB_DEFS.mob_bomber.speed <= PVE_PLAYER_BASE_SPEED * 0.85 + 0.01, `bomber speed ${MOB_DEFS.mob_bomber.speed} exceeds 0.85x player speed`);
+    assert.equal(MOB_DEFS.mob_drone.damage, 6);
+    assert.ok(MOB_DEFS.mob_drone.attackIntervalMs >= 3000, `expected slower drone interval, got ${MOB_DEFS.mob_drone.attackIntervalMs}`);
 
     const { engine } = makeEngine();
     const ws1 = makeMockWs("10.0.0.1");

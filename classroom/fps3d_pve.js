@@ -86,9 +86,9 @@ const MOB_DEFS = Object.freeze({
     radius: 0.48,
     height: 0.95,
     hoverY: 2.8,
-    damage: 12,
+    damage: 6,
     attackRange: 24,
-    attackIntervalMs: 1900,
+    attackIntervalMs: 3200,
     orbSpeed: 15
   }
 });
