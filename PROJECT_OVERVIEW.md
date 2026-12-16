@@ -243,14 +243,14 @@ chatroom/
 ### 6.2 环境与安全约束（做规划与执行时必读）
 - **Shell 环境**：开发机为 Windows PowerShell 5.1（使用 `;` 连接命令，避免 `&&`、`||` 或 POSIX 命令）。
 - **测试隔离**：所有测试必须使用临时 `CHAT_DATA_DIR`（如 `os.tmpdir()`），严禁读取、打印或提交 `classroom/data/` 真实运行时账号、口令及外部运维凭据（如 `remote.py`）。
-- **部署保留项**：线上部署目录为 `/opt/qionglang-chat`（域名 `777easyrent.cn`），更新代码时必须保留 `/opt/qionglang-chat/classroom/data`、`/opt/qionglang-chat/classroom/public/uploads` 及现行 `/etc/nginx/conf.d/chatroom.conf`。
+- **部署保留项**：线上部署目录为 `/opt/qionglang-chat`（新阿里云广州 ECS `8.138.6.35` / 域名 `yezi100.cn`，旧服 `777easyrent.cn`），更新代码时必须保留 `/opt/qionglang-chat/classroom/data`、`/opt/qionglang-chat/classroom/public/uploads` 及现行 `/etc/nginx/conf.d/chatroom.conf`。
 
 ---
 
 ## 7. 当前已实现状态与规划扩展建议
 
-### 7.1 当前状态（截至提交 `a3b6af7`）
-- 线上服务器（`777easyrent.cn`）与 `origin/main` 均已同步至最新功能集。
+### 7.1 当前状态（持续同步 `origin/main`）
+- 阿里云新服（`8.138.6.35` / `yezi100.cn`）已完成环境安装、旧服全量数据无损迁移、PM2 开机自启与 Nginx 反代配置，与 `origin/main` 保持同步。
 - 全套 **`52/52` 自动化测试 + 根入口整合验收**全部通过；PvE《反应堆核心》Boss 团本、学生皮肤交易市场、全教师控制面板权限、《知识大乱斗》V4.0（免密云存档 + 百关手绘地图 + 佛山 40 单元英语 + 每关 +200 CS 积分联动 + 1:2 积分金币双向交易所）均已线上稳定生效。
 
 ### 7.2 架构耦合点与后续规划切入方向

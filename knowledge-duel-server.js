@@ -13,7 +13,7 @@ const os = require('os');
 
 const PORT = Number(process.env.PORT) || 3088;
 const STATIC_ROOT = path.join(__dirname, 'knowledge-duel');
-const CHATROOM_URL = String(process.env.CHATROOM_URL || 'https://777easyrent.cn').replace(/\/+$/, '');
+const CHATROOM_URL = String(process.env.CHATROOM_URL || 'https://yezi100.cn').replace(/\/+$/, '');
 const PUBLIC_CHATROOM_URL = String(process.env.PUBLIC_CHATROOM_URL || '').replace(/\/+$/, '');
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_PAYLOAD_BYTES = 128 * 1024; // 128 KB 单包安全上限
