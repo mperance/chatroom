@@ -69,7 +69,7 @@ chatroom/
     ├── auth_store.js                 # 账号、角色、会话 Token、群组、消息历史持久化
     ├── economy_store.js              # 积分、空投、武器箱/钥匙、开箱保底、库存、StatTrak、融合、PvE 日上限与皮肤交易市场持久化
     ├── kd_profile_store.js           # 知识大乱斗个人云存档、CS 武器库过关发奖防刷记录与原子金币账本
-    ├── squire_profile_store.js       # 《再派见习骑士来！》云端存档、Boss 首通 +200 CS 积分防刷记录与原子金币账本
+    ├── squire_profile_store.js       # 《再派见习骑士来！》2.5D 复刻版个人云存档（建筑、27 节点科技树与 12 据点进度）
     ├── task_store.js                 # 群聊课堂任务发布、打卡/附件提交、审核与奖励持久化
     ├── fps3d_server.js               # 3D 团队死斗 (Dust2 & 1v1 Duel) 服务端权威物理与战局引擎
     ├── fps3d_pve.js                  # 3D PvE《反应堆核心》Boss 团本服务端引擎（~2560 行：AI 寻路、多阶段 Boss、救援与补给）
@@ -86,12 +86,12 @@ chatroom/
         ├── cases.js                  # CS 武器库、开箱中心（55 格滚轮、3D 检视、5合1融合）、待领积分与学生皮肤交易市场前端
         ├── spire.js                  # 聊天室内嵌深渊尖塔桥接控制
         ├── knowledge-duel-stage.js   # 聊天室内嵌《知识大乱斗》SPA 舞台、免密身份注入与一键跳转武器库桥接
-        ├── squire-stage.js           # 聊天室内嵌《再派见习骑士来！》SPA 舞台、免密身份注入、教师热停与群聊 !指令 实时转发
+        ├── squire-stage.js           # 聊天室内嵌《再派见习骑士来！》2.5D 全屏舞台、免密身份注入与教师热停控制
         ├── game-fullscreen.js        # 统一全屏与 Pointer Lock 生命周期管理（含知识大乱斗与再派见习骑士来舞台）
         ├── vendor/three.min.js       # 离线 Three.js 库
         ├── assets/                   # icons.svg、音频(audio/)、贴纸(stickers/)、门户图标与动图预览
         ├── games/spire/              # 《深渊尖塔》前端完整客户端（由 iframe/舞台承载）
-        ├── games/squire/             # 《再派见习骑士来！》单文件像素挂机策略小游戏与优化透明像素精灵图集
+        ├── games/squire/             # 《再派见习骑士来！》Three.js 2.5D HD-2D 复刻版（立体大地图、5排木桩、双排建筑与网状科技树）
         └── uploads/                  # 运行时上传的头像、贴纸、聊天图片与文件（Git 忽略，部署必须保留）
 ```
 
@@ -156,7 +156,7 @@ chatroom/
 | **你画我猜** | `classroom/server.js` | `classroom/public/app.js` | 服务端房间状态 + 笔画中继 | 5 轮轮流画猜（60s/轮），7 色画笔+橡皮擦，群聊文本自动判分拦截（答对+10 / 画师+5） |
 | **深渊尖塔 (Spire)** | `classroom/spire_server.js` | `classroom/public/games/spire/*` + `spire.js` | 房主浏览器权威 + 服务端定向中继与清洗 | 最多 4 人联机爬塔，4 职业（战士/猎人/术士/圣骑士），合作 Coop 与对战 PvP，36+ 卡牌/遗物/药水；128KB 快照限制与 5 分钟断线重连宽限 |
 | **知识大乱斗 (知识卡牌对决 V4.0)** | `knowledge-duel-server.js` + `classroom/kd_profile_store.js` | `knowledge-duel/*` + `knowledge-duel-stage.js` | 零依赖 RFC6455 WS（`/knowledge-duel/ws`）+ 云课堂账号存档 API | 见 **§4.2 详述**（免登录复用云课堂三角色、百关手绘水彩大冒险、佛山 40 单元英语、自组 15 张卡组、在线 1v1、每关 +200 CS 积分联动与 1:2 双向交易所） |
-| **再派见习骑士来！ (像素挂机策略)** | `classroom/squire_profile_store.js` + `classroom/server.js` | `classroom/public/games/squire/*` + `squire-stage.js` | 单文件像素 Canvas 引擎 + 云课堂账号存档 API + 群聊 `!指令` 实时转发 | 10 张透明像素精灵图集、紧凑横版 960×280 战场、6 职业转职、火冰雷毒风 3 大元素反应、运宝马车 & 野战医院零挫败后勤、双关 5★ 远征 Boss 首通 +200 CS 积分与 1:2 积分⇄金币双向兑换、`window.ChatGame` 聊天室互动接口 |
+| **再派见习骑士来！ (2.5D HD-2D 复刻)** | `classroom/squire_profile_store.js` + `classroom/server.js` | `classroom/public/games/squire/*` + `squire-stage.js` | Three.js 2.5D HD-2D 立体大地图 + 屏幕投影特效层 + 云存档 | 10 块上下双排立体建筑、5 排×1~5 列木桩训练与满编齐发车轮战、27 节点网状连线科技树、单击/划过升调暴击捡金币、4 大连续区域 12 据点直通红城堡救国王（纯单机成长，不发放 CS 积分） |
 
 ### 4.1 重点模块深度剖析：3D 团队死斗 (Dust2) 与 PvE《反应堆核心》
 
@@ -201,7 +201,7 @@ chatroom/
 - `messages.json`：各群聊与 1v1 私聊历史（单会话上限 300 条）。
 - `economy.json`：积分、待领空投（上限 150）、武器箱/钥匙数量、开箱保底计数、皮肤库存与 StatTrak 击杀数、PvE 每日积分状态、学生皮肤交易市场挂单与最近 80 条成交历史、掉率模式配置。
 - `knowledge_duel_profiles.json`：每位云课堂账号对应的《知识大乱斗》金币、收藏图鉴、15 张卡组、背包卡包、百关星级进度及服务端权威 `csRewardedStages`（已发放 200 CS 积分关卡集合）。
-- `squire_profiles.json`：每位云课堂账号对应的《再派见习骑士来！》金币/红宝石/魔石、科技等级、双关 1★~5★ 远征进度及服务端权威 `csRewardedMilestones`（10 档首通 +200 CS 积分防刷记录，重置存档时保留）。
+- `squire_profiles.json`：每位云课堂账号对应的《再派见习骑士来！》2.5D 复刻版金币/红宝石/魔石、10 座建筑等级、27 节点研究树、12 据点推进与周目进度。
 - `tasks.json`：课堂任务定义与学生提交/审核记录。
 - 上传目录：`classroom/public/uploads/{avatars,stickers,images,files}/`。
 
@@ -214,7 +214,7 @@ chatroom/
   - 个人与开箱：`GET /api/economy/me`、`GET /api/economy/showcase/:userId`、`POST /api/economy/drops/claim`、`POST /api/economy/shop/{buy-key,buy-case}`、`POST /api/economy/teacher/cases`、`POST /api/economy/cases/open`、`POST /api/economy/inventory/{equip,recycle,fuse}`、`POST /api/admin/{drops/grant,points/adjust}`
   - 皮肤交易市场：`GET /api/economy/market`、`POST /api/economy/market/{list,reprice,cancel,buy}`
 - **知识大乱斗云存档与联动**：`GET /api/knowledge-duel/profile`、`PUT/POST /api/knowledge-duel/profile`、`POST /api/knowledge-duel/campaign-clear-reward`、`POST /api/knowledge-duel/exchange`
-- **再派见习骑士来云存档与联动**：`GET /api/squire/profile`、`PUT/POST /api/squire/profile`（支持 `reset: true`）、`POST /api/squire/stage-clear-reward`、`POST /api/squire/exchange`
+- **再派见习骑士来云存档**：`GET /api/squire/profile`、`PUT/POST /api/squire/profile`（支持 `reset: true`，纯单机存档，不发 CS 积分）
 
 ### 5.3 核心 WebSocket 消息前缀（`/ws` 与 `/knowledge-duel/ws`）
 - **认证与社交（`/ws`）**：`auth`、`profile_update`、`history_fetch`、`chat` / `send_msg`、`group_create`、`chat_share_skin`、`student_hand_raise`、`reaction`、`heartbeat`
@@ -244,7 +244,7 @@ chatroom/
 8. `classroom/test/fps3d-pve.test.js`：《反应堆核心》Boss 团本阶段转换、2F 斜坡寻路、小怪与 Boss 技能、救援与补给、每日积分上限结算。
 9. `classroom/test/fps3d-client-utils.test.js`：音频清单对齐、渲染性能护栏、`computeMatchAwardsAndPodium()` 称号与互异 Pose 分配。
 10. `classroom/test/spire-relay.test.js`：房主迁移、恶意事件清洗、128KB 快照拦截与教师关停清理。
-11. `classroom/test/squire-game.test.js`：《再派见习骑士来！》防篡改云存档、重置保防刷记录、Boss 首通 +200 CS 积分发放、1:2 积分⇄金币双向原子兑换及教师实时热暂停管控。
+11. `classroom/test/squire-game.test.js`：《再派见习骑士来！》2.5D 复刻版 v2 云存档、v1 迁移、全模块资产、无 CS 积分接口校验及教师实时热暂停管控。
 12. `test-integration.js`：验证根入口 `server.js`、云端禁免密、多账号登录、WS 整合链路及 Nginx `/knowledge-duel/ws` 路由回归校验。
 
 ### 6.2 环境与安全约束（做规划与执行时必读）

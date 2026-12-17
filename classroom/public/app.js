@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-17-vibe1";
+const LOCAL_CLIENT_VERSION = "2026-12-17-squire2d5";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -1022,9 +1022,6 @@ function handleIncomingMessage(data) {
     }
 
     appendMessageToCache(sKey, msg);
-    if (msg.chatType === "group" && msg.contentType === "text" && typeof window.handleSquireChatMessage === "function") {
-      window.handleSquireChatMessage(msg);
-    }
 
     updateSessionLastMessage(sKey, msg);
 
@@ -1120,9 +1117,6 @@ function handleIncomingMessage(data) {
     };
 
     if (!appendMessageToCache(sKey, msg)) return;
-    if (typeof window.handleSquireChatMessage === "function") {
-      window.handleSquireChatMessage(msg);
-    }
 
     const currentActiveKey = getSessionKey(activeSession.type, activeSession.targetId);
     const inChatView = typeof window.AppRouter?.getRoute === "function" ? window.AppRouter.getRoute() === "chat" : true;
@@ -7620,9 +7614,9 @@ window.AppRouter = (() => {
         "squire",
         gameConfig.squireEnabled !== false,
         pendingGameShutdowns.squire > Date.now(),
-        "像素挂机 · 聊天互动",
+        "2.5D 立体 · 军团推图",
         gameConfig.squireEnabled !== false
-          ? "免登录直进 · Boss 首通 +200 CS 积分"
+          ? "免登录直进 · 4大连续区域救国王"
           : "老师已暂停该游戏"
       ]
     ];

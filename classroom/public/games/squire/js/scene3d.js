@@ -1,0 +1,1324 @@
+/* 《再派见习骑士来！》2.5D HD-2D 立体世界渲染器（Three.js + 像素纸片立绘 + 2D 屏幕投影特效层） */
+(() => {
+  "use strict";
+
+  const { WORLD, HERO_DEFS, ENEMY_DEFS, ELEMENT_DEFS, BUILDING_SLOTS, REGIONS, CAMPS } = window.SquireData;
+
+  function applyColorSpace(tex) {
+    if (!tex) return tex;
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    else if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // 生成带像素纹理颗粒的平铺地表贴图
+  function makePixelGroundTexture(baseHex, accentHex, darkHex, speckDensity = 0.22) {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext("2d");
+    g.fillStyle = baseHex;
+    g.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 4) {
+      for (let x = 0; x < 64; x += 4) {
+        const r = Math.random();
+        if (r < speckDensity * 0.52) {
+          g.fillStyle = accentHex;
+          g.fillRect(x, y, 4, 4);
+        } else if (r < speckDensity) {
+          g.fillStyle = darkHex;
+          g.fillRect(x, y, 4, 4);
+        }
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return applyColorSpace(tex);
+  }
+
+  // 生成像素风木头码头栈道贴图（海盗海岸专属！）
+  function makeWoodPlankTexture() {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext("2d");
+    g.fillStyle = "#8a5a30";
+    g.fillRect(0, 0, 64, 64);
+    for (let x = 0; x < 64; x += 16) {
+      g.fillStyle = (x / 16) % 2 === 0 ? "#966336" : "#82532b";
+      g.fillRect(x + 2, 0, 14, 64);
+      g.fillStyle = "#523218";
+      g.fillRect(x, 0, 2, 64);
+      // 木板铆钉
+      g.fillStyle = "#422713";
+      g.fillRect(x + 6, 8, 3, 3);
+      g.fillRect(x + 6, 52, 3, 3);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return applyColorSpace(tex);
+  }
+
+  // 程序化脚底圆形软影贴图
+  function makeShadowTexture() {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext("2d");
+    const grad = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grad.addColorStop(0, "rgba(18, 12, 8, 0.55)");
+    grad.addColorStop(0.65, "rgba(18, 12, 8, 0.26)");
+    grad.addColorStop(1, "rgba(18, 12, 8, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // 精灵图集加载与独立切片材质工厂
+  class PixelAtlas {
+    constructor() {
+      this.images = {};
+      this.cellCache = new Map();
+      this.onReadyCallbacks = [];
+      this.pending = 0;
+      this.loadImage("allyCastle", "assets/ally_castle.png");
+      this.loadImage("enemyCastle", "assets/enemy_castle.png");
+      this.loadImage("heroes", "assets/heroes_sheet.png");
+      this.loadImage("enemies", "assets/enemies_sheet.png");
+      this.loadImage("logistics", "assets/logistics_sheet.png");
+      this.loadImage("icons", "assets/icons_sheet.png");
+      this.loadImage("elements", "assets/elements_sheet.png");
+    }
+
+    loadImage(key, src) {
+      this.pending += 1;
+      const img = new Image();
+      img.onload = () => {
+        this.images[key] = img;
+        this.pending -= 1;
+        this.rebuildCachedTextures();
+        if (this.pending === 0) {
+          this.onReadyCallbacks.forEach((cb) => cb());
+        }
+      };
+      img.onerror = () => {
+        this.pending -= 1;
+      };
+      img.src = src;
+    }
+
+    onReady(cb) {
+      if (this.pending === 0) cb();
+      else this.onReadyCallbacks.push(cb);
+    }
+
+    getCellTexture(sheetKey, rows, cols, row, col, fallbackColor = "#e2b254", fallbackLabel = "?") {
+      const cacheKey = `${sheetKey}_${rows}x${cols}_${row}_${col}`;
+      if (this.cellCache.has(cacheKey)) return this.cellCache.get(cacheKey);
+      const canvas = document.createElement("canvas");
+      canvas.width = 160;
+      canvas.height = 160;
+      const tex = applyColorSpace(new THREE.CanvasTexture(canvas));
+      const entry = { tex, canvas, sheetKey, rows, cols, row, col, fallbackColor, fallbackLabel };
+      this.paintEntry(entry);
+      this.cellCache.set(cacheKey, tex);
+      this._entries = this._entries || [];
+      this._entries.push(entry);
+      return tex;
+    }
+
+    getSingleTexture(key, fallbackColor = "#5577bb", fallbackLabel = "城") {
+      return this.getCellTexture(key, 1, 1, 0, 0, fallbackColor, fallbackLabel);
+    }
+
+    paintEntry(entry) {
+      const { canvas, tex, sheetKey, rows, cols, row, col, fallbackColor, fallbackLabel } = entry;
+      const g = canvas.getContext("2d");
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      g.imageSmoothingEnabled = false;
+      const img = this.images[sheetKey];
+      if (img && img.naturalWidth > 0) {
+        const cw = img.naturalWidth / cols;
+        const ch = img.naturalHeight / rows;
+        g.drawImage(img, col * cw, row * ch, cw, ch, 0, 0, canvas.width, canvas.height);
+      } else {
+        g.fillStyle = fallbackColor;
+        g.fillRect(26, 26, 108, 108);
+        g.strokeStyle = "#1b1008";
+        g.lineWidth = 6;
+        g.strokeRect(26, 26, 108, 108);
+        g.fillStyle = "#ffffff";
+        g.font = "bold 52px sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(fallbackLabel, 80, 82);
+      }
+      tex.needsUpdate = true;
+    }
+
+    rebuildCachedTextures() {
+      if (!this._entries) return;
+      for (const e of this._entries) this.paintEntry(e);
+    }
+  }
+
+  // 创建 2.5D 立体建筑模型（上排职业建筑 + 下排后勤建筑）
+  function createBuildingMesh(slot, atlas) {
+    const group = new THREE.Group();
+    group.position.set(slot.x, 0, slot.z);
+    group.userData.buildingId = slot.id;
+
+    // 石砖基座（始终存在，可点击射线命中！）
+    const baseGeo = new THREE.BoxGeometry(3.35, 0.34, 3.05);
+    const baseMat = new THREE.MeshLambertMaterial({ color: 0x9b9182 });
+    const base = new THREE.Mesh(baseGeo, baseMat);
+    base.position.y = 0.17;
+    base.userData.buildingId = slot.id;
+    group.add(base);
+
+    // 悬停高亮金圈
+    const ringGeo = new THREE.RingGeometry(1.78, 2.04, 24);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffd75e,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.0
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    group.add(ring);
+
+    // 空地提示桩（等级 0 时显示）
+    const emptyGroup = new THREE.Group();
+    const postGeo = new THREE.BoxGeometry(0.18, 0.9, 0.18);
+    const postMat = new THREE.MeshLambertMaterial({ color: 0x7c5432 });
+    [[-1.2, -1.0], [1.2, -1.0], [-1.2, 1.0], [1.2, 1.0]].forEach(([px, pz]) => {
+      const p = new THREE.Mesh(postGeo, postMat);
+      p.position.set(px, 0.6, pz);
+      emptyGroup.add(p);
+    });
+    const plusMat = new THREE.MeshBasicMaterial({ color: 0xffe073 });
+    const plusH = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.28), plusMat);
+    plusH.position.y = 0.42;
+    const plusV = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 1.1), plusMat);
+    plusV.position.y = 0.42;
+    emptyGroup.add(plusH, plusV);
+    group.add(emptyGroup);
+
+    // 已建造立体屋舍组（等级 >= 1 时显示）
+    const builtGroup = new THREE.Group();
+    builtGroup.visible = false;
+
+    if (slot.style === "tent") {
+      // 野战医院：直接使用精致像素帐篷立绘 + 3D 帐篷台座
+      const tentTex = atlas.getCellTexture("logistics", 1, 3, 0, 1, "#efe7d2", "医");
+      const tentMat = new THREE.MeshBasicMaterial({ map: tentTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide });
+      const tentPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), tentMat);
+      tentPlane.position.set(0, 1.85, 0);
+      tentPlane.rotation.x = -0.22;
+      tentPlane.userData.buildingId = slot.id;
+      builtGroup.add(tentPlane);
+    } else {
+      // 3D 中世纪屋体 + 屋顶 + 木门 + 像素职业图标挂牌
+      const bodyH = slot.style === "tower" ? 2.5 : 1.7;
+      const bodyW = slot.style === "tower" ? 2.0 : 2.6;
+      const bodyD = slot.style === "tower" ? 2.0 : 2.3;
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(bodyW, bodyH, bodyD),
+        new THREE.MeshLambertMaterial({ color: slot.wallColor })
+      );
+      body.position.y = 0.34 + bodyH / 2;
+      body.userData.buildingId = slot.id;
+      builtGroup.add(body);
+
+      // 立体屋顶
+      let roof;
+      if (slot.style === "tower" || slot.style === "chapel") {
+        roof = new THREE.Mesh(
+          new THREE.ConeGeometry(slot.style === "tower" ? 1.55 : 1.85, 1.65, 4),
+          new THREE.MeshLambertMaterial({ color: slot.roofColor })
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 0.34 + bodyH + 0.82;
+      } else {
+        roof = new THREE.Mesh(
+          new THREE.ConeGeometry(2.05, 1.25, 4),
+          new THREE.MeshLambertMaterial({ color: slot.roofColor })
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(1.08, 1, 0.96);
+        roof.position.y = 0.34 + bodyH + 0.62;
+      }
+      roof.userData.buildingId = slot.id;
+      builtGroup.add(roof);
+
+      // 木门
+      const door = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 1.02, 0.16),
+        new THREE.MeshLambertMaterial({ color: 0x5c361a })
+      );
+      door.position.set(0, 0.85, bodyD / 2 + 0.04);
+      builtGroup.add(door);
+
+      // 暖光小窗
+      const winMat = new THREE.MeshBasicMaterial({ color: 0xffdf7a });
+      [-0.75, 0.75].forEach((wx) => {
+        const w = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.12), winMat);
+        w.position.set(wx, 1.35, bodyD / 2 + 0.04);
+        builtGroup.add(w);
+      });
+
+      // 顶部悬浮像素招牌（一眼认出是什么职业/功能建筑！）
+      const ic = slot.icon;
+      const rows = ic.sheet === "heroes" ? 2 : (ic.sheet === "icons" ? 3 : 1);
+      const cols = 3;
+      const signTex = atlas.getCellTexture(ic.sheet, rows, cols, ic.row, ic.col, "#ffd566", slot.name[0]);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.45, 1.45),
+        new THREE.MeshBasicMaterial({ map: signTex, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide })
+      );
+      sign.position.set(0, 0.34 + bodyH + 1.55, 0.35);
+      sign.rotation.x = -0.35;
+      sign.userData.buildingId = slot.id;
+      builtGroup.add(sign);
+    }
+
+    group.add(builtGroup);
+
+    // 透明碰撞点击盒，让玩家点屋顶/图标/底座都灵敏触发
+    const hitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(3.5, 4.2, 3.2),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitBox.position.y = 2.1;
+    hitBox.userData.buildingId = slot.id;
+    group.add(hitBox);
+
+    return {
+      id: slot.id,
+      slot,
+      group,
+      ring,
+      ringMat,
+      emptyGroup,
+      builtGroup,
+      hitBox,
+      popAnim: 0,
+      lastLevel: -1
+    };
+  }
+
+  class Scene3D {
+    constructor(canvas3d, overlayCanvas) {
+      this.canvas3d = canvas3d;
+      this.overlay = overlayCanvas;
+      this.octx = overlayCanvas.getContext("2d");
+      this.atlas = new PixelAtlas();
+      this.shadowTex = makeShadowTexture();
+
+      this.renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true, powerPreference: "high-performance" });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      if (THREE.ACESFilmicToneMapping !== undefined) {
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 0.94;
+      }
+
+      this.scene = new THREE.Scene();
+      this.scene.background = new THREE.Color(0x78b9e6);
+      this.scene.fog = new THREE.FogExp2(0x88c3e8, 0.0052);
+
+      // 2.5D HD-2D 倾斜透视相机
+      this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 220);
+      this.camTargetX = 8.5;
+      this.camCurrentX = 8.5;
+      this.camZoom = 1.0;
+      this.camTargetZoom = 1.0;
+      this.followFrontline = false;
+      this.screenShake = 0;
+
+      // 灯光：电影级暖阳主方向光 + 温润天地柔光（绝不过曝发白）
+      const hemi = new THREE.HemisphereLight(0xfff5e0, 0x405439, 0.68);
+      this.scene.add(hemi);
+      const sun = new THREE.DirectionalLight(0xffecc6, 0.66);
+      sun.position.set(28, 46, 30);
+      this.scene.add(sun);
+
+      // 共用几何体与材质
+      this.planeGeo = new THREE.PlaneGeometry(1, 1);
+      this.shadowGeo = new THREE.PlaneGeometry(1, 1);
+      this.shadowMat = new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, depthWrite: false });
+      this.boxGeo = new THREE.BoxGeometry(1, 1, 1);
+      this.ringGeo = new THREE.RingGeometry(0.84, 1.0, 28);
+
+      // 地面点击射线辅助平面 y = 0
+      this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      this.raycaster = new THREE.Raycaster();
+      this.pointerNdc = new THREE.Vector2(-99, -99);
+      this.cursorWorld = new THREE.Vector3(0, 0, 0);
+      this.cursorOnGround = false;
+
+      // 动态对象存储
+      this.buildingObjs = new Map();
+      this.buildingHitMeshes = [];
+      this.dummyObjs = new Map();
+      this.campObjs = [];
+      this.unitMeshes = new Map();
+      this.cartMeshes = new Map();
+      this.dropMeshes = new Map();
+      this.projMeshes = new Map();
+      this.effectMeshes = new Map();
+      this.particleMeshes = new Map();
+      this.swayTrees = [];
+      this.fireFlames = [];
+      this.seaMesh = null;
+      this.pirateShip = null;
+
+      // 地面磁吸指示光圈
+      this.magnetRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.88, 1.0, 32),
+        new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false })
+      );
+      this.magnetRing.rotation.x = -Math.PI / 2;
+      this.magnetRing.position.y = 0.08;
+      this.magnetRing.visible = false;
+      this.scene.add(this.magnetRing);
+
+      this.buildStaticWorld();
+      this.buildBuildings();
+      this.buildCamps();
+      this.resize();
+      window.addEventListener("resize", () => this.resize());
+    }
+
+    resize() {
+      const rect = this.canvas3d.parentElement.getBoundingClientRect();
+      const w = Math.max(320, Math.floor(rect.width));
+      const h = Math.max(240, Math.floor(rect.height));
+      this.width = w;
+      this.height = h;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.overlay.width = Math.floor(w * dpr);
+      this.overlay.height = Math.floor(h * dpr);
+      this.octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    buildStaticWorld() {
+      // 1. 村庄草坪区 (X: -22 .. 24)
+      const villageGrass = makePixelGroundTexture("#4e8e41", "#5da34d", "#3f7834", 0.24);
+      villageGrass.repeat.set(16, 14);
+      const villagePlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(46, 44),
+        new THREE.MeshLambertMaterial({ map: villageGrass })
+      );
+      villagePlane.rotation.x = -Math.PI / 2;
+      villagePlane.position.set(1, -0.02, 0);
+      this.scene.add(villagePlane);
+
+      // 5 排夯土训练场（夹在上下两排建筑正中间！）
+      const dirtTex = makePixelGroundTexture("#b08a56", "#bf9963", "#9b7644", 0.24);
+      dirtTex.repeat.set(10, 5);
+      const yard = new THREE.Mesh(
+        new THREE.PlaneGeometry(21.5, 11.4),
+        new THREE.MeshLambertMaterial({ map: dirtTex })
+      );
+      yard.rotation.x = -Math.PI / 2;
+      yard.position.set(8.6, 0.01, 0);
+      this.scene.add(yard);
+
+      // 5 排清晰木桩分道线与右侧金色整备集结带
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0xe6cfa0, transparent: true, opacity: 0.45 });
+      [-5.25, -3.15, -1.05, 1.05, 3.15, 5.25].forEach((lz) => {
+        const line = new THREE.Mesh(new THREE.PlaneGeometry(20.6, 0.09), lineMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(8.8, 0.025, lz);
+        this.scene.add(line);
+      });
+      const rallyStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.5, 10.6),
+        new THREE.MeshBasicMaterial({ color: 0xe8b438, transparent: true, opacity: 0.42 })
+      );
+      rallyStrip.rotation.x = -Math.PI / 2;
+      rallyStrip.position.set(WORLD.RALLY_X, 0.03, 0);
+      this.scene.add(rallyStrip);
+
+      // 训练场南北矮木栅栏
+      const fenceMat = new THREE.MeshLambertMaterial({ color: 0x724523 });
+      [-5.75, 5.75].forEach((fz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.16, 0.14), fenceMat);
+        rail.position.set(8.6, 0.48, fz);
+        this.scene.add(rail);
+        for (let fx = -1.6; fx <= 19.2; fx += 2.6) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.18), fenceMat);
+          post.position.set(fx, 0.36, fz);
+          this.scene.add(post);
+        }
+      });
+
+      // 2. 4 大连续区域地貌拼接（温润浓郁 HD-2D 像素色调 + 海岸真实木栈道！）
+      const regionConfigs = [
+        { start: 24, end: 48, base: "#458439", acc: "#549845", dark: "#376d2d", road: "#9f7b4c", roadAcc: "#b08b59", roadDark: "#8a673c" },
+        { start: 48, end: 72, base: "#797e38", acc: "#8e9243", dark: "#63682c", road: "#8d6d46", roadAcc: "#9e7c52", roadDark: "#775a38" },
+        { start: 72, end: 95, base: "#cfa96a", acc: "#ddb979", dark: "#b89254", isPier: true },
+        { start: 95, end: 128, base: "#3e323c", acc: "#4d3e4a", dark: "#2e242d", road: "#53444b", roadAcc: "#63515a", roadDark: "#41343a" }
+      ];
+      for (const rc of regionConfigs) {
+        const len = rc.end - rc.start;
+        const cx = (rc.start + rc.end) / 2;
+        const gTex = makePixelGroundTexture(rc.base, rc.acc, rc.dark, 0.24);
+        gTex.repeat.set(Math.ceil(len / 3), 14);
+        const ground = new THREE.Mesh(
+          new THREE.PlaneGeometry(len, 44),
+          new THREE.MeshLambertMaterial({ map: gTex })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.set(cx, -0.02, 0);
+        this.scene.add(ground);
+
+        // 战道主路（海盗海岸段使用真实像素木头栈道！）
+        const rTex = rc.isPier
+          ? makeWoodPlankTexture()
+          : makePixelGroundTexture(rc.road, rc.roadAcc, rc.roadDark, 0.22);
+        rTex.repeat.set(rc.isPier ? Math.ceil(len / 2.2) : Math.ceil(len / 2.5), rc.isPier ? 2 : 4);
+        const road = new THREE.Mesh(
+          new THREE.PlaneGeometry(len, 10.6),
+          new THREE.MeshLambertMaterial({ map: rTex })
+        );
+        road.rotation.x = -Math.PI / 2;
+        road.position.set(cx, 0.015, 0);
+        this.scene.add(road);
+      }
+
+      // 3. 海盗海岸段（X: 72..95）上方碧蓝波浪大海 + 远海海盗帆船 + 码头木柱
+      const seaTex = makePixelGroundTexture("#1f74b0", "#2f8bc9", "#175e91", 0.28);
+      seaTex.repeat.set(10, 6);
+      this.seaMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(25, 16),
+        new THREE.MeshLambertMaterial({ map: seaTex, transparent: true, opacity: 0.92 })
+      );
+      this.seaMesh.rotation.x = -Math.PI / 2;
+      this.seaMesh.position.set(83.5, 0.04, -14.2);
+      this.scene.add(this.seaMesh);
+
+      // 3D 海盗船剪影
+      this.pirateShip = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.1, 1.6), new THREE.MeshLambertMaterial({ color: 0x5c3720 }));
+      hull.position.y = 0.5;
+      const mast = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.6, 0.22), new THREE.MeshLambertMaterial({ color: 0x472814 }));
+      mast.position.y = 2.2;
+      const sail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.0, 0.12), new THREE.MeshLambertMaterial({ color: 0xf4ecd8 }));
+      sail.position.set(0, 2.5, 0.16);
+      const redFlag = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.42, 0.08), new THREE.MeshBasicMaterial({ color: 0xd93636 }));
+      redFlag.position.set(0.45, 3.85, 0);
+      this.pirateShip.add(hull, mast, sail, redFlag);
+      this.pirateShip.position.set(84.5, 0.05, -15.5);
+      this.scene.add(this.pirateShip);
+
+      // 码头木栈道桩柱
+      const pierMat = new THREE.MeshLambertMaterial({ color: 0x6b4523 });
+      for (let px = 73.5; px <= 94; px += 3.2) {
+        [-5.6, 5.6].forEach((pz) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.9, 0.35), pierMat);
+          post.position.set(px, 0.35, pz);
+          this.scene.add(post);
+        });
+      }
+
+      // 4. 最左侧：我方蓝色石砌主城堡（立体 3D 石台 + 高清像素城堡立牌）
+      const allyTex = this.atlas.getSingleTexture("allyCastle", "#3b74c7", "蓝堡");
+      const allyPlinth = new THREE.Mesh(
+        new THREE.BoxGeometry(10.5, 0.45, 11.2),
+        new THREE.MeshLambertMaterial({ color: 0x898c94 })
+      );
+      allyPlinth.position.set(WORLD.CASTLE_X - 0.8, 0.22, 0);
+      this.scene.add(allyPlinth);
+      const allySprite = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.4, 8.2),
+        new THREE.MeshBasicMaterial({ map: allyTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
+      );
+      allySprite.position.set(WORLD.CASTLE_X - 0.8, 4.15, -0.5);
+      allySprite.rotation.x = -0.22;
+      this.scene.add(allySprite);
+
+      // 5. 最右侧：敌方红顶暗黑城堡（立体 3D 黑曜高台 + 高清魔王城堡立牌）
+      const enemyTex = this.atlas.getSingleTexture("enemyCastle", "#8a2626", "红堡");
+      const enemyPlinth = new THREE.Mesh(
+        new THREE.BoxGeometry(11.5, 0.7, 12.2),
+        new THREE.MeshLambertMaterial({ color: 0x3b313a })
+      );
+      enemyPlinth.position.set(WORLD.ENEMY_CASTLE_X + 2.5, 0.35, 0);
+      this.scene.add(enemyPlinth);
+      const enemySprite = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.2, 10.4),
+        new THREE.MeshBasicMaterial({ map: enemyTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
+      );
+      enemySprite.position.set(WORLD.ENEMY_CASTLE_X + 2.5, 5.5, -0.5);
+      enemySprite.rotation.x = -0.22;
+      this.scene.add(enemySprite);
+
+      // 6. 沿途 3D 装饰景物（松树、秋枫、椰子树、火把石柱、石块）
+      this.decorateScenery();
+    }
+
+    decorateScenery() {
+      const trunkMat = new THREE.MeshLambertMaterial({ color: 0x6b4426 });
+      const pineMat1 = new THREE.MeshLambertMaterial({ color: 0x2f7d3a });
+      const pineMat2 = new THREE.MeshLambertMaterial({ color: 0x3e9648 });
+      const autumnMat1 = new THREE.MeshLambertMaterial({ color: 0xc97b28 });
+      const autumnMat2 = new THREE.MeshLambertMaterial({ color: 0xb84a2a });
+      const palmMat = new THREE.MeshLambertMaterial({ color: 0x4fa842 });
+      const rockMat = new THREE.MeshLambertMaterial({ color: 0x7a7d84 });
+      const darkPillarMat = new THREE.MeshLambertMaterial({ color: 0x362b34 });
+
+      const addPine = (x, z, sc = 1, autumn = false) => {
+        const g = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.1, 6), trunkMat);
+        trunk.position.y = 0.55;
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.8, 7), autumn ? autumnMat1 : pineMat1);
+        c1.position.y = 1.75;
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.5, 7), autumn ? autumnMat2 : pineMat2);
+        c2.position.y = 2.7;
+        const sh = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+        sh.rotation.x = -Math.PI / 2;
+        sh.scale.set(2.3, 2.3, 1);
+        sh.position.y = 0.03;
+        g.add(sh, trunk, c1, c2);
+        g.position.set(x, 0, z);
+        g.scale.setScalar(sc);
+        this.scene.add(g);
+        this.swayTrees.push({ mesh: g, phase: Math.random() * Math.PI * 2 });
+      };
+
+      const addPalm = (x, z, sc = 1) => {
+        const g = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 2.5, 6), trunkMat);
+        trunk.position.y = 1.25;
+        trunk.rotation.z = 0.14;
+        g.add(trunk);
+        for (let i = 0; i < 5; i++) {
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.45), palmMat);
+          const ang = (i / 5) * Math.PI * 2;
+          leaf.position.set(Math.cos(ang) * 0.65 - 0.15, 2.5, Math.sin(ang) * 0.65);
+          leaf.rotation.y = -ang;
+          leaf.rotation.z = -0.35;
+          g.add(leaf);
+        }
+        g.position.set(x, 0, z);
+        g.scale.setScalar(sc);
+        this.scene.add(g);
+        this.swayTrees.push({ mesh: g, phase: Math.random() * Math.PI * 2 });
+      };
+
+      const addTorchPillar = (x, z) => {
+        const g = new THREE.Group();
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.2, 0.8), darkPillarMat);
+        col.position.y = 1.1;
+        const flame = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.42, 0),
+          new THREE.MeshBasicMaterial({ color: 0xff6b26 })
+        );
+        flame.position.y = 2.55;
+        g.add(col, flame);
+        g.position.set(x, 0, z);
+        this.scene.add(g);
+        this.fireFlames.push({ mesh: flame, phase: Math.random() * 6 });
+      };
+
+      // 村庄周围翠绿松树
+      for (let x = -14; x <= 22; x += 5.5) {
+        addPine(x + (Math.random() - 0.5) * 2, -13.2 - Math.random() * 3.5, 0.95 + Math.random() * 0.35);
+        addPine(x + (Math.random() - 0.5) * 2, 12.8 + Math.random() * 3.5, 0.95 + Math.random() * 0.35);
+      }
+      // 迷雾森林密林
+      for (let x = 25; x <= 47; x += 3.6) {
+        addPine(x, -8.2 - Math.random() * 5, 1.0 + Math.random() * 0.45, false);
+        addPine(x + 1.2, 8.2 + Math.random() * 5, 1.0 + Math.random() * 0.45, false);
+      }
+      // 秘境古道秋枫林与石块
+      for (let x = 49; x <= 71; x += 4.2) {
+        addPine(x, -8.4 - Math.random() * 4.5, 1.0 + Math.random() * 0.4, true);
+        addPine(x + 1.4, 8.4 + Math.random() * 4.5, 1.0 + Math.random() * 0.4, true);
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), rockMat);
+        rock.position.set(x, 0.3, (Math.random() > 0.5 ? 1 : -1) * (6.6 + Math.random() * 1.4));
+        this.scene.add(rock);
+      }
+      // 海盗海岸椰子树
+      for (let x = 73; x <= 93; x += 5.2) {
+        addPalm(x, 8.4 + Math.random() * 4.2, 0.95 + Math.random() * 0.3);
+        if (x < 77 || x > 90) addPalm(x, -7.2, 0.9);
+      }
+      // 红城堡要塞燃烧火把石柱
+      for (let x = 96; x <= 112; x += 4.5) {
+        addTorchPillar(x, -7.2);
+        addTorchPillar(x, 7.2);
+      }
+    }
+
+    buildBuildings() {
+      for (const slot of BUILDING_SLOTS) {
+        const obj = createBuildingMesh(slot, this.atlas);
+        this.scene.add(obj.group);
+        this.buildingObjs.set(slot.id, obj);
+        this.buildingHitMeshes.push(obj.hitBox);
+      }
+    }
+
+    buildCamps() {
+      const poleMat = new THREE.MeshLambertMaterial({ color: 0x5c3b20 });
+      for (const camp of CAMPS) {
+        const group = new THREE.Group();
+        group.position.set(camp.x, 0, -6.1);
+
+        // 地面据点边界光圈
+        const zone = new THREE.Mesh(
+          new THREE.RingGeometry(1.1, 1.45, 24),
+          new THREE.MeshBasicMaterial({ color: 0xe64949, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+        );
+        zone.rotation.x = -Math.PI / 2;
+        zone.position.set(0, 0.04, 6.1);
+        group.add(zone);
+
+        // 战旗杆 + 飘动旗帜
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, camp.isBoss ? 4.4 : 3.3, 6), poleMat);
+        pole.position.y = camp.isBoss ? 2.2 : 1.65;
+        const flagMat = new THREE.MeshLambertMaterial({ color: 0xd93232, side: THREE.DoubleSide });
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(camp.isBoss ? 2.0 : 1.45, camp.isBoss ? 1.15 : 0.85), flagMat);
+        flag.position.set(camp.isBoss ? 1.0 : 0.72, camp.isBoss ? 3.8 : 2.85, 0);
+        group.add(pole, flag);
+
+        // 敌方小营帐 / 瞭望木塔
+        const tent = new THREE.Mesh(
+          new THREE.ConeGeometry(camp.isBoss ? 1.55 : 1.1, camp.isBoss ? 2.1 : 1.45, 4),
+          new THREE.MeshLambertMaterial({ color: camp.isBoss ? 0x6b1d26 : 0x8c3a32 })
+        );
+        tent.rotation.y = Math.PI / 4;
+        tent.position.set(-1.3, camp.isBoss ? 1.05 : 0.72, -0.6);
+        group.add(tent);
+
+        this.scene.add(group);
+        this.campObjs.push({ camp, group, zone, flag, flagMat, tent, captured: false });
+      }
+    }
+
+    syncBuildingLevels(buildingsMap) {
+      for (const [id, obj] of this.buildingObjs.entries()) {
+        const lv = buildingsMap[id] || 0;
+        if (lv !== obj.lastLevel) {
+          if (obj.lastLevel >= 0 && lv > obj.lastLevel) obj.popAnim = 0.4;
+          obj.lastLevel = lv;
+          obj.emptyGroup.visible = lv <= 0;
+          obj.builtGroup.visible = lv > 0;
+          if (lv > 0) {
+            const sc = 1 + Math.min(0.24, (lv - 1) * 0.025);
+            obj.builtGroup.scale.set(1, sc, 1);
+          }
+        }
+      }
+    }
+
+    syncDummies(dummiesList) {
+      const activeIds = new Set();
+      const dummyTex = this.atlas.getCellTexture("logistics", 1, 3, 0, 2, "#c99652", "桩");
+      for (const d of dummiesList) {
+        activeIds.add(d.id);
+        let obj = this.dummyObjs.get(d.id);
+        if (!obj) {
+          const g = new THREE.Group();
+          const sh = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+          sh.rotation.x = -Math.PI / 2;
+          sh.scale.set(1.3, 1.3, 1);
+          sh.position.y = 0.03;
+          const sprite = new THREE.Mesh(
+            this.planeGeo,
+            new THREE.MeshBasicMaterial({ map: dummyTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
+          );
+          sprite.scale.set(1.95, 1.95, 1);
+          sprite.position.y = 0.98;
+          sprite.rotation.x = -0.32;
+          g.add(sh, sprite);
+          this.scene.add(g);
+          obj = { group: g, sprite };
+          this.dummyObjs.set(d.id, obj);
+        }
+        obj.group.position.set(d.x, 0, d.z);
+        obj.sprite.rotation.z = d.shake > 0 ? Math.sin(d.shake * 56) * 0.25 : 0;
+      }
+      for (const [id, obj] of this.dummyObjs.entries()) {
+        if (!activeIds.has(id)) {
+          this.scene.remove(obj.group);
+          this.dummyObjs.delete(id);
+        }
+      }
+    }
+
+    syncCamps(capturedCount, time) {
+      for (const c of this.campObjs) {
+        const isCap = c.camp.idx < capturedCount;
+        if (isCap !== c.captured) {
+          c.captured = isCap;
+          c.flagMat.color.setHex(isCap ? 0x2f8cff : 0xd93232);
+          c.zone.material.color.setHex(isCap ? 0x4cc2ff : 0xe64949);
+          c.tent.visible = !isCap;
+        }
+        c.flag.rotation.y = Math.sin(time * 4.5 + c.camp.idx) * 0.22;
+      }
+    }
+
+    createUnitVisual(u) {
+      const g = new THREE.Group();
+      const sh = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+      sh.rotation.x = -Math.PI / 2;
+      sh.position.y = 0.035;
+
+      const isAlly = u.side === "ally";
+      const def = u.def;
+      const tex = this.atlas.getCellTexture(
+        isAlly ? "heroes" : "enemies", 2, 3, def.row, def.col, def.color, def.name[0]
+      );
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.15,
+        side: THREE.DoubleSide
+      });
+      const sprite = new THREE.Mesh(this.planeGeo, mat);
+      sprite.rotation.x = -0.28;
+
+      // Boss 脚底红圈 / 晋升金圈
+      const aura = new THREE.Mesh(
+        this.ringGeo,
+        new THREE.MeshBasicMaterial({ color: u.boss ? 0xff3b54 : 0xffd754, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+      );
+      aura.rotation.x = -Math.PI / 2;
+      aura.position.y = 0.045;
+      aura.visible = !!u.boss;
+
+      // 敌方头顶元素附着像素图标
+      const elemMesh = new THREE.Mesh(
+        this.planeGeo,
+        new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.12, side: THREE.DoubleSide })
+      );
+      elemMesh.scale.set(0.75, 0.75, 1);
+      elemMesh.rotation.x = -0.28;
+      elemMesh.visible = false;
+
+      g.add(sh, aura, sprite, elemMesh);
+      this.scene.add(g);
+      return { group: g, sh, sprite, mat, aura, elemMesh, lastJob: u.jobId || u.enemyId, lastElem: null };
+    }
+
+    syncUnits(allies, enemies, time) {
+      const alive = new Set();
+      const all = allies.concat(enemies);
+      for (const u of all) {
+        if (u.state === "healing") continue;
+        alive.add(u.id);
+        let v = this.unitMeshes.get(u.id);
+        if (!v) {
+          v = this.createUnitVisual(u);
+          this.unitMeshes.set(u.id, v);
+        }
+        // 转职时切换高清职业贴图！
+        const keyId = u.side === "ally" ? u.jobId : u.enemyId;
+        if (v.lastJob !== keyId) {
+          v.lastJob = keyId;
+          v.mat.map = this.atlas.getCellTexture(
+            u.side === "ally" ? "heroes" : "enemies", 2, 3, u.def.row, u.def.col, u.def.color, u.def.name[0]
+          );
+          v.mat.needsUpdate = true;
+        }
+
+        const promoScale = 1 + (u.stars || 0) * 0.14;
+        const sc = u.def.scale * 1.24 * promoScale;
+        v.sh.scale.set(sc * 0.68, sc * 0.52, 1);
+        const bounce = (u.state === "march" || u.state === "walk_to_dummy" || u.state === "walk_to_rally" || u.state === "retreat" || u.side === "enemy")
+          ? Math.abs(Math.sin(u.walkPhase || 0)) * 0.22
+          : 0;
+        const lunge = u.atkAnim > 0 ? Math.sin((u.atkAnim / 0.22) * Math.PI) * 0.36 * (u.side === "ally" ? 1 : -1) : 0;
+
+        v.group.position.set(u.x + lunge, 0, u.z);
+        const flipX = u.side === "ally" && u.state === "retreat" ? -1 : 1;
+        v.sprite.scale.set(sc * flipX, sc, 1);
+        v.sprite.position.y = sc * 0.48 + bounce;
+        v.sprite.rotation.z = u.state === "train"
+          ? Math.sin(time * 16 + u.id) * 0.14
+          : (bounce > 0.04 ? Math.sin(u.walkPhase || 0) * 0.07 : 0);
+
+        v.mat.opacity = u.state === "retreat" ? 0.72 : 1.0;
+        if (u.hitFlash > 0) {
+          v.mat.color.setHex(0xffffff);
+          v.sprite.scale.multiplyScalar(1.08);
+        } else if (u.slowTimer > 0) {
+          v.mat.color.setHex(0x9ceeff);
+        } else if (u.inspiredTimer > 0) {
+          v.mat.color.setHex(0xfff0aa);
+        } else {
+          v.mat.color.setHex(0xffffff);
+        }
+
+        if (u.boss || (u.stars && u.stars > 0)) {
+          v.aura.visible = true;
+          v.aura.scale.setScalar(u.boss ? 1.65 : 0.78 + (u.stars || 0) * 0.12);
+          v.aura.material.color.setHex(u.boss ? 0xff3b54 : 0xffd754);
+        } else {
+          v.aura.visible = false;
+        }
+
+        if (u.side === "enemy" && u.element && ELEMENT_DEFS[u.element]) {
+          if (v.lastElem !== u.element) {
+            v.lastElem = u.element;
+            const ed = ELEMENT_DEFS[u.element];
+            v.elemMesh.material.map = this.atlas.getCellTexture("elements", 2, 3, ed.row, ed.col, ed.color, ed.name);
+            v.elemMesh.material.needsUpdate = true;
+          }
+          v.elemMesh.visible = true;
+          v.elemMesh.position.y = sc + 0.42 + Math.sin(time * 5 + u.id) * 0.08;
+        } else {
+          v.elemMesh.visible = false;
+        }
+      }
+      for (const [id, v] of this.unitMeshes.entries()) {
+        if (!alive.has(id)) {
+          this.scene.remove(v.group);
+          this.unitMeshes.delete(id);
+        }
+      }
+    }
+
+    syncCarts(carts) {
+      const alive = new Set();
+      const cartTex = this.atlas.getCellTexture("logistics", 1, 3, 0, 0, "#a86b32", "车");
+      for (const c of carts) {
+        alive.add(c.id);
+        let v = this.cartMeshes.get(c.id);
+        if (!v) {
+          const g = new THREE.Group();
+          const sh = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+          sh.rotation.x = -Math.PI / 2;
+          sh.scale.set(2.1, 1.5, 1);
+          sh.position.y = 0.035;
+          const sprite = new THREE.Mesh(
+            this.planeGeo,
+            new THREE.MeshBasicMaterial({ map: cartTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
+          );
+          sprite.rotation.x = -0.28;
+          g.add(sh, sprite);
+          this.scene.add(g);
+          v = { group: g, sprite };
+          this.cartMeshes.set(c.id, v);
+        }
+        const bob = c.state === "idle" ? 0 : Math.abs(Math.sin(c.bobPhase)) * 0.14;
+        const flip = c.state === "out" ? -1 : 1; // 素材车把朝左，出车向右翻转
+        v.group.position.set(c.x, 0, c.z);
+        v.sprite.scale.set(2.15 * flip, 2.15, 1);
+        v.sprite.position.y = 1.0 + bob;
+      }
+      for (const [id, v] of this.cartMeshes.entries()) {
+        if (!alive.has(id)) {
+          this.scene.remove(v.group);
+          this.cartMeshes.delete(id);
+        }
+      }
+    }
+
+    syncDrops(drops, time) {
+      const alive = new Set();
+      for (const d of drops) {
+        if (d.collected) continue;
+        alive.add(d.id);
+        let v = this.dropMeshes.get(d.id);
+        if (!v) {
+          const g = new THREE.Group();
+          const col = d.type === "gold" ? 0 : (d.type === "ruby" ? 1 : 2);
+          const tex = this.atlas.getCellTexture("icons", 3, 3, 0, col, "#ffd54f", "$");
+          const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide });
+          const sprite = new THREE.Mesh(this.planeGeo, mat);
+          sprite.rotation.x = -0.32;
+
+          const glow = new THREE.Mesh(
+            this.ringGeo,
+            new THREE.MeshBasicMaterial({
+              color: d.type === "gold" ? 0xffdf55 : (d.type === "ruby" ? 0xff4b72 : 0x55d0ff),
+              transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false
+            })
+          );
+          glow.rotation.x = -Math.PI / 2;
+          glow.position.y = 0.04;
+          glow.scale.setScalar(0.56);
+
+          g.add(glow, sprite);
+          this.scene.add(g);
+          v = { group: g, sprite, glow };
+          this.dropMeshes.set(d.id, v);
+        }
+        const bob = d.y <= 0.05 ? Math.abs(Math.sin(time * 4.5 + d.id)) * 0.22 : 0;
+        const spin = Math.cos(time * 5.2 + d.id * 0.7);
+        const baseScale = d.big ? 1.42 : 1.12;
+        const hoverBoost = d.hoverHighlight ? 1.28 : 1.0;
+        v.group.position.set(d.x, 0, d.z);
+        v.sprite.position.y = Math.max(0.45, d.y + 0.45) + bob;
+        v.sprite.scale.set(baseScale * hoverBoost * (0.68 + 0.32 * Math.abs(spin)), baseScale * hoverBoost, 1);
+        v.glow.scale.setScalar((0.52 + 0.14 * Math.sin(time * 6 + d.id)) * hoverBoost);
+      }
+      for (const [id, v] of this.dropMeshes.entries()) {
+        if (!alive.has(id)) {
+          this.scene.remove(v.group);
+          this.dropMeshes.delete(id);
+        }
+      }
+    }
+
+    syncProjectilesAndVfx(projectiles, effects, particles) {
+      // 投射物
+      const pAlive = new Set();
+      for (const p of projectiles) {
+        pAlive.add(p.id);
+        let m = this.projMeshes.get(p.id);
+        if (!m) {
+          const geo = p.kind === "arrow" ? new THREE.BoxGeometry(0.65, 0.1, 0.1) : new THREE.OctahedronGeometry(0.24, 0);
+          m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: p.colorHex || 0xffe699 }));
+          this.scene.add(m);
+          this.projMeshes.set(p.id, m);
+        }
+        m.position.set(p.x, p.y, p.z);
+        if (p.kind === "magic") {
+          m.rotation.x += 0.18;
+          m.rotation.y += 0.22;
+        }
+      }
+      for (const [id, m] of this.projMeshes.entries()) {
+        if (!pAlive.has(id)) {
+          this.scene.remove(m);
+          this.projMeshes.delete(id);
+        }
+      }
+
+      // 元素反应/升级扩散光环
+      const eAlive = new Set();
+      for (const ef of effects) {
+        eAlive.add(ef.id);
+        let m = this.effectMeshes.get(ef.id);
+        if (!m) {
+          m = new THREE.Mesh(
+            this.ringGeo,
+            new THREE.MeshBasicMaterial({ color: ef.colorHex, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+          );
+          m.rotation.x = -Math.PI / 2;
+          m.position.set(ef.x, 0.12, ef.z);
+          this.scene.add(m);
+          this.effectMeshes.set(ef.id, m);
+        }
+        const prog = 1 - ef.life / ef.maxLife;
+        m.scale.setScalar(0.5 + ef.maxRadius * prog);
+        m.material.opacity = Math.max(0, (ef.life / ef.maxLife) * 0.85);
+      }
+      for (const [id, m] of this.effectMeshes.entries()) {
+        if (!eAlive.has(id)) {
+          this.scene.remove(m);
+          this.effectMeshes.delete(id);
+        }
+      }
+
+      // 3D 像素粒子方块
+      const ptAlive = new Set();
+      for (const pt of particles) {
+        ptAlive.add(pt.id);
+        let m = this.particleMeshes.get(pt.id);
+        if (!m) {
+          m = new THREE.Mesh(this.boxGeo, new THREE.MeshBasicMaterial({ color: pt.colorHex, transparent: true }));
+          m.scale.setScalar(pt.size || 0.2);
+          this.scene.add(m);
+          this.particleMeshes.set(pt.id, m);
+        }
+        m.position.set(pt.x, Math.max(0.08, pt.y), pt.z);
+        m.material.opacity = Math.max(0, pt.life / pt.maxLife);
+      }
+      for (const [id, m] of this.particleMeshes.entries()) {
+        if (!ptAlive.has(id)) {
+          this.scene.remove(m);
+          this.particleMeshes.delete(id);
+        }
+      }
+    }
+
+    projectToScreen(x, y, z) {
+      const v = new THREE.Vector3(x, y, z);
+      v.project(this.camera);
+      return {
+        x: (v.x * 0.5 + 0.5) * this.width,
+        y: (-v.y * 0.5 + 0.5) * this.height,
+        visible: v.z < 1
+      };
+    }
+
+    screenToGround(clientX, clientY) {
+      const rect = this.canvas3d.getBoundingClientRect();
+      this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+      const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.cursorWorld);
+      this.cursorOnGround = !!hit;
+      return hit ? this.cursorWorld.clone() : null;
+    }
+
+    pickBuildingAt(clientX, clientY) {
+      const rect = this.canvas3d.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this.raycaster.setFromCamera(ndc, this.camera);
+      const hits = this.raycaster.intersectObjects(this.buildingHitMeshes, false);
+      if (hits.length > 0) return hits[0].object.userData.buildingId || null;
+      return null;
+    }
+
+    setHoveredBuilding(buildingId) {
+      for (const [id, obj] of this.buildingObjs.entries()) {
+        obj.ringMat.opacity = id === buildingId ? 0.85 : 0.0;
+      }
+    }
+
+    renderFrame(worldState, dt) {
+      const time = worldState.time;
+
+      // 镜头平滑移动与缩放
+      this.camTargetX = Math.max(-8, Math.min(112, this.camTargetX));
+      this.camCurrentX += (this.camTargetX - this.camCurrentX) * Math.min(1, dt * 8.5);
+      this.camZoom += (this.camTargetZoom - this.camZoom) * Math.min(1, dt * 10);
+
+      let shakeX = 0, shakeY = 0;
+      if (this.screenShake > 0) {
+        this.screenShake = Math.max(0, this.screenShake - dt);
+        shakeX = (Math.random() - 0.5) * this.screenShake * 0.9;
+        shakeY = (Math.random() - 0.5) * this.screenShake * 0.9;
+      }
+
+      const distY = 15.2 / this.camZoom;
+      const distZ = 18.6 / this.camZoom;
+      this.camera.position.set(this.camCurrentX + shakeX, distY + shakeY, distZ);
+      this.camera.lookAt(this.camCurrentX, 0.7, 0.1);
+
+      // 树木微风摇曳、篝火跳动、海面波动、海盗船轻摇
+      for (const t of this.swayTrees) {
+        t.mesh.rotation.z = Math.sin(time * 1.8 + t.phase) * 0.035;
+      }
+      for (const f of this.fireFlames) {
+        f.mesh.scale.setScalar(0.85 + Math.sin(time * 11 + f.phase) * 0.2);
+        f.mesh.rotation.y += dt * 4;
+      }
+      if (this.seaMesh) {
+        this.seaMesh.material.map.offset.x = (time * 0.04) % 1;
+      }
+      if (this.pirateShip) {
+        this.pirateShip.rotation.z = Math.sin(time * 1.7) * 0.06;
+        this.pirateShip.position.y = 0.05 + Math.sin(time * 2.2) * 0.08;
+      }
+      for (const obj of this.buildingObjs.values()) {
+        if (obj.popAnim > 0) {
+          obj.popAnim = Math.max(0, obj.popAnim - dt);
+          const s = 1 + Math.sin((obj.popAnim / 0.4) * Math.PI) * 0.28;
+          obj.builtGroup.scale.x = s;
+          obj.builtGroup.scale.z = s;
+        } else {
+          obj.builtGroup.scale.x = 1;
+          obj.builtGroup.scale.z = 1;
+        }
+      }
+
+      // 地面磁吸圈更新
+      if (this.cursorOnGround && worldState.magnetRadius > 0) {
+        this.magnetRing.visible = true;
+        this.magnetRing.position.set(this.cursorWorld.x, 0.08, this.cursorWorld.z);
+        this.magnetRing.scale.setScalar(worldState.magnetRadius);
+        this.magnetRing.material.opacity = worldState.cursorNearDrop ? 0.85 : 0.24;
+      } else {
+        this.magnetRing.visible = false;
+      }
+
+      // 同步所有 3D 实体
+      this.syncBuildingLevels(worldState.buildings);
+      this.syncDummies(worldState.dummies);
+      this.syncCamps(worldState.capturedCamps, time);
+      this.syncUnits(worldState.allies, worldState.enemies, time);
+      this.syncCarts(worldState.carts);
+      this.syncDrops(worldState.drops, time);
+      this.syncProjectilesAndVfx(worldState.projectiles, worldState.effects, worldState.particles);
+
+      this.renderer.render(this.scene, this.camera);
+      this.renderOverlay2D(worldState);
+    }
+
+    renderOverlay2D(ws) {
+      const ctx = this.octx;
+      ctx.clearRect(0, 0, this.width, this.height);
+
+      // 1. 建筑浮标（名称 + Lv / 可建造提示）
+      for (const slot of BUILDING_SLOTS) {
+        const lv = ws.buildings[slot.id] || 0;
+        const p = this.projectToScreen(slot.x, lv > 0 ? 3.8 : 1.4, slot.z);
+        if (!p.visible || p.x < -90 || p.x > this.width + 90) continue;
+        const label = lv > 0 ? `${slot.name} Lv.${lv}` : `+ 建造 ${slot.name}`;
+        ctx.font = "700 11px 'Microsoft YaHei', sans-serif";
+        const tw = ctx.measureText(label).width + 12;
+        ctx.fillStyle = lv > 0 ? "rgba(28, 18, 12, 0.82)" : "rgba(42, 26, 12, 0.78)";
+        ctx.fillRect(p.x - tw / 2, p.y - 10, tw, 18);
+        ctx.strokeStyle = lv > 0 ? "#c8973f" : "#ffe066";
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(p.x - tw / 2, p.y - 10, tw, 18);
+        ctx.fillStyle = lv > 0 ? "#ffe8ae" : "#fff199";
+        ctx.textAlign = "center";
+        ctx.fillText(label, p.x, p.y + 3);
+      }
+
+      // 2. 满编集结进度浮标（位于训练场右侧集结线）
+      const rallyPos = this.projectToScreen(WORLD.RALLY_X, 2.6, -5.6);
+      if (rallyPos.visible && rallyPos.x > -100 && rallyPos.x < this.width + 100) {
+        const txt = `🎺 集结齐发 ${ws.ralliedCount} / ${ws.batchTarget}`;
+        ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
+        const tw = ctx.measureText(txt).width + 16;
+        ctx.fillStyle = "rgba(38, 22, 10, 0.88)";
+        ctx.fillRect(rallyPos.x - tw / 2, rallyPos.y - 12, tw, 22);
+        ctx.strokeStyle = "#ffd659";
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(rallyPos.x - tw / 2, rallyPos.y - 12, tw, 22);
+        ctx.fillStyle = "#ffe587";
+        ctx.textAlign = "center";
+        ctx.fillText(txt, rallyPos.x, rallyPos.y + 3);
+      }
+
+      // 3. 野战医院当前病床状态
+      const hospPos = this.projectToScreen(1.2, 4.4, WORLD.SOUTH_BUILD_Z);
+      if (hospPos.visible && ws.healingCount > 0) {
+        const txt = `✚ 疗伤中 ${ws.healingCount}/${ws.hospitalCap}`;
+        ctx.font = "700 11px 'Microsoft YaHei', sans-serif";
+        const tw = ctx.measureText(txt).width + 12;
+        ctx.fillStyle = "rgba(18, 52, 28, 0.9)";
+        ctx.fillRect(hospPos.x - tw / 2, hospPos.y - 10, tw, 18);
+        ctx.strokeStyle = "#6fff9f";
+        ctx.strokeRect(hospPos.x - tw / 2, hospPos.y - 10, tw, 18);
+        ctx.fillStyle = "#8dffb0";
+        ctx.textAlign = "center";
+        ctx.fillText(txt, hospPos.x, hospPos.y + 3);
+      }
+
+      // 4. 训练木桩进度条 & 单位血条/晋升星标
+      for (const a of ws.allies) {
+        if (a.state === "healing") continue;
+        const p = this.projectToScreen(a.x, a.def.scale + 0.55, a.z);
+        if (!p.visible || p.x < -40 || p.x > this.width + 40) continue;
+        if (a.state === "train") {
+          const w = 32;
+          ctx.fillStyle = "rgba(18, 12, 8, 0.86)";
+          ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, 6);
+          ctx.fillStyle = "#52c0ff";
+          ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.min(1, a.trainProgress)), 4);
+        } else if (a.state === "retreat") {
+          ctx.font = "bold 13px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("💫", p.x, p.y);
+        } else {
+          if (a.hp < a.maxHp) {
+            const w = 28;
+            ctx.fillStyle = "rgba(18, 12, 8, 0.85)";
+            ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, 5);
+            ctx.fillStyle = "#4be37d";
+            ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.max(0, a.hp / a.maxHp)), 3);
+          }
+          if (a.stars > 0) {
+            ctx.font = "900 11px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#ffe054";
+            ctx.fillText("★".repeat(a.stars), p.x, p.y - 6);
+          }
+        }
+      }
+
+      for (const e of ws.enemies) {
+        const p = this.projectToScreen(e.x, e.def.scale + 0.45, e.z);
+        if (!p.visible || p.x < -60 || p.x > this.width + 60) continue;
+        const w = e.boss ? 68 : 30;
+        ctx.fillStyle = "rgba(18, 8, 8, 0.88)";
+        ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, e.boss ? 8 : 5);
+        ctx.fillStyle = e.boss ? "#ff2f55" : "#ef5746";
+        ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.max(0, e.hp / e.maxHp)), e.boss ? 6 : 3);
+        if (e.boss) {
+          ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
+          ctx.textAlign = "center";
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "rgba(18, 6, 8, 0.9)";
+          ctx.strokeText(`💀 ${e.def.name}`, p.x, p.y - 8);
+          ctx.fillStyle = "#ffd6c9";
+          ctx.fillText(`💀 ${e.def.name}`, p.x, p.y - 8);
+        }
+      }
+
+      // 5. 当前正在进攻的敌方据点名称旗牌
+      const activeCamp = CAMPS[ws.capturedCamps];
+      if (activeCamp) {
+        const cp = this.projectToScreen(activeCamp.x, activeCamp.isBoss ? 5.2 : 4.1, -6.1);
+        if (cp.visible && cp.x > -100 && cp.x < this.width + 100) {
+          const txt = `${activeCamp.isBoss ? "💀 BOSS据点" : "🚩 敌军营地"} · ${activeCamp.name}`;
+          ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
+          const tw = ctx.measureText(txt).width + 14;
+          ctx.fillStyle = "rgba(74, 14, 18, 0.88)";
+          ctx.fillRect(cp.x - tw / 2, cp.y - 11, tw, 20);
+          ctx.strokeStyle = "#ff7c7c";
+          ctx.strokeRect(cp.x - tw / 2, cp.y - 11, tw, 20);
+          ctx.fillStyle = "#ffe5d6";
+          ctx.textAlign = "center";
+          ctx.fillText(txt, cp.x, cp.y + 3);
+        }
+      }
+
+      // 6. 飞往左上角资源栏的金币/宝石光轨（极致捡金币爽感！）
+      for (const fc of ws.flyingCoins) {
+        const t = fc.t;
+        const inv = 1 - t;
+        const x = inv * inv * fc.sx + 2 * inv * t * fc.cx + t * t * fc.ex;
+        const y = inv * inv * fc.sy + 2 * inv * t * fc.cy + t * t * fc.ey;
+        ctx.save();
+        ctx.fillStyle = fc.color;
+        ctx.shadowColor = fc.color;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(x, y, fc.crit ? 8.5 : 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(x - 2, y - 2, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 7. 飘浮伤害数字、元素反应特效字、捡币暴击提示
+      for (const f of ws.floats) {
+        const p = this.projectToScreen(f.x, f.y, f.z);
+        if (!p.visible) continue;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (f.life / f.maxLife) * 1.4);
+        ctx.font = `900 ${f.size || 13}px 'Microsoft YaHei', sans-serif`;
+        ctx.textAlign = "center";
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = "rgba(16, 10, 6, 0.92)";
+        ctx.strokeText(f.text, p.x, p.y);
+        ctx.fillStyle = f.color;
+        ctx.fillText(f.text, p.x, p.y);
+        ctx.restore();
+      }
+    }
+  }
+
+  window.SquireScene3D = Scene3D;
+})();

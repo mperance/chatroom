@@ -3,21 +3,50 @@
 const fs = require("fs");
 const path = require("path");
 
-const MAX_GOLD = 999999;
-const MAX_RARE = 99999;
+const MAX_GOLD = 999999999;
+const MAX_RARE = 9999999;
 
-const UPGRADE_CAPS = {
-  trainSpeed: 25,
-  instructor: 15,
-  unlockKnight: 10,
-  unlockArcher: 10,
-  unlockLancer: 10,
-  unlockMage: 10,
-  unlockPriest: 10,
-  cartLevel: 15,
-  hospitalLevel: 15,
-  attackLevel: 25,
-  elementLevel: 20
+const BUILDING_CAPS = {
+  barracks_knight: 10,
+  barracks_archer: 10,
+  barracks_lancer: 10,
+  barracks_mage: 10,
+  barracks_priest: 10,
+  hospital: 10,
+  cart_station: 10,
+  blacksmith: 15,
+  alchemy: 15,
+  mint: 15
+};
+
+const TECH_CAPS = {
+  root_decree: 1,
+  train_speed_1: 5,
+  dummy_col_2: 1,
+  march_speed: 5,
+  dummy_col_3: 1,
+  train_speed_2: 5,
+  dummy_col_4: 1,
+  dummy_col_5: 1,
+  sharp_blades: 8,
+  charge_banner: 5,
+  kill_promotion: 5,
+  iron_will: 8,
+  royal_oath: 5,
+  elem_affinity: 5,
+  elem_melt: 5,
+  elem_overload: 5,
+  elem_swirl: 5,
+  elem_storm: 5,
+  coin_magnet: 6,
+  click_crit: 6,
+  gem_finder: 5,
+  loot_fountain: 5,
+  extra_carts: 4,
+  cart_wheels: 5,
+  cart_cargo: 5,
+  hospital_beds: 6,
+  hospital_fervor: 5
 };
 
 function readJsonSafe(filePath) {
@@ -48,111 +77,111 @@ function clampInt(val, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
-function sanitizeMilestones(rawList) {
-  if (!Array.isArray(rawList)) return [];
-  const set = new Set();
-  for (const item of rawList) {
-    const s = String(item || "").trim();
-    const m = /^([12]):([1-5])$/.exec(s);
-    if (m) set.add(`${m[1]}:${m[2]}`);
-  }
-  return Array.from(set).sort();
-}
+function createDefaultProfile() {
+  const buildings = {};
+  for (const k of Object.keys(BUILDING_CAPS)) buildings[k] = 0;
+  buildings.hospital = 1;
+  buildings.cart_station = 1;
 
-function createDefaultProfile(existingMilestones = []) {
+  const tech = {};
+  for (const k of Object.keys(TECH_CAPS)) tech[k] = 0;
+  tech.root_decree = 1;
+
   return {
-    version: 1,
-    gold: 60,
+    version: 2,
+    gold: 80,
     ruby: 0,
     magicStone: 0,
-    stageId: 1,
-    unlockedStage: 1,
-    stageBestTier: { "1": 0, "2": 0 },
-    letterSeen: { intro: false, forest_clear: false, coast_clear: false },
-    upgrades: {
-      trainSpeed: 0,
-      instructor: 0,
-      unlockKnight: 0,
-      unlockArcher: 0,
-      unlockLancer: 0,
-      unlockMage: 0,
-      unlockPriest: 0,
-      cartLevel: 0,
-      hospitalLevel: 0,
-      attackLevel: 0,
-      elementLevel: 0
+    capturedCamps: 0,
+    prestige: 0,
+    buildings,
+    tech,
+    letterSeen: {
+      intro: false,
+      region1: false,
+      region2: false,
+      region3: false,
+      king_rescued: false
     },
     stats: {
       totalTrained: 0,
+      totalWaves: 0,
       totalKills: 0,
-      bossKills: 0,
+      coinsClicked: 0,
       reactionsTriggered: 0,
-      chatSpawns: 0
+      bossKills: 0
     },
-    csRewardedMilestones: sanitizeMilestones(existingMilestones),
     updatedAt: Date.now()
   };
 }
 
 function sanitizeProfilePayload(raw) {
   if (!raw || typeof raw !== "object") return null;
+  // Auto-upgrade legacy v1 saves cleanly to v2 default structure while keeping resources
+  if (Number(raw.version) < 2 && !raw.buildings && !raw.tech) {
+    const fresh = createDefaultProfile();
+    fresh.gold = clampInt(raw.gold, 80, MAX_GOLD, 80);
+    fresh.ruby = clampInt(raw.ruby, 0, MAX_RARE, 0);
+    fresh.magicStone = clampInt(raw.magicStone, 0, MAX_RARE, 0);
+    return fresh;
+  }
 
-  const gold = clampInt(raw.gold, 0, MAX_GOLD, 60);
+  const gold = clampInt(raw.gold, 0, MAX_GOLD, 80);
   const ruby = clampInt(raw.ruby, 0, MAX_RARE, 0);
   const magicStone = clampInt(raw.magicStone, 0, MAX_RARE, 0);
+  const capturedCamps = clampInt(raw.capturedCamps, 0, 12, 0);
+  const prestige = clampInt(raw.prestige, 0, 99, 0);
 
-  const rawBest = raw.stageBestTier && typeof raw.stageBestTier === "object" ? raw.stageBestTier : {};
-  const best1 = clampInt(rawBest["1"] ?? rawBest[1], 0, 5, 0);
-  const best2 = clampInt(rawBest["2"] ?? rawBest[2], 0, 5, 0);
+  const rawB = raw.buildings && typeof raw.buildings === "object" ? raw.buildings : {};
+  const buildings = {};
+  for (const [k, cap] of Object.entries(BUILDING_CAPS)) {
+    const minVal = (k === "hospital" || k === "cart_station") ? 1 : 0;
+    buildings[k] = clampInt(rawB[k], minVal, cap, minVal);
+  }
 
-  const unlockedStage = clampInt(
-    Math.max(Number(raw.unlockedStage) || 1, best1 >= 1 ? 2 : 1),
-    1,
-    2,
-    1
-  );
-  const stageId = clampInt(raw.stageId, 1, unlockedStage, 1);
+  const rawT = raw.tech && typeof raw.tech === "object" ? raw.tech : {};
+  const tech = {};
+  for (const [k, cap] of Object.entries(TECH_CAPS)) {
+    const minVal = k === "root_decree" ? 1 : 0;
+    tech[k] = clampInt(rawT[k], minVal, cap, minVal);
+  }
 
   const rawLetter = raw.letterSeen && typeof raw.letterSeen === "object" ? raw.letterSeen : {};
   const letterSeen = {
     intro: !!rawLetter.intro,
-    forest_clear: !!rawLetter.forest_clear,
-    coast_clear: !!rawLetter.coast_clear
+    region1: !!rawLetter.region1,
+    region2: !!rawLetter.region2,
+    region3: !!rawLetter.region3,
+    king_rescued: !!rawLetter.king_rescued
   };
-
-  const rawUp = raw.upgrades && typeof raw.upgrades === "object" ? raw.upgrades : {};
-  const upgrades = {};
-  for (const [key, cap] of Object.entries(UPGRADE_CAPS)) {
-    upgrades[key] = clampInt(rawUp[key], 0, cap, 0);
-  }
 
   const rawStats = raw.stats && typeof raw.stats === "object" ? raw.stats : {};
   const stats = {
-    totalTrained: clampInt(rawStats.totalTrained, 0, 9999999, 0),
-    totalKills: clampInt(rawStats.totalKills, 0, 9999999, 0),
-    bossKills: clampInt(rawStats.bossKills, 0, 999999, 0),
-    reactionsTriggered: clampInt(rawStats.reactionsTriggered, 0, 9999999, 0),
-    chatSpawns: clampInt(rawStats.chatSpawns, 0, 9999999, 0)
+    totalTrained: clampInt(rawStats.totalTrained, 0, 99999999, 0),
+    totalWaves: clampInt(rawStats.totalWaves, 0, 9999999, 0),
+    totalKills: clampInt(rawStats.totalKills, 0, 99999999, 0),
+    coinsClicked: clampInt(rawStats.coinsClicked, 0, 99999999, 0),
+    reactionsTriggered: clampInt(rawStats.reactionsTriggered, 0, 99999999, 0),
+    bossKills: clampInt(rawStats.bossKills, 0, 9999999, 0)
   };
 
   return {
-    version: 1,
+    version: 2,
     gold,
     ruby,
     magicStone,
-    stageId,
-    unlockedStage,
-    stageBestTier: { "1": best1, "2": best2 },
+    capturedCamps,
+    prestige,
+    buildings,
+    tech,
     letterSeen,
-    upgrades,
     stats,
-    csRewardedMilestones: sanitizeMilestones(raw.csRewardedMilestones),
     updatedAt: Date.now()
   };
 }
 
 /**
- * Persistent profile store for 《再派见习骑士来！》 keyed by classroom userId.
+ * Persistent cloud save store for 《再派见习骑士来！》 2.5D HD-2D edition (standalone progression, no CS points).
  */
 function createSquireProfileStore(options = {}) {
   const dataDir = options.dataDir || path.join(process.cwd(), "data");
@@ -188,7 +217,7 @@ function createSquireProfileStore(options = {}) {
       users[uid] = prof;
     }
     atomicWriteJson(filePath, {
-      version: 1,
+      version: 2,
       updatedAt: Date.now(),
       users
     });
@@ -222,31 +251,8 @@ function createSquireProfileStore(options = {}) {
     saveProfile(userId, rawProfile) {
       const uid = String(userId || "").trim();
       if (!uid) return null;
-      const existing = profiles.get(uid);
       const clean = sanitizeProfilePayload(rawProfile);
       if (!clean) return null;
-
-      // csRewardedMilestones 仅由服务端发奖接口维护，绝不允许前端覆盖篡改
-      clean.csRewardedMilestones = existing ? sanitizeMilestones(existing.csRewardedMilestones) : [];
-      if (existing) {
-        if (existing.unlockedStage > clean.unlockedStage) {
-          clean.unlockedStage = existing.unlockedStage;
-        }
-        clean.stageBestTier["1"] = Math.max(clean.stageBestTier["1"], existing.stageBestTier?.["1"] || 0);
-        clean.stageBestTier["2"] = Math.max(clean.stageBestTier["2"], existing.stageBestTier?.["2"] || 0);
-        // 防前端控制台伪造海量金币套利：单次同步上浮上限 +2500，红宝石/魔石上限 +150
-        const maxGold = Math.min(MAX_GOLD, (Number(existing.gold) || 0) + 2500);
-        const maxRuby = Math.min(MAX_RARE, (Number(existing.ruby) || 0) + 150);
-        const maxStone = Math.min(MAX_RARE, (Number(existing.magicStone) || 0) + 150);
-        if (clean.gold > maxGold) clean.gold = maxGold;
-        if (clean.ruby > maxRuby) clean.ruby = maxRuby;
-        if (clean.magicStone > maxStone) clean.magicStone = maxStone;
-      } else {
-        if (clean.gold > 1200) clean.gold = 1200;
-        if (clean.ruby > 60) clean.ruby = 60;
-        if (clean.magicStone > 60) clean.magicStone = 60;
-      }
-
       profiles.set(uid, clean);
       scheduleFlush();
       return JSON.parse(JSON.stringify(clean));
@@ -254,114 +260,10 @@ function createSquireProfileStore(options = {}) {
     resetProfile(userId) {
       const uid = String(userId || "").trim();
       if (!uid) return null;
-      const existing = profiles.get(uid);
-      // 重置游戏进度但严格保留已发过的 CS 武器库首通奖励记录，防止重置刷积分
-      const fresh = createDefaultProfile(existing ? existing.csRewardedMilestones : []);
+      const fresh = createDefaultProfile();
       profiles.set(uid, fresh);
       scheduleFlush();
       return JSON.parse(JSON.stringify(fresh));
-    },
-    adjustGoldAtomic(userId, deltaRaw) {
-      const uid = String(userId || "").trim();
-      if (!uid) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
-      const delta = Math.trunc(Number(deltaRaw));
-      if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 100000) {
-        return { ok: false, code: "INVALID_AMOUNT", message: "兑换金币数量无效" };
-      }
-      let cur = profiles.get(uid);
-      if (!cur) {
-        cur = createDefaultProfile();
-        profiles.set(uid, cur);
-      }
-      if (delta < 0 && cur.gold < -delta) {
-        return {
-          ok: false,
-          code: "INSUFFICIENT_GOLD",
-          message: `骑士金币不足（当前 ${cur.gold} 金币，需要 ${-delta} 金币）`
-        };
-      }
-      if (delta > 0 && cur.gold + delta > MAX_GOLD) {
-        return { ok: false, code: "GOLD_LIMIT", message: "骑士金币已达上限（999,999）" };
-      }
-      cur.gold += delta;
-      cur.updatedAt = Date.now();
-      scheduleFlush();
-      return {
-        ok: true,
-        gold: cur.gold,
-        profile: JSON.parse(JSON.stringify(cur))
-      };
-    },
-    claimMilestoneCsReward(userId, stageIdRaw, tierRaw) {
-      const uid = String(userId || "").trim();
-      const stageId = Math.floor(Number(stageIdRaw));
-      const tier = Math.floor(Number(tierRaw || 1));
-      if (!uid) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
-      if (stageId !== 1 && stageId !== 2) {
-        return { ok: false, code: "INVALID_STAGE", message: "无效的关卡编号（1=迷雾森林，2=海盗海岸）" };
-      }
-      if (!Number.isFinite(tier) || tier < 1 || tier > 5) {
-        return { ok: false, code: "INVALID_TIER", message: "无效的远征星级（1~5）" };
-      }
-
-      let cur = profiles.get(uid);
-      if (!cur) {
-        cur = createDefaultProfile();
-        profiles.set(uid, cur);
-      }
-
-      const key = `${stageId}:${tier}`;
-      const rewarded = new Set(sanitizeMilestones(cur.csRewardedMilestones));
-      if (rewarded.has(key)) {
-        return {
-          ok: true,
-          alreadyRewarded: true,
-          milestone: key,
-          csRewardedMilestones: Array.from(rewarded).sort()
-        };
-      }
-
-      const best1 = Number(cur.stageBestTier?.["1"]) || 0;
-      const best2 = Number(cur.stageBestTier?.["2"]) || 0;
-      if (stageId === 1 && tier > best1 + 1) {
-        return {
-          ok: false,
-          code: "STAGE_LOCKED",
-          message: `请先通关迷雾森林 ${best1 + 1}★ Boss 后再领取 ${tier}★ 奖励`
-        };
-      }
-      if (stageId === 2) {
-        if (cur.unlockedStage < 2 && best1 < 1) {
-          return {
-            ok: false,
-            code: "STAGE_LOCKED",
-            message: "请先通关第 1 关【迷雾森林】解锁海盗海岸后再领取奖励"
-          };
-        }
-        if (tier > best2 + 1) {
-          return {
-            ok: false,
-            code: "STAGE_LOCKED",
-            message: `请先通关海盗海岸 ${best2 + 1}★ Boss 后再领取 ${tier}★ 奖励`
-          };
-        }
-      }
-
-      rewarded.add(key);
-      cur.csRewardedMilestones = Array.from(rewarded).sort();
-      cur.stageBestTier[String(stageId)] = Math.max(Number(cur.stageBestTier[String(stageId)]) || 0, tier);
-      if (stageId === 1 && tier >= 1) {
-        cur.unlockedStage = 2;
-      }
-      cur.updatedAt = Date.now();
-      scheduleFlush();
-      return {
-        ok: true,
-        alreadyRewarded: false,
-        milestone: key,
-        csRewardedMilestones: cur.csRewardedMilestones.slice(),
-        profile: JSON.parse(JSON.stringify(cur))
-      };
     },
     deleteProfile(userId) {
       const uid = String(userId || "").trim();

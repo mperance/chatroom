@@ -67,7 +67,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-17-vibe1";
+const CLIENT_BUILD_VERSION = "2026-12-17-squire2d5";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -4155,7 +4155,7 @@ app.post("/api/knowledge-duel/exchange", (req, res) => {
 });
 
 // ============================================================================
-// 《再派见习骑士来！》云端存档、Boss 首通 CS 武器库发奖与 1:2 双向兑换 API
+// 《再派见习骑士来！》2.5D HD-2D 复刻版云端存档 API（纯单机成长，不发放 CS 积分）
 // ============================================================================
 app.get("/api/squire/profile", (req, res) => {
   res.set("Cache-Control", "no-store, private");
@@ -4181,14 +4181,11 @@ app.get("/api/squire/profile", (req, res) => {
     isAdmin: isTeacher,
     isSuperAdmin
   });
-  const ecoSnap = economyStore.getUserSnapshot(auth.account.userId);
   return res.json({
     status: "ok",
     authenticated: true,
     self: { ...self, isTeacher, isSuperAdmin },
     profile: squireProfileStore.getProfile(auth.account.userId),
-    csPoints: ecoSnap ? Number(ecoSnap.points) || 0 : 0,
-    csUnlimited: isTeacher,
     gameEnabled: !!gameConfig.squireEnabled
   });
 });
@@ -4222,217 +4219,6 @@ function handleSaveSquireProfile(req, res) {
 
 app.put("/api/squire/profile", handleSaveSquireProfile);
 app.post("/api/squire/profile", handleSaveSquireProfile);
-
-const SQUIRE_STAGE_CS_POINTS = 200;
-
-app.post("/api/squire/stage-clear-reward", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const auth = requireAuthSessionAllowCookie(req, res);
-  if (!auth) return;
-  syncUserCache(auth.account);
-
-  if (isAdminRole(auth.account.role)) {
-    return res.json({
-      status: "ok",
-      skipped: true,
-      reason: "TEACHER_UNLIMITED",
-      pointsAwarded: 0,
-      message: "教师/超管账号在 CS 武器库已享 ∞ 无限积分"
-    });
-  }
-  if (!gameConfig.squireEnabled) {
-    return res.status(403).json({
-      status: "error",
-      code: "GAME_DISABLED",
-      message: "老师已关闭【再派见习骑士来】，当前暂不可领取通关奖励"
-    });
-  }
-
-  const stageId = Math.floor(Number(req.body?.stageId));
-  const tier = Math.floor(Number(req.body?.tier || 1));
-  const stageName = sanitizeDisplayText(String(req.body?.stageName || (stageId === 2 ? "海盗海岸" : "迷雾森林")), 28);
-  if ((stageId !== 1 && stageId !== 2) || !Number.isFinite(tier) || tier < 1 || tier > 5) {
-    return res.status(400).json({ status: "error", code: "INVALID_STAGE", message: "无效的关卡或星级参数" });
-  }
-
-  const preSnap = economyStore.getUserSnapshot(auth.account.userId);
-  if (preSnap && Array.isArray(preSnap.pendingDrops) && preSnap.pendingDrops.length >= 150) {
-    return res.status(400).json({
-      status: "error",
-      code: "PENDING_DROPS_FULL",
-      message: "CS 武器库待领奖励已满，请先前往「武器库 → 领取积分」一键领取！"
-    });
-  }
-
-  const claimRes = squireProfileStore.claimMilestoneCsReward(auth.account.userId, stageId, tier);
-  if (!claimRes.ok) {
-    return res.status(claimRes.code === "STAGE_LOCKED" ? 403 : 400).json({
-      status: "error",
-      code: claimRes.code,
-      message: claimRes.message
-    });
-  }
-
-  if (claimRes.alreadyRewarded) {
-    return res.json({
-      status: "ok",
-      alreadyRewarded: true,
-      pointsAwarded: 0,
-      pendingCount: preSnap?.pendingDrops?.length || 0,
-      csRewardedMilestones: claimRes.csRewardedMilestones,
-      message: `【${stageName} ${tier}★】首通 +200 CS 积分已发放过`
-    });
-  }
-
-  const reason = `再派见习骑士来 · 首通${stageName} ${tier}★ Boss`;
-  const dropRes = economyStore.grantFixedDrop(auth.account.userId, {
-    points: SQUIRE_STAGE_CS_POINTS,
-    reason,
-    grantedBy: "再派见习骑士来",
-    source: "squire",
-    milestone: claimRes.milestone
-  });
-  if (!dropRes.ok) {
-    return res.status(400).json({ status: "error", code: dropRes.code, message: dropRes.message });
-  }
-
-  const pendingCount = dropRes.snapshot?.pendingDrops?.length || 1;
-  safeSendUser(auth.account.userId, {
-    type: "economy_drop_available",
-    payload: {
-      drop: dropRes.drop,
-      pendingCount,
-      snapshot: dropRes.snapshot
-    }
-  });
-
-  return res.json({
-    status: "ok",
-    alreadyRewarded: false,
-    pointsAwarded: SQUIRE_STAGE_CS_POINTS,
-    drop: dropRes.drop,
-    pendingCount,
-    csRewardedMilestones: claimRes.csRewardedMilestones,
-    profile: claimRes.profile,
-    message: `已向 CS 武器库「领取积分」发送 +${SQUIRE_STAGE_CS_POINTS} 积分！`
-  });
-});
-
-const SQUIRE_GOLD_PER_CS_POINT = 2;
-
-app.post("/api/squire/exchange", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const auth = requireAuthSessionAllowCookie(req, res);
-  if (!auth) return;
-  syncUserCache(auth.account);
-
-  if (isAdminRole(auth.account.role)) {
-    return res.status(400).json({
-      status: "error",
-      code: "TEACHER_UNLIMITED",
-      message: "老师 / 超管账号在 CS 武器库与骑士团均已享 ∞ 无限资源，无需兑换"
-    });
-  }
-  if (!gameConfig.squireEnabled) {
-    return res.status(403).json({
-      status: "error",
-      code: "GAME_DISABLED",
-      message: "老师已关闭【再派见习骑士来】，当前暂不可兑换积分或金币"
-    });
-  }
-
-  const direction = String(req.body?.direction || "").trim();
-  if (direction !== "points_to_gold" && direction !== "gold_to_points") {
-    return res.status(400).json({ status: "error", code: "INVALID_DIRECTION", message: "不支持的兑换方向" });
-  }
-
-  let points = Math.floor(Number(req.body?.points));
-  if (direction === "gold_to_points" && (!Number.isFinite(points) || points <= 0) && req.body?.gold !== undefined) {
-    const rawGold = Math.floor(Number(req.body.gold));
-    if (!Number.isFinite(rawGold) || rawGold < SQUIRE_GOLD_PER_CS_POINT || rawGold % SQUIRE_GOLD_PER_CS_POINT !== 0) {
-      return res.status(400).json({
-        status: "error",
-        code: "INVALID_GOLD",
-        message: "骑士金币换积分需为 2 的倍数（2 金币 = 1 积分）"
-      });
-    }
-    points = rawGold / SQUIRE_GOLD_PER_CS_POINT;
-  }
-
-  if (!Number.isFinite(points) || points < 1 || points > 10000) {
-    return res.status(400).json({
-      status: "error",
-      code: "INVALID_AMOUNT",
-      message: "单次兑换数量需在 1 ~ 10000 积分（2 ~ 20000 金币）之间"
-    });
-  }
-
-  const gold = points * SQUIRE_GOLD_PER_CS_POINT;
-  const uid = auth.account.userId;
-
-  if (direction === "points_to_gold") {
-    const preProf = squireProfileStore.getProfile(uid);
-    const curGold = preProf ? (Number(preProf.gold) || 0) : 60;
-    if (curGold + gold > 999999) {
-      return res.status(400).json({ status: "error", code: "GOLD_LIMIT", message: "兑换后骑士金币将超过上限（999,999）" });
-    }
-    const ecoRes = economyStore.exchangePoints(uid, -points);
-    if (!ecoRes.ok) {
-      return res.status(400).json({ status: "error", code: ecoRes.code, message: ecoRes.message });
-    }
-    const sqRes = squireProfileStore.adjustGoldAtomic(uid, +gold);
-    if (!sqRes.ok) {
-      economyStore.exchangePoints(uid, +points); // 回滚
-      return res.status(400).json({ status: "error", code: sqRes.code, message: sqRes.message });
-    }
-    safeSendUser(uid, {
-      type: "economy_sync",
-      payload: {
-        snapshot: ecoRes.snapshot,
-        notice: `已使用 ${points} CS 积分兑换 +${gold} 骑士金币！`
-      }
-    });
-    return res.json({
-      status: "ok",
-      direction,
-      rate: SQUIRE_GOLD_PER_CS_POINT,
-      pointsExchanged: points,
-      goldExchanged: gold,
-      csPoints: ecoRes.points,
-      squireGold: sqRes.gold,
-      economySnapshot: ecoRes.snapshot,
-      message: `兑换成功：消耗 ${points} CS 积分 → 获得 +${gold} 骑士金币！`
-    });
-  }
-
-  const sqRes = squireProfileStore.adjustGoldAtomic(uid, -gold);
-  if (!sqRes.ok) {
-    return res.status(400).json({ status: "error", code: sqRes.code, message: sqRes.message });
-  }
-  const ecoRes = economyStore.exchangePoints(uid, +points);
-  if (!ecoRes.ok) {
-    squireProfileStore.adjustGoldAtomic(uid, +gold); // 回滚
-    return res.status(400).json({ status: "error", code: ecoRes.code, message: ecoRes.message });
-  }
-  safeSendUser(uid, {
-    type: "economy_sync",
-    payload: {
-      snapshot: ecoRes.snapshot,
-      notice: `已使用 ${gold} 骑士金币兑换 +${points} CS 武器库积分！`
-    }
-  });
-  return res.json({
-    status: "ok",
-    direction,
-    rate: SQUIRE_GOLD_PER_CS_POINT,
-    pointsExchanged: points,
-    goldExchanged: gold,
-    csPoints: ecoRes.points,
-    squireGold: sqRes.gold,
-    economySnapshot: ecoRes.snapshot,
-    message: `兑换成功：消耗 ${gold} 骑士金币 → 获得 +${points} CS 武器库积分！`
-  });
-});
 
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
