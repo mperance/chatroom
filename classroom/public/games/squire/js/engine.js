@@ -589,6 +589,8 @@
             elementTimer: 0,
             poisonTick: 0,
             slowTimer: 0,
+            provokedTimer: 0,
+            aggroTargetId: null,
             boss: isBoss,
             elite: !!def.elite
           });
@@ -791,6 +793,19 @@
       }
       enemy.hp -= dmg;
       enemy.hitFlash = 0.14;
+      // 受到任何攻击（含弓箭手/法师远程打击）立即进入反击仇恨状态，并惊动身旁紧邻同伴！
+      if (attacker && attacker.side === "ally") {
+        enemy.provokedTimer = 7.0;
+        enemy.aggroTargetId = attacker.id;
+        for (const other of this.enemies) {
+          if (other.id !== enemy.id && other.hp > 0 && other.campIdx === enemy.campIdx) {
+            if (Math.hypot(other.x - enemy.x, other.z - enemy.z) <= 2.6) {
+              other.provokedTimer = Math.max(other.provokedTimer || 0, 4.5);
+              if (!other.aggroTargetId) other.aggroTargetId = attacker.id;
+            }
+          }
+        }
+      }
       this.addFloat(
         enemy.x + (Math.random() - 0.5) * 0.6,
         enemy.def.scale + 0.5,
@@ -1120,7 +1135,7 @@
         if (a.state === "walk_to_dummy") {
           const dummy = this.dummies.find((d) => d.id === a.dummyId);
           if (!dummy) { a.state = "walk_to_rally"; continue; }
-          const tx = dummy.x - 1.05;
+          const tx = dummy.x - 0.85;
           const tz = dummy.z;
           const dx = tx - a.x, dz = tz - a.z;
           const dist = Math.hypot(dx, dz);
@@ -1325,12 +1340,16 @@
       }
       this.allies = this.allies.filter((a) => !a._retired);
 
-      // 4. 更新全图平铺的敌方怪物（警戒半径 8.5 格，不越境乱跑；Boss 附带范围顺劈！）
+      // 4. 更新全图平铺的敌方怪物（索敌范围增至 9.4 格，受远程/近战攻击触发 18 格仇恨反击，Boss 带范围顺劈！）
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
         if (e.atkAnim > 0) e.atkAnim = Math.max(0, e.atkAnim - dt);
         if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+        if (e.provokedTimer > 0) {
+          e.provokedTimer = Math.max(0, e.provokedTimer - dt);
+          if (e.provokedTimer <= 0) e.aggroTargetId = null;
+        }
         if (e.elementTimer > 0) {
           e.elementTimer -= dt;
           if (e.element === "poison") {
@@ -1347,13 +1366,19 @@
         let targetAlly = null;
         let bestScore = Infinity;
         const campDef = CAMPS[e.campIdx];
-        const canAggro = e.campIdx <= this.profile.capturedCamps;
+        const isProvoked = (e.provokedTimer || 0) > 0;
+        const searchRadius = isProvoked ? 18.0 : 9.4;
+        const canPassiveAggro = e.campIdx <= this.profile.capturedCamps;
         for (const a of this.allies) {
           if (a._retired || a.hp <= 0 || (a.state !== "march" && a.state !== "fight")) continue;
-          if (!canAggro && campDef && a.x < campDef.minX - 2.2) continue;
+          // 未被攻击的后方据点仅在我方推进逼近其领地边缘时被动接敌；一旦遭到远程或近战打击则无视边界立刻反击！
+          if (!isProvoked && !canPassiveAggro && campDef && a.x < campDef.minX - 5.2) continue;
           const dist = Math.hypot(e.x - a.x, (e.z - a.z) * 0.8);
-          if (dist <= 6.2) {
-            const score = dist - (a.def.taunt ? 4.2 : 0);
+          if (dist <= searchRadius) {
+            let score = dist;
+            if (a.def.taunt) score -= 3.6;
+            if (e.aggroTargetId === a.id && !a.def.taunt) score -= 1.6;
+            if (dist <= e.range + 0.4) score -= 2.2;
             if (score < bestScore) {
               bestScore = score;
               targetAlly = a;

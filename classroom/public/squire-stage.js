@@ -56,7 +56,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/squire/index.html?embed=chatroom&v=2d5_3";
+    frame.src = frame.dataset.src || "/games/squire/index.html?embed=chatroom&v=2d5_4";
   }
 
   function openSquireStage() {

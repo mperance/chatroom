@@ -773,8 +773,8 @@
             this.planeGeo,
             new THREE.MeshBasicMaterial({ map: dummyTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
           );
-          sprite.scale.set(1.95, 1.95, 1);
-          sprite.position.y = 0.98;
+          sprite.scale.set(1.56, 1.56, 1);
+          sprite.position.y = 0.78;
           sprite.rotation.x = -0.32;
 
           const hitBox = new THREE.Mesh(
@@ -853,7 +853,7 @@
         this.planeGeo,
         new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.12, side: THREE.DoubleSide })
       );
-      elemMesh.scale.set(0.75, 0.75, 1);
+      elemMesh.scale.set(0.58, 0.58, 1);
       elemMesh.rotation.x = -0.28;
       elemMesh.visible = false;
 
@@ -885,13 +885,14 @@
           v.mat.needsUpdate = true;
         }
 
-        const promoScale = 1 + (u.stars || 0) * 0.14;
-        const sc = u.def.scale * 1.24 * promoScale;
-        v.sh.scale.set(sc * 0.68, sc * 0.52, 1);
+        const promoScale = 1 + (u.stars || 0) * 0.12;
+        const baseUnitMult = u.boss ? 0.92 : 0.86;
+        const sc = u.def.scale * baseUnitMult * promoScale;
+        v.sh.scale.set(sc * 0.66, sc * 0.48, 1);
         const bounce = (u.state === "march" || u.state === "walk_to_dummy" || u.state === "walk_to_rally" || u.state === "retreat" || u.side === "enemy")
-          ? Math.abs(Math.sin(u.walkPhase || 0)) * 0.22
+          ? Math.abs(Math.sin(u.walkPhase || 0)) * 0.16
           : 0;
-        const lunge = u.atkAnim > 0 ? Math.sin((u.atkAnim / 0.22) * Math.PI) * 0.36 * (u.side === "ally" ? 1 : -1) : 0;
+        const lunge = u.atkAnim > 0 ? Math.sin((u.atkAnim / 0.22) * Math.PI) * 0.28 * (u.side === "ally" ? 1 : -1) : 0;
 
         v.group.position.set(u.x + lunge, 0, u.z);
         const flipX = u.side === "ally" && u.state === "retreat" ? -1 : 1;
@@ -899,7 +900,7 @@
         v.sprite.position.y = sc * 0.48 + bounce;
         v.sprite.rotation.z = u.state === "train"
           ? Math.sin(time * 16 + u.id) * 0.14
-          : (bounce > 0.04 ? Math.sin(u.walkPhase || 0) * 0.07 : 0);
+          : (bounce > 0.03 ? Math.sin(u.walkPhase || 0) * 0.07 : 0);
 
         v.mat.opacity = u.state === "retreat" ? 0.72 : 1.0;
         if (u.hitFlash > 0) {
@@ -915,7 +916,7 @@
 
         if (u.boss || u.elite || (u.stars && u.stars > 0)) {
           v.aura.visible = true;
-          v.aura.scale.setScalar(u.boss ? 1.65 : (u.elite ? 1.15 : 0.78 + (u.stars || 0) * 0.12));
+          v.aura.scale.setScalar(u.boss ? 1.32 : (u.elite ? 0.86 : 0.62 + (u.stars || 0) * 0.10));
           v.aura.material.color.setHex(u.boss ? 0xff3b54 : (u.elite ? 0xc24bff : 0xffd754));
         } else {
           v.aura.visible = false;
@@ -929,7 +930,7 @@
             v.elemMesh.material.needsUpdate = true;
           }
           v.elemMesh.visible = true;
-          v.elemMesh.position.y = sc + 0.42 + Math.sin(time * 5 + u.id) * 0.08;
+          v.elemMesh.position.y = sc + 0.30 + Math.sin(time * 5 + u.id) * 0.06;
         } else {
           v.elemMesh.visible = false;
         }
@@ -1008,9 +1009,9 @@
           v = { group: g, sprite, glow };
           this.dropMeshes.set(d.id, v);
         }
-        const bob = d.y <= 0.05 ? Math.abs(Math.sin(time * 4.5 + d.id)) * 0.22 : 0;
+        const bob = d.y <= 0.05 ? Math.abs(Math.sin(time * 4.5 + d.id)) * 0.18 : 0;
         const spin = Math.cos(time * 5.2 + d.id * 0.7);
-        const baseScale = d.big ? 1.42 : 1.12;
+        const baseScale = d.big ? 1.24 : 0.96;
         const hoverBoost = d.hoverHighlight ? 1.28 : 1.0;
         v.group.position.set(d.x, 0, d.z);
         v.sprite.position.y = Math.max(0.45, d.y + 0.45) + bob;
@@ -1309,46 +1310,50 @@
         ctx.fillText(txt, hospPos.x, hospPos.y + 3);
       }
 
-      // 4. 训练木桩进度条 & 单位血条/晋升星标
+      // 4. 训练木桩进度条 & 单位血条/晋升星标（贴合缩小后的精致模型高度）
       for (const a of ws.allies) {
         if (a.state === "healing") continue;
-        const p = this.projectToScreen(a.x, a.def.scale + 0.55, a.z);
+        const headY = a.def.scale * 0.86 * (1 + (a.stars || 0) * 0.12) + 0.32;
+        const p = this.projectToScreen(a.x, headY, a.z);
         if (!p.visible || p.x < -40 || p.x > this.width + 40) continue;
         if (a.state === "train") {
-          const w = 32;
+          const w = 26;
           ctx.fillStyle = "rgba(18, 12, 8, 0.86)";
-          ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, 6);
+          ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, 5);
           ctx.fillStyle = "#52c0ff";
-          ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.min(1, a.trainProgress)), 4);
+          ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.min(1, a.trainProgress)), 3);
         } else if (a.state === "retreat") {
-          ctx.font = "bold 13px sans-serif";
+          ctx.font = "bold 12px sans-serif";
           ctx.textAlign = "center";
           ctx.fillText("💫", p.x, p.y);
         } else {
           if (a.hp < a.maxHp) {
-            const w = 28;
+            const w = 22;
             ctx.fillStyle = "rgba(18, 12, 8, 0.85)";
-            ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, 5);
+            ctx.fillRect(p.x - w / 2 - 1, p.y - 2, w + 2, 4);
             ctx.fillStyle = "#4be37d";
-            ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.max(0, a.hp / a.maxHp)), 3);
+            ctx.fillRect(p.x - w / 2, p.y - 1, Math.round(w * Math.max(0, a.hp / a.maxHp)), 2);
           }
           if (a.stars > 0) {
-            ctx.font = "900 11px sans-serif";
+            ctx.font = "900 10px sans-serif";
             ctx.textAlign = "center";
             ctx.fillStyle = "#ffe054";
-            ctx.fillText("★".repeat(a.stars), p.x, p.y - 6);
+            ctx.fillText("★".repeat(a.stars), p.x, p.y - 5);
           }
         }
       }
 
       for (const e of ws.enemies) {
-        const p = this.projectToScreen(e.x, e.def.scale + 0.45, e.z);
+        const headY = e.def.scale * (e.boss ? 0.92 : 0.86) + 0.30;
+        const p = this.projectToScreen(e.x, headY, e.z);
         if (!p.visible || p.x < -60 || p.x > this.width + 60) continue;
-        const w = e.boss ? 68 : 30;
+        // 普通满血小怪只在受伤或被挑衅/Boss时突出显示血条，让密集怪潮更清爽！
+        if (!e.boss && e.hp >= e.maxHp && !(e.provokedTimer > 0)) continue;
+        const w = e.boss ? 58 : 22;
         ctx.fillStyle = "rgba(18, 8, 8, 0.88)";
-        ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, e.boss ? 8 : 5);
+        ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, e.boss ? 7 : 4);
         ctx.fillStyle = e.boss ? "#ff2f55" : "#ef5746";
-        ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.max(0, e.hp / e.maxHp)), e.boss ? 6 : 3);
+        ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.max(0, e.hp / e.maxHp)), e.boss ? 5 : 2);
         if (e.boss) {
           ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
           ctx.textAlign = "center";

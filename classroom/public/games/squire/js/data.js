@@ -15,37 +15,37 @@
     ENEMY_CASTLE_X: 113.5
   };
 
-  // 经战斗仿真校准的 6 大我方职业数值：
-  // 初始 5 只 Lv0 见习骑士迎战第 1 据点 8 只森林史莱姆 -> 稳定击杀 3~4 只（最多 4 只），强关卡递进感！
+  // 经战斗仿真校准的 6 大我方职业数值（适配 172 只高密度平铺怪物与远程反击索敌）：
+  // 初始 5 只 Lv0 见习骑士迎战第 1 据点 10 只森林史莱姆 -> 稳定击杀 3~4 只（最多 4 只），强关卡递进感！
   const HERO_DEFS = {
     squire: {
       id: "squire", name: "见习骑士", row: 0, col: 0, color: "#d69e56",
-      hp: 54, atk: 9, range: 2.0, speed: 5.4, cd: 0.95, scale: 1.75,
+      hp: 55, atk: 10, range: 2.0, speed: 5.4, cd: 0.94, scale: 1.75,
       desc: "木剑新兵，初期战力薄弱，需要借建筑转职与科技树逐步蜕变。"
     },
     knight: {
       id: "knight", name: "盾剑骑士", row: 0, col: 1, color: "#5d9be8",
-      hp: 130, atk: 14, range: 2.1, speed: 4.5, cd: 1.00, scale: 1.92, taunt: true, armor: 0.24,
-      desc: "重甲前排！自带嘲讽吸引火力与 24% 减伤护甲。"
+      hp: 135, atk: 14, range: 2.1, speed: 4.5, cd: 1.00, scale: 1.92, taunt: true, armor: 0.25,
+      desc: "重甲前排！自带嘲讽吸引火力与 25% 减伤护甲。"
     },
     archer: {
       id: "archer", name: "弓箭手", row: 0, col: 2, color: "#56c76a",
-      hp: 54, atk: 16, range: 8.6, speed: 5.2, cd: 0.86, scale: 1.78, ranged: "arrow",
+      hp: 55, atk: 16, range: 8.6, speed: 5.2, cd: 0.85, scale: 1.78, ranged: "arrow",
       desc: "中远距离连珠箭输出，躲在盾剑骑士身后点杀敌群。"
     },
     lancer: {
       id: "lancer", name: "长枪兵", row: 1, col: 0, color: "#df744a",
-      hp: 96, atk: 23, range: 3.4, speed: 5.1, cd: 0.96, scale: 1.88, pierce: 2,
+      hp: 98, atk: 24, range: 3.4, speed: 5.1, cd: 0.95, scale: 1.88, pierce: 2,
       desc: "破阵枪兵，一次突刺贯穿前方 2 名敌人，清群利器。"
     },
     mage: {
       id: "mage", name: "元素法师", row: 1, col: 1, color: "#688cff",
-      hp: 58, atk: 24, range: 8.2, speed: 4.7, cd: 1.04, scale: 1.86, ranged: "magic",
+      hp: 60, atk: 25, range: 8.2, speed: 4.7, cd: 1.02, scale: 1.86, ranged: "magic",
       desc: "元素大师！释放火/冰/雷/毒/风触发高倍融化、超载与扩散反应。"
     },
     priest: {
       id: "priest", name: "圣光牧师", row: 1, col: 2, color: "#ffd866",
-      hp: 74, atk: 16, range: 7.6, speed: 4.7, cd: 1.25, scale: 1.80, healer: true,
+      hp: 76, atk: 17, range: 7.6, speed: 4.7, cd: 1.24, scale: 1.80, healer: true,
       desc: "后排圣光治疗，稳住大军血线抗住中后期 Boss 横扫。"
     }
   };
@@ -59,47 +59,47 @@
     heal:    { id: "heal",    name: "治", row: 1, col: 2, color: "#ffe88a" }
   };
 
-  // 10 种阶梯怪物（4 大关底 Boss 自带顺劈横扫，配合 5->10->15->20->25 人扩列形成鲜明关卡门槛！）
+  // 10 种阶梯怪物（适配 172 只密集群怪，4 大关底 Boss 自带顺劈横扫！）
   const ENEMY_DEFS = {
     slime: {
       id: "slime", name: "森林史莱姆", row: 0, col: 0, color: "#5ad460",
-      hp: 61, atk: 11, range: 1.8, speed: 2.8, cd: 1.15, scale: 1.40, gold: 15, rubyChance: 0.10, stoneChance: 0.06
+      hp: 57, atk: 10, range: 1.8, speed: 2.8, cd: 1.15, scale: 1.40, gold: 13, rubyChance: 0.09, stoneChance: 0.05
     },
     goblin: {
       id: "goblin", name: "哥布林劫匪", row: 0, col: 1, color: "#76a83a",
-      hp: 155, atk: 22, range: 2.0, speed: 3.5, cd: 1.00, scale: 1.66, gold: 26, rubyChance: 0.15, stoneChance: 0.11
+      hp: 125, atk: 18, range: 2.0, speed: 3.5, cd: 1.02, scale: 1.66, gold: 20, rubyChance: 0.13, stoneChance: 0.09
     },
     wolf: {
       id: "wolf", name: "疾风野狼", row: 0, col: 2, color: "#a4947f",
-      hp: 270, atk: 35, range: 2.0, speed: 4.4, cd: 0.88, scale: 1.72, gold: 40, rubyChance: 0.19, stoneChance: 0.14
+      hp: 215, atk: 28, range: 2.0, speed: 4.4, cd: 0.90, scale: 1.72, gold: 31, rubyChance: 0.16, stoneChance: 0.12
     },
     bear: {
       id: "bear", name: "森林巨熊", row: 1, col: 0, color: "#9c6234",
-      hp: 2600, atk: 62, range: 2.8, speed: 2.3, cd: 1.24, scale: 2.85, boss: true, cleave: 2, gold: 280, ruby: 5, stone: 4
+      hp: 2450, atk: 58, range: 2.8, speed: 2.3, cd: 1.24, scale: 2.85, boss: true, cleave: 2, gold: 280, ruby: 5, stone: 4
     },
     skeleton: {
       id: "skeleton", name: "海盗骷髅", row: 1, col: 1, color: "#d5ccb8",
-      hp: 620, atk: 58, range: 2.2, speed: 3.7, cd: 0.94, scale: 1.85, gold: 72, rubyChance: 0.25, stoneChance: 0.22
+      hp: 490, atk: 46, range: 2.2, speed: 3.7, cd: 0.95, scale: 1.85, gold: 54, rubyChance: 0.22, stoneChance: 0.18
     },
     bear_lord: {
       id: "bear_lord", name: "狂暴古道熊王", row: 1, col: 0, color: "#b55228",
-      hp: 9600, atk: 128, range: 2.9, speed: 2.5, cd: 1.18, scale: 3.15, boss: true, cleave: 3, gold: 680, ruby: 10, stone: 8
+      hp: 9200, atk: 118, range: 2.9, speed: 2.5, cd: 1.18, scale: 3.15, boss: true, cleave: 3, gold: 680, ruby: 10, stone: 8
     },
     dark_knight: {
       id: "dark_knight", name: "暗黑重骑", row: 1, col: 2, color: "#8654b8",
-      hp: 1650, atk: 115, range: 2.4, speed: 3.2, cd: 1.00, scale: 2.05, gold: 135, rubyChance: 0.34, stoneChance: 0.28
+      hp: 1300, atk: 92, range: 2.4, speed: 3.2, cd: 1.02, scale: 2.05, gold: 108, rubyChance: 0.30, stoneChance: 0.24
     },
     pirate_lord: {
       id: "pirate_lord", name: "海盗骷髅统领", row: 1, col: 1, color: "#d8a84e",
-      hp: 32000, atk: 245, range: 2.9, speed: 3.1, cd: 1.02, scale: 3.25, boss: true, cleave: 3, gold: 1450, ruby: 16, stone: 14
+      hp: 31000, atk: 230, range: 2.9, speed: 3.1, cd: 1.02, scale: 3.25, boss: true, cleave: 3, gold: 1450, ruby: 16, stone: 14
     },
     dark_guard: {
       id: "dark_guard", name: "暗黑禁卫重骑", row: 1, col: 2, color: "#c23b7a",
-      hp: 3400, atk: 190, range: 2.5, speed: 3.3, cd: 0.98, scale: 2.24, elite: true, gold: 230, rubyChance: 0.42, stoneChance: 0.36
+      hp: 2650, atk: 155, range: 2.5, speed: 3.3, cd: 1.00, scale: 2.24, elite: true, gold: 185, rubyChance: 0.36, stoneChance: 0.30
     },
     dark_king: {
       id: "dark_king", name: "红城堡魔王 · 暗黑骑士王", row: 1, col: 2, color: "#df3362",
-      hp: 92000, atk: 420, range: 3.2, speed: 2.8, cd: 1.06, scale: 3.65, boss: true, cleave: 4, gold: 4000, ruby: 32, stone: 28
+      hp: 96000, atk: 445, range: 3.2, speed: 2.8, cd: 1.06, scale: 3.65, boss: true, cleave: 4, gold: 4000, ruby: 32, stone: 28
     }
   };
 
@@ -372,71 +372,71 @@
   ];
 
   const CAMPS = [
-    // 区域 1：迷雾森林 (27 只怪物平铺 X=26..48)
+    // 区域 1：迷雾森林 (40 只高密度怪物平铺 X=25.5..48.2)
     {
-      idx: 0, region: 1, minX: 26.0, maxX: 33.0, x: 30.2, name: "史莱姆林间哨",
-      enemies: ["slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime"],
+      idx: 0, region: 1, minX: 25.5, maxX: 33.2, x: 29.8, name: "史莱姆林间哨",
+      enemies: ["slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime"],
       goldFountain: 60, ruby: 1, stone: 0
     },
     {
-      idx: 1, region: 1, minX: 34.2, maxX: 41.0, x: 38.2, name: "哥布林木栅营",
-      enemies: ["slime", "slime", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "slime"],
+      idx: 1, region: 1, minX: 34.4, maxX: 41.2, x: 38.2, name: "哥布林木栅营",
+      enemies: ["slime", "slime", "slime", "slime", "slime", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "slime"],
       goldFountain: 115, ruby: 2, stone: 1
     },
     {
-      idx: 2, region: 1, minX: 42.2, maxX: 48.0, x: 46.2, name: "森林巨熊巢穴", isBoss: true, bossId: "bear",
-      enemies: ["goblin", "goblin", "goblin", "goblin", "wolf", "wolf", "wolf", "wolf", "bear"],
+      idx: 2, region: 1, minX: 42.2, maxX: 48.2, x: 46.2, name: "森林巨熊巢穴", isBoss: true, bossId: "bear",
+      enemies: ["goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "bear"],
       goldFountain: 280, ruby: 5, stone: 4
     },
 
-    // 区域 2：秘境古道 (30 只怪物平铺 X=50..71.5)
+    // 区域 2：秘境古道 (45 只高密度怪物平铺 X=49.8..71.8)
     {
-      idx: 3, region: 2, minX: 50.0, maxX: 56.5, x: 54.0, name: "古道野狼峡口",
-      enemies: ["goblin", "goblin", "goblin", "goblin", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf"],
+      idx: 3, region: 2, minX: 49.8, maxX: 56.6, x: 53.8, name: "古道野狼峡口",
+      enemies: ["goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf"],
       goldFountain: 260, ruby: 4, stone: 3
     },
     {
-      idx: 4, region: 2, minX: 57.6, maxX: 64.0, x: 61.5, name: "断桥精锐营寨",
-      enemies: ["wolf", "wolf", "wolf", "wolf", "wolf", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton"],
+      idx: 4, region: 2, minX: 57.6, maxX: 64.2, x: 61.5, name: "断桥精锐营寨",
+      enemies: ["wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton"],
       goldFountain: 390, ruby: 6, stone: 5
     },
     {
-      idx: 5, region: 2, minX: 65.2, maxX: 71.5, x: 69.8, name: "狂暴熊王要塞", isBoss: true, bossId: "bear_lord",
-      enemies: ["wolf", "wolf", "wolf", "wolf", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "bear_lord"],
+      idx: 5, region: 2, minX: 65.2, maxX: 71.8, x: 69.8, name: "狂暴熊王要塞", isBoss: true, bossId: "bear_lord",
+      enemies: ["wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "bear_lord"],
       goldFountain: 680, ruby: 10, stone: 8
     },
 
-    // 区域 3：海盗海岸 (31 只怪物平铺 X=74..94.5)
+    // 区域 3：海盗海岸 (46 只高密度怪物平铺 X=73.8..94.8)
     {
-      idx: 6, region: 3, minX: 74.0, maxX: 80.0, x: 77.5, name: "海盗沙滩栈桥",
-      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight"],
+      idx: 6, region: 3, minX: 73.8, maxX: 80.2, x: 77.5, name: "海盗沙滩栈桥",
+      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight"],
       goldFountain: 640, ruby: 8, stone: 7
     },
     {
-      idx: 7, region: 3, minX: 81.2, maxX: 87.5, x: 85.0, name: "沉船码头营地",
-      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight"],
+      idx: 7, region: 3, minX: 81.2, maxX: 87.6, x: 85.0, name: "沉船码头营地",
+      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight"],
       goldFountain: 880, ruby: 11, stone: 9
     },
     {
-      idx: 8, region: 3, minX: 88.6, maxX: 94.5, x: 92.8, name: "海盗统领旗舰埠", isBoss: true, bossId: "pirate_lord",
-      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "pirate_lord"],
+      idx: 8, region: 3, minX: 88.6, maxX: 94.8, x: 92.8, name: "海盗统领旗舰埠", isBoss: true, bossId: "pirate_lord",
+      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "pirate_lord"],
       goldFountain: 1450, ruby: 16, stone: 14
     },
 
-    // 区域 4：红城堡要塞 (27 只精锐怪物平铺 X=96..113.5)
+    // 区域 4：红城堡要塞 (41 只精锐怪物平铺 X=96..113.8 -> 全图共 172 只怪物！)
     {
-      idx: 9, region: 4, minX: 96.0, maxX: 101.5, x: 99.5, name: "黑曜外城哨卡",
-      enemies: ["skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_guard", "dark_guard", "dark_guard"],
+      idx: 9, region: 4, minX: 96.0, maxX: 101.6, x: 99.5, name: "黑曜外城哨卡",
+      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_guard", "dark_guard", "dark_guard", "dark_guard"],
       goldFountain: 1350, ruby: 14, stone: 12
     },
     {
-      idx: 10, region: 4, minX: 102.6, maxX: 107.5, x: 105.8, name: "暗黑禁卫军营",
-      enemies: ["dark_knight", "dark_knight", "dark_knight", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard"],
+      idx: 10, region: 4, minX: 102.6, maxX: 107.6, x: 105.8, name: "暗黑禁卫军营",
+      enemies: ["dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard"],
       goldFountain: 2000, ruby: 20, stone: 18
     },
     {
-      idx: 11, region: 4, minX: 108.6, maxX: 113.5, x: 112.2, name: "红城堡 · 魔王殿", isBoss: true, isFinal: true, bossId: "dark_king",
-      enemies: ["dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_king"],
+      idx: 11, region: 4, minX: 108.6, maxX: 113.8, x: 112.2, name: "红城堡 · 魔王殿", isBoss: true, isFinal: true, bossId: "dark_king",
+      enemies: ["dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_king"],
       goldFountain: 4500, ruby: 35, stone: 30
     }
   ];
