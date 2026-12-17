@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=sq1">
+  <link rel="stylesheet" href="style.css?v=vibe1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -88,6 +88,9 @@
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-squire-btn" title="点击开关再派见习骑士来服务">
             <span class="pill-label" id="hub-admin-squire-text">骑士运行中</span>
           </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-vibe-btn" title="点击开关 VibeCoding 实验室">
+            <span class="pill-label" id="hub-admin-vibe-text">实验室开放中</span>
+          </button>
           <button type="button" class="admin-pill-btn" id="hub-admin-accounts-btn" title="账号管理与发放课后积分奖励">
             <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
             <span class="pill-label">账号与奖励</span>
@@ -109,6 +112,10 @@
       <button type="button" class="dock-nav-btn" id="dock-nav-games" data-dock-route="/games" title="数字卡带库 (/games)">
         <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
         <span class="dock-label">卡带库</span>
+      </button>
+      <button type="button" class="dock-nav-btn" id="dock-nav-vibe" data-dock-route="/vibe" title="VibeCoding 实验室 (/vibe)">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+        <span class="dock-label">实验室</span>
       </button>
       <button type="button" class="dock-nav-btn" id="dock-nav-cases" data-dock-route="/cases" title="CS 武器库 (/cases)">
         <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
@@ -277,6 +284,29 @@
               <span class="cta-arrow" aria-hidden="true">→</span>
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- VibeCoding 实验室全宽入口横幅 -->
+      <div class="hub-vibe-banner bento-stagger-4 spatial-tilt-card" id="hub-vibe-banner" data-tilt="true" role="region" aria-label="VibeCoding 实验室入口">
+        <div class="hub-vibe-banner-left">
+          <span class="hub-vibe-icon">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+          </span>
+          <div class="hub-vibe-meta">
+            <div class="hub-vibe-title-row">
+              <h2>VibeCoding 实验室 · 案例解剖 &amp; 提示词工坊</h2>
+              <span class="portal-status-chip is-vibe" id="hub-vibe-state">开放探索中</span>
+            </div>
+            <p>揭秘本校游戏背后的 Prompt 设计逻辑 · 提示词积木工坊自检 · 投稿单页作品赢 CS 积分</p>
+          </div>
+        </div>
+        <div class="hub-vibe-banner-actions">
+          <span class="hub-vibe-tags">案例解剖 · 提示词配方 · 作品投稿墙</span>
+          <button type="button" class="portal-hero-cta-btn vibe" id="hub-enter-vibe-btn">
+            <span>进入实验室</span>
+            <span class="cta-arrow" aria-hidden="true">→</span>
+          </button>
         </div>
       </div>
 
@@ -503,6 +533,64 @@
     </div>
   </section>
 
+  <!-- 0C. VibeCoding 实验室视图 (/vibe) -->
+  <section id="vibe-view" class="portal-shell vibe-shell" aria-label="VibeCoding 实验室">
+    <div class="portal-container">
+      <header class="portal-topbar vibe-topbar">
+        <div class="games-hub-nav-left">
+          <button type="button" class="portal-action-btn" id="vibe-back-hub-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-house"></use></svg>
+            <span>返回大厅</span>
+          </button>
+          <button type="button" class="portal-action-btn portal-btn-chat" id="vibe-go-chat-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>
+            <span>切去聊天</span>
+          </button>
+          <div class="games-hub-heading">
+            <h1>VibeCoding 实验室</h1>
+            <span id="vibe-header-subtitle">案例 Prompt 解剖 · 积木工坊实战 · 学生作品投稿墙</span>
+          </div>
+        </div>
+
+        <div class="portal-user-bar">
+          <div class="portal-stat-pill" id="vibe-points-pill">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span id="vibe-points-text">0 积分</span>
+          </div>
+          <button type="button" class="portal-action-btn" id="vibe-open-cases-btn">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span>武器库</span>
+          </button>
+          <button type="button" class="portal-action-btn portal-btn-logout" id="vibe-logout-btn" title="退出登录">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-log-out"></use></svg>
+            <span>退出</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="vibe-subnav-bar" role="tablist" aria-label="实验室子栏目">
+        <div class="vibe-subnav-tabs">
+          <button type="button" class="vibe-subtab-btn active" data-vibe-tab="cases" role="tab" aria-selected="true">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-code-2"></use></svg>
+            <span>案例解剖馆</span>
+          </button>
+          <button type="button" class="vibe-subtab-btn" data-vibe-tab="workshop" role="tab" aria-selected="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+            <span>提示词工坊</span>
+          </button>
+          <button type="button" class="vibe-subtab-btn" data-vibe-tab="showcase" role="tab" aria-selected="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+            <span>作品投稿墙</span>
+            <span class="vibe-subtab-badge" id="vibe-pending-badge" style="display:none;">0</span>
+          </button>
+        </div>
+        <div class="vibe-subnav-right" id="vibe-subnav-right"></div>
+      </div>
+
+      <div id="vibe-root" class="vibe-root"></div>
+    </div>
+  </section>
+
   <!-- 聊天室主窗口 -->
   <div class="chat-app feishu-window">
 
@@ -644,6 +732,10 @@
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-squire-btn" title="点击开关再派见习骑士来服务">
                 <svg class="ui-icon pill-icon" id="admin-squire-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
                 <span class="pill-label" id="admin-squire-text">骑士运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-vibe-btn" title="点击开关 VibeCoding 实验室">
+                <svg class="ui-icon pill-icon" id="admin-vibe-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+                <span class="pill-label" id="admin-vibe-text">实验室开放中</span>
               </button>
               <button type="button" class="admin-pill-btn" id="admin-accounts-btn" title="学生账号管理、批量导入与密码重置">
                 <svg class="ui-icon pill-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>
@@ -2509,7 +2601,8 @@
   <script src="assets/audio/builtin-sfx.js"></script>
   <script src="fps3d-map.js"></script>
   <script src="game-fullscreen.js?v=sq1"></script>
-  <script src="app.js?v=sq1"></script>
+  <script src="app.js?v=vibe1"></script>
+  <script src="vibe.js?v=vibe1"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=sq1"></script>

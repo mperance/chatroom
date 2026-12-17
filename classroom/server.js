@@ -20,6 +20,7 @@ const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const { createKdProfileStore } = require("./kd_profile_store");
 const { createSquireProfileStore } = require("./squire_profile_store");
+const { createVibeStore } = require("./vibe_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
   createAuthStore,
@@ -53,6 +54,9 @@ const kdProfileStore = createKdProfileStore({
 const squireProfileStore = createSquireProfileStore({
   dataDir: CHAT_DATA_DIR
 });
+const vibeStore = createVibeStore({
+  dataDir: CHAT_DATA_DIR
+});
 
 let currentPort = 3000;
 
@@ -63,7 +67,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-16-squire1";
+const CLIENT_BUILD_VERSION = "2026-12-17-vibe1";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -78,7 +82,8 @@ const gameConfig = {
   pveEnabled: true,
   spireEnabled: true,
   knowledgeDuelEnabled: true,
-  squireEnabled: true
+  squireEnabled: true,
+  vibeEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
   ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
@@ -91,7 +96,8 @@ const gameGraceTimers = {
   pve: null,
   spire: null,
   knowledgeDuel: null,
-  squire: null
+  squire: null,
+  vibe: null
 };
 const gameShutdownGenerations = {
   snake: 0,
@@ -101,7 +107,8 @@ const gameShutdownGenerations = {
   pve: 0,
   spire: 0,
   knowledgeDuel: 0,
-  squire: 0
+  squire: 0,
+  vibe: 0
 };
 const gameShutdownEndsAt = {
   snake: 0,
@@ -111,7 +118,8 @@ const gameShutdownEndsAt = {
   pve: 0,
   spire: 0,
   knowledgeDuel: 0,
-  squire: 0
+  squire: 0,
+  vibe: 0
 };
 const gameArchives = {
   snake: null,
@@ -121,7 +129,8 @@ const gameArchives = {
   pve: null,
   spire: null,
   knowledgeDuel: null,
-  squire: null
+  squire: null,
+  vibe: null
 };
 const GAME_CONFIG_KEYS = {
   snake: "snakeEnabled",
@@ -131,7 +140,8 @@ const GAME_CONFIG_KEYS = {
   pve: "pveEnabled",
   spire: "spireEnabled",
   knowledgeDuel: "knowledgeDuelEnabled",
-  squire: "squireEnabled"
+  squire: "squireEnabled",
+  vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
   snake: "多人贪吃蛇大作战",
@@ -141,7 +151,8 @@ const GAME_DISPLAY_NAMES = {
   pve: "反应堆核心(PvE)",
   spire: "深渊尖塔",
   knowledgeDuel: "知识大乱斗",
-  squire: "再派见习骑士来"
+  squire: "再派见习骑士来",
+  vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
@@ -874,6 +885,7 @@ function pushMessage(sessionKey, msg) {
 authStore.loadInitialState(groups, messageStore);
 economyStore.loadInitialState();
 taskStore.loadInitialState();
+vibeStore.loadInitialState();
 for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true })) {
   syncUserCache(acct);
 }
@@ -3456,7 +3468,7 @@ const app = express();
 app.use(express.json({ limit: "2mb" }));
 app.get("/favicon.ico", (req, res) => res.status(204).end());
 app.get(
-  ["/chat", "/chat/", "/teacher", "/teacher/", "/games", "/games/", "/games/:gameId", "/cases", "/cases/"],
+  ["/chat", "/chat/", "/teacher", "/teacher/", "/games", "/games/", "/games/:gameId", "/cases", "/cases/", "/vibe", "/vibe/"],
   (req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, "index.html"));
   }
@@ -5900,6 +5912,206 @@ app.delete("/api/tasks/:taskId", (req, res) => {
   res.json({ status: "ok", taskId: existing.taskId });
 });
 
+// ============================================================================
+// 3.4 VibeCoding 实验室（案例解剖、提示词工坊与学生作品投稿墙）
+// ============================================================================
+
+function requireVibeEnabledForStudent(auth, res) {
+  if (!gameConfig.vibeEnabled && !isAdminRole(auth?.account?.role)) {
+    res.status(403).json({
+      status: "error",
+      code: "VIBE_DISABLED",
+      message: "老师已暂停 VibeCoding 实验室，请专心听讲"
+    });
+    return false;
+  }
+  return true;
+}
+
+function broadcastVibeChanged(kind = "all") {
+  if (!activeWss) return;
+  safeBroadcastAuthenticated(activeWss, {
+    type: "vibe_state_changed",
+    payload: { kind, updatedAt: Date.now() }
+  });
+}
+
+app.get("/api/vibe/state", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  if (!requireVibeEnabledForStudent(auth, res)) return;
+  const isAdmin = isAdminRole(auth.account.role);
+  res.json({
+    status: "ok",
+    vibeEnabled: !!gameConfig.vibeEnabled,
+    cases: vibeStore.listCases(),
+    submissions: vibeStore.listSubmissions({
+      viewerUserId: auth.account.userId,
+      isAdmin
+    })
+  });
+});
+
+app.post("/api/vibe/cases", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const result = vibeStore.createCustomCase(req.body || {}, admin.account.username);
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  broadcastVibeChanged("cases");
+  res.json({ status: "ok", caseItem: result.caseItem });
+});
+
+app.put("/api/vibe/cases/:caseId", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const result = vibeStore.updateCase(req.params.caseId, req.body || {}, admin.account.username);
+  if (!result.ok) {
+    return res.status(result.code === "CASE_NOT_FOUND" ? 404 : 400).json({
+      status: "error",
+      code: result.code,
+      message: result.message
+    });
+  }
+  broadcastVibeChanged("cases");
+  res.json({ status: "ok", caseItem: result.caseItem });
+});
+
+app.delete("/api/vibe/cases/:caseId", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const result = vibeStore.deleteOrResetCase(req.params.caseId);
+  if (!result.ok) {
+    return res.status(404).json({ status: "error", code: result.code, message: result.message });
+  }
+  broadcastVibeChanged("cases");
+  res.json({ status: "ok", ...result });
+});
+
+app.post("/api/vibe/submissions", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  if (!requireVibeEnabledForStudent(auth, res)) return;
+  const result = vibeStore.createSubmission(auth.account, req.body || {});
+  if (!result.ok) {
+    return res.status(400).json({ status: "error", code: result.code, message: result.message });
+  }
+  broadcastVibeChanged("submissions");
+  res.json({ status: "ok", submission: result.submission });
+});
+
+app.put("/api/vibe/submissions/:submissionId", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  if (!requireVibeEnabledForStudent(auth, res)) return;
+  const result = vibeStore.updateSubmission(
+    req.params.submissionId,
+    { userId: auth.account.userId, isAdmin: isAdminRole(auth.account.role) },
+    req.body || {}
+  );
+  if (!result.ok) {
+    const statusCode = result.code === "NOT_FOUND" ? 404 : (result.code === "FORBIDDEN" ? 403 : 400);
+    return res.status(statusCode).json({ status: "error", code: result.code, message: result.message });
+  }
+  broadcastVibeChanged("submissions");
+  res.json({ status: "ok", submission: result.submission });
+});
+
+app.delete("/api/vibe/submissions/:submissionId", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  if (!requireVibeEnabledForStudent(auth, res)) return;
+  const result = vibeStore.deleteSubmission(req.params.submissionId, {
+    userId: auth.account.userId,
+    isAdmin: isAdminRole(auth.account.role)
+  });
+  if (!result.ok) {
+    const statusCode = result.code === "NOT_FOUND" ? 404 : (result.code === "FORBIDDEN" ? 403 : 400);
+    return res.status(statusCode).json({ status: "error", code: result.code, message: result.message });
+  }
+  broadcastVibeChanged("submissions");
+  res.json({ status: "ok", deletedId: result.deletedId });
+});
+
+app.post("/api/vibe/submissions/:submissionId/review", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const body = req.body || {};
+  const result = vibeStore.reviewSubmission(req.params.submissionId, {
+    decision: body.decision === "reject" ? "reject" : "approve",
+    rewardPoints: body.rewardPoints,
+    reviewNote: body.reviewNote,
+    reviewerName: admin.account.username,
+    viewerUserId: admin.account.userId
+  });
+  if (!result.ok) {
+    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
+      status: "error",
+      code: result.code,
+      message: result.message
+    });
+  }
+
+  const authorId = result.submission.authorId;
+  let economySnap = null;
+  if (result.newlyRewarded && result.pointsAwarded > 0) {
+    const rewardRes = economyStore.grantTaskReward(authorId, { points: result.pointsAwarded });
+    if (rewardRes.ok) {
+      economySnap = rewardRes.snapshot;
+      safeSendUser(authorId, {
+        type: "economy_sync",
+        payload: {
+          snapshot: rewardRes.snapshot,
+          notice: `你的 VibeCoding 作品《${result.submission.title}》已过审展示，获得 +${result.pointsAwarded} 武器库积分！`
+        }
+      });
+    }
+  }
+
+  safeSendUser(authorId, {
+    type: "vibe_submission_reviewed",
+    payload: {
+      submissionId: result.submission.submissionId,
+      title: result.submission.title,
+      decision: result.decision,
+      pointsAwarded: result.pointsAwarded,
+      reviewNote: result.submission.reviewNote || ""
+    }
+  });
+  broadcastVibeChanged("submissions");
+
+  res.json({
+    status: "ok",
+    decision: result.decision,
+    newlyRewarded: result.newlyRewarded,
+    pointsAwarded: result.pointsAwarded,
+    submission: result.submission,
+    economy: economySnap
+  });
+});
+
+app.post("/api/vibe/submissions/:submissionId/like", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  if (!requireVibeEnabledForStudent(auth, res)) return;
+  const result = vibeStore.toggleLike(req.params.submissionId, auth.account.userId);
+  if (!result.ok) {
+    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
+      status: "error",
+      code: result.code,
+      message: result.message
+    });
+  }
+  broadcastVibeChanged("submissions");
+  res.json({
+    status: "ok",
+    liked: result.liked,
+    likeCount: result.likeCount,
+    submission: result.submission
+  });
+});
+
 // Automated backpressure gate for TC-ADM-12. This endpoint is never registered
 // in normal classroom launches.
 if (process.env.CHAT_TEST_MODE === "1") {
@@ -6376,6 +6588,22 @@ function finalizeSquireShutdown(wss, generation) {
   });
 }
 
+function finalizeVibeShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.vibe || gameConfig.vibeEnabled) return;
+  gameGraceTimers.vibe = null;
+  gameShutdownEndsAt.vibe = 0;
+  gameArchives.vibe = { game: "vibe", archivedAt: Date.now() };
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "vibe",
+      phase: "locked",
+      archive: gameArchives.vibe
+    }
+  });
+}
+
 function finalizeGameShutdownByType(wss, gameType, generation) {
   const finalizers = {
     snake: finalizeSnakeShutdown,
@@ -6385,7 +6613,8 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     arena: finalizeArenaShutdown,
     spire: finalizeSpireShutdown,
     knowledgeDuel: finalizeKnowledgeDuelShutdown,
-    squire: finalizeSquireShutdown
+    squire: finalizeSquireShutdown,
+    vibe: finalizeVibeShutdown
   };
   const handler = finalizers[gameType];
   if (handler) handler(wss, generation);
@@ -6401,7 +6630,7 @@ function scheduleGameShutdown(wss, gameType, operatorName) {
   if (!configKey) return;
   gameConfig[configKey] = false;
 
-  if (GAME_GRACE_MS <= 0) {
+  if (GAME_GRACE_MS <= 0 || gameType === "vibe") {
     gameShutdownEndsAt[gameType] = 0;
     finalizeGameShutdownByType(wss, gameType, generation);
     return;
@@ -8075,9 +8304,11 @@ function startServer(port, remainingAttempts) {
           }
           scheduleGameShutdown(wss, gameType, currentProfile?.username || "教师");
           const gameName = GAME_DISPLAY_NAMES[gameType];
-          const shutdownMsg = GAME_GRACE_MS > 0
-            ? `【${gameName}】进入 ${Math.max(1, Math.ceil(GAME_GRACE_MS / 1000))} 秒阶段性封盘倒计时，当前挑战可以继续完成。`
-            : `【${gameName}】已被管理员立即关闭并完成结算。`;
+          const shutdownMsg = gameType === "vibe"
+            ? `【${gameName}】已被管理员暂停访问，请专心听讲。`
+            : (GAME_GRACE_MS > 0
+              ? `【${gameName}】进入 ${Math.max(1, Math.ceil(GAME_GRACE_MS / 1000))} 秒阶段性封盘倒计时，当前挑战可以继续完成。`
+              : `【${gameName}】已被管理员立即关闭并完成结算。`);
           safeBroadcastAll(wss, {
             type: "system",
             content: shutdownMsg,
@@ -8089,7 +8320,9 @@ function startServer(port, remainingAttempts) {
         const gameName = GAME_DISPLAY_NAMES[gameType];
         safeBroadcastAll(wss, {
           type: "system",
-          content: `【${gameName}】已重新开放，大家可以继续挑战。`,
+          content: gameType === "vibe"
+            ? `【${gameName}】已重新开放，欢迎前往探索案例与提示词工坊。`
+            : `【${gameName}】已重新开放，大家可以继续挑战。`,
           timestamp: Date.now()
         });
         return;
@@ -8231,6 +8464,7 @@ function gracefulFlush() {
     taskStore.flushSync();
     kdProfileStore.flushSync();
     squireProfileStore.flushSync();
+    vibeStore.flushSync();
   } catch (_) {}
 }
 
@@ -8258,6 +8492,7 @@ module.exports = {
   economyStore,
   taskStore,
   kdProfileStore,
+  vibeStore,
   fps3dEngine,
   spireRelay
 };

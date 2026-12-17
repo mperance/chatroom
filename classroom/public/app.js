@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-16-squire1";
+const LOCAL_CLIENT_VERSION = "2026-12-17-vibe1";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -312,7 +312,7 @@ function maybeAutoReloadForHotUpdate(serverVersion) {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true };
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, vibeEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -321,7 +321,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0 };
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, vibe: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -764,6 +764,9 @@ function handleIncomingMessage(data) {
         else if (game === "knowledgeDuel" && typeof window.closeKnowledgeDuelStage === "function") window.closeKnowledgeDuelStage();
         else if (game === "squire" && typeof window.handleSquireGameConfig === "function") window.handleSquireGameConfig(false);
         else if (game === "squire" && typeof window.closeSquireStage === "function") window.closeSquireStage();
+        else if (game === "vibe") {
+          if (typeof window.VibeLab?.onLabToggled === "function") window.VibeLab.onLabToggled(false);
+        }
         else showGameShutdownOverlay(game, "locked");
       }
       updateGameControlsUI();
@@ -957,6 +960,28 @@ function handleIncomingMessage(data) {
     const capTip = p.capped ? `（今日 PvE 积分已达上限 ${p.dailyCap}）` : "";
     showToast(`⚡ 《反应堆核心》PvE 结算：+${p.pointsAwarded || 0} 积分${capTip}`, "success", 5200);
     sound.playChime();
+    return;
+  }
+
+  if (data.type === "vibe_state_changed") {
+    if (typeof window.VibeLab?.onServerStateChanged === "function") {
+      window.VibeLab.onServerStateChanged(data.payload || {});
+    }
+    return;
+  }
+
+  if (data.type === "vibe_submission_reviewed") {
+    const p = data.payload || {};
+    if (p.decision === "approve") {
+      const ptsTip = p.pointsAwarded ? `，奖励 +${p.pointsAwarded} 武器库积分` : "";
+      showToast(`✨ 你的 VibeCoding 作品《${p.title || "作品"}》已通过审核并上线投稿墙${ptsTip}！`, "success", 5600);
+    } else {
+      showToast(`📝 你的 VibeCoding 作品《${p.title || "作品"}》需要修改：${p.reviewNote || "请补充内容后重新提交"}`, "warning", 5600);
+    }
+    sound.playChime();
+    if (typeof window.VibeLab?.onServerStateChanged === "function") {
+      window.VibeLab.onServerStateChanged({ kind: "submissions" });
+    }
     return;
   }
 
@@ -4659,6 +4684,17 @@ function updateAdminUI() {
       squireText.textContent = "骑士已关闭";
     }
   }
+  const vibeBtn = document.getElementById("admin-toggle-vibe-btn");
+  const vibeText = document.getElementById("admin-vibe-text");
+  if (vibeBtn && vibeText) {
+    if (gameConfig.vibeEnabled !== false) {
+      vibeBtn.className = "admin-pill-btn active-success";
+      vibeText.textContent = "实验室开放中";
+    } else {
+      vibeBtn.className = "admin-pill-btn active-danger";
+      vibeText.textContent = "实验室已暂停";
+    }
+  }
   if (typeof window.AppRouter?.syncPortalUI === "function") {
     window.AppRouter.syncPortalUI();
   }
@@ -4789,6 +4825,7 @@ const adminToggleFps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
 const adminTogglePveBtn = document.getElementById("admin-toggle-pve-btn");
 const adminToggleKdBtn = document.getElementById("admin-toggle-kd-btn");
 const adminToggleSquireBtn = document.getElementById("admin-toggle-squire-btn");
+const adminToggleVibeBtn = document.getElementById("admin-toggle-vibe-btn");
 const adminPanelToggle = document.getElementById("admin-panel-toggle");
 const adminUndoBtn = document.getElementById("admin-undo-btn");
 
@@ -4943,6 +4980,23 @@ if (adminToggleSquireBtn) {
         payload: {
           game: "squire",
           enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleVibeBtn) {
+  adminToggleVibeBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyDisabled = gameConfig.vibeEnabled === false;
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "vibe",
+          enable: currentlyDisabled
         }
       }));
       sound.playPop();
@@ -7115,6 +7169,7 @@ window.AppRouter = (() => {
   function parseRoute(pathname) {
     const clean = String(pathname || "/").replace(/\/+$/, "") || "/";
     if (clean === "/chat") return { route: "chat", gameId: null, isCases: false, path: "/chat" };
+    if (clean === "/vibe") return { route: "vibe", gameId: null, isCases: false, path: "/vibe" };
     if (clean === "/games") return { route: "games", gameId: null, isCases: false, path: "/games" };
     if (clean.startsWith("/games/")) {
       const gId = clean.slice("/games/".length).split("/")[0];
@@ -7294,6 +7349,32 @@ window.AppRouter = (() => {
       return;
     }
 
+    if (parsed.route === "vibe") {
+      if (gameConfig.vibeEnabled === false && !myIdentity.isAdmin) {
+        if (typeof showToast === "function") {
+          showToast("老师已暂停 VibeCoding 实验室，已返回大厅。", "info", 3200);
+        }
+        try { window.history.replaceState({ path: "/" }, "", "/"); } catch (_) {}
+        runWithZTransition(() => {
+          closeCasesIfOpen();
+          closeAllStagesSilently();
+          applyBodyRouteAttrs("hub", "none");
+          syncPortalUI();
+        }, opts);
+        return;
+      }
+      runWithZTransition(() => {
+        closeCasesIfOpen();
+        closeAllStagesSilently();
+        applyBodyRouteAttrs("vibe", "none");
+        syncPortalUI();
+      }, opts);
+      if (typeof window.VibeLab?.onRouteEnter === "function") {
+        window.VibeLab.onRouteEnter();
+      }
+      return;
+    }
+
     if (parsed.route === "games") {
       if (!parsed.gameId) {
         runWithZTransition(() => {
@@ -7402,8 +7483,10 @@ window.AppRouter = (() => {
     const pts = latestEcoSnapshot?.unlimitedPoints ? "无限积分" : `${latestEcoSnapshot?.points || 0} 积分`;
     const hubPts = document.getElementById("hub-points-text");
     const gamesPts = document.getElementById("games-points-text");
+    const vibePts = document.getElementById("vibe-points-text");
     if (hubPts) hubPts.textContent = pts;
     if (gamesPts) gamesPts.textContent = pts;
+    if (vibePts) vibePts.textContent = pts;
 
     const pendingDrops = latestEcoSnapshot?.pendingDrops?.length || 0;
     const totalCases = latestEcoSnapshot?.totalCases || 0;
@@ -7471,6 +7554,18 @@ window.AppRouter = (() => {
     syncAdminBtnPair("hub-admin-arena-btn", "hub-admin-arena-text", "admin-toggle-arena-btn", "admin-arena-text");
     syncAdminBtnPair("hub-admin-kd-btn", "hub-admin-kd-text", "admin-toggle-kd-btn", "admin-kd-text");
     syncAdminBtnPair("hub-admin-squire-btn", "hub-admin-squire-text", "admin-toggle-squire-btn", "admin-squire-text");
+    syncAdminBtnPair("hub-admin-vibe-btn", "hub-admin-vibe-text", "admin-toggle-vibe-btn", "admin-vibe-text");
+
+    const vibeBanner = document.getElementById("hub-vibe-banner");
+    const vibeStateEl = document.getElementById("hub-vibe-state");
+    const vibeBtn = document.getElementById("hub-enter-vibe-btn");
+    const vibeDisabledForStudent = gameConfig.vibeEnabled === false && !myIdentity.isAdmin;
+    if (vibeBanner) vibeBanner.classList.toggle("is-disabled", vibeDisabledForStudent);
+    if (vibeBtn) vibeBtn.disabled = vibeDisabledForStudent;
+    if (vibeStateEl) {
+      vibeStateEl.className = `portal-status-chip ${gameConfig.vibeEnabled === false ? "is-paused" : "is-vibe"}`;
+      vibeStateEl.textContent = gameConfig.vibeEnabled === false ? "老师已暂停" : "开放探索中";
+    }
 
     // Game Center cards + Hub 2x2 mini tiles state sync
     const drawBusy = latestLiveGames.drawStatus && latestLiveGames.drawStatus !== "idle";
@@ -7585,6 +7680,7 @@ window.AppRouter = (() => {
     document.getElementById("dock-nav-hub")?.classList.toggle("is-active", !casesModalOpen && currentRoute === "hub");
     document.getElementById("dock-nav-chat")?.classList.toggle("is-active", !casesModalOpen && currentRoute === "chat");
     document.getElementById("dock-nav-games")?.classList.toggle("is-active", !casesModalOpen && currentRoute === "games");
+    document.getElementById("dock-nav-vibe")?.classList.toggle("is-active", !casesModalOpen && currentRoute === "vibe");
     document.getElementById("dock-nav-cases")?.classList.toggle("is-active", casesModalOpen || currentRoute === "cases");
 
     const dockChatBadge = document.getElementById("dock-chat-badge");
@@ -7611,6 +7707,13 @@ window.AppRouter = (() => {
         showToast("老师已暂停当前游戏，已退回游戏中心。", "info", 3200);
       }
       navigateTo("/games", { replace: true, skipTransition: true });
+    }
+    if (currentRoute === "vibe" && gameConfig.vibeEnabled === false && !myIdentity.isAdmin) {
+      if (typeof window.VibeLab?.closeModals === "function") window.VibeLab.closeModals();
+      if (typeof showToast === "function") {
+        showToast("老师已暂停 VibeCoding 实验室，已返回大厅。", "info", 3200);
+      }
+      navigateTo("/", { replace: true, skipTransition: true });
     }
   }
 
@@ -7646,6 +7749,14 @@ window.AppRouter = (() => {
     document.getElementById("hub-games-card")?.addEventListener("click", (e) => {
       if (e.target.closest("button")) return;
       navigateTo("/games");
+    });
+    document.getElementById("hub-enter-vibe-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigateTo("/vibe");
+    });
+    document.getElementById("hub-vibe-banner")?.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      navigateTo("/vibe");
     });
     document.getElementById("hub-quick-fps3d-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -7710,6 +7821,7 @@ window.AppRouter = (() => {
     bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
     bindProxyClick("hub-admin-kd-btn", "admin-toggle-kd-btn");
     bindProxyClick("hub-admin-squire-btn", "admin-toggle-squire-btn");
+    bindProxyClick("hub-admin-vibe-btn", "admin-toggle-vibe-btn");
     bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");
     bindProxyClick("hub-quick-admin-btn", "admin-accounts-btn");
 
@@ -7717,6 +7829,11 @@ window.AppRouter = (() => {
     document.getElementById("games-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
     document.getElementById("games-open-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
     document.getElementById("games-logout-btn")?.addEventListener("click", () => performLogout());
+
+    document.getElementById("vibe-back-hub-btn")?.addEventListener("click", () => navigateTo("/"));
+    document.getElementById("vibe-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
+    document.getElementById("vibe-open-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
+    document.getElementById("vibe-logout-btn")?.addEventListener("click", () => performLogout());
 
     document.getElementById("rail-hub-btn")?.addEventListener("click", () => navigateTo("/"));
     document.getElementById("rail-games-btn")?.addEventListener("click", () => navigateTo("/games"));
@@ -7824,7 +7941,7 @@ window.AppRouter = (() => {
     if (prefersReduced || !canHover || !pointerGlowEl) return;
 
     const isPortalAmbientActive = () =>
-      (currentRoute === "hub" || (currentRoute === "games" && currentActiveGame === "none")) &&
+      (currentRoute === "hub" || currentRoute === "vibe" || (currentRoute === "games" && currentActiveGame === "none")) &&
       document.body.getAttribute("data-auth-locked") !== "true";
 
     // Lightweight lerped pointer halo: active only on / and /games (never in /chat or game stages)
