@@ -227,6 +227,71 @@
       tentPlane.rotation.x = -0.22;
       tentPlane.userData.buildingId = slot.id;
       builtGroup.add(tentPlane);
+    } else if (slot.style === "farm") {
+      // 黄金农田：棕色耕地 + 矮木篱笆 + 16 束随风摇曳的金黄麦穗 + 小稻草人！
+      const soil = new THREE.Mesh(
+        new THREE.BoxGeometry(2.9, 0.24, 2.55),
+        new THREE.MeshLambertMaterial({ color: 0x6f4725 })
+      );
+      soil.position.y = 0.42;
+      builtGroup.add(soil);
+      const wheatMat1 = new THREE.MeshLambertMaterial({ color: 0xeab935 });
+      const wheatMat2 = new THREE.MeshLambertMaterial({ color: 0xd99e22 });
+      const wheatGroup = new THREE.Group();
+      for (let gx = -1.05; gx <= 1.06; gx += 0.7) {
+        for (let gz = -0.85; gz <= 0.86; gz += 0.56) {
+          const stalk = new THREE.Mesh(
+            new THREE.BoxGeometry(0.32, 0.72, 0.28),
+            ((Math.round(gx * 10) + Math.round(gz * 10)) % 2 === 0) ? wheatMat1 : wheatMat2
+          );
+          stalk.position.set(gx, 0.88, gz);
+          wheatGroup.add(stalk);
+        }
+      }
+      builtGroup.add(wheatGroup);
+      // 小稻草人木架 + 草帽
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.45, 0.14), new THREE.MeshLambertMaterial({ color: 0x5d391c }));
+      pole.position.set(0, 1.15, 0);
+      const arms = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.12), new THREE.MeshLambertMaterial({ color: 0x5d391c }));
+      arms.position.set(0, 1.38, 0);
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.36, 5), new THREE.MeshLambertMaterial({ color: 0xd4a238 }));
+      hat.position.set(0, 1.98, 0);
+      builtGroup.add(pole, arms, hat);
+      builtGroup.userData.wheatGroup = wheatGroup;
+    } else if (slot.style === "catapult") {
+      // 守城投石机：重木底盘 + 车轮 + A 字支架 + 可动抛石长臂与巨石斗！
+      const woodDark = new THREE.MeshLambertMaterial({ color: 0x5c361a });
+      const woodMid = new THREE.MeshLambertMaterial({ color: 0x8a562d });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.36, 1.7), woodMid);
+      frame.position.y = 0.64;
+      builtGroup.add(frame);
+      [[-0.9, -0.92], [0.9, -0.92], [-0.9, 0.92], [0.9, 0.92]].forEach(([wx, wz]) => {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.18, 10), woodDark);
+        wheel.rotation.x = Math.PI / 2;
+        wheel.position.set(wx, 0.45, wz);
+        builtGroup.add(wheel);
+      });
+      [-0.62, 0.62].forEach((uz) => {
+        const up = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.45, 0.22), woodDark);
+        up.position.set(0.15, 1.45, uz);
+        builtGroup.add(up);
+      });
+      const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 1.5), woodDark);
+      crossbar.position.set(0.15, 2.0, 0);
+      builtGroup.add(crossbar);
+
+      const armGroup = new THREE.Group();
+      armGroup.position.set(0.15, 1.35, 0);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.2, 0.22), woodMid);
+      beam.position.set(-0.65, 0.45, 0);
+      beam.rotation.z = -0.45;
+      const cup = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.28, 0.65), woodDark);
+      cup.position.set(-1.6, 0.92, 0);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), new THREE.MeshLambertMaterial({ color: 0x8d887f }));
+      rock.position.set(-1.6, 1.18, 0);
+      armGroup.add(beam, cup, rock);
+      builtGroup.add(armGroup);
+      builtGroup.userData.catapultArm = armGroup;
     } else {
       // 3D 中世纪屋体 + 屋顶 + 木门 + 像素职业图标挂牌
       const bodyH = slot.style === "tower" ? 2.5 : 1.7;
@@ -373,6 +438,8 @@
       this.dummyHitMeshes = [];
       this.castleHitMesh = null;
       this.castleRingMat = null;
+      this.wallObj = null;
+      this.wallHovered = false;
       this.hoveredTrainKey = null;
       this.campObjs = [];
       this.unitMeshes = new Map();
@@ -398,6 +465,7 @@
 
       this.buildStaticWorld();
       this.buildBuildings();
+      this.buildBorderWall();
       this.buildCamps();
       this.resize();
       window.addEventListener("resize", () => this.resize());
@@ -660,10 +728,10 @@
         addPine(x + (Math.random() - 0.5) * 2, -13.2 - Math.random() * 3.5, 0.95 + Math.random() * 0.35);
         addPine(x + (Math.random() - 0.5) * 2, 12.8 + Math.random() * 3.5, 0.95 + Math.random() * 0.35);
       }
-      // 迷雾森林密林
-      for (let x = 25; x <= 47; x += 3.6) {
-        addPine(x, -8.2 - Math.random() * 5, 1.0 + Math.random() * 0.45, false);
-        addPine(x + 1.2, 8.2 + Math.random() * 5, 1.0 + Math.random() * 0.45, false);
+      // 迷雾森林密林（为图一两侧 z = ±8.0 的 6 块农田/投石机前线地皮留出整洁林间空地！）
+      for (let x = 25; x <= 47; x += 3.8) {
+        addPine(x, -11.8 - Math.random() * 4.5, 1.0 + Math.random() * 0.42, false);
+        addPine(x + 1.2, 11.8 + Math.random() * 4.5, 1.0 + Math.random() * 0.42, false);
       }
       // 秘境古道秋枫林与石块
       for (let x = 49; x <= 71; x += 4.2) {
@@ -688,9 +756,114 @@
     buildBuildings() {
       for (const slot of BUILDING_SLOTS) {
         const obj = createBuildingMesh(slot, this.atlas);
+        if (slot.requiresRegion1) obj.group.visible = false;
         this.scene.add(obj.group);
         this.buildingObjs.set(slot.id, obj);
         this.buildingHitMeshes.push(obj.hitBox);
+      }
+    }
+
+    // 边界主城墙（通关图一后在 X = 48.0 交界处拔地而起，含拱门、南北箭楼、垛口与 3 名驻守士兵！）
+    buildBorderWall() {
+      const group = new THREE.Group();
+      group.position.set(WORLD.WALL_X, 0, 0);
+      group.visible = false;
+
+      const stoneMain = new THREE.MeshLambertMaterial({ color: 0x9aa0a8 });
+      const stoneDark = new THREE.MeshLambertMaterial({ color: 0x6f747d });
+      const roofBlue = new THREE.MeshLambertMaterial({ color: 0x2f68bd });
+
+      const intact = new THREE.Group();
+      // 左右城墙翼段（中间留拱门让己方大军畅行出征）
+      [-3.85, 3.85].forEach((wz) => {
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.55, 3.8), stoneMain);
+        seg.position.set(0, 1.275, wz);
+        intact.add(seg);
+      });
+      // 中央城门过道顶拱梁
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.05, 4.1), stoneDark);
+      lintel.position.set(0, 2.08, 0);
+      intact.add(lintel);
+
+      // 城顶女墙垛口
+      for (let cz = -5.4; cz <= 5.5; cz += 1.2) {
+        const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.52, 0.62), stoneDark);
+        merlon.position.set(0.68, 2.82, cz);
+        intact.add(merlon);
+      }
+
+      // 南北双端瞭望石塔 + 蓝色王国战旗
+      [-6.0, 6.0].forEach((tz) => {
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.4, 2.1), stoneDark);
+        tower.position.set(0, 1.7, tz);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(1.7, 1.35, 4), roofBlue);
+        cap.rotation.y = Math.PI / 4;
+        cap.position.set(0, 4.08, tz);
+        intact.add(tower, cap);
+      });
+
+      // 城墙顶 3 名驻守士兵纸片立绘（根据 wallGarrison 实时切换职业贴图！）
+      const garrisonMeshes = [];
+      [-3.1, 0, 3.1].forEach((gz) => {
+        const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.15, side: THREE.DoubleSide });
+        const sp = new THREE.Mesh(this.planeGeo, mat);
+        sp.position.set(0.1, 3.15, gz);
+        sp.scale.set(1.05, 1.05, 1);
+        sp.rotation.x = -0.25;
+        sp.visible = false;
+        intact.add(sp);
+        garrisonMeshes.push({ mesh: sp, mat, lastJob: null });
+      });
+
+      // 城墙被反攻攻破后的废墟状态
+      const rubble = new THREE.Group();
+      rubble.visible = false;
+      for (let rz = -5.0; rz <= 5.0; rz += 1.4) {
+        const blk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + (Math.abs(rz) % 0.3), 0), stoneDark);
+        blk.position.set((Math.random() - 0.5) * 0.8, 0.35, rz);
+        rubble.add(blk);
+      }
+
+      // 悬停高亮光圈 + 透明射线点击盒
+      const hoverMat = new THREE.MeshBasicMaterial({ color: 0x76d6ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false });
+      const hoverBar = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 13.6), hoverMat);
+      hoverBar.rotation.x = -Math.PI / 2;
+      hoverBar.position.y = 0.06;
+      const hitBox = new THREE.Mesh(new THREE.BoxGeometry(2.8, 4.6, 13.8), new THREE.MeshBasicMaterial({ visible: false }));
+      hitBox.position.y = 2.3;
+      hitBox.userData = { interactType: "wall" };
+
+      group.add(intact, rubble, hoverBar, hitBox);
+      this.scene.add(group);
+      this.wallObj = { group, intact, rubble, garrisonMeshes, hoverMat, hitBox };
+    }
+
+    syncBorderWall(ws) {
+      if (!this.wallObj) return;
+      const show = !!ws.frontierUnlocked && (ws.wallLevel || 0) > 0;
+      this.wallObj.group.visible = show;
+      if (!show) return;
+      const standing = (ws.wallHp || 0) > 0;
+      this.wallObj.intact.visible = standing;
+      this.wallObj.rubble.visible = !standing;
+      this.wallObj.hoverMat.opacity = this.wallHovered ? 0.45 : 0.0;
+
+      const garr = ws.wallGarrison || [];
+      for (let i = 0; i < 3; i++) {
+        const slot = this.wallObj.garrisonMeshes[i];
+        const jid = standing ? garr[i] : null;
+        if (!jid || !HERO_DEFS[jid]) {
+          slot.mesh.visible = false;
+          continue;
+        }
+        slot.mesh.visible = true;
+        if (slot.lastJob !== jid) {
+          slot.lastJob = jid;
+          const def = HERO_DEFS[jid];
+          slot.mat.map = this.atlas.getCellTexture("heroes", 2, 3, def.row, def.col, def.color, def.name[0]);
+          slot.mat.needsUpdate = true;
+        }
+        slot.mesh.position.y = 3.1 + Math.sin(ws.time * 4 + i * 1.7) * 0.05;
       }
     }
 
@@ -731,18 +904,29 @@
       }
     }
 
-    syncBuildingLevels(buildingsMap) {
+    syncBuildingLevels(buildingsMap, frontierUnlocked, catapultAnims, time) {
       for (const [id, obj] of this.buildingObjs.entries()) {
+        if (obj.slot.requiresRegion1) {
+          obj.group.visible = !!frontierUnlocked;
+          if (!frontierUnlocked) continue;
+        }
         const lv = buildingsMap[id] || 0;
         if (lv !== obj.lastLevel) {
           if (obj.lastLevel >= 0 && lv > obj.lastLevel) obj.popAnim = 0.4;
           obj.lastLevel = lv;
           obj.emptyGroup.visible = lv <= 0;
           obj.builtGroup.visible = lv > 0;
-          if (lv > 0) {
+          if (lv > 0 && obj.slot.style !== "farm" && obj.slot.style !== "catapult") {
             const sc = 1 + Math.min(0.24, (lv - 1) * 0.025);
             obj.builtGroup.scale.set(1, sc, 1);
           }
+        }
+        if (lv > 0 && obj.builtGroup.userData.wheatGroup) {
+          obj.builtGroup.userData.wheatGroup.rotation.z = Math.sin(time * 2.4 + obj.slot.x) * 0.05;
+        }
+        if (lv > 0 && obj.builtGroup.userData.catapultArm) {
+          const anim = (catapultAnims && catapultAnims[id]) || 0;
+          obj.builtGroup.userData.catapultArm.rotation.z = anim > 0 ? -Math.sin((anim / 0.45) * Math.PI) * 1.15 : 0;
         }
       }
     }
@@ -773,8 +957,8 @@
             this.planeGeo,
             new THREE.MeshBasicMaterial({ map: dummyTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
           );
-          sprite.scale.set(1.56, 1.56, 1);
-          sprite.position.y = 0.78;
+          sprite.scale.set(1.06, 1.06, 1);
+          sprite.position.y = 0.54;
           sprite.rotation.x = -0.32;
 
           const hitBox = new THREE.Mesh(
@@ -853,7 +1037,7 @@
         this.planeGeo,
         new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.12, side: THREE.DoubleSide })
       );
-      elemMesh.scale.set(0.58, 0.58, 1);
+      elemMesh.scale.set(0.40, 0.40, 1);
       elemMesh.rotation.x = -0.28;
       elemMesh.visible = false;
 
@@ -867,15 +1051,14 @@
       const all = allies.concat(enemies);
       for (const u of all) {
         if (u.state === "healing") continue;
-        // 超出当前镜头可视范围两侧 44 格的远端单位暂不占用 WebGL 渲染开销（拖镜头过去瞬间无缝显现！）
-        if (Math.abs(u.x - this.camCurrentX) > 44) continue;
+        // 超出当前镜头可视范围两侧 36 格的远端单位暂不占用 WebGL 渲染开销（282+ 密怪流畅 60 帧！）
+        if (Math.abs(u.x - this.camCurrentX) > 36) continue;
         alive.add(u.id);
         let v = this.unitMeshes.get(u.id);
         if (!v) {
           v = this.createUnitVisual(u);
           this.unitMeshes.set(u.id, v);
         }
-        // 转职时切换高清职业贴图！
         const keyId = u.side === "ally" ? u.jobId : u.enemyId;
         if (v.lastJob !== keyId) {
           v.lastJob = keyId;
@@ -885,14 +1068,15 @@
           v.mat.needsUpdate = true;
         }
 
+        // 面积缩小至原版 1/4（宽高各约 0.53 倍：0.86 -> 0.46，Boss 0.56），轻松容纳近三百微缩大军！
         const promoScale = 1 + (u.stars || 0) * 0.12;
-        const baseUnitMult = u.boss ? 0.92 : 0.86;
+        const baseUnitMult = u.boss ? 0.56 : 0.46;
         const sc = u.def.scale * baseUnitMult * promoScale;
-        v.sh.scale.set(sc * 0.66, sc * 0.48, 1);
+        v.sh.scale.set(sc * 0.68, sc * 0.48, 1);
         const bounce = (u.state === "march" || u.state === "walk_to_dummy" || u.state === "walk_to_rally" || u.state === "retreat" || u.side === "enemy")
-          ? Math.abs(Math.sin(u.walkPhase || 0)) * 0.16
+          ? Math.abs(Math.sin(u.walkPhase || 0)) * 0.10
           : 0;
-        const lunge = u.atkAnim > 0 ? Math.sin((u.atkAnim / 0.22) * Math.PI) * 0.28 * (u.side === "ally" ? 1 : -1) : 0;
+        const lunge = u.atkAnim > 0 ? Math.sin((u.atkAnim / 0.22) * Math.PI) * 0.18 * (u.side === "ally" ? 1 : -1) : 0;
 
         v.group.position.set(u.x + lunge, 0, u.z);
         const flipX = u.side === "ally" && u.state === "retreat" ? -1 : 1;
@@ -900,7 +1084,7 @@
         v.sprite.position.y = sc * 0.48 + bounce;
         v.sprite.rotation.z = u.state === "train"
           ? Math.sin(time * 16 + u.id) * 0.14
-          : (bounce > 0.03 ? Math.sin(u.walkPhase || 0) * 0.07 : 0);
+          : (bounce > 0.02 ? Math.sin(u.walkPhase || 0) * 0.07 : 0);
 
         v.mat.opacity = u.state === "retreat" ? 0.72 : 1.0;
         if (u.hitFlash > 0) {
@@ -910,14 +1094,16 @@
           v.mat.color.setHex(0x9ceeff);
         } else if (u.inspiredTimer > 0) {
           v.mat.color.setHex(0xfff0aa);
+        } else if (u.isRaider) {
+          v.mat.color.setHex(0xffd0d0);
         } else {
           v.mat.color.setHex(0xffffff);
         }
 
-        if (u.boss || u.elite || (u.stars && u.stars > 0)) {
+        if (u.boss || u.elite || u.isRaider || (u.stars && u.stars > 0)) {
           v.aura.visible = true;
-          v.aura.scale.setScalar(u.boss ? 1.32 : (u.elite ? 0.86 : 0.62 + (u.stars || 0) * 0.10));
-          v.aura.material.color.setHex(u.boss ? 0xff3b54 : (u.elite ? 0xc24bff : 0xffd754));
+          v.aura.scale.setScalar(u.boss ? 0.88 : (u.isRaider ? 0.46 : (u.elite ? 0.56 : 0.42 + (u.stars || 0) * 0.07)));
+          v.aura.material.color.setHex(u.boss ? 0xff3b54 : (u.isRaider ? 0xff2644 : (u.elite ? 0xc24bff : 0xffd754)));
         } else {
           v.aura.visible = false;
         }
@@ -930,7 +1116,7 @@
             v.elemMesh.material.needsUpdate = true;
           }
           v.elemMesh.visible = true;
-          v.elemMesh.position.y = sc + 0.30 + Math.sin(time * 5 + u.id) * 0.06;
+          v.elemMesh.position.y = sc + 0.22 + Math.sin(time * 5 + u.id) * 0.04;
         } else {
           v.elemMesh.visible = false;
         }
@@ -1009,14 +1195,17 @@
           v = { group: g, sprite, glow };
           this.dropMeshes.set(d.id, v);
         }
-        const bob = d.y <= 0.05 ? Math.abs(Math.sin(time * 4.5 + d.id)) * 0.18 : 0;
+        const bob = d.y <= 0.05 ? Math.abs(Math.sin(time * 4.5 + d.id)) * 0.14 : 0;
         const spin = Math.cos(time * 5.2 + d.id * 0.7);
-        const baseScale = d.big ? 1.24 : 0.96;
+        // 迷你小金币 (0.56) -> 合并大金币 (0.88) -> 巨型金堆 (1.22)！
+        const tier = d.tier || (d.big ? 2 : 1);
+        const baseScale = tier >= 3 ? 1.22 : (tier === 2 ? 0.88 : 0.56);
         const hoverBoost = d.hoverHighlight ? 1.28 : 1.0;
         v.group.position.set(d.x, 0, d.z);
-        v.sprite.position.y = Math.max(0.45, d.y + 0.45) + bob;
-        v.sprite.scale.set(baseScale * hoverBoost * (0.68 + 0.32 * Math.abs(spin)), baseScale * hoverBoost, 1);
-        v.glow.scale.setScalar((0.52 + 0.14 * Math.sin(time * 6 + d.id)) * hoverBoost);
+        v.sprite.position.y = Math.max(0.28, d.y + baseScale * 0.45) + bob;
+        v.sprite.scale.set(baseScale * hoverBoost * (0.70 + 0.30 * Math.abs(spin)), baseScale * hoverBoost, 1);
+        v.glow.scale.setScalar((baseScale * 0.52 + 0.08 * Math.sin(time * 6 + d.id)) * hoverBoost);
+        v.glow.material.opacity = tier >= 3 ? 0.85 : (tier === 2 ? 0.68 : 0.42);
       }
       for (const [id, v] of this.dropMeshes.entries()) {
         if (!alive.has(id)) {
@@ -1033,13 +1222,18 @@
         pAlive.add(p.id);
         let m = this.projMeshes.get(p.id);
         if (!m) {
-          const geo = p.kind === "arrow" ? new THREE.BoxGeometry(0.65, 0.1, 0.1) : new THREE.OctahedronGeometry(0.24, 0);
-          m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: p.colorHex || 0xffe699 }));
+          const geo = p.kind === "boulder"
+            ? new THREE.DodecahedronGeometry(0.42, 0)
+            : (p.kind === "arrow" ? new THREE.BoxGeometry(0.52, 0.08, 0.08) : new THREE.OctahedronGeometry(0.18, 0));
+          const mat = p.kind === "boulder"
+            ? new THREE.MeshLambertMaterial({ color: p.colorHex || 0x8f877d })
+            : new THREE.MeshBasicMaterial({ color: p.colorHex || 0xffe699 });
+          m = new THREE.Mesh(geo, mat);
           this.scene.add(m);
           this.projMeshes.set(p.id, m);
         }
         m.position.set(p.x, p.y, p.z);
-        if (p.kind === "magic") {
+        if (p.kind === "magic" || p.kind === "boulder") {
           m.rotation.x += 0.18;
           m.rotation.y += 0.22;
         }
@@ -1126,9 +1320,25 @@
         -((clientY - rect.top) / rect.height) * 2 + 1
       );
       this.raycaster.setFromCamera(ndc, this.camera);
-      const hits = this.raycaster.intersectObjects(this.buildingHitMeshes, false);
+      const visibleHits = this.buildingHitMeshes.filter((m) => m.parent && m.parent.visible);
+      const hits = this.raycaster.intersectObjects(visibleHits, false);
       if (hits.length > 0) return hits[0].object.userData.buildingId || null;
       return null;
+    }
+
+    pickWallAt(clientX, clientY) {
+      if (!this.wallObj || !this.wallObj.group.visible) return false;
+      const rect = this.canvas3d.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this.raycaster.setFromCamera(ndc, this.camera);
+      return this.raycaster.intersectObject(this.wallObj.hitBox, false).length > 0;
+    }
+
+    setHoveredWall(hovered) {
+      this.wallHovered = !!hovered;
     }
 
     setHoveredBuilding(buildingId) {
@@ -1219,7 +1429,8 @@
       }
 
       // 同步所有 3D 实体
-      this.syncBuildingLevels(worldState.buildings);
+      this.syncBuildingLevels(worldState.buildings, worldState.frontierUnlocked, worldState.catapultAnims, time);
+      this.syncBorderWall(worldState);
       this.syncDummies(worldState.dummies);
       this.syncCamps(worldState.capturedCamps, time);
       this.syncUnits(worldState.allies, worldState.enemies, time);
@@ -1235,10 +1446,11 @@
       const ctx = this.octx;
       ctx.clearRect(0, 0, this.width, this.height);
 
-      // 1. 建筑浮标（名称 + Lv / 可建造提示）
+      // 1. 建筑浮标（仅显示已解锁地皮：村庄 10 块 + 图一通关后 6 块农田/投石机）
       for (const slot of BUILDING_SLOTS) {
+        if (slot.requiresRegion1 && !ws.frontierUnlocked) continue;
         const lv = ws.buildings[slot.id] || 0;
-        const p = this.projectToScreen(slot.x, lv > 0 ? 3.8 : 1.4, slot.z);
+        const p = this.projectToScreen(slot.x, lv > 0 ? (slot.style === "farm" ? 2.5 : 3.4) : 1.4, slot.z);
         if (!p.visible || p.x < -90 || p.x > this.width + 90) continue;
         const label = lv > 0 ? `${slot.name} Lv.${lv}` : `+ 建造 ${slot.name}`;
         ctx.font = "700 11px 'Microsoft YaHei', sans-serif";
@@ -1251,6 +1463,52 @@
         ctx.fillStyle = lv > 0 ? "#ffe8ae" : "#fff199";
         ctx.textAlign = "center";
         ctx.fillText(label, p.x, p.y + 3);
+      }
+
+      // 1.2 边界主城墙浮标与血条（置于北箭楼上方，绝不遮挡城顶 3 名驻守士兵！）
+      if (ws.frontierUnlocked && ws.wallLevel > 0) {
+        const wp = this.projectToScreen(WORLD.WALL_X, 5.7, -5.8);
+        if (wp.visible && wp.x > -140 && wp.x < this.width + 140) {
+          const broken = ws.wallHp <= 0;
+          const wTxt = broken
+            ? `💥 主城墙已攻破! 点击修复`
+            : `🏰 边界主城墙 Lv.${ws.wallLevel} · 守军 ${(ws.wallGarrison || []).length}/3`;
+          ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
+          const tw = ctx.measureText(wTxt).width + 16;
+          ctx.fillStyle = broken ? "rgba(110, 18, 22, 0.94)" : "rgba(22, 38, 62, 0.90)";
+          ctx.fillRect(wp.x - tw / 2, wp.y - 12, tw, 20);
+          ctx.strokeStyle = broken ? "#ff5c6c" : "#76d6ff";
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(wp.x - tw / 2, wp.y - 12, tw, 20);
+          ctx.fillStyle = broken ? "#ffd2d2" : "#e2f5ff";
+          ctx.textAlign = "center";
+          ctx.fillText(wTxt, wp.x, wp.y + 2);
+
+          // 城墙耐久血条
+          const bw = 96;
+          const ratio = ws.wallMaxHp > 0 ? Math.max(0, ws.wallHp / ws.wallMaxHp) : 0;
+          ctx.fillStyle = "rgba(12, 10, 12, 0.88)";
+          ctx.fillRect(wp.x - bw / 2 - 1, wp.y + 11, bw + 2, 7);
+          ctx.fillStyle = ratio > 0.4 ? "#4ec8ff" : "#ff5252";
+          ctx.fillRect(wp.x - bw / 2, wp.y + 12, Math.round(bw * ratio), 5);
+        }
+      }
+
+      // 1.3 蓝城堡血条（反攻期间或城堡受损时醒目展示！）
+      if (ws.raidActive || ws.castleHp < ws.castleMaxHp) {
+        const chp = this.projectToScreen(WORLD.CASTLE_X - 0.5, 6.2, 0);
+        if (chp.visible && chp.x > -120 && chp.x < this.width + 120) {
+          const bw = 110;
+          const ratio = ws.castleMaxHp > 0 ? Math.max(0, ws.castleHp / ws.castleMaxHp) : 1;
+          ctx.fillStyle = "rgba(18, 8, 8, 0.9)";
+          ctx.fillRect(chp.x - bw / 2 - 1, chp.y - 4, bw + 2, 9);
+          ctx.fillStyle = ratio > 0.35 ? "#52d480" : "#ff3d52";
+          ctx.fillRect(chp.x - bw / 2, chp.y - 3, Math.round(bw * ratio), 7);
+          ctx.font = "800 11px 'Microsoft YaHei', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#fff1c7";
+          ctx.fillText(`🏰 主城堡 ${ws.castleHp}/${ws.castleMaxHp}`, chp.x, chp.y - 8);
+        }
       }
 
       // 1.5 蓝城堡训兵引导标牌（未点亮自动训兵时显眼提示点击城堡/木桩训兵！）
@@ -1310,59 +1568,77 @@
         ctx.fillText(txt, hospPos.x, hospPos.y + 3);
       }
 
-      // 4. 训练木桩进度条 & 单位血条/晋升星标（贴合缩小后的精致模型高度）
+      // 4. 训练木桩进度条 & 微缩单位血条/晋升星标
       for (const a of ws.allies) {
         if (a.state === "healing") continue;
-        const headY = a.def.scale * 0.86 * (1 + (a.stars || 0) * 0.12) + 0.32;
+        const headY = a.def.scale * 0.46 * (1 + (a.stars || 0) * 0.12) + 0.24;
         const p = this.projectToScreen(a.x, headY, a.z);
         if (!p.visible || p.x < -40 || p.x > this.width + 40) continue;
         if (a.state === "train") {
-          const w = 26;
+          const w = 20;
           ctx.fillStyle = "rgba(18, 12, 8, 0.86)";
-          ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, 5);
+          ctx.fillRect(p.x - w / 2 - 1, p.y - 2, w + 2, 4);
           ctx.fillStyle = "#52c0ff";
-          ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.min(1, a.trainProgress)), 3);
+          ctx.fillRect(p.x - w / 2, p.y - 1, Math.round(w * Math.min(1, a.trainProgress)), 2);
         } else if (a.state === "retreat") {
-          ctx.font = "bold 12px sans-serif";
+          ctx.font = "bold 11px sans-serif";
           ctx.textAlign = "center";
           ctx.fillText("💫", p.x, p.y);
         } else {
           if (a.hp < a.maxHp) {
-            const w = 22;
+            const w = 16;
             ctx.fillStyle = "rgba(18, 12, 8, 0.85)";
             ctx.fillRect(p.x - w / 2 - 1, p.y - 2, w + 2, 4);
             ctx.fillStyle = "#4be37d";
             ctx.fillRect(p.x - w / 2, p.y - 1, Math.round(w * Math.max(0, a.hp / a.maxHp)), 2);
           }
           if (a.stars > 0) {
-            ctx.font = "900 10px sans-serif";
+            ctx.font = "900 9px sans-serif";
             ctx.textAlign = "center";
             ctx.fillStyle = "#ffe054";
-            ctx.fillText("★".repeat(a.stars), p.x, p.y - 5);
+            ctx.fillText("★".repeat(a.stars), p.x, p.y - 4);
           }
         }
       }
 
       for (const e of ws.enemies) {
-        const headY = e.def.scale * (e.boss ? 0.92 : 0.86) + 0.30;
+        if (Math.abs(e.x - this.camCurrentX) > 36) continue;
+        const headY = e.def.scale * (e.boss ? 0.56 : 0.46) + 0.22;
         const p = this.projectToScreen(e.x, headY, e.z);
         if (!p.visible || p.x < -60 || p.x > this.width + 60) continue;
-        // 普通满血小怪只在受伤或被挑衅/Boss时突出显示血条，让密集怪潮更清爽！
-        if (!e.boss && e.hp >= e.maxHp && !(e.provokedTimer > 0)) continue;
-        const w = e.boss ? 58 : 22;
+        if (!e.boss && !e.isRaider && e.hp >= e.maxHp && !(e.provokedTimer > 0)) continue;
+        const w = e.boss ? 48 : 16;
         ctx.fillStyle = "rgba(18, 8, 8, 0.88)";
-        ctx.fillRect(p.x - w / 2 - 1, p.y - 3, w + 2, e.boss ? 7 : 4);
-        ctx.fillStyle = e.boss ? "#ff2f55" : "#ef5746";
-        ctx.fillRect(p.x - w / 2, p.y - 2, Math.round(w * Math.max(0, e.hp / e.maxHp)), e.boss ? 5 : 2);
+        ctx.fillRect(p.x - w / 2 - 1, p.y - 2, w + 2, e.boss ? 6 : 4);
+        ctx.fillStyle = e.boss ? "#ff2f55" : (e.isRaider ? "#ff6842" : "#ef5746");
+        ctx.fillRect(p.x - w / 2, p.y - 1, Math.round(w * Math.max(0, e.hp / e.maxHp)), e.boss ? 4 : 2);
         if (e.boss) {
-          ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
+          ctx.font = "800 11px 'Microsoft YaHei', sans-serif";
           ctx.textAlign = "center";
           ctx.lineWidth = 3;
           ctx.strokeStyle = "rgba(18, 6, 8, 0.9)";
-          ctx.strokeText(`💀 ${e.def.name}`, p.x, p.y - 8);
-          ctx.fillStyle = "#ffd6c9";
-          ctx.fillText(`💀 ${e.def.name}`, p.x, p.y - 8);
+          ctx.strokeText(`💀 ${e.def.name}`, p.x, p.y - 6);
+          ctx.fillStyle = e.isRaider ? "#ffb8a6" : "#ffd6c9";
+          ctx.fillText(`💀 ${e.def.name}`, p.x, p.y - 6);
         }
+      }
+
+      // 4.5 合并后的大金币 / 巨型金堆面额小标签（一眼看出点它爆赚！）
+      for (const d of ws.drops) {
+        if (d.collected || (d.tier || 1) < 2) continue;
+        if (Math.abs(d.x - this.camCurrentX) > 32) continue;
+        const dp = this.projectToScreen(d.x, (d.tier >= 3 ? 1.35 : 0.98) + d.y, d.z);
+        if (!dp.visible) continue;
+        ctx.font = d.tier >= 3 ? "900 11px 'Microsoft YaHei', sans-serif" : "800 10px 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "center";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(24, 12, 4, 0.92)";
+        const tag = d.type === "gold"
+          ? (d.tier >= 3 ? `👑+${d.amount}` : `🪙+${d.amount}`)
+          : (d.type === "ruby" ? `💎+${d.amount}` : `🔷+${d.amount}`);
+        ctx.strokeText(tag, dp.x, dp.y);
+        ctx.fillStyle = d.tier >= 3 ? "#fff27a" : "#ffe170";
+        ctx.fillText(tag, dp.x, dp.y);
       }
 
       // 5. 全图所有未占领据点旗牌与剩余怪数（直观呈现 12 关平铺压迫感！）

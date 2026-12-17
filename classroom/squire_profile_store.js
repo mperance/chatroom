@@ -16,8 +16,16 @@ const BUILDING_CAPS = {
   cart_station: 10,
   blacksmith: 15,
   alchemy: 15,
-  mint: 15
+  mint: 15,
+  farm_n1: 10,
+  farm_n2: 10,
+  farm_s1: 10,
+  farm_s2: 10,
+  catapult_n: 10,
+  catapult_s: 10
 };
+
+const VALID_JOBS = new Set(["squire", "knight", "archer", "lancer", "mage", "priest"]);
 
 const TECH_CAPS = {
   root_decree: 1,
@@ -96,6 +104,11 @@ function createDefaultProfile() {
     prestige: 0,
     campKilled: {},
     campBossHp: {},
+    wallLevel: 0,
+    wallHp: 0,
+    wallGarrison: [],
+    raidProgress: 0,
+    castleHp: 1800,
     buildings,
     tech,
     letterSeen: {
@@ -111,7 +124,9 @@ function createDefaultProfile() {
       totalKills: 0,
       coinsClicked: 0,
       reactionsTriggered: 0,
-      bossKills: 0
+      bossKills: 0,
+      raidsRepelled: 0,
+      gameOvers: 0
     },
     updatedAt: Date.now()
   };
@@ -139,7 +154,7 @@ function sanitizeProfilePayload(raw) {
   for (let i = capturedCamps; i < 12; i++) {
     const arr = rawCampKilled[String(i)];
     if (Array.isArray(arr) && arr.length > 0) {
-      const uniq = Array.from(new Set(arr.map((n) => clampInt(n, 0, 30, -1)).filter((n) => n >= 0)));
+      const uniq = Array.from(new Set(arr.map((n) => clampInt(n, 0, 60, -1)).filter((n) => n >= 0)));
       if (uniq.length > 0) campKilled[String(i)] = uniq;
     }
   }
@@ -150,6 +165,13 @@ function sanitizeProfilePayload(raw) {
     const hp = clampInt(rawCampBossHp[String(i)], 0, 999999999, 0);
     if (hp > 0) campBossHp[String(i)] = hp;
   }
+
+  const wallLevel = clampInt(raw.wallLevel, 0, 10, capturedCamps >= 3 ? 1 : 0);
+  const wallHp = clampInt(raw.wallHp, 0, 9999999, wallLevel > 0 ? Math.round(1600 * Math.pow(1.48, wallLevel - 1)) : 0);
+  const rawGarr = Array.isArray(raw.wallGarrison) ? raw.wallGarrison : [];
+  const wallGarrison = rawGarr.map((j) => String(j || "")).filter((j) => VALID_JOBS.has(j)).slice(0, 3);
+  const raidProgress = Math.max(0, Math.min(100, Number.isFinite(Number(raw.raidProgress)) ? Number(raw.raidProgress) : 0));
+  const castleHp = clampInt(raw.castleHp, 1, 9999999, 1800);
 
   const rawB = raw.buildings && typeof raw.buildings === "object" ? raw.buildings : {};
   const buildings = {};
@@ -181,7 +203,9 @@ function sanitizeProfilePayload(raw) {
     totalKills: clampInt(rawStats.totalKills, 0, 99999999, 0),
     coinsClicked: clampInt(rawStats.coinsClicked, 0, 99999999, 0),
     reactionsTriggered: clampInt(rawStats.reactionsTriggered, 0, 99999999, 0),
-    bossKills: clampInt(rawStats.bossKills, 0, 9999999, 0)
+    bossKills: clampInt(rawStats.bossKills, 0, 9999999, 0),
+    raidsRepelled: clampInt(rawStats.raidsRepelled, 0, 9999999, 0),
+    gameOvers: clampInt(rawStats.gameOvers, 0, 9999999, 0)
   };
 
   return {
@@ -193,6 +217,11 @@ function sanitizeProfilePayload(raw) {
     prestige,
     campKilled,
     campBossHp,
+    wallLevel,
+    wallHp,
+    wallGarrison,
+    raidProgress,
+    castleHp,
     buildings,
     tech,
     letterSeen,

@@ -1,4 +1,4 @@
-/* 《再派见习骑士来！》2.5D HD-2D 复刻版 — 核心数据定义（职业、10 种怪物、10 建筑、28 节点网状科技树、4 大区域 12 据点 112 只平铺怪） */
+/* 《再派见习骑士来！》2.5D HD-2D 复刻版 — 核心数据定义（微缩 282 密怪、16 座村庄+前线建筑、边界主城墙、魔王反攻、28 节点网状科技树） */
 (() => {
   "use strict";
 
@@ -10,42 +10,42 @@
     TRAIN_COL_SPACING: 3.1,
     LANE_ZS: [-4.2, -2.1, 0.0, 2.1, 4.2], // 5 排纵深训练木桩与行军路线
     RALLY_X: 18.8,                        // 训练场右侧整备集结线
-    NORTH_BUILD_Z: -8.0,                  // 上排 5 座职业建筑
-    SOUTH_BUILD_Z: 8.0,                   // 下排 5 座后勤/强化建筑
+    NORTH_BUILD_Z: -8.0,                  // 上排建筑带
+    SOUTH_BUILD_Z: 8.0,                   // 下排建筑带
+    WALL_X: 48.0,                         // 图一(迷雾森林)与图二(秘境古道)交界主城墙位置
     ENEMY_CASTLE_X: 113.5
   };
 
-  // 经战斗仿真校准的 6 大我方职业数值（适配 172 只高密度平铺怪物与远程反击索敌）：
-  // 初始 5 只 Lv0 见习骑士迎战第 1 据点 10 只森林史莱姆 -> 稳定击杀 3~4 只（最多 4 只），强关卡递进感！
+  // 经战斗仿真校准的 6 大我方职业数值（适配 282 只微缩密怪 + 9.4 格索敌 + 远程反击）
   const HERO_DEFS = {
     squire: {
       id: "squire", name: "见习骑士", row: 0, col: 0, color: "#d69e56",
-      hp: 55, atk: 10, range: 2.0, speed: 5.4, cd: 0.94, scale: 1.75,
+      hp: 55, atk: 10, range: 1.9, speed: 5.4, cd: 0.94, scale: 1.75,
       desc: "木剑新兵，初期战力薄弱，需要借建筑转职与科技树逐步蜕变。"
     },
     knight: {
       id: "knight", name: "盾剑骑士", row: 0, col: 1, color: "#5d9be8",
-      hp: 135, atk: 14, range: 2.1, speed: 4.5, cd: 1.00, scale: 1.92, taunt: true, armor: 0.25,
+      hp: 138, atk: 15, range: 2.0, speed: 4.5, cd: 1.00, scale: 1.92, taunt: true, armor: 0.25,
       desc: "重甲前排！自带嘲讽吸引火力与 25% 减伤护甲。"
     },
     archer: {
       id: "archer", name: "弓箭手", row: 0, col: 2, color: "#56c76a",
-      hp: 55, atk: 16, range: 8.6, speed: 5.2, cd: 0.85, scale: 1.78, ranged: "arrow",
+      hp: 56, atk: 17, range: 8.6, speed: 5.2, cd: 0.85, scale: 1.78, ranged: "arrow",
       desc: "中远距离连珠箭输出，躲在盾剑骑士身后点杀敌群。"
     },
     lancer: {
       id: "lancer", name: "长枪兵", row: 1, col: 0, color: "#df744a",
-      hp: 98, atk: 24, range: 3.4, speed: 5.1, cd: 0.95, scale: 1.88, pierce: 2,
+      hp: 100, atk: 25, range: 3.3, speed: 5.1, cd: 0.95, scale: 1.88, pierce: 2,
       desc: "破阵枪兵，一次突刺贯穿前方 2 名敌人，清群利器。"
     },
     mage: {
       id: "mage", name: "元素法师", row: 1, col: 1, color: "#688cff",
-      hp: 60, atk: 25, range: 8.2, speed: 4.7, cd: 1.02, scale: 1.86, ranged: "magic",
+      hp: 62, atk: 26, range: 8.2, speed: 4.7, cd: 1.02, scale: 1.86, ranged: "magic",
       desc: "元素大师！释放火/冰/雷/毒/风触发高倍融化、超载与扩散反应。"
     },
     priest: {
       id: "priest", name: "圣光牧师", row: 1, col: 2, color: "#ffd866",
-      hp: 76, atk: 17, range: 7.6, speed: 4.7, cd: 1.24, scale: 1.80, healer: true,
+      hp: 78, atk: 18, range: 7.6, speed: 4.7, cd: 1.24, scale: 1.80, healer: true,
       desc: "后排圣光治疗，稳住大军血线抗住中后期 Boss 横扫。"
     }
   };
@@ -59,53 +59,121 @@
     heal:    { id: "heal",    name: "治", row: 1, col: 2, color: "#ffe88a" }
   };
 
-  // 10 种阶梯怪物（适配 172 只密集群怪，4 大关底 Boss 自带顺劈横扫！）
+  // 13 种怪物（10 种常规+区域关底 Boss + 3 种魔王反攻小 Boss！）
   const ENEMY_DEFS = {
     slime: {
       id: "slime", name: "森林史莱姆", row: 0, col: 0, color: "#5ad460",
-      hp: 57, atk: 10, range: 1.8, speed: 2.8, cd: 1.15, scale: 1.40, gold: 13, rubyChance: 0.09, stoneChance: 0.05
+      hp: 48, atk: 9, range: 1.6, speed: 2.8, cd: 1.15, scale: 1.40, gold: 10, rubyChance: 0.08, stoneChance: 0.05
     },
     goblin: {
       id: "goblin", name: "哥布林劫匪", row: 0, col: 1, color: "#76a83a",
-      hp: 125, atk: 18, range: 2.0, speed: 3.5, cd: 1.02, scale: 1.66, gold: 20, rubyChance: 0.13, stoneChance: 0.09
+      hp: 95, atk: 15, range: 1.8, speed: 3.5, cd: 1.04, scale: 1.66, gold: 15, rubyChance: 0.11, stoneChance: 0.08
     },
     wolf: {
       id: "wolf", name: "疾风野狼", row: 0, col: 2, color: "#a4947f",
-      hp: 215, atk: 28, range: 2.0, speed: 4.4, cd: 0.90, scale: 1.72, gold: 31, rubyChance: 0.16, stoneChance: 0.12
+      hp: 165, atk: 22, range: 1.8, speed: 4.4, cd: 0.92, scale: 1.72, gold: 22, rubyChance: 0.14, stoneChance: 0.10
     },
     bear: {
       id: "bear", name: "森林巨熊", row: 1, col: 0, color: "#9c6234",
-      hp: 2450, atk: 58, range: 2.8, speed: 2.3, cd: 1.24, scale: 2.85, boss: true, cleave: 2, gold: 280, ruby: 5, stone: 4
+      hp: 2400, atk: 55, range: 2.6, speed: 2.3, cd: 1.24, scale: 2.85, boss: true, cleave: 2, gold: 280, ruby: 5, stone: 4
     },
     skeleton: {
       id: "skeleton", name: "海盗骷髅", row: 1, col: 1, color: "#d5ccb8",
-      hp: 490, atk: 46, range: 2.2, speed: 3.7, cd: 0.95, scale: 1.85, gold: 54, rubyChance: 0.22, stoneChance: 0.18
+      hp: 360, atk: 36, range: 2.0, speed: 3.7, cd: 0.96, scale: 1.85, gold: 38, rubyChance: 0.19, stoneChance: 0.15
     },
     bear_lord: {
       id: "bear_lord", name: "狂暴古道熊王", row: 1, col: 0, color: "#b55228",
-      hp: 9200, atk: 118, range: 2.9, speed: 2.5, cd: 1.18, scale: 3.15, boss: true, cleave: 3, gold: 680, ruby: 10, stone: 8
+      hp: 9000, atk: 112, range: 2.8, speed: 2.5, cd: 1.18, scale: 3.15, boss: true, cleave: 3, gold: 680, ruby: 10, stone: 8
     },
     dark_knight: {
       id: "dark_knight", name: "暗黑重骑", row: 1, col: 2, color: "#8654b8",
-      hp: 1300, atk: 92, range: 2.4, speed: 3.2, cd: 1.02, scale: 2.05, gold: 108, rubyChance: 0.30, stoneChance: 0.24
+      hp: 960, atk: 72, range: 2.2, speed: 3.2, cd: 1.02, scale: 2.05, gold: 76, rubyChance: 0.25, stoneChance: 0.20
     },
     pirate_lord: {
       id: "pirate_lord", name: "海盗骷髅统领", row: 1, col: 1, color: "#d8a84e",
-      hp: 31000, atk: 230, range: 2.9, speed: 3.1, cd: 1.02, scale: 3.25, boss: true, cleave: 3, gold: 1450, ruby: 16, stone: 14
+      hp: 30000, atk: 220, range: 2.8, speed: 3.1, cd: 1.02, scale: 3.25, boss: true, cleave: 3, gold: 1450, ruby: 16, stone: 14
     },
     dark_guard: {
       id: "dark_guard", name: "暗黑禁卫重骑", row: 1, col: 2, color: "#c23b7a",
-      hp: 2650, atk: 155, range: 2.5, speed: 3.3, cd: 1.00, scale: 2.24, elite: true, gold: 185, rubyChance: 0.36, stoneChance: 0.30
+      hp: 1900, atk: 120, range: 2.3, speed: 3.3, cd: 1.00, scale: 2.24, elite: true, gold: 130, rubyChance: 0.30, stoneChance: 0.24
     },
     dark_king: {
       id: "dark_king", name: "红城堡魔王 · 暗黑骑士王", row: 1, col: 2, color: "#df3362",
-      hp: 96000, atk: 445, range: 3.2, speed: 2.8, cd: 1.06, scale: 3.65, boss: true, cleave: 4, gold: 4000, ruby: 32, stone: 28
+      hp: 108000, atk: 520, range: 3.1, speed: 2.8, cd: 1.06, scale: 3.65, boss: true, cleave: 4, gold: 4200, ruby: 32, stone: 28
+    },
+    // 魔王反攻专属区域小 Boss
+    raid_wolf_chief: {
+      id: "raid_wolf_chief", name: "反攻小Boss · 古道狂狼首领", row: 0, col: 2, color: "#ff7242",
+      hp: 2900, atk: 64, range: 2.4, speed: 3.6, cd: 0.96, scale: 2.75, boss: true, cleave: 2, gold: 340, ruby: 4, stone: 3
+    },
+    raid_pirate_cap: {
+      id: "raid_pirate_cap", name: "反攻小Boss · 骷髅海盗大副", row: 1, col: 1, color: "#f5b841",
+      hp: 8600, atk: 128, range: 2.6, speed: 3.3, cd: 1.00, scale: 2.95, boss: true, cleave: 3, gold: 820, ruby: 8, stone: 6
+    },
+    raid_dark_vanguard: {
+      id: "raid_dark_vanguard", name: "反攻小Boss · 暗黑先锋官", row: 1, col: 2, color: "#ff3366",
+      hp: 21500, atk: 215, range: 2.8, speed: 3.2, cd: 1.02, scale: 3.15, boss: true, cleave: 3, gold: 1650, ruby: 14, stone: 12
     }
   };
 
-  // 上下两排共 10 块立体村庄建筑地块（围绕 5 排训练场两侧！）
+  // 边界主城墙配置（通关图一后自动在 X = 48.0 交界处拔地而起，支持 3 名驻守士兵！）
+  const WALL_CONFIG = {
+    x: WORLD.WALL_X,
+    maxLevel: 10,
+    maxGarrison: 3,
+    maxHp: (lv) => Math.round(1600 * Math.pow(1.48, Math.max(0, lv - 1))),
+    upgradeCost: (lv) => ({
+      gold: Math.round(180 * Math.pow(1.66, lv)),
+      ruby: lv >= 2 ? lv : 0,
+      magicStone: lv >= 4 ? lv - 3 : 0
+    }),
+    repairCost: (lv, missingRatio) => ({
+      gold: Math.max(25, Math.round(95 * Math.max(1, lv) * Math.max(0.15, missingRatio))),
+      ruby: 0,
+      magicStone: 0
+    }),
+    garrisonCost: (lv) => ({
+      gold: Math.round(50 * (1 + Math.max(1, lv) * 0.3)),
+      ruby: 0,
+      magicStone: 0
+    })
+  };
+
+  // 魔王反攻波次配置（按玩家当前最高推图区域派遣一整片区域怪群 + 1 只反攻小 Boss！）
+  const RAID_TEMPLATES = {
+    2: {
+      name: "秘境古道反攻团",
+      enemies: [
+        "goblin", "goblin", "goblin", "goblin", "goblin", "goblin",
+        "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf",
+        "skeleton", "skeleton", "skeleton", "skeleton",
+        "raid_wolf_chief"
+      ],
+      rewardGold: 360, rewardRuby: 3, rewardStone: 2
+    },
+    3: {
+      name: "海盗海岸掠夺舰队",
+      enemies: [
+        "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton",
+        "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight",
+        "raid_pirate_cap"
+      ],
+      rewardGold: 850, rewardRuby: 6, rewardStone: 5
+    },
+    4: {
+      name: "红城堡暗黑反推军团",
+      enemies: [
+        "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight",
+        "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard",
+        "raid_dark_vanguard"
+      ],
+      rewardGold: 1850, rewardRuby: 12, rewardStone: 10
+    }
+  };
+
+  // 村庄 10 块地皮 + 通关图一后解锁的 6 块图一两侧前线地皮（4 黄金农田 + 2 守城投石机）= 共 16 座立体建筑！
   const BUILDING_SLOTS = [
-    // 北排（上排）：5 大职业转职建筑
+    // 北排（村庄上排）：5 大职业转职建筑
     {
       id: "barracks_knight", row: "north", x: 1.2, z: WORLD.NORTH_BUILD_Z,
       name: "盾剑兵营", category: "job", jobId: "knight", max: 10,
@@ -157,7 +225,7 @@
       cost: (lv) => ({ gold: Math.round(360 * Math.pow(1.70, lv)), ruby: lv + 2, magicStone: lv === 0 ? 1 : lv + 1 })
     },
 
-    // 南排（下排）：5 座后勤与王国增幅建筑
+    // 南排（村庄下排）：5 座后勤与王国增幅建筑（野战医院开局未建造，建成后 10% 概率抢救复活！）
     {
       id: "hospital", row: "south", x: 1.2, z: WORLD.SOUTH_BUILD_Z,
       name: "野战医院", category: "support", max: 10,
@@ -173,7 +241,7 @@
       name: "运宝马车驿站", category: "support", max: 10, defaultLv: 1,
       roofColor: 0x9b642c, wallColor: 0xd8c39e, style: "barn",
       icon: { sheet: "logistics", row: 0, col: 0 },
-      desc: (lv) => `提升所有运宝马车移速 +${lv * 14}% 与载重 +${lv * 2}，自动兜底清扫满地金币！`,
+      desc: (lv) => `提升所有运宝马车移速 +${lv * 14}% 与载重 +${lv * 2}，自动兜底清扫满地金币与农田产出！`,
       cost: (lv) => ({ gold: Math.round(70 * Math.pow(1.58, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
     },
     {
@@ -202,22 +270,81 @@
       roofColor: 0xd49622, wallColor: 0xe6d6b3, style: "hall",
       icon: { sheet: "icons", row: 0, col: 0 },
       desc: (lv) => lv === 0
-        ? "建造后所有战利品金币面额 +20%，点金币更爽更暴富！"
-        : `全战场金币掉落价值 +${lv * 20}%，宝石掉率 +${lv * 4}%。`,
+        ? "建造后所有战利品与农田金币面额 +20%，点金币更爽更暴富！"
+        : `全战场与农田金币价值 +${lv * 20}%，宝石掉率 +${lv * 4}%。`,
       cost: (lv) => ({ gold: Math.round(135 * Math.pow(1.56, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
+    },
+
+    // ====== 通关图一（迷雾森林）后解锁的 6 块前线地皮（南北各 3 块：4 黄金农田 + 2 守城投石机）======
+    {
+      id: "farm_n1", row: "north", x: 28.0, z: WORLD.NORTH_BUILD_Z, requiresRegion1: true,
+      name: "北岸黄金农田", category: "farm", max: 10,
+      roofColor: 0xe0b13a, wallColor: 0x875a31, style: "farm",
+      icon: { sheet: "icons", row: 0, col: 0 },
+      desc: (lv) => lv === 0
+        ? "纯经济建筑！建造后定期在田边爆出满地金币堆（支持点金暴击、自动合并大金币与马车运宝）！"
+        : `每 ${Math.max(1.8, 4.4 - lv * 0.22).toFixed(1)} 秒在田边爆出约 ${Math.round(28 + lv * 26)} 基础金币堆！`,
+      cost: (lv) => ({ gold: Math.round(130 * Math.pow(1.58, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
+    },
+    {
+      id: "farm_n2", row: "north", x: 35.0, z: WORLD.NORTH_BUILD_Z, requiresRegion1: true,
+      name: "林间丰收农田", category: "farm", max: 10,
+      roofColor: 0xe6bc45, wallColor: 0x875a31, style: "farm",
+      icon: { sheet: "icons", row: 0, col: 0 },
+      desc: (lv) => lv === 0
+        ? "纯经济建筑！建造后持续在路边产金币堆，助你源源不断升级城墙与投石机！"
+        : `每 ${Math.max(1.8, 4.4 - lv * 0.22).toFixed(1)} 秒在田边爆出约 ${Math.round(32 + lv * 28)} 基础金币堆！`,
+      cost: (lv) => ({ gold: Math.round(150 * Math.pow(1.58, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
+    },
+    {
+      id: "catapult_n", row: "north", x: 42.0, z: WORLD.NORTH_BUILD_Z, requiresRegion1: true,
+      name: "北翼守城投石机", category: "catapult", max: 10,
+      roofColor: 0x7c4b27, wallColor: 0x9c8f7f, style: "catapult",
+      icon: { sheet: "icons", row: 1, col: 1 },
+      desc: (lv) => lv === 0
+        ? "远程 AOE 守城炮台！自动向反攻怪物与前线敌群抛射巨石，造成大范围爆炸伤害！"
+        : `每 ${Math.max(1.5, 3.4 - lv * 0.16).toFixed(1)} 秒抛射范围巨石，基础爆伤 ${Math.round(140 * (1 + (lv - 1) * 0.55))}（半径 ${(4.2 + lv * 0.2).toFixed(1)} 格）！`,
+      cost: (lv) => ({ gold: Math.round(220 * Math.pow(1.64, lv)), ruby: lv === 0 ? 1 : lv + 1, magicStone: lv >= 3 ? lv - 2 : 0 })
+    },
+    {
+      id: "farm_s1", row: "south", x: 28.0, z: WORLD.SOUTH_BUILD_Z, requiresRegion1: true,
+      name: "南岸黄金农田", category: "farm", max: 10,
+      roofColor: 0xe0b13a, wallColor: 0x875a31, style: "farm",
+      icon: { sheet: "icons", row: 0, col: 0 },
+      desc: (lv) => lv === 0
+        ? "纯经济建筑！定期在路边喷出闪亮金币堆，越升级爆得越快越多！"
+        : `每 ${Math.max(1.8, 4.4 - lv * 0.22).toFixed(1)} 秒在田边爆出约 ${Math.round(28 + lv * 26)} 基础金币堆！`,
+      cost: (lv) => ({ gold: Math.round(130 * Math.pow(1.58, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
+    },
+    {
+      id: "farm_s2", row: "south", x: 35.0, z: WORLD.SOUTH_BUILD_Z, requiresRegion1: true,
+      name: "溪畔麦浪农田", category: "farm", max: 10,
+      roofColor: 0xe6bc45, wallColor: 0x875a31, style: "farm",
+      icon: { sheet: "icons", row: 0, col: 0 },
+      desc: (lv) => lv === 0
+        ? "纯经济建筑！建造后源源不断在林间道路旁爆出金币堆！"
+        : `每 ${Math.max(1.8, 4.4 - lv * 0.22).toFixed(1)} 秒在田边爆出约 ${Math.round(32 + lv * 28)} 基础金币堆！`,
+      cost: (lv) => ({ gold: Math.round(150 * Math.pow(1.58, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
+    },
+    {
+      id: "catapult_s", row: "south", x: 42.0, z: WORLD.SOUTH_BUILD_Z, requiresRegion1: true,
+      name: "南翼守城投石机", category: "catapult", max: 10,
+      roofColor: 0x7c4b27, wallColor: 0x9c8f7f, style: "catapult",
+      icon: { sheet: "icons", row: 1, col: 1 },
+      desc: (lv) => lv === 0
+        ? "远程 AOE 守城炮台！与主城墙形成交叉火力，狠砸反攻大军与小 Boss！"
+        : `每 ${Math.max(1.5, 3.4 - lv * 0.16).toFixed(1)} 秒抛射范围巨石，基础爆伤 ${Math.round(140 * (1 + (lv - 1) * 0.55))}（半径 ${(4.2 + lv * 0.2).toFixed(1)} 格）！`,
+      cost: (lv) => ({ gold: Math.round(220 * Math.pow(1.64, lv)), ruby: lv === 0 ? 1 : lv + 1, magicStone: lv >= 3 ? lv - 2 : 0 })
     }
   ];
 
-  // 网状可视化节点连线研究树（28 个节点，新增早期核心节点「自动训兵流水线」；发兵始终由玩家手动点击掌控！）
+  // 网状可视化节点连线研究树（28 个节点 — 城堡失守游戏结束时永久保留！）
   const TECH_NODES = [
-    // 中心根节点
     {
       id: "root_decree", name: "王国复兴令", branch: "core", x: 540, y: 410, max: 1, parents: [],
-      icon: "👑", desc: () => "国王敕令：重建村庄训练场，亲手训练并指挥见习骑士团出征！",
+      icon: "👑", desc: () => "国王敕令：重建村庄训练场，亲手训练并指挥见习骑士团出征！（科技树将在失守重开时永久保留）",
       cost: () => ({ gold: 0, ruby: 0, magicStone: 0 })
     },
-
-    // 上方分支：自动训兵 + 训练场扩列（5 -> 10 -> 15 -> 20 -> 25 人同场出战！）
     {
       id: "auto_train", name: "自动训兵流水线", branch: "train", x: 452, y: 308, max: 1, parents: ["root_decree"],
       icon: "⚙️", desc: () => "解锁城堡自动派兵训桩！不再需要手动点击招兵，木桩会自动补满整备队列（出征仍由你点击「立即发兵」掌控节奏）。",
@@ -258,11 +385,9 @@
       icon: "🏰", desc: () => "终极 5 列 25 木桩满编训练场！单波 25 人同屏压境决战红城堡！",
       cost: () => ({ gold: 9500, ruby: 24, magicStone: 16 })
     },
-
-    // 右方分支：军团战力与击杀现场晋升
     {
       id: "sharp_blades", name: "开刃精钢兵器", branch: "combat", x: 695, y: 372, max: 8, parents: ["root_decree"],
-      icon: "🗡️", desc: (lv) => `全军基础攻击力 +${(lv + 1) * 18}%。`,
+      icon: "🗡️", desc: (lv) => `全军（含城墙守军与投石机）基础攻击力 +${(lv + 1) * 18}%。`,
       cost: (lv) => ({ gold: Math.round(60 * Math.pow(1.60, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
     },
     {
@@ -282,11 +407,9 @@
     },
     {
       id: "royal_oath", name: "王者讨伐光环", branch: "combat", x: 970, y: 382, max: 5, parents: ["charge_banner", "kill_promotion"],
-      icon: "🔥", desc: (lv) => `对区域关底 Boss 额外造成 +${(lv + 1) * 25}% 讨伐伤害！`,
+      icon: "🔥", desc: (lv) => `对区域关底 Boss 与反攻小 Boss 额外造成 +${(lv + 1) * 25}% 讨伐伤害！`,
       cost: (lv) => ({ gold: Math.round(620 * Math.pow(1.86, lv)), ruby: lv * 2 + 3, magicStone: lv + 2 })
     },
-
-    // 右下分支：元素反应体系
     {
       id: "elem_affinity", name: "五元素共鸣", branch: "element", x: 695, y: 564, max: 5, parents: ["iron_will"],
       icon: "✨", desc: (lv) => `全军元素反应基础倍率 +${(lv + 1) * 24}%，近战也有 ${(lv + 1) * 8}% 概率附魔打击！`,
@@ -312,8 +435,6 @@
       icon: "⚡", desc: (lv) => `每次触发元素反应额外回复周围我军 ${(lv + 1) * 6}% 生命并溅射闪电！`,
       cost: (lv) => ({ gold: Math.round(920 * Math.pow(1.86, lv)), ruby: lv * 2 + 4, magicStone: lv * 2 + 4 })
     },
-
-    // 下方分支：点击捡金币手感与磁吸暴击（核心爽感！）
     {
       id: "coin_magnet", name: "黄金磁吸光环", branch: "loot", x: 540, y: 536, max: 6, parents: ["root_decree"],
       icon: "🧲", desc: (lv) => `鼠标点击/划过拾取金币的磁吸半径扩大至 ${(3.2 + (lv + 1) * 1.1).toFixed(1)} 格，扫币如割草！`,
@@ -321,7 +442,7 @@
     },
     {
       id: "click_crit", name: "点金手暴击", branch: "loot", x: 418, y: 626, max: 6, parents: ["coin_magnet"],
-      icon: "👆", desc: (lv) => `亲手点击/划过拾取的金币获得 +${30 + (lv + 1) * 25}% 暴击加成，手感炸裂！`,
+      icon: "👆", desc: (lv) => `亲手点击/划过拾取的金币（含合并大金币！）获得 +${30 + (lv + 1) * 25}% 暴击加成！`,
       cost: (lv) => ({ gold: Math.round(85 * Math.pow(1.64, lv)), ruby: lv >= 2 ? lv - 1 : 0, magicStone: 0 })
     },
     {
@@ -331,14 +452,12 @@
     },
     {
       id: "loot_fountain", name: "金币喷泉狂欢", branch: "loot", x: 418, y: 720, max: 5, parents: ["click_crit", "gem_finder"],
-      icon: "🪙", desc: (lv) => `击破据点与 Boss 时喷洒更多金币堆，总金币收益 +${(lv + 1) * 30}%！`,
+      icon: "🪙", desc: (lv) => `击破据点、农田产出与 Boss 时金币总收益 +${(lv + 1) * 30}%！`,
       cost: (lv) => ({ gold: Math.round(380 * Math.pow(1.80, lv)), ruby: lv + 2, magicStone: lv })
     },
-
-    // 左方分支：多辆运宝马车 & 野战医院病床零挫败续航
     {
       id: "extra_carts", name: "增派运宝马车", branch: "logistics", x: 356, y: 378, max: 4, parents: ["root_decree"],
-      icon: "🛒", desc: (lv) => `后勤车队扩编至 ${lv + 2} 辆运宝马车同屏往返拾取战利品！`,
+      icon: "🛒", desc: (lv) => `后勤车队扩编至 ${lv + 2} 辆运宝马车同屏往返拾取战利品与农田金币！`,
       cost: (lv) => ({ gold: Math.round(125 * Math.pow(2.05, lv)), ruby: lv >= 1 ? lv : 0, magicStone: 0 })
     },
     {
@@ -363,7 +482,12 @@
     }
   ];
 
-  // 4 大连续区域 × 3 据点 = 12 处立体营地（112 只怪物直接平铺整条远征大道！）
+  function rep(pairs) {
+    const out = [];
+    for (const [k, n] of pairs) for (let i = 0; i < n; i++) out.push(k);
+    return out;
+  }
+
   const REGIONS = [
     { id: 1, name: "迷雾森林", startX: 24, endX: 48, groundColor: 0x5ca44b, roadColor: 0xc29e67, icon: "🌲" },
     { id: 2, name: "秘境古道", startX: 48, endX: 72, groundColor: 0x8b9444, roadColor: 0xb18e5c, icon: "🏕️" },
@@ -371,72 +495,70 @@
     { id: 4, name: "红城堡要塞", startX: 95, endX: 120, groundColor: 0x453b42, roadColor: 0x625359, icon: "🌋" }
   ];
 
+  // 282 只微缩像素怪物密铺全图 12 座据点！
   const CAMPS = [
-    // 区域 1：迷雾森林 (40 只高密度怪物平铺 X=25.5..48.2)
+    // 区域 1：迷雾森林 (60 只)
     {
-      idx: 0, region: 1, minX: 25.5, maxX: 33.2, x: 29.8, name: "史莱姆林间哨",
-      enemies: ["slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime"],
+      idx: 0, region: 1, minX: 25.0, maxX: 33.2, x: 29.6, name: "史莱姆林间哨",
+      enemies: rep([["slime", 14]]),
       goldFountain: 60, ruby: 1, stone: 0
     },
     {
       idx: 1, region: 1, minX: 34.4, maxX: 41.2, x: 38.2, name: "哥布林木栅营",
-      enemies: ["slime", "slime", "slime", "slime", "slime", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "slime"],
+      enemies: rep([["slime", 8], ["goblin", 14], ["slime", 1]]),
       goldFountain: 115, ruby: 2, stone: 1
     },
     {
-      idx: 2, region: 1, minX: 42.2, maxX: 48.2, x: 46.2, name: "森林巨熊巢穴", isBoss: true, bossId: "bear",
-      enemies: ["goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "bear"],
+      idx: 2, region: 1, minX: 42.2, maxX: 47.4, x: 45.6, name: "森林巨熊巢穴", isBoss: true, bossId: "bear",
+      enemies: rep([["goblin", 13], ["wolf", 9], ["bear", 1]]),
       goldFountain: 280, ruby: 5, stone: 4
     },
-
-    // 区域 2：秘境古道 (45 只高密度怪物平铺 X=49.8..71.8)
+    // 区域 2：秘境古道 (75 只)
     {
-      idx: 3, region: 2, minX: 49.8, maxX: 56.6, x: 53.8, name: "古道野狼峡口",
-      enemies: ["goblin", "goblin", "goblin", "goblin", "goblin", "goblin", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf"],
+      idx: 3, region: 2, minX: 50.2, maxX: 56.8, x: 53.8, name: "古道野狼峡口",
+      enemies: rep([["goblin", 10], ["wolf", 15]]),
       goldFountain: 260, ruby: 4, stone: 3
     },
     {
-      idx: 4, region: 2, minX: 57.6, maxX: 64.2, x: 61.5, name: "断桥精锐营寨",
-      enemies: ["wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton"],
+      idx: 4, region: 2, minX: 57.6, maxX: 64.2, x: 61.4, name: "断桥精锐营寨",
+      enemies: rep([["wolf", 13], ["skeleton", 12]]),
       goldFountain: 390, ruby: 6, stone: 5
     },
     {
-      idx: 5, region: 2, minX: 65.2, maxX: 71.8, x: 69.8, name: "狂暴熊王要塞", isBoss: true, bossId: "bear_lord",
-      enemies: ["wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "wolf", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "bear_lord"],
+      idx: 5, region: 2, minX: 65.0, maxX: 71.8, x: 69.6, name: "狂暴熊王要塞", isBoss: true, bossId: "bear_lord",
+      enemies: rep([["wolf", 12], ["skeleton", 12], ["bear_lord", 1]]),
       goldFountain: 680, ruby: 10, stone: 8
     },
-
-    // 区域 3：海盗海岸 (46 只高密度怪物平铺 X=73.8..94.8)
+    // 区域 3：海盗海岸 (76 只)
     {
-      idx: 6, region: 3, minX: 73.8, maxX: 80.2, x: 77.5, name: "海盗沙滩栈桥",
-      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight"],
+      idx: 6, region: 3, minX: 73.6, maxX: 80.2, x: 77.4, name: "海盗沙滩栈桥",
+      enemies: rep([["skeleton", 18], ["dark_knight", 7]]),
       goldFountain: 640, ruby: 8, stone: 7
     },
     {
-      idx: 7, region: 3, minX: 81.2, maxX: 87.6, x: 85.0, name: "沉船码头营地",
-      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight"],
+      idx: 7, region: 3, minX: 81.0, maxX: 87.6, x: 84.8, name: "沉船码头营地",
+      enemies: rep([["skeleton", 14], ["dark_knight", 12]]),
       goldFountain: 880, ruby: 11, stone: 9
     },
     {
-      idx: 8, region: 3, minX: 88.6, maxX: 94.8, x: 92.8, name: "海盗统领旗舰埠", isBoss: true, bossId: "pirate_lord",
-      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "pirate_lord"],
+      idx: 8, region: 3, minX: 88.4, maxX: 94.8, x: 92.6, name: "海盗统领旗舰埠", isBoss: true, bossId: "pirate_lord",
+      enemies: rep([["skeleton", 12], ["dark_knight", 12], ["pirate_lord", 1]]),
       goldFountain: 1450, ruby: 16, stone: 14
     },
-
-    // 区域 4：红城堡要塞 (41 只精锐怪物平铺 X=96..113.8 -> 全图共 172 只怪物！)
+    // 区域 4：红城堡要塞 (71 只 -> 共 282 只！)
     {
-      idx: 9, region: 4, minX: 96.0, maxX: 101.6, x: 99.5, name: "黑曜外城哨卡",
-      enemies: ["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_guard", "dark_guard", "dark_guard", "dark_guard"],
+      idx: 9, region: 4, minX: 96.0, maxX: 101.6, x: 99.4, name: "黑曜外城哨卡",
+      enemies: rep([["skeleton", 9], ["dark_knight", 10], ["dark_guard", 7]]),
       goldFountain: 1350, ruby: 14, stone: 12
     },
     {
-      idx: 10, region: 4, minX: 102.6, maxX: 107.6, x: 105.8, name: "暗黑禁卫军营",
-      enemies: ["dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_knight", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard"],
+      idx: 10, region: 4, minX: 102.4, maxX: 107.6, x: 105.6, name: "暗黑禁卫军营",
+      enemies: rep([["dark_knight", 10], ["dark_guard", 16]]),
       goldFountain: 2000, ruby: 20, stone: 18
     },
     {
-      idx: 11, region: 4, minX: 108.6, maxX: 113.8, x: 112.2, name: "红城堡 · 魔王殿", isBoss: true, isFinal: true, bossId: "dark_king",
-      enemies: ["dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_guard", "dark_king"],
+      idx: 11, region: 4, minX: 108.4, maxX: 113.8, x: 112.2, name: "红城堡 · 魔王殿", isBoss: true, isFinal: true, bossId: "dark_king",
+      enemies: rep([["dark_guard", 18], ["dark_king", 1]]),
       goldFountain: 4500, ruby: 35, stone: 30
     }
   ];
@@ -445,31 +567,31 @@
     intro: {
       title: "📜 国王的火漆加急来信",
       subtitle: "寄自：红城堡三楼豪华铁窗单间",
-      body: "亲爱的臣民，我又被红城堡抓走了！向右拖动镜头看看——从迷雾森林到红城堡，整条大道已经铺满了上百只怪物大军！刚开始只有 5 根训练木桩：先用鼠标点击「点击训兵」（或直接点蓝城堡和木桩）练出 5 名见习骑士，集结完毕后再点「立即发兵」冲锋！第一波新兵大概只能拼掉 3~4 只史莱姆（击杀进度会保留），记得狂点满地金币，尽早在【科技树】解锁【自动训兵】、在北排建造兵营转职并扩建木桩列，一步步推平 12 座据点救朕出去！！",
+      body: "亲爱的臣民，我又被红城堡抓走了！向右拖动镜头看看——近三百只微缩怪物大军已经密密麻麻铺满整条大道！先用鼠标点击「点击训兵」（或直接点蓝城堡和木桩）练出 5 名见习骑士，集结完毕后再点「立即发兵」冲锋！地上散落的金币会自动合并成大金币防卡顿，狂点赚够金币去【科技树】解锁【自动训兵】和兵营！通关图一后还会筑起边界主城墙、开放农田和投石机地皮，准备好迎战魔王反攻吧！！",
       sign: "—— 饿到啃王冠的国王 亲笔"
     },
     region1: {
-      title: "📜 前线捷报 · 迷雾森林已收复！",
+      title: "🏰 捷报 · 边界主城墙拔地而起！",
       subtitle: "寄自：红城堡二楼观景牢房",
-      body: "干得太漂亮了！森林巨熊已经被见习骑士团按在地上摩擦！前方【秘境古道】密密麻麻全是野狼和骷髅精锐，记得在科技树点出【扩建第2/3列木桩】让单波 10~15 人齐发，并在北排建好长枪营地和元素法塔，继续稳扎稳打向右推！",
-      sign: "—— 偷偷望远镜看战局的国王 亲笔"
+      body: "迷雾森林收复成功！！工匠们已在森林与古道交界处火速筑起了【边界主城墙】（可驻守 3 名士兵自动射击！），同时迷雾森林道路两侧解锁了 6 块新地皮——快去建造【黄金农田】源源不断爆金币，并在城墙旁造起【守城投石机】轰炸敌群！⚠️ 注意：从现在起，你每次造兵都会累计顶部的【魔王反攻蓄力条】，蓄满 100% 时一整片区域怪物 + 反攻小 Boss 会向左反推！务必守住城墙与蓝色主城堡（若蓝城堡被攻破将触发游戏结束，届时仅永久保留科技树、其他建筑清零）！！",
+      sign: "—— 紧张抓着铁栏杆观战的国王 亲笔"
     },
     region2: {
       title: "📜 前线捷报 · 踏入海盗海岸！",
       subtitle: "寄自：红城堡海风露台（带锁链）",
-      body: "狂暴熊王都被你们推倒了！前面就是海盗骷髅和暗黑重骑盘踞的【海盗海岸】木头码头，Boss 的横扫越来越疼！快建起圣光教堂，并用红宝石和魔石点亮科技树的【战场击杀晋升】和【元素反应】，准备 20 人满编方阵！",
+      body: "狂暴熊王都被你们推倒了！前面就是海盗骷髅和暗黑重骑盘踞的【海盗海岸】木头码头，同时魔王派出的反攻舰队也会升级得更凶猛！记得升级主城墙血量与两侧投石机，并用红宝石和魔石点亮科技树的【战场击杀晋升】和【元素反应】！",
       sign: "—— 听到海鸥叫的国王 亲笔"
     },
     region3: {
       title: "📜 最终决战 · 红城堡近在眼前！",
       subtitle: "寄自：红城堡顶楼魔王阳台上",
-      body: "海盗统领已经跳海逃跑了！你们已经杀到【红城堡要塞】大门前了！暗黑禁卫军和魔王正在磨刀霍霍——快把 5 列 25 木桩和全套职业建筑拉满，吹响「立即发兵」号角发起终极总攻，救朕出去吃烤鸡腿！！",
+      body: "海盗统领已经跳海逃跑了！你们已经杀到【红城堡要塞】大门前了！暗黑禁卫军和魔王正在磨刀霍霍——快把 5 列 25 木桩、满级主城墙与双投石机全部拉满，守住最后几波反攻并直捣魔王殿，救朕出去吃烤鸡腿！！",
       sign: "—— 已经打包好行李的国王 亲笔"
     },
     king_rescued: {
       title: "👑 凯旋！国王成功获救！！",
       subtitle: "寄自：阳光灿烂的王宫宴会厅",
-      body: "万岁！！红城堡魔王被见习骑士团轰飞到了天边！朕终于吃上烤鸡腿了！不过邻国探子说魔王正在偷偷重组更强的高周目百怪军团……你可以随时开启【下一周目远征】（保留你的全部村庄建筑与科技树，挑战更高倍率强敌与更疯狂的金币喷泉）！",
+      body: "万岁！！红城堡魔王被见习骑士团轰飞到了天边！朕终于吃上烤鸡腿了！不过邻国探子说魔王正在偷偷重组更强的高周目三百怪大军……你可以随时开启【下一周目远征】（保留你的全部村庄建筑与科技树，挑战更高倍率强敌与更猛烈的反攻）！",
       sign: "—— 满嘴油光亲自授勋的国王 亲笔"
     }
   };
@@ -480,6 +602,8 @@
     ELEMENT_DEFS,
     ELEMENT_LIST: ["fire", "ice", "thunder", "poison", "wind"],
     ENEMY_DEFS,
+    WALL_CONFIG,
+    RAID_TEMPLATES,
     BUILDING_SLOTS,
     TECH_NODES,
     REGIONS,

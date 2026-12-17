@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>再派见习骑士来！— 2.5D HD-2D 像素军团策略复刻版</title>
-<link rel="stylesheet" href="css/style.css?v=2d5_4">
+<link rel="stylesheet" href="css/style.css?v=2d5_5">
 </head>
 <body>
 <div class="viewport-root" id="viewport-root">
@@ -36,6 +36,11 @@
     </div>
 
     <div class="hud-cluster">
+      <div class="raid-pill" id="raid-pill" style="display:none;" title="造兵会累计魔王反攻蓄力，满100%触发区域怪群+小Boss反推！（点击定位到主城墙）">
+        <span id="raid-label">⚠️ 反攻蓄力 0%</span>
+        <div class="raid-bar-track"><div class="raid-bar-fill" id="raid-bar-fill" style="width:0%;"></div></div>
+      </div>
+
       <div class="campaign-pill" title="点击圆点快速切换镜头至对应据点">
         <span id="campaign-label">🌲 迷雾森林 · 据点 0/12</span>
         <div class="camp-dots" id="camp-dots"></div>
@@ -51,6 +56,7 @@
   <footer class="hud-bottom">
     <div class="hud-bottom-group">
       <button type="button" class="px-btn" id="btn-cam-village" title="镜头定位回王国村庄与 5 排训练场">🏰 村庄</button>
+      <button type="button" class="px-btn" id="btn-cam-wall" style="display:none;" title="镜头定位至图一交界主城墙与农田/投石机防线">🧱 主城墙</button>
       <button type="button" class="px-btn blue" id="btn-cam-front" title="镜头快速飞往最前线战况">⚔️ 前线</button>
       <button type="button" class="px-btn" id="btn-follow-front" title="自动锁定追踪最前线大军">🎥 自动跟拍</button>
       <div class="mini-tip-pill">
@@ -63,7 +69,7 @@
         上限 <strong id="stat-dummies">5人</strong> ·
         集结 <strong id="stat-rallied">0/5</strong> ·
         作战 <strong id="stat-front">0/5</strong> ·
-        余怪 <strong id="stat-enemies">172</strong> ·
+        余怪 <strong id="stat-enemies">282</strong> ·
         <span id="save-status">自动存档就绪</span>
       </div>
       <button type="button" class="px-btn blue big-cta-btn cta-pulse" id="btn-manual-train" title="点击招募新兵到训练木桩，木桩训练中点击可加速！(快捷键 Q)">
@@ -175,6 +181,50 @@
   </div>
 </div>
 
+<!-- 3D 边界主城墙管理悬浮卡片（升级城墙 / 修复 / 驻守 3 名士兵） -->
+<div class="building-popover" id="wall-popover" role="dialog" aria-label="边界主城墙防务">
+  <div class="bp-head">
+    <div>
+      <h4 id="wp-title">🏰 边界主城墙（Lv.1 / 10）</h4>
+      <div style="font-size:11px;color:#b8e6ff;" id="wp-hp-text">城墙耐久：1600 / 1600</div>
+    </div>
+    <button type="button" class="px-btn" id="wp-close-btn">✕</button>
+  </div>
+  <div class="bp-body">
+    <div style="font-size:12.5px;margin-bottom:8px;">
+      城墙位于图一与图二交界处，可阻挡魔王反攻大军；城顶 <strong>3 名驻守士兵</strong> 自动向 15 格内敌人射击！
+    </div>
+    <div class="wall-garrison-row" id="wp-garrison-list"></div>
+  </div>
+  <div class="bp-foot" style="flex-wrap:wrap;gap:6px;">
+    <button type="button" class="px-btn gold" id="wp-upgrade-btn">⬆️ 升级城墙</button>
+    <button type="button" class="px-btn emerald" id="wp-repair-btn">🔧 修复城墙</button>
+    <button type="button" class="px-btn blue" id="wp-garrison-btn">🛡️ 刷新3名守军</button>
+  </div>
+</div>
+
+<!-- 蓝城堡被攻破 · 游戏结束结算弹窗（科技树永久保留，其他建筑与地图清零） -->
+<div class="modal-backdrop" id="gameover-modal" role="dialog" aria-modal="true" aria-label="王国陷落结算">
+  <div class="parchment-modal" style="border-color:#9a2626;">
+    <div class="parchment-head" style="background:linear-gradient(180deg,#701b1b 0%,#420e0e 100%);border-bottom-color:#ff7b7b;">
+      <img src="assets/ui_attack_btn.png" alt="城堡失守">
+      <div>
+        <h3>💀 蓝色主城堡失守 · 游戏结束！</h3>
+        <p>魔王反攻军团突破了主城墙并攻陷了王国城堡</p>
+      </div>
+    </div>
+    <div class="parchment-body">
+      <p class="letter-quote" id="gameover-summary"></p>
+      <div style="margin-top:10px;padding:9px 12px;border-radius:8px;background:rgba(46,125,50,0.14);border:1.5px solid #2e7d32;font-size:12.5px;font-weight:700;color:#1b5e20;">
+        👑 好消息：你的【王国研究科技树】全部等级已永久保留！其余村庄与前线建筑、主城墙及地图推进进度将清零重整。
+      </div>
+    </div>
+    <div class="parchment-foot">
+      <button type="button" class="px-btn gold big-cta-btn" id="btn-gameover-restart">🔥 继承科技树 · 重建王国</button>
+    </div>
+  </div>
+</div>
+
 <!-- 老师已暂停锁屏遮罩 -->
 <div class="teacher-lock-overlay" id="teacher-lock-overlay">
   <div class="teacher-lock-card">
@@ -188,10 +238,10 @@
 <div class="toast-stack" id="toast-stack"></div>
 
 <script src="../../vendor/three.min.js"></script>
-<script src="js/data.js?v=2d5_4"></script>
-<script src="js/audio.js?v=2d5_4"></script>
-<script src="js/scene3d.js?v=2d5_4"></script>
-<script src="js/engine.js?v=2d5_4"></script>
-<script src="js/ui.js?v=2d5_4"></script>
+<script src="js/data.js?v=2d5_5"></script>
+<script src="js/audio.js?v=2d5_5"></script>
+<script src="js/scene3d.js?v=2d5_5"></script>
+<script src="js/engine.js?v=2d5_5"></script>
+<script src="js/ui.js?v=2d5_5"></script>
 </body>
 </html>

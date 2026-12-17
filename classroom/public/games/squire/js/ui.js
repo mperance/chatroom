@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const { BUILDING_SLOTS, TECH_NODES, REGIONS, CAMPS, KING_LETTERS } = window.SquireData;
+  const { WORLD, HERO_DEFS, WALL_CONFIG, BUILDING_SLOTS, TECH_NODES, REGIONS, CAMPS, KING_LETTERS } = window.SquireData;
   const audio = window.SquireAudio;
 
   const viewportEl = document.getElementById("viewport-root");
@@ -11,6 +11,7 @@
 
   const scene3d = new window.SquireScene3D(canvas3d, overlay2d);
   let selectedBuildingId = null;
+  let wallPopoverOpen = false;
   let selectedTechId = "auto_train";
 
   // 科技树拖拽平移状态
@@ -47,6 +48,7 @@
     onResourcesChanged(type) {
       updateResourceHUD(type);
       if (selectedBuildingId) renderBuildingPopover();
+      if (wallPopoverOpen) renderWallPopover();
       if (document.getElementById("tech-modal").classList.contains("is-open")) renderTechTree();
     },
     onStateChanged() {
@@ -55,6 +57,7 @@
       updateCampaignHUD();
       updateBottomStats();
       if (selectedBuildingId) renderBuildingPopover();
+      if (wallPopoverOpen) renderWallPopover();
       if (document.getElementById("tech-modal").classList.contains("is-open")) renderTechTree();
     },
     openLetter(key) {
@@ -70,10 +73,19 @@
     openVictory() {
       const s = engine.profile.stats;
       document.getElementById("victory-summary").textContent =
-        `第 ${engine.profile.prestige + 1} 周目凯旋！你的见习骑士团共训练 ${s.totalTrained} 名骑士、击溃 ${s.totalKills} 名敌军、亲手爆点 ${s.coinsClicked} 次金币，成功打通红城堡救出国王！`;
+        `第 ${engine.profile.prestige + 1} 周目凯旋！你的见习骑士团共训练 ${s.totalTrained} 名骑士、击溃 ${s.totalKills} 名敌军、击退 ${s.raidsRepelled || 0} 次魔王反攻、亲手爆点 ${s.coinsClicked} 次金币，成功打通红城堡救出国王！`;
       document.getElementById("victory-modal").classList.add("is-open");
       engine.profile.letterSeen.king_rescued = true;
       engine.saveLocal();
+    },
+    openGameOver() {
+      closeBuildingPopover();
+      closeWallPopover();
+      closeTechModal();
+      const s = engine.profile.stats;
+      document.getElementById("gameover-summary").textContent =
+        `本局共推进至 ${engine.profile.capturedCamps}/12 据点，累计训练 ${s.totalTrained} 名骑士、击杀 ${s.totalKills} 只怪物、成功守退 ${s.raidsRepelled || 0} 次反攻。但最终未能挡住魔王反攻大军，蓝色主城堡已陷落！`;
+      document.getElementById("gameover-modal").classList.add("is-open");
     }
   };
 
@@ -189,12 +201,30 @@
     if (retreatBtn) {
       retreatBtn.style.display = snap.activeBattleCount > 0 ? "inline-flex" : "none";
     }
+
+    // 刷新顶部「魔王反攻蓄力条」与底部「主城墙」定位按钮（通关图一后自动显现！）
+    const raidPill = document.getElementById("raid-pill");
+    const wallBtn = document.getElementById("btn-cam-wall");
+    if (raidPill) {
+      raidPill.style.display = snap.frontierUnlocked ? "inline-flex" : "none";
+      if (snap.frontierUnlocked) {
+        raidPill.classList.toggle("is-active", !!snap.raidActive);
+        document.getElementById("raid-label").textContent = snap.raidActive
+          ? `🔥 反攻入侵中 (余${snap.raiderCount}只)`
+          : `⚠️ 反攻蓄力 ${Math.floor(snap.raidProgress || 0)}%`;
+        document.getElementById("raid-bar-fill").style.width = `${snap.raidActive ? 100 : Math.min(100, Math.round(snap.raidProgress || 0))}%`;
+      }
+    }
+    if (wallBtn) {
+      wallBtn.style.display = snap.frontierUnlocked ? "inline-flex" : "none";
+    }
   }
 
   // =========================================================================
   // 建筑建造 / 升级弹窗
   // =========================================================================
   function openBuildingPopover(buildingId) {
+    closeWallPopover();
     selectedBuildingId = buildingId;
     renderBuildingPopover();
     document.getElementById("building-popover").classList.add("is-open");
@@ -204,6 +234,80 @@
     selectedBuildingId = null;
     document.getElementById("building-popover").classList.remove("is-open");
   }
+
+  function openWallPopover() {
+    if (!engine.isFrontierUnlocked() || engine.profile.wallLevel <= 0) return;
+    closeBuildingPopover();
+    wallPopoverOpen = true;
+    renderWallPopover();
+    document.getElementById("wall-popover").classList.add("is-open");
+  }
+
+  function closeWallPopover() {
+    wallPopoverOpen = false;
+    document.getElementById("wall-popover").classList.remove("is-open");
+  }
+
+  function renderWallPopover() {
+    const lv = engine.profile.wallLevel || 1;
+    const maxHp = engine.getWallMaxHp();
+    const curHp = engine.profile.wallHp || 0;
+    const maxed = lv >= WALL_CONFIG.maxLevel;
+
+    document.getElementById("wp-title").textContent = `🏰 边界主城墙（Lv.${lv} / ${WALL_CONFIG.maxLevel}）`;
+    document.getElementById("wp-hp-text").textContent = curHp <= 0
+      ? `💥 城墙已被攻破（0 / ${maxHp}）— 请立即修复！`
+      : `城墙耐久：${curHp.toLocaleString()} / ${maxHp.toLocaleString()} · 守军攻伤 +${(lv - 1) * 24}%`;
+
+    const garrEl = document.getElementById("wp-garrison-list");
+    const garr = engine.profile.wallGarrison || [];
+    garrEl.innerHTML = "";
+    for (let i = 0; i < 3; i++) {
+      const jid = garr[i];
+      const def = HERO_DEFS[jid];
+      const div = document.createElement("div");
+      div.className = "wall-slot-chip";
+      div.textContent = def ? `垛口${i + 1}：${def.name}` : `垛口${i + 1}：空缺`;
+      garrEl.appendChild(div);
+    }
+
+    const upBtn = document.getElementById("wp-upgrade-btn");
+    const upCost = WALL_CONFIG.upgradeCost(lv);
+    upBtn.disabled = maxed || !engine.canAfford(upCost);
+    upBtn.textContent = maxed
+      ? "★ 已满级"
+      : (engine.isUnlimited() ? "⬆️ 升级 (免消耗)" : `⬆️ 升级 (${upCost.gold}🪙${upCost.ruby ? ` ${upCost.ruby}💎` : ""})`);
+
+    const repBtn = document.getElementById("wp-repair-btn");
+    const needRepair = curHp < maxHp;
+    const repCost = WALL_CONFIG.repairCost(lv, needRepair ? (maxHp - curHp) / maxHp : 0);
+    repBtn.disabled = !needRepair || !engine.canAfford(repCost);
+    repBtn.textContent = !needRepair
+      ? "✅ 耐久已满"
+      : (engine.isUnlimited() ? "🔧 修复 (免消耗)" : `🔧 修复 (${repCost.gold}🪙)`);
+
+    const garBtn = document.getElementById("wp-garrison-btn");
+    const garCost = WALL_CONFIG.garrisonCost(lv);
+    garBtn.disabled = !engine.canAfford(garCost);
+    garBtn.textContent = engine.isUnlimited() ? "🛡️ 换装3名守军 (免费)" : `🛡️ 换装3名守军 (${garCost.gold}🪙)`;
+  }
+
+  document.getElementById("wp-close-btn").addEventListener("click", closeWallPopover);
+  document.getElementById("wp-upgrade-btn").addEventListener("click", () => {
+    const res = engine.upgradeWall();
+    if (!res.ok) showToast(res.message);
+    else renderWallPopover();
+  });
+  document.getElementById("wp-repair-btn").addEventListener("click", () => {
+    const res = engine.repairWall();
+    if (!res.ok) showToast(res.message);
+    else renderWallPopover();
+  });
+  document.getElementById("wp-garrison-btn").addEventListener("click", () => {
+    const res = engine.recruitWallGarrison();
+    if (!res.ok) showToast(res.message);
+    else renderWallPopover();
+  });
 
   function renderBuildingPopover() {
     const slot = BUILDING_SLOTS.find((s) => s.id === selectedBuildingId);
@@ -216,7 +320,13 @@
     document.getElementById("bp-title").textContent = lv === 0
       ? `🏗️ 建造 · ${slot.name}`
       : `🏰 ${slot.name}（Lv.${lv} / ${slot.max}）`;
-    document.getElementById("bp-tag").textContent = slot.category === "job" ? "北排 · 职业转职建筑" : "南排 · 后勤强化建筑";
+    const catLabelMap = {
+      job: "北排 · 职业转职建筑",
+      support: "南排 · 后勤强化建筑",
+      farm: "图一前线 · 纯经济黄金农田",
+      catapult: "图一前线 · 远程 AOE 守城投石机"
+    };
+    document.getElementById("bp-tag").textContent = catLabelMap[slot.category] || "王国建筑";
     document.getElementById("bp-desc").textContent = slot.desc(lv);
     document.getElementById("bp-cost").innerHTML = maxed
       ? `<span style="color:#1b7a3d;">★ 已达满级</span>`
@@ -418,9 +528,11 @@
       if (groundPos) engine.handleGroundHover(groundPos);
       const hoveredB = scene3d.pickBuildingAt(e.clientX, e.clientY);
       scene3d.setHoveredBuilding(hoveredB);
-      const hoveredTrain = hoveredB ? null : scene3d.pickTrainTargetAt(e.clientX, e.clientY);
+      const hoveredWall = hoveredB ? false : scene3d.pickWallAt(e.clientX, e.clientY);
+      scene3d.setHoveredWall(hoveredWall);
+      const hoveredTrain = (hoveredB || hoveredWall) ? null : scene3d.pickTrainTargetAt(e.clientX, e.clientY);
       scene3d.setHoveredTrainTarget(hoveredTrain);
-      viewportEl.classList.toggle("is-pointer", !!hoveredB || !!hoveredTrain || engine.cursorNearDrop);
+      viewportEl.classList.toggle("is-pointer", !!hoveredB || hoveredWall || !!hoveredTrain || engine.cursorNearDrop);
     }
   });
 
@@ -435,20 +547,25 @@
       const groundPos = scene3d.screenToGround(e.clientX, e.clientY);
       const hitCoins = groundPos ? engine.handleGroundClick(groundPos) : false;
       if (!hitCoins) {
-        // 2. 检查是否点中两排建筑地块
+        // 2. 检查是否点中建筑地块
         const bId = scene3d.pickBuildingAt(e.clientX, e.clientY);
         if (bId) {
           openBuildingPopover(bId);
+        } else if (scene3d.pickWallAt(e.clientX, e.clientY)) {
+          // 2.5 检查是否点中边界主城墙
+          openWallPopover();
         } else {
           // 3. 检查是否点中蓝城堡或训练木桩（手动招兵/加速训兵！）
           const trainHit = scene3d.pickTrainTargetAt(e.clientX, e.clientY);
           if (trainHit) {
             closeBuildingPopover();
+            closeWallPopover();
             const res = engine.manualTrainClick(trainHit.type === "dummy" ? trainHit.dummyId : null);
             if (!res.ok && res.message) showToast(res.message);
             updateBottomStats();
           } else {
             closeBuildingPopover();
+            closeWallPopover();
           }
         }
       }
@@ -488,6 +605,7 @@
     } else if (e.code === "Escape") {
       closeTechModal();
       closeBuildingPopover();
+      closeWallPopover();
     }
   });
   window.addEventListener("keyup", (e) => keysHeld.delete(e.code));
@@ -499,6 +617,25 @@
     scene3d.followFrontline = false;
     document.getElementById("btn-follow-front").classList.remove("active");
     scene3d.camTargetX = 8.5;
+  });
+
+  document.getElementById("btn-cam-wall").addEventListener("click", () => {
+    scene3d.followFrontline = false;
+    document.getElementById("btn-follow-front").classList.remove("active");
+    scene3d.camTargetX = WORLD.WALL_X - 3.5;
+    openWallPopover();
+  });
+
+  document.getElementById("raid-pill").addEventListener("click", () => {
+    scene3d.followFrontline = false;
+    document.getElementById("btn-follow-front").classList.remove("active");
+    const raider = engine.enemies.find((e) => e.isRaider && e.hp > 0);
+    scene3d.camTargetX = raider ? Math.max(4, raider.x - 2) : (WORLD.WALL_X - 2);
+  });
+
+  document.getElementById("btn-gameover-restart").addEventListener("click", () => {
+    document.getElementById("gameover-modal").classList.remove("is-open");
+    engine.restartAfterGameOver();
   });
 
   document.getElementById("btn-cam-front").addEventListener("click", () => {

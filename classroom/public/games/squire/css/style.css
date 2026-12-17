@@ -139,6 +139,61 @@ img, canvas {
   border-color: #ffe67a;
 }
 
+/* 魔王反攻蓄力条 */
+.raid-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  background: rgba(54, 16, 16, 0.92);
+  border: 2px solid #d95a42;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffd9c4;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.raid-pill.is-active {
+  background: linear-gradient(180deg, rgba(145, 22, 26, 0.96) 0%, rgba(88, 12, 16, 0.96) 100%);
+  border-color: #ff8e8e;
+  color: #fff0f0;
+  animation: ctaGlow 0.9s infinite;
+}
+
+.raid-bar-track {
+  width: 72px;
+  height: 8px;
+  background: rgba(12, 6, 6, 0.78);
+  border: 1px solid #8a3a2a;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.raid-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b 0%, #ef4444 100%);
+  transition: width 0.2s ease;
+}
+
+.wall-garrison-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.wall-slot-chip {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(74, 46, 22, 0.14);
+  border: 1.5px solid #a67834;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #422209;
+}
+
 /* 4 区域 12 据点进度条 */
 .campaign-pill {
   display: inline-flex;
