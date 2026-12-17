@@ -527,7 +527,7 @@
 
   document.getElementById("btn-retreat-now").addEventListener("click", () => {
     const res = engine.retreatActiveWave();
-    if (res.ok) showToast(`🏳️ 已吹响撤退号角，${res.count} 名骑士正在返回野战医院！`);
+    if (res.ok) showToast(`🏳️ 已吹响撤退号角，${res.count} 名骑士正在撤回集结线！`);
     updateBottomStats();
   });
 

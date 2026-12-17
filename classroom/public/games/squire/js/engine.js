@@ -172,11 +172,19 @@
     }
 
     getHospitalCap() {
-      return 2 + (this.profile.buildings.hospital || 1) * 2 + this.profile.tech.hospital_beds * 2;
+      const lv = this.profile.buildings.hospital || 0;
+      if (lv <= 0) return 0;
+      return 2 + lv * 2 + this.profile.tech.hospital_beds * 2;
     }
 
     getHospitalRate() {
-      return 0.30 + (this.profile.buildings.hospital || 1) * 0.14;
+      const lv = this.profile.buildings.hospital || 0;
+      if (lv <= 0) return 0;
+      return 0.30 + lv * 0.14;
+    }
+
+    getHospitalReviveChance() {
+      return (this.profile.buildings.hospital || 0) > 0 ? 0.10 : 0;
     }
 
     getCartCount() {
@@ -512,11 +520,12 @@
       for (const a of this.allies) {
         if (a.state === "march" || a.state === "fight") {
           a.state = "retreat";
+          a._manualRetreat = true;
           count++;
         }
       }
       if (count > 0) {
-        this.addFloat(WORLD.RALLY_X + 4, 3.0, 0, `🏳️ 召回 ${count} 名骑士重整`, "#ffd682", 14);
+        this.addFloat(WORLD.RALLY_X + 4, 3.0, 0, `🏳️ 召回 ${count} 名骑士回城重整`, "#ffd682", 14);
         return { ok: true, count };
       }
       return { ok: false, count: 0 };
@@ -1162,15 +1171,27 @@
         }
 
         if (a.state === "retreat") {
-          const hx = 1.2, hz = WORLD.SOUTH_BUILD_Z - 1.5;
-          const dx = hx - a.x, dz = hz - a.z;
+          const toHospital = !a._manualRetreat && (this.profile.buildings.hospital || 0) > 0;
+          const tx = toHospital ? 1.2 : WORLD.RALLY_X;
+          const tz = toHospital ? (WORLD.SOUTH_BUILD_Z - 1.5) : WORLD.LANE_ZS[a.laneRow % 5];
+          const dx = tx - a.x, dz = tz - a.z;
           const dist = Math.hypot(dx, dz);
           const sp = 11.8 * marchMult;
           if (dist <= sp * dt + 0.25) {
-            a.x = hx; a.z = hz;
-            if (healingNow < hospitalCap) {
-              a.state = "healing";
-              healingNow += 1;
+            a.x = tx; a.z = tz;
+            if (toHospital) {
+              if (healingNow < hospitalCap) {
+                a.state = "healing";
+                healingNow += 1;
+              }
+            } else {
+              a._manualRetreat = false;
+              a.hp = a.maxHp;
+              if (this.getVillagePreparingCount() < this.getBatchTarget()) {
+                a.state = "rallied";
+              } else {
+                a._retired = true;
+              }
             }
           } else {
             a.x += (dx / dist) * sp * dt;
@@ -1328,7 +1349,7 @@
         const campDef = CAMPS[e.campIdx];
         const canAggro = e.campIdx <= this.profile.capturedCamps;
         for (const a of this.allies) {
-          if (a.state !== "march" && a.state !== "fight") continue;
+          if (a._retired || a.hp <= 0 || (a.state !== "march" && a.state !== "fight")) continue;
           if (!canAggro && campDef && a.x < campDef.minX - 2.2) continue;
           const dist = Math.hypot(e.x - a.x, (e.z - a.z) * 0.8);
           if (dist <= 6.2) {
@@ -1350,7 +1371,7 @@
               const cleaveMax = e.def.cleave || 1;
               const targets = cleaveMax > 1
                 ? this.allies
-                    .filter((a) => (a.state === "march" || a.state === "fight") && Math.hypot(a.x - e.x, a.z - e.z) <= e.range + 1.8)
+                    .filter((a) => !a._retired && a.hp > 0 && (a.state === "march" || a.state === "fight") && Math.hypot(a.x - e.x, a.z - e.z) <= e.range + 1.8)
                     .sort((u, v) => Math.hypot(u.x - e.x, u.z - e.z) - Math.hypot(v.x - e.x, v.z - e.z))
                     .slice(0, cleaveMax)
                 : [targetAlly];
@@ -1363,9 +1384,20 @@
                 tAlly.hp -= dmg;
                 tAlly.hitFlash = 0.14;
                 if (tAlly.hp <= 0) {
-                  tAlly.hp = 1;
-                  tAlly.state = "retreat";
-                  this.addFloat(tAlly.x, 2.2, tAlly.z, "💫 撤回野战医院", "#ffe482", 11);
+                  const reviveChance = this.getHospitalReviveChance();
+                  if (reviveChance > 0 && Math.random() < reviveChance) {
+                    tAlly.hp = 1;
+                    tAlly.state = "retreat";
+                    tAlly._manualRetreat = false;
+                    this.spawnRing(tAlly.x, tAlly.z, 0x6bffa8, 1.8);
+                    this.spawnParticles(tAlly.x, 1.0, tAlly.z, 0x6bffa8, 8);
+                    this.addFloat(tAlly.x, 2.3, tAlly.z, "🏥 奇迹抢救复活!", "#7dffb0", 13);
+                  } else {
+                    tAlly.hp = 0;
+                    tAlly._retired = true;
+                    this.spawnParticles(tAlly.x, 0.9, tAlly.z, 0xd84c4c, 8);
+                    this.addFloat(tAlly.x, 2.1, tAlly.z, "💀 阵亡", "#ff9a9a", 11);
+                  }
                 }
               }
             }
@@ -1387,6 +1419,7 @@
           }
         }
       }
+      this.allies = this.allies.filter((a) => !a._retired);
       this.enemies = this.enemies.filter((e) => e.hp > 0);
 
       // 检测本波出征是否全部结束（全员撤回医院）

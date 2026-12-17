@@ -160,11 +160,13 @@
     // 南排（下排）：5 座后勤与王国增幅建筑
     {
       id: "hospital", row: "south", x: 1.2, z: WORLD.SOUTH_BUILD_Z,
-      name: "野战医院", category: "support", max: 10, defaultLv: 1,
+      name: "野战医院", category: "support", max: 10,
       roofColor: 0xc93b3b, wallColor: 0xf4eee0, style: "tent",
       icon: { sheet: "logistics", row: 0, col: 1 },
-      desc: (lv) => `容纳 ${2 + lv * 2} 名伤员同时治疗，回血速度 ${Math.round(30 + lv * 14)}%/秒，痊愈后保留职业与星级归队！`,
-      cost: (lv) => ({ gold: Math.round(75 * Math.pow(1.60, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
+      desc: (lv) => lv === 0
+        ? "建造后开启战地抢救：士兵阵亡时有 10%（1/10）概率触发奇迹复活，撤回医院回满血并保留职业与星级！"
+        : `士兵阵亡时有 10%（1/10）概率被抢救复活！当前 ${2 + lv * 2} 张病床，回血速度 ${Math.round(30 + lv * 14)}%/秒。`,
+      cost: (lv) => ({ gold: Math.round(90 * Math.pow(1.60, lv)), ruby: lv >= 3 ? lv - 2 : 0, magicStone: 0 })
     },
     {
       id: "cart_station", row: "south", x: 5.4, z: WORLD.SOUTH_BUILD_Z,
@@ -341,7 +343,7 @@
     },
     {
       id: "hospital_beds", name: "扩建野战病床", branch: "logistics", x: 356, y: 466, max: 6, parents: ["root_decree"],
-      icon: "⛺", desc: (lv) => `野战医院额外增加 +${(lv + 1) * 2} 张病床，伤员瞬间回血绝不排队！`,
+      icon: "⛺", desc: (lv) => `建造野战医院后生效：额外增加 +${(lv + 1) * 2} 张病床，让 1/10 抢救复活的伤员更快归队！`,
       cost: (lv) => ({ gold: Math.round(75 * Math.pow(1.62, lv)), ruby: lv >= 2 ? lv - 1 : 0, magicStone: 0 })
     },
     {
@@ -356,7 +358,7 @@
     },
     {
       id: "hospital_fervor", name: "妙手回春激励", branch: "logistics", x: 218, y: 496, max: 5, parents: ["hospital_beds"],
-      icon: "✚", desc: (lv) => `伤员从医院痊愈归队时自带狂热 Buff：攻击与移速 +${(lv + 1) * 12}%！`,
+      icon: "✚", desc: (lv) => `从野战医院奇迹复活归队的伤员自带狂热 Buff：攻击与移速 +${(lv + 1) * 12}%！`,
       cost: (lv) => ({ gold: Math.round(175 * Math.pow(1.68, lv)), ruby: lv + 1, magicStone: 0 })
     }
   ];

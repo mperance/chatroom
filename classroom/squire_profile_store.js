@@ -81,7 +81,6 @@ function clampInt(val, min, max, fallback) {
 function createDefaultProfile() {
   const buildings = {};
   for (const k of Object.keys(BUILDING_CAPS)) buildings[k] = 0;
-  buildings.hospital = 1;
   buildings.cart_station = 1;
 
   const tech = {};
@@ -155,7 +154,7 @@ function sanitizeProfilePayload(raw) {
   const rawB = raw.buildings && typeof raw.buildings === "object" ? raw.buildings : {};
   const buildings = {};
   for (const [k, cap] of Object.entries(BUILDING_CAPS)) {
-    const minVal = (k === "hospital" || k === "cart_station") ? 1 : 0;
+    const minVal = k === "cart_station" ? 1 : 0;
     buildings[k] = clampInt(rawB[k], minVal, cap, minVal);
   }
 

@@ -103,13 +103,15 @@ test("squire_profile_store v2 saves buildings, tech tree, 12 camps, migrates v1,
     const migrated = reloaded.saveProfile("stu_legacy", { version: 1, gold: 500, ruby: 4, magicStone: 2 });
     assert.equal(migrated.version, 2);
     assert.equal(migrated.gold, 500);
-    assert.equal(migrated.buildings.hospital, 1);
+    assert.equal(migrated.buildings.hospital, 0, "hospital starts unbuilt (Lv.0)");
+    assert.equal(migrated.buildings.cart_station, 1);
 
     // Reset restores clean default state
     const resetProf = reloaded.resetProfile("stu_1");
     assert.equal(resetProf.gold, 40);
     assert.equal(resetProf.capturedCamps, 0);
     assert.deepEqual(resetProf.campKilled, {});
+    assert.equal(resetProf.buildings.hospital, 0);
     assert.equal(resetProf.buildings.barracks_knight, 0);
     assert.equal(resetProf.tech.auto_train, 0);
     assert.equal(resetProf.tech.dummy_col_2, 0);
