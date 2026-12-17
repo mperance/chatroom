@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>再派见习骑士来！— 2.5D HD-2D 像素军团策略复刻版</title>
-<link rel="stylesheet" href="css/style.css?v=2d5_1">
+<link rel="stylesheet" href="css/style.css?v=2d5_2">
 </head>
 <body>
 <div class="viewport-root" id="viewport-root">
@@ -25,7 +25,7 @@
       </div>
 
       <div class="res-chip" id="chip-gold" title="王国金币（单击或划过地面金币可暴击连击吸取！）">
-        <span>🪙</span><span id="res-gold">80</span>
+        <span>🪙</span><span id="res-gold">40</span>
       </div>
       <div class="res-chip" id="chip-ruby" title="红宝石（解锁与升级职业建筑和科技树）">
         <span>💎</span><span id="res-ruby">0</span>
@@ -54,20 +54,26 @@
       <button type="button" class="px-btn blue" id="btn-cam-front" title="镜头快速飞往最前线战况">⚔️ 前线</button>
       <button type="button" class="px-btn" id="btn-follow-front" title="自动锁定追踪最前线大军">🎥 自动跟拍</button>
       <div class="mini-tip-pill">
-        拖动/A·D 移镜头 · 滚轮缩放 · <strong>单击/划过狂捡金币</strong> · 点两排地块造建筑
+        拖动/A·D 移镜头 · 滚轮缩放 · <strong>点蓝城堡/木桩训兵</strong> · <strong>单击/划过捡金币</strong>
       </div>
     </div>
 
     <div class="hud-bottom-group">
       <div class="mini-tip-pill">
-        木桩 <strong id="stat-dummies">1列 (5人齐发)</strong> ·
+        上限 <strong id="stat-dummies">5人</strong> ·
         集结 <strong id="stat-rallied">0/5</strong> ·
-        前线 <strong id="stat-front">0</strong> ·
-        待捡 <strong id="stat-drops">0</strong> ·
+        作战 <strong id="stat-front">0/5</strong> ·
+        余怪 <strong id="stat-enemies">115</strong> ·
         <span id="save-status">自动存档就绪</span>
       </div>
-      <button type="button" class="px-btn emerald big-cta-btn" id="btn-launch-now" title="不等满编，立刻吹号让当前已就位的士兵冲锋！">
-        🎺 立即发兵
+      <button type="button" class="px-btn blue big-cta-btn cta-pulse" id="btn-manual-train" title="点击招募新兵到训练木桩，木桩训练中点击可加速！(快捷键 Q)">
+        🗡️ 点击训兵 (0/5)
+      </button>
+      <button type="button" class="px-btn emerald big-cta-btn" id="btn-launch-now" disabled title="由你亲自吹号！派出当前已集结完毕的士兵出征作战！(快捷键 空格)">
+        🎺 立即发兵 (0/5)
+      </button>
+      <button type="button" class="px-btn danger" id="btn-retreat-now" style="display:none;" title="将前线正在战斗的士兵提前撤回野战医院重整">
+        🏳️ 撤回重整
       </button>
       <button type="button" class="px-btn gold big-cta-btn" id="btn-open-tech" title="打开可视化节点连线研究树 (快捷键 T)">
         🌳 科技研究树
@@ -100,7 +106,7 @@
       <div>
         <h3>🌳 王国研究科技树（按住空白处拖动浏览 · 双击节点快速研究）</h3>
         <div class="tech-legend">
-          <span>🟦 上：木桩扩列(5→25人齐发)</span>
+          <span>🟦 上：自动训兵 &amp; 木桩扩列(5→25人)</span>
           <span>🟥 右：战力与击杀晋升</span>
           <span>🟪 右下：元素反应研究</span>
           <span>🟨 下：金币磁吸与点金暴击</span>
@@ -182,10 +188,10 @@
 <div class="toast-stack" id="toast-stack"></div>
 
 <script src="../../vendor/three.min.js"></script>
-<script src="js/data.js?v=2d5_1"></script>
-<script src="js/audio.js?v=2d5_1"></script>
-<script src="js/scene3d.js?v=2d5_1"></script>
-<script src="js/engine.js?v=2d5_1"></script>
-<script src="js/ui.js?v=2d5_1"></script>
+<script src="js/data.js?v=2d5_2"></script>
+<script src="js/audio.js?v=2d5_2"></script>
+<script src="js/scene3d.js?v=2d5_2"></script>
+<script src="js/engine.js?v=2d5_2"></script>
+<script src="js/ui.js?v=2d5_2"></script>
 </body>
 </html>

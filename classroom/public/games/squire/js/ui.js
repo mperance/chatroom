@@ -11,7 +11,7 @@
 
   const scene3d = new window.SquireScene3D(canvas3d, overlay2d);
   let selectedBuildingId = null;
-  let selectedTechId = "train_speed_1";
+  let selectedTechId = "auto_train";
 
   // 科技树拖拽平移状态
   const techPan = { x: 20, y: 50, dragging: false, startX: 0, startY: 0, origX: 20, origY: 50 };
@@ -53,6 +53,7 @@
       updateResourceHUD();
       updateIdentityHUD();
       updateCampaignHUD();
+      updateBottomStats();
       if (selectedBuildingId) renderBuildingPopover();
       if (document.getElementById("tech-modal").classList.contains("is-open")) renderTechTree();
     },
@@ -142,12 +143,52 @@
 
   function updateBottomStats() {
     const snap = engine.getRenderSnapshot();
-    document.getElementById("stat-dummies").textContent = `${engine.getDummyColumns()}列 (${snap.batchTarget}人齐发)`;
+    document.getElementById("stat-dummies").textContent = `${snap.batchTarget}人`;
     document.getElementById("stat-rallied").textContent = `${snap.ralliedCount}/${snap.batchTarget}`;
-    document.getElementById("stat-front").textContent = String(
-      engine.allies.filter((a) => a.state === "march" || a.state === "fight").length
-    );
-    document.getElementById("stat-drops").textContent = String(engine.drops.length);
+    document.getElementById("stat-front").textContent = `${snap.activeBattleCount}/${snap.batchTarget}`;
+    document.getElementById("stat-enemies").textContent = String(engine.enemies.length);
+
+    // 刷新「点击训兵」大按钮状态
+    const trainBtn = document.getElementById("btn-manual-train");
+    if (trainBtn) {
+      if (snap.autoTrainUnlocked) {
+        trainBtn.textContent = snap.trainingCount > 0
+          ? `⚡ 自动训兵 (点此加速)`
+          : `⚙️ 自动训兵中 (${snap.preparingCount}/${snap.batchTarget})`;
+        trainBtn.classList.remove("cta-pulse");
+      } else if (snap.preparingCount < snap.batchTarget) {
+        trainBtn.textContent = `🗡️ 点击训兵 (${snap.preparingCount}/${snap.batchTarget})`;
+        trainBtn.classList.add("cta-pulse");
+      } else if (snap.trainingCount > 0) {
+        trainBtn.textContent = `⚡ 点击加速训兵 (${snap.trainingCount}练中)`;
+        trainBtn.classList.add("cta-pulse");
+      } else {
+        trainBtn.textContent = `✅ 整备完成 (${snap.ralliedCount}/${snap.batchTarget})`;
+        trainBtn.classList.remove("cta-pulse");
+      }
+    }
+
+    // 刷新「立即发兵」与「撤回重整」按钮状态
+    const launchBtn = document.getElementById("btn-launch-now");
+    const retreatBtn = document.getElementById("btn-retreat-now");
+    if (launchBtn) {
+      if (snap.activeBattleCount > 0) {
+        launchBtn.disabled = true;
+        launchBtn.classList.remove("cta-pulse");
+        launchBtn.textContent = `⚔️ 作战中 (${snap.activeBattleCount}/${snap.batchTarget})`;
+      } else if (snap.ralliedCount > 0) {
+        launchBtn.disabled = false;
+        launchBtn.classList.add("cta-pulse");
+        launchBtn.textContent = `🎺 立即发兵 (${snap.ralliedCount}/${snap.batchTarget})`;
+      } else {
+        launchBtn.disabled = true;
+        launchBtn.classList.remove("cta-pulse");
+        launchBtn.textContent = `🎺 立即发兵 (0/${snap.batchTarget})`;
+      }
+    }
+    if (retreatBtn) {
+      retreatBtn.style.display = snap.activeBattleCount > 0 ? "inline-flex" : "none";
+    }
   }
 
   // =========================================================================
@@ -377,7 +418,9 @@
       if (groundPos) engine.handleGroundHover(groundPos);
       const hoveredB = scene3d.pickBuildingAt(e.clientX, e.clientY);
       scene3d.setHoveredBuilding(hoveredB);
-      viewportEl.classList.toggle("is-pointer", !!hoveredB || engine.cursorNearDrop);
+      const hoveredTrain = hoveredB ? null : scene3d.pickTrainTargetAt(e.clientX, e.clientY);
+      scene3d.setHoveredTrainTarget(hoveredTrain);
+      viewportEl.classList.toggle("is-pointer", !!hoveredB || !!hoveredTrain || engine.cursorNearDrop);
     }
   });
 
@@ -388,15 +431,25 @@
     viewportEl.classList.remove("is-dragging");
 
     if (wasClick) {
-      // 优先检查是否点中金币暴击！
+      // 1. 优先检查是否点中金币暴击！
       const groundPos = scene3d.screenToGround(e.clientX, e.clientY);
       const hitCoins = groundPos ? engine.handleGroundClick(groundPos) : false;
       if (!hitCoins) {
+        // 2. 检查是否点中两排建筑地块
         const bId = scene3d.pickBuildingAt(e.clientX, e.clientY);
         if (bId) {
           openBuildingPopover(bId);
         } else {
-          closeBuildingPopover();
+          // 3. 检查是否点中蓝城堡或训练木桩（手动招兵/加速训兵！）
+          const trainHit = scene3d.pickTrainTargetAt(e.clientX, e.clientY);
+          if (trainHit) {
+            closeBuildingPopover();
+            const res = engine.manualTrainClick(trainHit.type === "dummy" ? trainHit.dummyId : null);
+            if (!res.ok && res.message) showToast(res.message);
+            updateBottomStats();
+          } else {
+            closeBuildingPopover();
+          }
         }
       }
     }
@@ -418,6 +471,20 @@
       const m = document.getElementById("tech-modal");
       if (m.classList.contains("is-open")) closeTechModal();
       else openTechModal();
+    } else if (e.code === "KeyQ") {
+      if (!document.getElementById("tech-modal").classList.contains("is-open")) {
+        const res = engine.manualTrainClick(null);
+        if (!res.ok && res.message) showToast(res.message);
+        updateBottomStats();
+      }
+    } else if (e.code === "Space") {
+      if (!document.getElementById("tech-modal").classList.contains("is-open")
+        && !document.getElementById("letter-modal").classList.contains("is-open")) {
+        e.preventDefault();
+        const res = engine.launchRalliedWave();
+        if (!res.ok && res.message) showToast(res.message);
+        updateBottomStats();
+      }
     } else if (e.code === "Escape") {
       closeTechModal();
       closeBuildingPopover();
@@ -446,10 +513,22 @@
     if (scene3d.followFrontline) showToast("🎥 已开启自动追踪前线镜头");
   });
 
+  document.getElementById("btn-manual-train").addEventListener("click", () => {
+    const res = engine.manualTrainClick(null);
+    if (!res.ok && res.message) showToast(res.message);
+    updateBottomStats();
+  });
+
   document.getElementById("btn-launch-now").addEventListener("click", () => {
-    if (!engine.launchRalliedWave(true)) {
-      showToast("右侧集结线暂无就绪士兵，稍等片刻木桩练完即刻到位！");
-    }
+    const res = engine.launchRalliedWave();
+    if (!res.ok && res.message) showToast(res.message);
+    updateBottomStats();
+  });
+
+  document.getElementById("btn-retreat-now").addEventListener("click", () => {
+    const res = engine.retreatActiveWave();
+    if (res.ok) showToast(`🏳️ 已吹响撤退号角，${res.count} 名骑士正在返回野战医院！`);
+    updateBottomStats();
   });
 
   document.getElementById("btn-open-letter").addEventListener("click", () => {
@@ -459,6 +538,8 @@
   });
   document.getElementById("btn-close-letter").addEventListener("click", () => {
     document.getElementById("letter-modal").classList.remove("is-open");
+    engine._introPrompted = true;
+    engine.profile.letterSeen.intro = true;
     engine.syncProfileToCloud();
   });
 

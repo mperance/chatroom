@@ -317,9 +317,23 @@ img, canvas {
 }
 
 .big-cta-btn {
-  padding: 9px 18px;
-  font-size: 14px;
+  padding: 9px 16px;
+  font-size: 13.5px;
   border-radius: 10px;
+}
+
+.cta-pulse {
+  animation: ctaGlow 1.35s ease-in-out infinite;
+}
+
+@keyframes ctaGlow {
+  0%, 100% {
+    box-shadow: 0 3px 0 #190d07, 0 0 10px rgba(255, 226, 110, 0.45);
+  }
+  50% {
+    box-shadow: 0 3px 0 #190d07, 0 0 22px rgba(255, 232, 128, 0.95);
+    filter: brightness(1.1);
+  }
 }
 
 /* 建筑建造/升级悬浮卡片 */

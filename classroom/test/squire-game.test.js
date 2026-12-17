@@ -79,14 +79,19 @@ test("squire_profile_store v2 saves buildings, tech tree, 12 camps, migrates v1,
       magicStone: 8,
       capturedCamps: 5,
       prestige: 1,
+      campKilled: { "5": [0, 1, 2], "6": [0] },
+      campBossHp: { "5": 6400 },
       buildings: { barracks_knight: 3, barracks_mage: 2, hospital: 4 },
-      tech: { dummy_col_2: 1, dummy_col_3: 1, coin_magnet: 3, click_crit: 2 }
+      tech: { auto_train: 1, dummy_col_2: 1, dummy_col_3: 1, coin_magnet: 3, click_crit: 2 }
     });
     assert.equal(saved.gold, 4200);
     assert.equal(saved.capturedCamps, 5);
+    assert.deepEqual(saved.campKilled["5"], [0, 1, 2]);
+    assert.equal(saved.campBossHp["5"], 6400);
     assert.equal(saved.buildings.barracks_knight, 3);
     assert.equal(saved.buildings.cart_station, 1, "cart_station preserves minimum level 1");
     assert.equal(saved.tech.root_decree, 1, "root_decree always unlocked");
+    assert.equal(saved.tech.auto_train, 1, "auto_train tech persists");
     assert.equal(saved.tech.dummy_col_3, 1);
 
     // Reload from disk
@@ -102,9 +107,11 @@ test("squire_profile_store v2 saves buildings, tech tree, 12 camps, migrates v1,
 
     // Reset restores clean default state
     const resetProf = reloaded.resetProfile("stu_1");
-    assert.equal(resetProf.gold, 80);
+    assert.equal(resetProf.gold, 40);
     assert.equal(resetProf.capturedCamps, 0);
+    assert.deepEqual(resetProf.campKilled, {});
     assert.equal(resetProf.buildings.barracks_knight, 0);
+    assert.equal(resetProf.tech.auto_train, 0);
     assert.equal(resetProf.tech.dummy_col_2, 0);
   } finally {
     fs.rmSync(storeDir, { recursive: true, force: true });

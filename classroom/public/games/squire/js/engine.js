@@ -1,4 +1,4 @@
-/* 《再派见习骑士来！》2.5D HD-2D 核心玩法引擎（5排多列木桩训练 + 建筑转职 + 满编齐发车轮战 + 点击划过暴击捡金币 + 4区12据点） */
+/* 《再派见习骑士来！》2.5D HD-2D 核心玩法引擎（手动/自动训兵 + 手动发兵 + 严格兵力上限 + 全图115怪平铺持久击杀 + 点击暴击捡金币） */
 (() => {
   "use strict";
 
@@ -19,11 +19,13 @@
     for (const n of TECH_NODES) tech[n.id] = n.id === "root_decree" ? 1 : 0;
     return {
       version: 2,
-      gold: 80,
+      gold: 40,
       ruby: 0,
       magicStone: 0,
       capturedCamps: 0,
       prestige: 0,
+      campKilled: {},
+      campBossHp: {},
       buildings,
       tech,
       letterSeen: { intro: false, region1: false, region2: false, region3: false, king_rescued: false },
@@ -36,7 +38,7 @@
     const p = makeDefaultProfile();
     if (!raw || typeof raw !== "object") return p;
     if (Number(raw.version) < 2 && !raw.buildings && !raw.tech) {
-      p.gold = Math.max(80, Math.floor(Number(raw.gold) || 80));
+      p.gold = Math.max(40, Math.floor(Number(raw.gold) || 40));
       p.ruby = Math.max(0, Math.floor(Number(raw.ruby) || 0));
       p.magicStone = Math.max(0, Math.floor(Number(raw.magicStone) || 0));
       return p;
@@ -46,6 +48,21 @@
     p.magicStone = Math.max(0, Math.min(9999999, Math.floor(Number(raw.magicStone) || 0)));
     p.capturedCamps = Math.max(0, Math.min(CAMPS.length, Math.floor(Number(raw.capturedCamps) || 0)));
     p.prestige = Math.max(0, Math.min(99, Math.floor(Number(raw.prestige) || 0)));
+    if (raw.campKilled && typeof raw.campKilled === "object") {
+      for (let i = p.capturedCamps; i < CAMPS.length; i++) {
+        const arr = raw.campKilled[String(i)];
+        if (Array.isArray(arr) && arr.length > 0) {
+          const uniq = Array.from(new Set(arr.map((n) => Math.floor(Number(n))).filter((n) => Number.isFinite(n) && n >= 0 && n < 30)));
+          if (uniq.length > 0) p.campKilled[String(i)] = uniq;
+        }
+      }
+    }
+    if (raw.campBossHp && typeof raw.campBossHp === "object") {
+      for (let i = p.capturedCamps; i < CAMPS.length; i++) {
+        const hp = Math.floor(Number(raw.campBossHp[String(i)]) || 0);
+        if (hp > 0) p.campBossHp[String(i)] = hp;
+      }
+    }
     if (raw.buildings) {
       for (const s of BUILDING_SLOTS) {
         const minV = s.defaultLv || 0;
@@ -102,8 +119,10 @@
       this.flyingCoins = [];
 
       this.castleSpawnTimer = 0.25;
-      this.activeCampIndex = -1;
-      this.campIdleRespawnTimer = 0;
+      this.capturedSet = new Set();
+      this.enemiesPopulated = false;
+      this.wasInBattle = false;
+      this.currentWaveKills = 0;
       this.cursorNearDrop = false;
       this.lastSweepAt = 0;
 
@@ -113,6 +132,10 @@
 
     isUnlimited() {
       return !!(this.cloud.isTeacher || this.cloud.isSuperAdmin);
+    }
+
+    isAutoTrainUnlocked() {
+      return (this.profile.tech.auto_train || 0) > 0;
     }
 
     // =========================================================================
@@ -135,14 +158,13 @@
     getTrainDuration() {
       const t = this.profile.tech;
       const mult = 1 + t.train_speed_1 * 0.22 + t.train_speed_2 * 0.26;
-      return Math.max(0.65, 2.5 / mult);
+      return Math.max(0.65, 2.3 / mult);
     }
 
     getCastleSpawnInterval() {
       const t = this.profile.tech;
       const cols = this.getDummyColumns();
-      const base = Math.max(0.14, 0.55 / (1 + (cols - 1) * 0.35 + t.train_speed_2 * 0.18));
-      return base;
+      return Math.max(0.14, 0.50 / (1 + (cols - 1) * 0.35 + t.train_speed_2 * 0.18));
     }
 
     getMarchSpeedMult() {
@@ -192,12 +214,12 @@
 
     getGlobalAtkMult() {
       const bs = this.profile.buildings.blacksmith || 0;
-      return (1 + bs * 0.16 + this.profile.tech.sharp_blades * 0.18);
+      return 1 + bs * 0.16 + this.profile.tech.sharp_blades * 0.18;
     }
 
     getGlobalHpMult() {
       const bs = this.profile.buildings.blacksmith || 0;
-      return (1 + bs * 0.14 + this.profile.tech.iron_will * 0.20);
+      return 1 + bs * 0.14 + this.profile.tech.iron_will * 0.20;
     }
 
     getReactionMult() {
@@ -205,8 +227,34 @@
       return 1 + alc * 0.22 + this.profile.tech.elem_affinity * 0.24;
     }
 
+    getVillagePreparingCount() {
+      let n = 0;
+      for (const a of this.allies) {
+        if (a.state === "walk_to_dummy" || a.state === "train" || a.state === "walk_to_rally" || a.state === "rallied") n++;
+      }
+      return n;
+    }
+
+    getRalliedCount() {
+      let n = 0;
+      for (const a of this.allies) if (a.state === "rallied") n++;
+      return n;
+    }
+
+    getTrainingCount() {
+      let n = 0;
+      for (const a of this.allies) if (a.state === "train") n++;
+      return n;
+    }
+
+    getActiveBattleCount() {
+      let n = 0;
+      for (const a of this.allies) if (a.state === "march" || a.state === "fight") n++;
+      return n;
+    }
+
     // =========================================================================
-    // 5 排 × N 列木桩管理 & 职业转职池
+    // 5 排 × N 列木桩管理、手动/自动训兵 & 手动发兵控制
     // =========================================================================
     rebuildDummies() {
       const cols = this.getDummyColumns();
@@ -239,7 +287,7 @@
           z: WORLD.SOUTH_BUILD_Z - 2.0 - idx * 0.35,
           homeX: 5.4,
           homeZ: WORLD.SOUTH_BUILD_Z - 2.0,
-          state: "idle", // idle | out | return
+          state: "idle",
           carrying: [],
           bobPhase: idx * 1.4
         });
@@ -248,7 +296,6 @@
 
     rollPromotedJob() {
       const b = this.profile.buildings;
-      const pool = [];
       const jobBuildings = [
         { job: "knight", lv: b.barracks_knight || 0 },
         { job: "archer", lv: b.barracks_archer || 0 },
@@ -259,11 +306,10 @@
 
       if (jobBuildings.length === 0) return "squire";
 
-      // 只要玩家建了职业建筑，训练完就按各建筑权重随机变成对应兵种！
-      for (const jb of jobBuildings) {
-        const w = jb.job === "priest" ? (1 + jb.lv * 2) : (2 + jb.lv * 2);
-        pool.push({ job: jb.job, weight: w });
-      }
+      const pool = jobBuildings.map((jb) => ({
+        job: jb.job,
+        weight: jb.job === "priest" ? (1 + jb.lv * 2) : (2 + jb.lv * 2)
+      }));
       const total = pool.reduce((s, p) => s + p.weight, 0);
       let r = Math.random() * total;
       for (const p of pool) {
@@ -295,7 +341,7 @@
         z: (Math.random() - 0.5) * 3.0,
         laneRow: dummy.row,
         dummyId: dummy.id,
-        rallyX: WORLD.RALLY_X - (dummy.col % 2) * 1.15,
+        rallyX: WORLD.RALLY_X - (dummy.col % 3) * 1.15,
         rallyZ: dummy.z,
         hp: Math.round(def.hp * this.getGlobalHpMult()),
         maxHp: Math.round(def.hp * this.getGlobalHpMult()),
@@ -303,7 +349,7 @@
         range: def.range,
         speed: def.speed,
         cd: def.cd,
-        atkTimer: 0.2,
+        atkTimer: 0.15,
         trainProgress: 0,
         state: "walk_to_dummy", // walk_to_dummy | train | walk_to_rally | rallied | march | fight | retreat | healing
         hitFlash: 0,
@@ -312,10 +358,81 @@
         kills: 0,
         stars: 0,
         inspiredTimer: 0,
-        chargeTimer: 0
+        chargeTimer: 0,
+        _retired: false
       };
       dummy.occupantId = unit.id;
       this.allies.push(unit);
+      return unit;
+    }
+
+    // 玩家手动点击「点击训兵」按钮 / 蓝城堡 / 训练木桩！
+    manualTrainClick(specificDummyId = null) {
+      if (this.cloud.gameLocked) return { ok: false, reason: "locked", message: "老师已暂停游戏" };
+      const target = this.getBatchTarget();
+      const preparing = this.getVillagePreparingCount();
+
+      // 1. 如果直接点了正在训练中的指定木桩 -> 大幅加速该木桩训练！
+      if (specificDummyId) {
+        const d = this.dummies.find((item) => item.id === specificDummyId);
+        if (d && d.occupantId) {
+          const occ = this.allies.find((a) => a.id === d.occupantId && a.state === "train");
+          if (occ) {
+            occ.trainProgress = Math.min(1, occ.trainProgress + 0.38);
+            d.shake = 0.24;
+            this.spawnParticles(d.x, 1.0, d.z, 0xffe066, 6);
+            this.addFloat(d.x, 2.2, d.z, "⚡ 特训加速!", "#ffe87a", 12);
+            audio.dummyTap();
+            if (occ.trainProgress >= 1) this.completeTrainingAndClassChange(occ);
+            return { ok: true, action: "boost" };
+          }
+        }
+      }
+
+      // 2. 若整备队列未满编，优先派 1 名新兵到指定空木桩或首个空木桩！
+      if (preparing < target) {
+        let freeDummy = specificDummyId
+          ? this.dummies.find((d) => d.id === specificDummyId && !d.occupantId)
+          : null;
+        if (!freeDummy) freeDummy = this.dummies.find((d) => !d.occupantId);
+        if (freeDummy) {
+          this.spawnRecruitForDummy(freeDummy);
+          this.spawnRing(WORLD.CASTLE_X + 3.2, 0, 0x67c8ff, 2.4);
+          this.spawnParticles(freeDummy.x, 1.0, freeDummy.z, 0x77d0ff, 5);
+          this.addFloat(WORLD.CASTLE_X + 3.4, 2.6, 0, `🗡️ 招募新兵 (${preparing + 1}/${target})`, "#8fe0ff", 12);
+          audio.dummyTap();
+          return { ok: true, action: "spawn" };
+        }
+      }
+
+      // 3. 所有木桩均已被占用或整备已满 -> 若有正在训练的士兵，一键加速所有正在训练的木桩！
+      const trainingAllies = this.allies.filter((a) => a.state === "train");
+      if (trainingAllies.length > 0) {
+        for (const u of trainingAllies) {
+          u.trainProgress = Math.min(1, u.trainProgress + 0.28);
+          const d = this.dummies.find((item) => item.id === u.dummyId);
+          if (d) {
+            d.shake = 0.22;
+            this.spawnParticles(d.x, 0.9, d.z, 0xffe066, 3);
+          }
+          if (u.trainProgress >= 1) this.completeTrainingAndClassChange(u);
+        }
+        audio.dummyTap();
+        return { ok: true, action: "boost_all" };
+      }
+
+      // 4. 若都在赶路去木桩或已满编整备完毕
+      const rallied = this.getRalliedCount();
+      if (rallied >= target) {
+        return {
+          ok: false,
+          reason: "full",
+          message: this.getActiveBattleCount() > 0
+            ? `下一波已整备满编 (${rallied}/${target})，等待前线本波结束即可发兵！`
+            : `已满编集结 (${rallied}/${target})！快点「🎺 立即发兵」吹号冲锋！`
+        };
+      }
+      return { ok: true, action: "walking" };
     }
 
     completeTrainingAndClassChange(unit) {
@@ -335,7 +452,6 @@
       unit.cd = def.cd;
       unit.state = "walk_to_rally";
 
-      // 释放木桩，下一批新兵可以无缝接力开练！
       const dummy = this.dummies.find((d) => d.id === unit.dummyId);
       if (dummy && dummy.occupantId === unit.id) dummy.occupantId = null;
       unit.dummyId = null;
@@ -344,88 +460,170 @@
       if (newJob !== "squire") {
         this.spawnRing(unit.x, unit.z, 0xffe066, 1.4);
         this.spawnParticles(unit.x, 1.0, unit.z, 0xffe066, 7);
-        this.addFloat(unit.x, 2.3, `✨ ${def.name}!`, "#ffe47a", 12);
+        this.addFloat(unit.x, 2.3, unit.z, `✨ ${def.name}!`, "#ffe47a", 12);
         audio.classPromote();
       } else {
         this.spawnParticles(unit.x, 0.9, unit.z, 0x99d6ff, 4);
       }
     }
 
-    // 满编齐发（或玩家点击立即发兵）！
-    launchRalliedWave(force = false) {
-      const readyUnits = this.allies.filter((a) => a.state === "rallied");
-      const target = this.getBatchTarget();
-      if (!force && readyUnits.length < target) return false;
-      if (readyUnits.length === 0) return false;
+    // 永远由玩家手动点击触发出征！且严格遵守战场同时出战人数上限（初期最多 5 只）！
+    launchRalliedWave() {
+      if (this.cloud.gameLocked) return { ok: false, message: "老师已暂停游戏" };
+      const activeBattle = this.getActiveBattleCount();
+      if (activeBattle > 0) {
+        return {
+          ok: false,
+          reason: "in_battle",
+          message: `前线尚有 ${activeBattle} 名骑士正在作战！请等本波结束，或点击「撤回重整」后再派下一波。`
+        };
+      }
+      if (this.enemies.length === 0) {
+        return { ok: false, reason: "no_enemies", message: "全图怪物已清空！点击凯旋弹窗可开启下一周目远征！" };
+      }
+
+      const readyUnits = this.allies.filter((a) => a.state === "rallied").slice(0, this.getBatchTarget());
+      if (readyUnits.length === 0) {
+        return {
+          ok: false,
+          reason: "no_ready",
+          message: this.isAutoTrainUnlocked()
+            ? "右侧集结线暂无就绪士兵，稍等片刻木桩练完即刻到位！"
+            : "还没有就绪士兵！先点击「🗡️ 点击训兵」或蓝城堡/木桩训练骑士！"
+        };
+      }
 
       const chargeDur = this.profile.tech.charge_banner > 0 ? 8.0 : 0;
       for (const u of readyUnits) {
         u.state = "march";
         if (chargeDur > 0) u.chargeTimer = chargeDur;
       }
+      this.wasInBattle = true;
+      this.currentWaveKills = 0;
       this.profile.stats.totalWaves += 1;
       this.spawnRing(WORLD.RALLY_X, 0, 0xffe066, 6.2);
-      this.addFloat(WORLD.RALLY_X, 3.2, `🎺 ${readyUnits.length} 人大军齐发出征!!`, "#ffe67a", 15);
+      this.addFloat(WORLD.RALLY_X, 3.2, 0, `🎺 ${readyUnits.length} 人骑士团出征!!`, "#ffe67a", 16);
       audio.marchHorn();
-      return true;
+      return { ok: true, count: readyUnits.length };
+    }
+
+    retreatActiveWave() {
+      let count = 0;
+      for (const a of this.allies) {
+        if (a.state === "march" || a.state === "fight") {
+          a.state = "retreat";
+          count++;
+        }
+      }
+      if (count > 0) {
+        this.addFloat(WORLD.RALLY_X + 4, 3.0, 0, `🏳️ 召回 ${count} 名骑士重整`, "#ffd682", 14);
+        return { ok: true, count };
+      }
+      return { ok: false, count: 0 };
     }
 
     // =========================================================================
-    // 12 据点 4 大区域无缝推进 & 刷怪
+    // 全图 12 据点 115 只怪物同步平铺 & 击杀进度持久保留！
     // =========================================================================
-    ensureActiveCampSpawned() {
-      const idx = this.profile.capturedCamps;
-      if (idx >= CAMPS.length) {
-        this.activeCampIndex = -1;
-        return;
-      }
-      if (this.activeCampIndex === idx && this.enemies.length > 0) return;
-
-      this.activeCampIndex = idx;
+    spawnAllUncapturedCamps() {
       this.enemies = [];
-      const camp = CAMPS[idx];
-      const prestigeScale = Math.pow(2.35, this.profile.prestige);
-      const list = camp.enemies;
-      list.forEach((eid, i) => {
-        const def = ENEMY_DEFS[eid] || ENEMY_DEFS.slime;
-        const laneZ = def.boss ? 0 : WORLD.LANE_ZS[i % 5];
-        const offsetX = def.boss ? 1.8 : ((i % 3) - 1) * 1.5;
-        const maxHp = Math.round(def.hp * prestigeScale);
-        const atk = Math.round(def.atk * Math.pow(1.65, this.profile.prestige));
-        this.enemies.push({
-          id: this.nextId++,
-          side: "enemy",
-          enemyId: def.id,
-          def,
-          campIdx: idx,
-          homeX: camp.x + offsetX,
-          x: camp.x + offsetX,
-          z: laneZ,
-          hp: maxHp,
-          maxHp,
-          atk,
-          range: def.range,
-          speed: def.speed,
-          cd: def.cd,
-          atkTimer: 0.35,
-          hitFlash: 0,
-          atkAnim: 0,
-          walkPhase: Math.random() * 6,
-          element: null,
-          elementTimer: 0,
-          poisonTick: 0,
-          slowTimer: 0,
-          boss: !!def.boss
+      this.capturedSet = new Set();
+      for (let i = 0; i < this.profile.capturedCamps; i++) this.capturedSet.add(i);
+
+      const prestigeHpScale = Math.pow(2.45, this.profile.prestige);
+      const prestigeAtkScale = Math.pow(1.75, this.profile.prestige);
+
+      for (let idx = this.profile.capturedCamps; idx < CAMPS.length; idx++) {
+        const camp = CAMPS[idx];
+        const killedArr = this.profile.campKilled[String(idx)] || [];
+        const killedSet = new Set(killedArr);
+        const list = camp.enemies;
+        const n = list.length;
+
+        let spawnedInCamp = 0;
+        list.forEach((eid, slotIdx) => {
+          if (killedSet.has(slotIdx)) return;
+          const def = ENEMY_DEFS[eid] || ENEMY_DEFS.slime;
+          const isBoss = !!def.boss;
+          const t = isBoss ? 0.92 : (slotIdx / Math.max(1, n - 1));
+          // 在营地区间内自然错落平铺，铺满 5 条纵深战道！
+          const jitterX = isBoss ? 0 : (((slotIdx * 37) % 11) - 5) * 0.14;
+          const x = Math.max(camp.minX, Math.min(camp.maxX, camp.minX + t * (camp.maxX - camp.minX) + jitterX));
+          const laneZ = isBoss ? 0 : WORLD.LANE_ZS[slotIdx % 5] + (((slotIdx * 19) % 7) - 3) * 0.12;
+          const maxHp = Math.round(def.hp * prestigeHpScale);
+          const savedBossHp = isBoss ? (this.profile.campBossHp[String(idx)] || 0) : 0;
+          const hp = savedBossHp > 0 ? Math.min(maxHp, savedBossHp) : maxHp;
+          const atk = Math.round(def.atk * prestigeAtkScale);
+
+          this.enemies.push({
+            id: this.nextId++,
+            side: "enemy",
+            enemyId: def.id,
+            def,
+            campIdx: idx,
+            slotIdx,
+            homeX: x,
+            homeZ: laneZ,
+            x,
+            z: laneZ,
+            hp,
+            maxHp,
+            atk,
+            range: def.range,
+            speed: def.speed,
+            cd: def.cd,
+            atkTimer: 0.30,
+            hitFlash: 0,
+            atkAnim: 0,
+            walkPhase: (slotIdx * 1.3 + idx) % 6.28,
+            element: null,
+            elementTimer: 0,
+            poisonTick: 0,
+            slowTimer: 0,
+            boss: isBoss,
+            elite: !!def.elite
+          });
+          spawnedInCamp++;
         });
-      });
+
+        if (spawnedInCamp === 0) {
+          this.capturedSet.add(idx);
+        }
+      }
+
+      this.recomputeContiguousCapturedCamps();
+      this.enemiesPopulated = true;
+    }
+
+    recomputeContiguousCapturedCamps() {
+      let c = this.profile.capturedCamps;
+      while (c < CAMPS.length && this.capturedSet.has(c)) {
+        delete this.profile.campKilled[String(c)];
+        delete this.profile.campBossHp[String(c)];
+        c++;
+      }
+      this.profile.capturedCamps = c;
+    }
+
+    snapshotBossHps() {
+      for (const e of this.enemies) {
+        if (e.boss && e.hp > 0 && e.hp < e.maxHp) {
+          this.profile.campBossHp[String(e.campIdx)] = Math.ceil(e.hp);
+        }
+      }
     }
 
     onCampCaptured(camp) {
-      this.profile.capturedCamps = Math.min(CAMPS.length, camp.idx + 1);
+      if (this.capturedSet.has(camp.idx)) return;
+      this.capturedSet.add(camp.idx);
+      delete this.profile.campKilled[String(camp.idx)];
+      delete this.profile.campBossHp[String(camp.idx)];
+      this.recomputeContiguousCapturedCamps();
+
       audio.campCapture();
       this.scene3d.screenShake = Math.max(this.scene3d.screenShake, camp.isBoss ? 0.55 : 0.25);
       this.spawnRing(camp.x, 0, 0x4cc4ff, camp.isBoss ? 8.5 : 5.5);
-      this.addFloat(camp.x, 3.8, `🚩 占领【${camp.name}】!`, "#7fe6ff", 16);
+      this.addFloat(camp.x, 3.8, 0, `🚩 占领【${camp.name}】!`, "#7fe6ff", 16);
 
       // 爆出超解压的金币喷泉！
       const coinPiles = (camp.isBoss ? 14 : 8) + this.profile.tech.loot_fountain * 2;
@@ -446,7 +644,6 @@
       this.syncProfileToCloud("camp_capture");
       this.ui.onStateChanged();
 
-      // 区域 Boss 通关触发国王吐槽来信或大结局凯旋！
       if (camp.idx === 2 && !this.profile.letterSeen.region1) {
         this.ui.openLetter("region1");
       } else if (camp.idx === 5 && !this.profile.letterSeen.region2) {
@@ -456,28 +653,28 @@
       } else if (camp.isFinal) {
         audio.victoryFanfare();
         this.ui.openVictory();
-      } else {
-        this.ensureActiveCampSpawned();
       }
     }
 
     startNextPrestige() {
       this.profile.prestige += 1;
       this.profile.capturedCamps = 0;
-      this.activeCampIndex = -1;
-      this.enemies = [];
-      // 保留所有村庄建筑、科技树和资源，大军回到集结线重新开启高周目横扫！
+      this.profile.campKilled = {};
+      this.profile.campBossHp = {};
+      this.wasInBattle = false;
+      // 保留全部村庄建筑、科技树和资源，将当前前线大军回收至集结线待命！
       for (const a of this.allies) {
         if (a.state === "march" || a.state === "fight") {
           a.x = WORLD.RALLY_X;
+          a.z = WORLD.LANE_ZS[a.laneRow % 5];
           a.hp = a.maxHp;
-          a.state = "march";
+          a.state = "rallied";
         }
       }
-      this.ensureActiveCampSpawned();
+      this.spawnAllUncapturedCamps();
       this.syncProfileToCloud("prestige");
       this.ui.onStateChanged();
-      this.ui.showToast(`🔥 已开启第 ${this.profile.prestige + 1} 周目远征！强敌与金币喷泉大幅飙升！`);
+      this.ui.showToast(`🔥 已开启第 ${this.profile.prestige + 1} 周目远征！全图百怪重整，金币收益飙升！`);
     }
 
     // =========================================================================
@@ -499,14 +696,13 @@
       const rMult = this.getReactionMult();
       const existing = target.element;
 
-      // 1. 火 + 冰 = 融化
       if ((existing === "fire" && elem === "ice") || (existing === "ice" && elem === "fire")) {
         target.element = null;
         target.elementTimer = 0;
         const meltScale = 2.1 + t.elem_melt * 0.35;
         const burst = Math.round(baseDamage * meltScale * rMult);
         this.profile.stats.reactionsTriggered += 1;
-        this.addFloat(target.x, target.def.scale + 1.5, `💥 融化! -${burst}`, "#ff9642", 16);
+        this.addFloat(target.x, target.def.scale + 1.5, target.z, `💥 融化! -${burst}`, "#ff9642", 16);
         this.spawnRing(target.x, target.z, 0xff8c42, 3.6);
         this.spawnParticles(target.x, 1.0, target.z, 0xff7733, 12);
         this.spawnParticles(target.x, 1.0, target.z, 0x6ee8ff, 8);
@@ -515,14 +711,13 @@
         return burst;
       }
 
-      // 2. 雷 + 毒 = 剧毒超载 AOE
       if ((existing === "thunder" && elem === "poison") || (existing === "poison" && elem === "thunder")) {
         target.element = null;
         target.elementTimer = 0;
         const radius = 5.5 + t.elem_overload * 0.8;
         const aoeDmg = Math.round(baseDamage * (1.5 + t.elem_overload * 0.28) * rMult);
         this.profile.stats.reactionsTriggered += 1;
-        this.addFloat(target.x, target.def.scale + 1.5, `🌩️ 剧毒超载!`, "#d87cff", 16);
+        this.addFloat(target.x, target.def.scale + 1.5, target.z, `🌩️ 剧毒超载!`, "#d87cff", 16);
         this.spawnRing(target.x, target.z, 0xcf63ff, radius);
         this.spawnParticles(target.x, 1.0, target.z, 0xbf5eff, 14);
         this.triggerElementStormBonus(target);
@@ -535,7 +730,6 @@
         return Math.round(baseDamage * 1.55 * rMult);
       }
 
-      // 3. 风 + 任意元素 = 扩散
       if ((elem === "wind" && existing && existing !== "wind") || (existing === "wind" && elem !== "wind")) {
         const spreadElem = elem === "wind" ? existing : elem;
         const radius = 6.2 + t.elem_swirl * 0.8;
@@ -543,7 +737,7 @@
         target.element = spreadElem;
         target.elementTimer = 6.0;
         this.profile.stats.reactionsTriggered += 1;
-        this.addFloat(target.x, target.def.scale + 1.5, `🌀 扩散·${ELEMENT_DEFS[spreadElem].name}!`, "#6bffcf", 15);
+        this.addFloat(target.x, target.def.scale + 1.5, target.z, `🌀 扩散·${ELEMENT_DEFS[spreadElem].name}!`, "#6bffcf", 15);
         this.spawnRing(target.x, target.z, 0x5ff2b6, radius);
         this.spawnParticles(target.x, 1.0, target.z, 0x5ff2b6, 10);
         this.triggerElementStormBonus(target);
@@ -577,7 +771,7 @@
     damageEnemy(enemy, rawDmg, attacker = null, element = null, skipElement = false) {
       if (!enemy || enemy.hp <= 0) return;
       const alc = this.profile.buildings.alchemy || 0;
-      const critChance = 0.08 + Math.min(0.45, alc * 0.03);
+      const critChance = 0.05 + Math.min(0.45, alc * 0.03);
       const isCrit = Math.random() < critChance;
       let dmg = Math.max(1, Math.round(rawDmg * (isCrit ? 1.65 : 1)));
       if (enemy.boss && this.profile.tech.royal_oath > 0) {
@@ -591,6 +785,7 @@
       this.addFloat(
         enemy.x + (Math.random() - 0.5) * 0.6,
         enemy.def.scale + 0.5,
+        enemy.z,
         isCrit ? `暴击! -${dmg}` : `-${dmg}`,
         isCrit ? "#ffe152" : (element ? ELEMENT_DEFS[element].color : "#ffffff"),
         isCrit ? 14 : 11
@@ -603,7 +798,16 @@
 
     onEnemyKilled(enemy, attacker) {
       this.profile.stats.totalKills += 1;
+      this.currentWaveKills += 1;
       this.spawnParticles(enemy.x, 1.0, enemy.z, parseInt(enemy.def.color.slice(1), 16) || 0xffffff, enemy.boss ? 22 : 9);
+
+      // 持久记录该据点被击杀的怪物编号（波次间及刷新后均保留进度！）
+      const campKey = String(enemy.campIdx);
+      if (!this.profile.campKilled[campKey]) this.profile.campKilled[campKey] = [];
+      if (!this.profile.campKilled[campKey].includes(enemy.slotIdx)) {
+        this.profile.campKilled[campKey].push(enemy.slotIdx);
+      }
+      if (enemy.boss) delete this.profile.campBossHp[campKey];
 
       // 击杀现场晋升机制（科技树 kill_promotion 解锁）
       if (attacker && attacker.side === "ally" && this.profile.tech.kill_promotion > 0) {
@@ -615,7 +819,7 @@
           attacker.hp = attacker.maxHp;
           attacker.atk = Math.round(attacker.atk * boost);
           this.spawnRing(attacker.x, attacker.z, 0xffe054, 1.7);
-          this.addFloat(attacker.x, 2.5, `⭐ 晋升 ${attacker.stars}★!`, "#ffe666", 13);
+          this.addFloat(attacker.x, 2.5, attacker.z, `⭐ 晋升 ${attacker.stars}★!`, "#ffe666", 13);
           audio.classPromote();
         }
       }
@@ -637,12 +841,10 @@
         if (Math.random() < (enemy.def.stoneChance || 0.08) * gemMult) this.spawnDrop(enemy.x, enemy.z, "magicStone", 1, false);
       }
 
-      // 检查当前据点是否全部清光！
-      const remaining = this.enemies.filter((e) => e.hp > 0);
-      if (remaining.length === 0 && this.activeCampIndex === this.profile.capturedCamps && CAMPS[this.activeCampIndex]) {
-        const camp = CAMPS[this.activeCampIndex];
-        this.activeCampIndex = -1;
-        this.onCampCaptured(camp);
+      // 检查该据点是否全部清光 -> 立即占领！
+      const remainingInCamp = this.enemies.filter((e) => e.campIdx === enemy.campIdx && e.hp > 0);
+      if (remainingInCamp.length === 0 && CAMPS[enemy.campIdx]) {
+        this.onCampCaptured(CAMPS[enemy.campIdx]);
       }
     }
 
@@ -651,7 +853,6 @@
     // =========================================================================
     spawnDrop(x, z, type, amount, big = false) {
       if (this.drops.length > 160) {
-        // 避免挂机太久满屏溢出：最老的直接折现进国库
         const oldest = this.drops.shift();
         if (oldest && !oldest.collected) this.grantResource(oldest.type, oldest.amount, false);
       }
@@ -692,10 +893,8 @@
       this.profile.stats.coinsClicked += 1;
       this.grantResource(drop.type, amt, true);
 
-      // 播放层次感升调连击金币音！
       audio.coinCollect(isClickCrit, drop.type !== "gold");
 
-      // 发射飞向左上角资源栏的璀璨光球！
       const sp = this.scene3d.projectToScreen(drop.x, Math.max(0.5, drop.y + 0.4), drop.z);
       const targetX = drop.type === "gold" ? 210 : (drop.type === "ruby" ? 295 : 375);
       const targetY = 30;
@@ -722,7 +921,6 @@
       );
     }
 
-    // 鼠标划过地面自动磁吸收集
     handleGroundHover(worldPos) {
       if (!worldPos || this.cloud.gameLocked) return;
       const rad = this.getMagnetRadius();
@@ -743,7 +941,6 @@
       this.cursorNearDrop = near;
     }
 
-    // 鼠标直接单击地面触发「点金手暴击」范围横扫！
     handleGroundClick(worldPos) {
       if (!worldPos || this.cloud.gameLocked) return false;
       const rad = this.getMagnetRadius() * 1.25;
@@ -793,7 +990,7 @@
       audio.build();
       this.spawnRing(slot.x, slot.z, 0xffe066, 3.2);
       this.spawnParticles(slot.x, 2.0, slot.z, 0xffe066, 16);
-      this.addFloat(slot.x, 4.2, lv === 0 ? `🏗️ 建成 ${slot.name}!` : `⬆️ ${slot.name} Lv.${lv + 1}`, "#ffe67a", 15);
+      this.addFloat(slot.x, 4.2, slot.z, lv === 0 ? `🏗️ 建成 ${slot.name}!` : `⬆️ ${slot.name} Lv.${lv + 1}`, "#ffe67a", 15);
       this.syncProfileToCloud("build");
       this.ui.onStateChanged();
       return { ok: true, level: lv + 1 };
@@ -801,7 +998,6 @@
 
     isTechNodeUnlocked(node) {
       if (!node.parents || node.parents.length === 0) return true;
-      // 任意前置节点已点亮即解锁（让分支网络平滑可玩！）
       return node.parents.some((pid) => (this.profile.tech[pid] || 0) > 0);
     }
 
@@ -819,9 +1015,12 @@
       this.profile.tech[nodeId] = lv + 1;
       audio.techUnlock();
 
-      // 立即生效结构型科技：扩建木桩列 / 增派马车！
       this.rebuildDummies();
       this.syncCartCount();
+
+      if (nodeId === "auto_train") {
+        this.ui.showToast("⚙️ 已解锁【自动训兵】！城堡将自动补满整备队列，准备好了点「立即发兵」即可！");
+      }
 
       this.syncProfileToCloud("tech");
       this.ui.onStateChanged();
@@ -841,7 +1040,6 @@
     // 主帧更新循环
     // =========================================================================
     addFloat(x, y, z, text, color, size) {
-      // 兼容 5 参数或 6 参数
       if (typeof z === "string") {
         this.floats.push({ x, y, z: 0, text: z, color: text || "#fff", size: color || 13, vy: 1.9, life: 1.0, maxLife: 1.0 });
       } else {
@@ -875,27 +1073,27 @@
       if (this.cloud.gameLocked || this.paused) return;
       this.time += dt;
 
-      // 0. 确保当前未占领据点已刷怪
-      this.ensureActiveCampSpawned();
+      // 0. 确保所有未占领据点的怪物全部平铺在地图上
+      if (!this.enemiesPopulated) {
+        this.spawnAllUncapturedCamps();
+      }
 
-      // 1. 城堡按节拍派见习骑士进空闲木桩训练
+      // 1. 仅在点亮【自动训兵流水线】后，城堡才会自动派见习骑士进空闲木桩（绝不超过当前编队上限）！
       for (const d of this.dummies) {
         if (d.shake > 0) d.shake = Math.max(0, d.shake - dt);
       }
-      this.castleSpawnTimer -= dt;
-      if (this.castleSpawnTimer <= 0 && this.allies.length < 65) {
-        const freeDummy = this.dummies.find((d) => !d.occupantId);
-        if (freeDummy) {
-          this.spawnRecruitForDummy(freeDummy);
-          this.castleSpawnTimer = this.getCastleSpawnInterval();
+      if (this.isAutoTrainUnlocked()) {
+        this.castleSpawnTimer -= dt;
+        if (this.castleSpawnTimer <= 0 && this.getVillagePreparingCount() < this.getBatchTarget()) {
+          const freeDummy = this.dummies.find((d) => !d.occupantId);
+          if (freeDummy) {
+            this.spawnRecruitForDummy(freeDummy);
+            this.castleSpawnTimer = this.getCastleSpawnInterval();
+          }
         }
       }
 
-      // 2. 检查右侧集结线是否凑齐满编 -> 立刻吹号齐发！
-      const ralliedCount = this.allies.filter((a) => a.state === "rallied").length;
-      if (ralliedCount >= this.getBatchTarget()) {
-        this.launchRalliedWave(false);
-      }
+      // 2. 绝不自动发兵！已练好的士兵在右侧集结线静候玩家点击「立即发兵」!
 
       // 3. 更新我方骑士全生命周期
       const trainRate = 1 / this.getTrainDuration();
@@ -904,6 +1102,7 @@
       const hospitalCap = this.getHospitalCap();
 
       for (const a of this.allies) {
+        if (a._retired) continue;
         if (a.hitFlash > 0) a.hitFlash = Math.max(0, a.hitFlash - dt);
         if (a.atkAnim > 0) a.atkAnim = Math.max(0, a.atkAnim - dt);
         if (a.inspiredTimer > 0) a.inspiredTimer = Math.max(0, a.inspiredTimer - dt);
@@ -916,7 +1115,7 @@
           const tz = dummy.z;
           const dx = tx - a.x, dz = tz - a.z;
           const dist = Math.hypot(dx, dz);
-          const sp = 7.2 * marchMult;
+          const sp = 7.4 * marchMult;
           if (dist <= sp * dt + 0.1) {
             a.x = tx; a.z = tz;
             a.state = "train";
@@ -946,7 +1145,7 @@
         if (a.state === "walk_to_rally") {
           const dx = a.rallyX - a.x, dz = a.rallyZ - a.z;
           const dist = Math.hypot(dx, dz);
-          const sp = 7.5 * marchMult;
+          const sp = 7.6 * marchMult;
           if (dist <= sp * dt + 0.12) {
             a.x = a.rallyX; a.z = a.rallyZ;
             a.state = "rallied";
@@ -966,7 +1165,7 @@
           const hx = 1.2, hz = WORLD.SOUTH_BUILD_Z - 1.5;
           const dx = hx - a.x, dz = hz - a.z;
           const dist = Math.hypot(dx, dz);
-          const sp = 11.5 * marchMult;
+          const sp = 11.8 * marchMult;
           if (dist <= sp * dt + 0.25) {
             a.x = hx; a.z = hz;
             if (healingNow < hospitalCap) {
@@ -985,11 +1184,17 @@
           a.hp = Math.min(a.maxHp, a.hp + a.maxHp * this.getHospitalRate() * dt);
           if (a.hp >= a.maxHp) {
             a.hp = a.maxHp;
-            a.state = "walk_to_rally";
-            a.rallyX = WORLD.RALLY_X - Math.random() * 1.2;
-            a.rallyZ = WORLD.LANE_ZS[a.laneRow % 5];
-            if (this.profile.tech.hospital_fervor > 0) a.inspiredTimer = 14.0;
-            this.addFloat(1.2, 3.2, WORLD.SOUTH_BUILD_Z, "✚ 满血归队!", "#7dff9d", 12);
+            if (this.getVillagePreparingCount() < this.getBatchTarget()) {
+              a.state = "walk_to_rally";
+              a.rallyX = WORLD.RALLY_X - Math.random() * 1.4;
+              a.rallyZ = WORLD.LANE_ZS[a.laneRow % 5];
+              if (this.profile.tech.hospital_fervor > 0) a.inspiredTimer = 14.0;
+              this.addFloat(1.2, 3.2, WORLD.SOUTH_BUILD_Z, "✚ 满血归队!", "#7dff9d", 12);
+            } else {
+              // 整备队列已满编时，伤员痊愈归还城堡预备役（保证绝不超编！）
+              a._retired = true;
+              this.addFloat(1.2, 3.0, WORLD.SOUTH_BUILD_Z, "✚ 痊愈入城", "#9be8ff", 11);
+            }
           }
           continue;
         }
@@ -1015,14 +1220,14 @@
             if (a.atkTimer <= 0) {
               a.atkTimer = a.cd * chargeCdMult;
               a.atkAnim = 0.22;
-              const healAmt = Math.round(a.atk * 1.6 * fervorBoost);
+              const healAmt = Math.round(a.atk * 1.45 * fervorBoost);
               targetAlly.hp = Math.min(targetAlly.maxHp, targetAlly.hp + healAmt);
               this.spawnParticles(targetAlly.x, 1.0, targetAlly.z, 0xffe87a, 5);
               this.addFloat(targetAlly.x, 2.2, targetAlly.z, `+${healAmt}`, "#7eff9e", 11);
             }
           } else {
             const frontX = this.allies.reduce((m, u) => ((u.state === "march" || u.state === "fight") && !u.def.healer ? Math.max(m, u.x) : m), WORLD.RALLY_X + 6);
-            const desiredX = Math.min(WORLD.ENEMY_CASTLE_X - 9, frontX - 4.5);
+            const desiredX = Math.min(WORLD.ENEMY_CASTLE_X - 9, frontX - 4.2);
             if (a.x < desiredX) {
               a.state = "march";
               a.x += a.speed * marchMult * fervorBoost * dt;
@@ -1081,9 +1286,8 @@
           }
         } else {
           a.state = "march";
-          // 在已占领区域快速行军直奔前线！
-          const campX = CAMPS[this.profile.capturedCamps]?.x ?? (WORLD.ENEMY_CASTLE_X - 2);
-          const speedBoost = a.x < campX - 10 ? 1.45 : 1.0;
+          const frontEnemyX = targetEnemy ? targetEnemy.x : (WORLD.ENEMY_CASTLE_X - 2);
+          const speedBoost = a.x < frontEnemyX - 10 ? 1.48 : 1.0;
           const sp = a.speed * marchMult * fervorBoost * speedBoost;
           if (targetEnemy) {
             const dx = targetEnemy.x - a.x;
@@ -1091,16 +1295,16 @@
             const d = Math.hypot(dx, dz) || 1;
             a.x += (dx / d) * sp * dt;
             a.z += (dz / d) * sp * 0.55 * dt;
-          } else if (a.x < campX) {
+          } else if (a.x < WORLD.ENEMY_CASTLE_X - 2) {
             a.x += sp * dt;
           }
           a.z = Math.max(-4.8, Math.min(4.8, a.z));
           a.walkPhase += dt * 11 * speedBoost;
         }
       }
+      this.allies = this.allies.filter((a) => !a._retired);
 
-      // 4. 更新敌方怪物
-      let anyCombat = false;
+      // 4. 更新全图平铺的敌方怪物（警戒半径 8.5 格，不越境乱跑；Boss 附带范围顺劈！）
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
@@ -1119,13 +1323,15 @@
           if (e.elementTimer <= 0) e.element = null;
         }
 
-        // 在警戒半径内搜寻我方前线单位（优先打嘲讽盾剑骑士）
         let targetAlly = null;
         let bestScore = Infinity;
+        const campDef = CAMPS[e.campIdx];
+        const canAggro = e.campIdx <= this.profile.capturedCamps;
         for (const a of this.allies) {
           if (a.state !== "march" && a.state !== "fight") continue;
+          if (!canAggro && campDef && a.x < campDef.minX - 2.2) continue;
           const dist = Math.hypot(e.x - a.x, (e.z - a.z) * 0.8);
-          if (dist <= 12) {
+          if (dist <= 6.2) {
             const score = dist - (a.def.taunt ? 4.2 : 0);
             if (score < bestScore) {
               bestScore = score;
@@ -1136,20 +1342,31 @@
 
         e.atkTimer -= dt;
         if (targetAlly) {
-          anyCombat = true;
           const dist = Math.hypot(e.x - targetAlly.x, e.z - targetAlly.z);
           if (dist <= e.range) {
             if (e.atkTimer <= 0) {
               e.atkTimer = e.cd * (e.slowTimer > 0 ? 1.3 : 1);
               e.atkAnim = 0.22;
-              const armor = targetAlly.def.armor || 0;
-              const dmg = Math.max(1, Math.round(e.atk * (1 - armor)));
-              targetAlly.hp -= dmg;
-              targetAlly.hitFlash = 0.14;
-              if (targetAlly.hp <= 0) {
-                targetAlly.hp = 1;
-                targetAlly.state = "retreat";
-                this.addFloat(targetAlly.x, 2.2, targetAlly.z, "💫 撤回野战医院", "#ffe482", 11);
+              const cleaveMax = e.def.cleave || 1;
+              const targets = cleaveMax > 1
+                ? this.allies
+                    .filter((a) => (a.state === "march" || a.state === "fight") && Math.hypot(a.x - e.x, a.z - e.z) <= e.range + 1.8)
+                    .sort((u, v) => Math.hypot(u.x - e.x, u.z - e.z) - Math.hypot(v.x - e.x, v.z - e.z))
+                    .slice(0, cleaveMax)
+                : [targetAlly];
+              if (cleaveMax > 1 && targets.length > 0) {
+                this.spawnRing(e.x, e.z, 0xff4252, e.range + 0.9);
+              }
+              for (const tAlly of targets) {
+                const armor = tAlly.def.armor || 0;
+                const dmg = Math.max(1, Math.round(e.atk * (1 - armor)));
+                tAlly.hp -= dmg;
+                tAlly.hitFlash = 0.14;
+                if (tAlly.hp <= 0) {
+                  tAlly.hp = 1;
+                  tAlly.state = "retreat";
+                  this.addFloat(tAlly.x, 2.2, tAlly.z, "💫 撤回野战医院", "#ffe482", 11);
+                }
               }
             }
           } else {
@@ -1159,24 +1376,28 @@
             e.walkPhase += dt * 10;
           }
         } else {
-          // 没遇敌时守在自己营地周围
+          // 没遇敌时守在自己领地原位微微巡逻，保留持久掉血进度绝不偷回血！
           const dx = e.homeX - e.x;
-          if (Math.abs(dx) > 0.4) {
-            e.x += Math.sign(dx) * e.speed * 0.8 * dt;
+          const dz = (e.homeZ ?? e.z) - e.z;
+          const hd = Math.hypot(dx, dz);
+          if (hd > 0.35) {
+            e.x += (dx / hd) * e.speed * 0.75 * dt;
+            e.z += (dz / hd) * e.speed * 0.75 * dt;
             e.walkPhase += dt * 8;
           }
         }
       }
       this.enemies = this.enemies.filter((e) => e.hp > 0);
 
-      // 若我方全员回医院疗伤，营地安静 8 秒后缓慢休整小怪
-      if (!anyCombat && this.enemies.length > 0 && this.enemies.some((e) => e.hp < e.maxHp)) {
-        this.campIdleRespawnTimer += dt;
-        if (this.campIdleRespawnTimer > 8) {
-          for (const e of this.enemies) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.04 * dt);
+      // 检测本波出征是否全部结束（全员撤回医院）
+      const activeNow = this.getActiveBattleCount();
+      if (this.wasInBattle && activeNow === 0) {
+        this.wasInBattle = false;
+        this.snapshotBossHps();
+        this.syncProfileToCloud("wave_end");
+        if (this.enemies.length > 0) {
+          this.ui.showToast(`⚔️ 本波出征结束（击杀 ${this.currentWaveKills} 只，战果已保留）！点金币升级后再次发兵！`);
         }
-      } else {
-        this.campIdleRespawnTimer = 0;
       }
 
       // 5. 投射物更新
@@ -1247,8 +1468,8 @@
 
       // 自动跟随前线镜头模式
       if (this.scene3d.followFrontline) {
-        const frontX = this.allies.reduce((m, u) => ((u.state === "march" || u.state === "fight") ? Math.max(m, u.x) : m), 16);
-        this.scene3d.camTargetX = Math.max(10, frontX - 2);
+        const frontX = this.allies.reduce((m, u) => ((u.state === "march" || u.state === "fight") ? Math.max(m, u.x) : m), 14);
+        this.scene3d.camTargetX = Math.max(9, frontX - 2);
       }
     }
 
@@ -1327,12 +1548,21 @@
       }
     }
 
+    getCampRemainingCounts() {
+      const counts = new Array(CAMPS.length).fill(0);
+      for (const e of this.enemies) {
+        if (e.hp > 0 && e.campIdx >= 0 && e.campIdx < CAMPS.length) counts[e.campIdx] += 1;
+      }
+      return counts;
+    }
+
     getRenderSnapshot() {
       return {
         time: this.time,
         buildings: this.profile.buildings,
         dummies: this.dummies,
         capturedCamps: this.profile.capturedCamps,
+        campRemaining: this.getCampRemainingCounts(),
         allies: this.allies,
         enemies: this.enemies,
         carts: this.carts,
@@ -1342,7 +1572,11 @@
         particles: this.particles,
         floats: this.floats,
         flyingCoins: this.flyingCoins,
-        ralliedCount: this.allies.filter((a) => a.state === "rallied").length,
+        autoTrainUnlocked: this.isAutoTrainUnlocked(),
+        preparingCount: this.getVillagePreparingCount(),
+        trainingCount: this.getTrainingCount(),
+        ralliedCount: this.getRalliedCount(),
+        activeBattleCount: this.getActiveBattleCount(),
         batchTarget: this.getBatchTarget(),
         healingCount: this.allies.filter((a) => a.state === "healing").length,
         hospitalCap: this.getHospitalCap(),
@@ -1362,6 +1596,7 @@
 
     saveLocal() {
       try {
+        this.snapshotBossHps();
         const key = this.cloud.user?.userId ? `${LOCAL_SAVE_KEY}_${this.cloud.user.userId}` : LOCAL_SAVE_KEY;
         localStorage.setItem(key, JSON.stringify(this.profile));
       } catch (_) {}
@@ -1376,6 +1611,7 @@
     }
 
     async syncProfileToCloud() {
+      this.snapshotBossHps();
       this.profile.updatedAt = Date.now();
       this.saveLocal();
       if (!this.cloud.authenticated) {
@@ -1429,8 +1665,8 @@
     afterProfileLoaded() {
       this.rebuildDummies();
       this.syncCartCount();
-      this.activeCampIndex = -1;
-      this.ensureActiveCampSpawned();
+      this.enemiesPopulated = false;
+      this.spawnAllUncapturedCamps();
       this.ui.onStateChanged();
       if (!this.profile.letterSeen.intro && !this._introPrompted) {
         this._introPrompted = true;
@@ -1445,10 +1681,12 @@
       this.drops = [];
       this.projectiles = [];
       this.carts = [];
-      this.activeCampIndex = -1;
+      this.wasInBattle = false;
+      this.currentWaveKills = 0;
+      this.enemiesPopulated = false;
       this.rebuildDummies();
       this.syncCartCount();
-      this.ensureActiveCampSpawned();
+      this.spawnAllUncapturedCamps();
       this.saveLocal();
       if (this.cloud.authenticated) {
         try {

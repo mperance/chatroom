@@ -21,6 +21,7 @@ const BUILDING_CAPS = {
 
 const TECH_CAPS = {
   root_decree: 1,
+  auto_train: 1,
   train_speed_1: 5,
   dummy_col_2: 1,
   march_speed: 5,
@@ -89,11 +90,13 @@ function createDefaultProfile() {
 
   return {
     version: 2,
-    gold: 80,
+    gold: 40,
     ruby: 0,
     magicStone: 0,
     capturedCamps: 0,
     prestige: 0,
+    campKilled: {},
+    campBossHp: {},
     buildings,
     tech,
     letterSeen: {
@@ -120,17 +123,34 @@ function sanitizeProfilePayload(raw) {
   // Auto-upgrade legacy v1 saves cleanly to v2 default structure while keeping resources
   if (Number(raw.version) < 2 && !raw.buildings && !raw.tech) {
     const fresh = createDefaultProfile();
-    fresh.gold = clampInt(raw.gold, 80, MAX_GOLD, 80);
+    fresh.gold = clampInt(raw.gold, 40, MAX_GOLD, 40);
     fresh.ruby = clampInt(raw.ruby, 0, MAX_RARE, 0);
     fresh.magicStone = clampInt(raw.magicStone, 0, MAX_RARE, 0);
     return fresh;
   }
 
-  const gold = clampInt(raw.gold, 0, MAX_GOLD, 80);
+  const gold = clampInt(raw.gold, 0, MAX_GOLD, 40);
   const ruby = clampInt(raw.ruby, 0, MAX_RARE, 0);
   const magicStone = clampInt(raw.magicStone, 0, MAX_RARE, 0);
   const capturedCamps = clampInt(raw.capturedCamps, 0, 12, 0);
   const prestige = clampInt(raw.prestige, 0, 99, 0);
+
+  const rawCampKilled = raw.campKilled && typeof raw.campKilled === "object" ? raw.campKilled : {};
+  const campKilled = {};
+  for (let i = capturedCamps; i < 12; i++) {
+    const arr = rawCampKilled[String(i)];
+    if (Array.isArray(arr) && arr.length > 0) {
+      const uniq = Array.from(new Set(arr.map((n) => clampInt(n, 0, 30, -1)).filter((n) => n >= 0)));
+      if (uniq.length > 0) campKilled[String(i)] = uniq;
+    }
+  }
+
+  const rawCampBossHp = raw.campBossHp && typeof raw.campBossHp === "object" ? raw.campBossHp : {};
+  const campBossHp = {};
+  for (let i = capturedCamps; i < 12; i++) {
+    const hp = clampInt(rawCampBossHp[String(i)], 0, 999999999, 0);
+    if (hp > 0) campBossHp[String(i)] = hp;
+  }
 
   const rawB = raw.buildings && typeof raw.buildings === "object" ? raw.buildings : {};
   const buildings = {};
@@ -172,6 +192,8 @@ function sanitizeProfilePayload(raw) {
     magicStone,
     capturedCamps,
     prestige,
+    campKilled,
+    campBossHp,
     buildings,
     tech,
     letterSeen,

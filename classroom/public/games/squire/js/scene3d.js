@@ -370,6 +370,10 @@
       this.buildingObjs = new Map();
       this.buildingHitMeshes = [];
       this.dummyObjs = new Map();
+      this.dummyHitMeshes = [];
+      this.castleHitMesh = null;
+      this.castleRingMat = null;
+      this.hoveredTrainKey = null;
       this.campObjs = [];
       this.unitMeshes = new Map();
       this.cartMeshes = new Map();
@@ -551,6 +555,22 @@
       allySprite.rotation.x = -0.22;
       this.scene.add(allySprite);
 
+      // 蓝城堡可点击招募碰撞盒 + 悬停金圈
+      this.castleRingMat = new THREE.MeshBasicMaterial({
+        color: 0x76d6ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false
+      });
+      const castleRing = new THREE.Mesh(new THREE.RingGeometry(5.1, 5.7, 36), this.castleRingMat);
+      castleRing.rotation.x = -Math.PI / 2;
+      castleRing.position.set(WORLD.CASTLE_X - 0.8, 0.08, 0);
+      this.scene.add(castleRing);
+      this.castleHitMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(10.6, 8.6, 11.2),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      this.castleHitMesh.position.set(WORLD.CASTLE_X - 0.8, 4.3, 0);
+      this.castleHitMesh.userData = { interactType: "castle" };
+      this.scene.add(this.castleHitMesh);
+
       // 5. 最右侧：敌方红顶暗黑城堡（立体 3D 黑曜高台 + 高清魔王城堡立牌）
       const enemyTex = this.atlas.getSingleTexture("enemyCastle", "#8a2626", "红堡");
       const enemyPlinth = new THREE.Mesh(
@@ -730,15 +750,25 @@
     syncDummies(dummiesList) {
       const activeIds = new Set();
       const dummyTex = this.atlas.getCellTexture("logistics", 1, 3, 0, 2, "#c99652", "桩");
+      let changed = false;
       for (const d of dummiesList) {
         activeIds.add(d.id);
         let obj = this.dummyObjs.get(d.id);
         if (!obj) {
+          changed = true;
           const g = new THREE.Group();
           const sh = new THREE.Mesh(this.shadowGeo, this.shadowMat);
           sh.rotation.x = -Math.PI / 2;
           sh.scale.set(1.3, 1.3, 1);
           sh.position.y = 0.03;
+
+          const hoverRingMat = new THREE.MeshBasicMaterial({
+            color: 0xffe26b, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false
+          });
+          const hoverRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.02, 24), hoverRingMat);
+          hoverRing.rotation.x = -Math.PI / 2;
+          hoverRing.position.y = 0.06;
+
           const sprite = new THREE.Mesh(
             this.planeGeo,
             new THREE.MeshBasicMaterial({ map: dummyTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
@@ -746,19 +776,33 @@
           sprite.scale.set(1.95, 1.95, 1);
           sprite.position.y = 0.98;
           sprite.rotation.x = -0.32;
-          g.add(sh, sprite);
+
+          const hitBox = new THREE.Mesh(
+            new THREE.BoxGeometry(2.1, 2.5, 1.85),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          hitBox.position.y = 1.15;
+          hitBox.userData = { interactType: "dummy", dummyId: d.id };
+
+          g.add(sh, hoverRing, sprite, hitBox);
           this.scene.add(g);
-          obj = { group: g, sprite };
+          obj = { group: g, sprite, hoverRingMat, hitBox };
           this.dummyObjs.set(d.id, obj);
         }
         obj.group.position.set(d.x, 0, d.z);
         obj.sprite.rotation.z = d.shake > 0 ? Math.sin(d.shake * 56) * 0.25 : 0;
+        const isHov = this.hoveredTrainKey === d.id;
+        obj.hoverRingMat.opacity = isHov ? 0.85 : 0.0;
       }
       for (const [id, obj] of this.dummyObjs.entries()) {
         if (!activeIds.has(id)) {
+          changed = true;
           this.scene.remove(obj.group);
           this.dummyObjs.delete(id);
         }
+      }
+      if (changed) {
+        this.dummyHitMeshes = Array.from(this.dummyObjs.values()).map((o) => o.hitBox);
       }
     }
 
@@ -823,6 +867,8 @@
       const all = allies.concat(enemies);
       for (const u of all) {
         if (u.state === "healing") continue;
+        // 超出当前镜头可视范围两侧 44 格的远端单位暂不占用 WebGL 渲染开销（拖镜头过去瞬间无缝显现！）
+        if (Math.abs(u.x - this.camCurrentX) > 44) continue;
         alive.add(u.id);
         let v = this.unitMeshes.get(u.id);
         if (!v) {
@@ -867,10 +913,10 @@
           v.mat.color.setHex(0xffffff);
         }
 
-        if (u.boss || (u.stars && u.stars > 0)) {
+        if (u.boss || u.elite || (u.stars && u.stars > 0)) {
           v.aura.visible = true;
-          v.aura.scale.setScalar(u.boss ? 1.65 : 0.78 + (u.stars || 0) * 0.12);
-          v.aura.material.color.setHex(u.boss ? 0xff3b54 : 0xffd754);
+          v.aura.scale.setScalar(u.boss ? 1.65 : (u.elite ? 1.15 : 0.78 + (u.stars || 0) * 0.12));
+          v.aura.material.color.setHex(u.boss ? 0xff3b54 : (u.elite ? 0xc24bff : 0xffd754));
         } else {
           v.aura.visible = false;
         }
@@ -1090,6 +1136,30 @@
       }
     }
 
+    pickTrainTargetAt(clientX, clientY) {
+      const rect = this.canvas3d.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this.raycaster.setFromCamera(ndc, this.camera);
+      const targets = this.castleHitMesh ? [this.castleHitMesh, ...this.dummyHitMeshes] : this.dummyHitMeshes;
+      const hits = this.raycaster.intersectObjects(targets, false);
+      if (hits.length > 0) {
+        const ud = hits[0].object.userData || {};
+        if (ud.interactType === "dummy") return { type: "dummy", dummyId: ud.dummyId };
+        if (ud.interactType === "castle") return { type: "castle" };
+      }
+      return null;
+    }
+
+    setHoveredTrainTarget(hit) {
+      this.hoveredTrainKey = hit ? (hit.type === "dummy" ? hit.dummyId : "castle") : null;
+      if (this.castleRingMat) {
+        this.castleRingMat.opacity = this.hoveredTrainKey === "castle" ? 0.78 : 0.0;
+      }
+    }
+
     renderFrame(worldState, dt) {
       const time = worldState.time;
 
@@ -1182,18 +1252,44 @@
         ctx.fillText(label, p.x, p.y + 3);
       }
 
-      // 2. 满编集结进度浮标（位于训练场右侧集结线）
-      const rallyPos = this.projectToScreen(WORLD.RALLY_X, 2.6, -5.6);
-      if (rallyPos.visible && rallyPos.x > -100 && rallyPos.x < this.width + 100) {
-        const txt = `🎺 集结齐发 ${ws.ralliedCount} / ${ws.batchTarget}`;
+      // 1.5 蓝城堡训兵引导标牌（未点亮自动训兵时显眼提示点击城堡/木桩训兵！）
+      const castlePos = this.projectToScreen(WORLD.CASTLE_X - 0.5, 7.6, 0);
+      if (castlePos.visible && castlePos.x > -140 && castlePos.x < this.width + 140) {
+        const pulse = Math.sin(ws.time * 5.2) * 3;
+        const cTxt = ws.autoTrainUnlocked
+          ? `⚙️ 自动训兵已开启 (${ws.preparingCount}/${ws.batchTarget})`
+          : (ws.preparingCount < ws.batchTarget
+            ? `👆 点此城堡或木桩训兵 (${ws.preparingCount}/${ws.batchTarget})`
+            : `✅ 队列整备中 (${ws.ralliedCount}/${ws.batchTarget} 已就绪)`);
+        ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
+        const tw = ctx.measureText(cTxt).width + 16;
+        const cy = castlePos.y + (!ws.autoTrainUnlocked && ws.preparingCount < ws.batchTarget ? pulse : 0);
+        ctx.fillStyle = ws.autoTrainUnlocked ? "rgba(18, 46, 36, 0.88)" : "rgba(22, 42, 74, 0.92)";
+        ctx.fillRect(castlePos.x - tw / 2, cy - 12, tw, 22);
+        ctx.strokeStyle = ws.autoTrainUnlocked ? "#6ef2a8" : "#7ed8ff";
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(castlePos.x - tw / 2, cy - 12, tw, 22);
+        ctx.fillStyle = ws.autoTrainUnlocked ? "#b8ffd4" : "#fff1a8";
+        ctx.textAlign = "center";
+        ctx.fillText(cTxt, castlePos.x, cy + 3);
+      }
+
+      // 2. 满编集结进度浮标（位于训练场右侧集结线木栅栏处，不遮挡北排圣光教堂标牌）
+      const rallyPos = this.projectToScreen(WORLD.RALLY_X, 0.85, -5.35);
+      if (rallyPos.visible && rallyPos.x > -140 && rallyPos.x < this.width + 140) {
+        const txt = ws.activeBattleCount > 0
+          ? `⚔️ 前线作战中 (${ws.activeBattleCount}/${ws.batchTarget}) · 候补 ${ws.ralliedCount}/${ws.batchTarget}`
+          : (ws.ralliedCount > 0
+            ? `🎺 已集结 ${ws.ralliedCount}/${ws.batchTarget} · 点「立即发兵」冲锋!`
+            : `🎺 集结待命 ${ws.ralliedCount}/${ws.batchTarget}`);
         ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
         const tw = ctx.measureText(txt).width + 16;
-        ctx.fillStyle = "rgba(38, 22, 10, 0.88)";
+        ctx.fillStyle = ws.ralliedCount > 0 && ws.activeBattleCount === 0 ? "rgba(20, 62, 34, 0.92)" : "rgba(38, 22, 10, 0.88)";
         ctx.fillRect(rallyPos.x - tw / 2, rallyPos.y - 12, tw, 22);
-        ctx.strokeStyle = "#ffd659";
+        ctx.strokeStyle = ws.ralliedCount > 0 && ws.activeBattleCount === 0 ? "#7ff2a6" : "#ffd659";
         ctx.lineWidth = 1.6;
         ctx.strokeRect(rallyPos.x - tw / 2, rallyPos.y - 12, tw, 22);
-        ctx.fillStyle = "#ffe587";
+        ctx.fillStyle = ws.ralliedCount > 0 && ws.activeBattleCount === 0 ? "#d2ffe0" : "#ffe587";
         ctx.textAlign = "center";
         ctx.fillText(txt, rallyPos.x, rallyPos.y + 3);
       }
@@ -1264,22 +1360,26 @@
         }
       }
 
-      // 5. 当前正在进攻的敌方据点名称旗牌
-      const activeCamp = CAMPS[ws.capturedCamps];
-      if (activeCamp) {
-        const cp = this.projectToScreen(activeCamp.x, activeCamp.isBoss ? 5.2 : 4.1, -6.1);
-        if (cp.visible && cp.x > -100 && cp.x < this.width + 100) {
-          const txt = `${activeCamp.isBoss ? "💀 BOSS据点" : "🚩 敌军营地"} · ${activeCamp.name}`;
-          ctx.font = "800 12px 'Microsoft YaHei', sans-serif";
-          const tw = ctx.measureText(txt).width + 14;
-          ctx.fillStyle = "rgba(74, 14, 18, 0.88)";
-          ctx.fillRect(cp.x - tw / 2, cp.y - 11, tw, 20);
-          ctx.strokeStyle = "#ff7c7c";
-          ctx.strokeRect(cp.x - tw / 2, cp.y - 11, tw, 20);
-          ctx.fillStyle = "#ffe5d6";
-          ctx.textAlign = "center";
-          ctx.fillText(txt, cp.x, cp.y + 3);
-        }
+      // 5. 全图所有未占领据点旗牌与剩余怪数（直观呈现 12 关平铺压迫感！）
+      const campRem = ws.campRemaining || [];
+      for (let i = ws.capturedCamps; i < CAMPS.length; i++) {
+        const camp = CAMPS[i];
+        const rem = campRem[i] || 0;
+        if (rem <= 0) continue;
+        const cp = this.projectToScreen(camp.x, camp.isBoss ? 5.2 : 4.1, -6.1);
+        if (!cp.visible || cp.x < -120 || cp.x > this.width + 120) continue;
+        const isFront = i === ws.capturedCamps;
+        const txt = `${camp.isBoss ? "💀 BOSS" : `🚩 第${i + 1}关`} · ${camp.name} (余${rem}只)`;
+        ctx.font = isFront ? "800 12px 'Microsoft YaHei', sans-serif" : "700 11px 'Microsoft YaHei', sans-serif";
+        const tw = ctx.measureText(txt).width + 14;
+        ctx.fillStyle = isFront ? "rgba(88, 16, 22, 0.92)" : "rgba(42, 16, 20, 0.78)";
+        ctx.fillRect(cp.x - tw / 2, cp.y - 11, tw, 20);
+        ctx.strokeStyle = isFront ? "#ff9176" : "#a85454";
+        ctx.lineWidth = isFront ? 1.6 : 1.0;
+        ctx.strokeRect(cp.x - tw / 2, cp.y - 11, tw, 20);
+        ctx.fillStyle = isFront ? "#ffe8d6" : "#dfc2ba";
+        ctx.textAlign = "center";
+        ctx.fillText(txt, cp.x, cp.y + 3);
       }
 
       // 6. 飞往左上角资源栏的金币/宝石光轨（极致捡金币爽感！）
