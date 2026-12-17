@@ -42,6 +42,12 @@
       button: document.getElementById("kd-fullscreen-btn"),
       content: () => document.querySelector("#kd-game-stage .spire-playfield"),
       canvas: () => null
+    },
+    {
+      stage: document.getElementById("squire-game-stage"),
+      button: document.getElementById("squire-fullscreen-btn"),
+      content: () => document.querySelector("#squire-game-stage .spire-playfield"),
+      canvas: () => null
     }
   ].filter((config) => config.stage && config.button);
 

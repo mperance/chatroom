@@ -1545,7 +1545,7 @@
       const left = document.createElement("div");
       left.className = "cases-drop-info";
       const title = document.createElement("strong");
-      const icon = drop.source === "knowledge-duel" ? "⚔️" : "🎓";
+      const icon = drop.source === "knowledge-duel" ? "⚔️" : (drop.source === "squire" ? "🛡️" : "🎓");
       title.textContent = `${icon} ${drop.reason || "课堂完课奖励"}`;
       const meta = document.createElement("div");
       meta.className = "cases-drop-meta";
