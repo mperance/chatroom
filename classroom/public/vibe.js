@@ -20,11 +20,11 @@
   };
 
   const FORMULA_ELEMENTS = [
-    { title: "1. 角色与语境", desc: "交代运行环境与受众，例如「单文件 HTML 离线运行，给初中课堂大屏使用」。" },
-    { title: "2. 核心目标", desc: "用一句话说清它解决什么问题、最终用户拿到什么核心成果。" },
-    { title: "3. 功能与交互边界", desc: "分条编号写出操作流程与异常保护（如空输入、防连点、防跳关）。" },
-    { title: "4. 技术与视觉约束", desc: "指定风格、字体排版、尺寸或禁用项（如「禁止引入外链 CDN」）。" },
-    { title: "5. 验收自测标准", desc: "明确写出「做到什么现象才算成功」，让 AI 生成前先对照自查。" }
+    { title: "1. 给谁用、在哪用", desc: "先交代场景，例如「做成一个单独网页，没网也能打开，给班上同学上课用」。" },
+    { title: "2. 解决什么问题", desc: "用一两句话说明白这个作品最核心的功能是什么。" },
+    { title: "3. 一条条写清玩法", desc: "用 1、2、3 编号写清楚怎么点、怎么算分，以及「乱点/没填内容时怎么办」。" },
+    { title: "4. 外观与材料要求", desc: "说清喜欢什么颜色风格、按钮放哪，或者叮嘱 AI「别去网上找打不开的图和音乐」。" },
+    { title: "5. 怎么算做成功", desc: "提前写明几个检查标准（比如「点重置必须全部清零」），让 AI 做完自己先检查一遍。" }
   ];
 
   const CONTRAST_SCENARIOS = [
@@ -32,87 +32,87 @@
       id: "snake",
       label: "小游戏 · 贪吃蛇",
       badPrompt: "帮我用 HTML 写一个好玩一点的贪吃蛇游戏，要漂亮一点。",
-      badResult: "AI 自由发挥，经常出现快按方向键时蛇头直接 180° 掉头撞死自己、没有重开按钮、屏幕尺寸写死导致手机端溢出的问题。",
-      goodPrompt: "在单个 HTML 文件中做 18×18 网格的霓虹贪吃蛇（零外链）：\n1. 手感规则：使用长度上限为 2 的方向缓冲队列，禁止同一帧连按两键导致反向自杀。\n2. 玩法与反馈：按住空格加速、吃食物喷射金色粒子、随分数渐进提速。\n3. 兼容性：同时支持键盘方向键/WASD 与底部触控按钮，结束界面按 R 一键重开。",
-      takeaway: "指明「零外链 + 2格输入缓冲 + 具体的反馈效果 + 双端操作」，直接跳过 3 次返工。"
+      badResult: "AI 全凭猜测发挥：经常出现连续按方向键时蛇直接原地掉头撞死自己、输了找不到重开按钮、手机上画面显示不全。",
+      goodPrompt: "帮我做成一个单独的 HTML 网页版「霓虹贪吃蛇」（不用下载外部素材）：\n1. 手感规则：加一个最多记 2 步转弯的按键排队，严禁短时间连按两次键导致直接 180 度掉头撞死自己。\n2. 玩法和特效：按住空格加速变色、吃豆子炸出金色小火花、分数越高爬得越快。\n3. 操作兼容：同时支持键盘方向键和画面下方触屏方向按钮，输了按 R 或点按钮重开。",
+      takeaway: "说清「单独网页 + 记两步不原地掉头 + 具体特效 + 触屏按钮」，一次就能做出高分作品。"
     },
     {
       id: "picker",
       label: "课堂工具 · 点名器",
       badPrompt: "写个点名器网页，能随机选一个学生。",
-      badResult: "只能把名字写死在代码里、每次刷新才能换名单、同一节课连续抽到同一个同学、从微信群复制逗号名单直接报错。",
-      goodPrompt: "制作单个 HTML「班级不重复点名器」：\n1. 输入解析：多行文本框支持换行、中英文逗号、顿号和空格混合粘贴，自动去重。\n2. 抽取规则：已抽中的人移入历史标签区不重复抽中，提供「重置本轮」按钮；抽完提示「本轮已全员抽完」。\n3. 舞台动效：点击后锁定按钮，18 步先快后慢滚动定格并金色放大高亮。",
-      takeaway: "把真实上课场景的「脏数据输入」和「防重复/防连点」提前写清楚，作品立刻达到可交付标准。"
+      badResult: "名字只能写死在代码里、每次都要刷新才能重置、同节课老抽到同一个人、从微信群复制逗号名单直接识别乱套。",
+      goodPrompt: "做一个单个网页文件就能运行的「班级不重复点名器」：\n1. 名单兼容：输入框里不管是用换行、中文逗号、英文逗号还是空格粘贴名字，都能认出来并且去掉重复。\n2. 不重复规则：抽中过的同学放到下面已中奖小标签里不再重复抽，全班抽完友好提醒，提供「重置名单」按钮。\n3. 抽奖动效：点击开始后先把按钮锁住别让连点，名字先快后慢跳动 18 下，定格时变成金色放大。",
+      takeaway: "把「老师粘贴名单格式五花八门」「抽完提醒」「抽奖时锁住按钮」想在前面，作品立马好用到飞起。"
     },
     {
       id: "modify",
-      label: "功能迭代 · 改现有网页",
+      label: "功能升级 · 改旧网页",
       badPrompt: "帮我给番茄钟加个音效，顺便美化一下。",
-      badResult: "AI 可能会重写整个文件把你原本调好的进度环搞丢，或者引入一个打不开的国外 mp3 链接。",
-      goodPrompt: "保留现有番茄钟的 SVG 圆环与计时逻辑不变，只新增两项能力：\n1. 倒计时归零时用浏览器原生 Web Audio API 合成三音符提示音（禁止使用外部音频 URL），加 try/catch 防止浏览器拦截报错。\n2. 卡片底部增加「本节已完成 X 个番茄」计数器；切换模式时务必 clearInterval 清空旧定时器。",
-      takeaway: "迭代改代码时一定要写「保留现有 X 不变，只修改 Y」+「禁用外链资源」。"
+      badResult: "AI 经常一不小心把整个网页重写一遍，结果你原本好好的圆环进度条弄没了，或者塞进一个打不开的国外音乐网址。",
+      goodPrompt: "保留我原来的圆环进度条和倒计时功能不要乱改，只增加下面两个小功能：\n1. 倒计时归零时，让浏览器自己发出三声清脆铃声（千万别用网上的 MP3 链接，保证没网也能响）。\n2. 卡片底部加上「已完成 X 个番茄」统计；每次切换时长前，一定要先把上一次倒计时彻底停掉。",
+      takeaway: "让 AI 改旧作品时，一定要写清「保留原有 X 不动，只加 Y」以及「别用网上音乐网址」。"
     },
     {
       id: "debug",
-      label: "架构约束 · 联机与防刷",
+      label: "防坑规则 · 积分与闯关",
       badPrompt: "给我的闯关游戏加个积分奖励，通关就加 200 分。",
-      badResult: "把加分逻辑写在浏览器前端，学生在控制台调用一次接口或重复刷第 1 关就能无限刷分。",
-      goodPrompt: "为闯关系统接入服务端防刷发奖：\n1. 必须由服务端维护 csRewardedStages 已领奖关卡集合，仅在首次通关某关时发奖，重刷同一关返回 alreadyRewarded。\n2. 必须校验上一关已解锁，严禁客户端传参跳关直领第 100 关。\n3. 积分发放与本地状态更新保持原子一致性，前端仅负责展示服务端返回的最新余额。",
-      takeaway: "涉及积分/权限时，必须把「服务端权威校验 + 防重领集合 + 防跳关」当作硬需求下发。"
+      badResult: "如果只把加分算在自己电脑浏览器里，调皮的同学按 F12 改个数字或者反复刷第 1 关就能无限白嫖积分。",
+      goodPrompt: "给闯关游戏加上防作弊的积分奖励：\n1. 必须在后台服务器里记下每人已经领过奖的关卡，每关只有第一次打通才发 200 分，回头重玩同一关不重复发。\n2. 后台要检查上一关是否已经通过，不能跳过前面关卡直接偷领第 100 关奖励。\n3. 积分余额以服务器发回来的为准，网页只负责展示。",
+      takeaway: "只要涉及「积分、排行榜、发奖励」，一定要告诉 AI「由后台服务器记账和检查，防止重复刷分」。"
     }
   ];
 
   const DEBUG_TEMPLATES = [
     {
       id: "dbg_console",
-      title: "1. 页面白屏 / 控制台红字报错",
-      when: "点击按钮没反应，按 F12 看到 TypeError / ReferenceError",
-      template: "我运行刚才的代码时页面异常，浏览器控制台报错如下：\n【在这里粘贴完整的 F12 红色报错信息与行号】\n复现步骤：点击【某按钮】后无响应。\n请先定位报错的根本原因，给出最小范围修复补丁，不要删改我现有的其他功能。"
+      title: "1. 点按钮没反应 / 网页变白屏了",
+      when: "按了按钮毫无动静，按 F12 点「控制台(Console)」看到红色报错字",
+      template: "我打开刚才的网页点【某个按钮】时没有反应（或白屏了），按 F12 看到控制台出现下面这些红字报错：\n【把红色报错英文和后面的数字行号复制到这里】\n请帮我查出哪里写错了，只修好这个问题，不要把其他好好的功能改掉。"
     },
     {
       id: "dbg_regression",
-      title: "2. 改了新功能把旧功能改坏了",
-      when: "加完新特效后，原本正常的计时/计分突然失效",
-      template: "加入【新功能】后出现回归问题：【原本正常的某功能】现在表现异常（期望结果是 X，实际变成了 Y）。\n请对照改动前后逻辑，找出破坏原有状态流的地方并修复，确保新旧功能同时正常工作。"
+      title: "2. 加了新功能，旧功能反而坏了",
+      when: "刚刚加上新玩法后，本来好好的计时、计分或按钮突然失灵",
+      template: "加上【新功能】之后，本来正常的【旧功能名称】突然坏了（我本来希望它【怎么表现】，现在变成了【实际表现】）。\n请对比刚刚改过的地方，找出是哪一段影响了旧功能并修好，确保新旧功能都能正常用。"
     },
     {
       id: "dbg_layout",
-      title: "3. 小屏幕/平板上按钮错位或溢出",
-      when: "全屏正常，窗口缩小后元素遮挡或出现横向滚动条",
-      template: "当前页面在宽度 375px~768px 的窗口下出现排版问题：【具体描述哪个区域被遮挡或溢出】。\n请保留桌面端布局不变，补充响应式 CSS（flex-wrap / minmax / 媒体查询），消除横向滚动条并保证所有按钮可点击。"
+      title: "3. 窗口变小或平板上按钮挤歪了",
+      when: "全屏看着很正常，把窗口拉窄或在平板上打开时文字遮挡、要左右拖动",
+      template: "这个网页在窄屏幕或平板宽度下排版挤在一起了：【具体说说哪个按钮或卡片被挡住/超出屏幕】。\n请保留电脑宽屏时的好看样子不变，帮我改成窗口变窄时自动换行、自动缩放，不要出现左右滚动条。"
     },
     {
       id: "dbg_state",
-      title: "4. 连点按钮导致重复触发 / 卡死",
-      when: "快速连点开始/抽奖/提交按钮，动画叠在一起或重复提交",
-      template: "测试发现快速连续点击【某按钮】时，会并发触发多次定时任务或重复请求。\n请为该流程加上「执行中互斥锁 / loading 禁用态」，并在 try/finally 中确保无论成功或异常都能可靠解锁状态。"
+      title: "4. 连点好几次按钮画面乱掉了",
+      when: "手快连续点「开始 / 抽奖 / 提交」，结果同时跑出两个倒计时或重复提交",
+      template: "我测试时发现连续快速点击【某个按钮】，会让动作叠加在一起乱跳（或重复提交）。\n请帮我在点击后立刻把按钮暂时锁住变灰，直到这一轮结束或出错处理完再恢复可点击。"
     }
   ];
 
   const BUILDER_CONSTRAINTS = [
-    { id: "single_html", label: "单文件 HTML（CSS+JS 内联）", text: "输出单个自包含 HTML 文件（CSS 写在 <style>，JS 写在 <script>），复制保存即可双击运行。" },
-    { id: "offline_zero_cdn", label: "纯离线零外部 CDN", text: "严禁引用任何外部 CDN、外链字体、外链图片或远程音频，确保断网机房环境 100% 可用。" },
-    { id: "dark_glass", label: "深色玻璃拟态风格", text: "界面采用深色科技玻璃拟态质感，卡片带圆角边框与微光层次，文字对比度清晰。" },
-    { id: "responsive_touch", label: "兼容桌面与触控屏", text: "布局自适应桌面与平板屏幕，无横向溢出，核心操作同时兼容鼠标/键盘与点击触控。" },
-    { id: "web_audio", label: "Web Audio 原生音效", text: "关键动作使用浏览器原生 Web Audio API 合成轻量提示音（做好静音兜底和 try/catch）。" },
-    { id: "edge_guard", label: "严格边界防护与防连点", text: "做好空输入提示、数值上下限校验、定时器清理与防连点互斥锁，确保连续乱点不崩溃。" }
+    { id: "single_html", label: "做成一个单独 HTML 网页", text: "做成一个单独、完整的 HTML 网页文件，下载保存到桌面双击就能直接用浏览器打开。" },
+    { id: "offline_zero_cdn", label: "断网也能用（不连外部网址）", text: "不要引用任何网上的外部链接、远程图片或外部音乐文件，保证机房断网环境下 100% 能用。" },
+    { id: "dark_glass", label: "深色酷炫玻璃卡片风格", text: "界面采用深色背景配合半透明发光玻璃卡片，字体大小和颜色对比清晰好认。" },
+    { id: "responsive_touch", label: "电脑和平板/手机都能操作", text: "窗口大小变化时自动适配不乱跑，主要按钮在鼠标点击和触屏设备上都好按。" },
+    { id: "web_audio", label: "自带轻快小提示音", text: "重要操作或倒计时结束时，让浏览器自己发出轻快的提示音效，不用外链音频，静音时不报错。" },
+    { id: "edge_guard", label: "加上防手抖/防乱填保护", text: "做好空内容提醒、禁止狂点按钮叠加出错、点重置彻底清空恢复原状，怎么乱点都不崩溃。" }
   ];
 
   const BUILDER_PRESETS = {
     timer: {
       appType: "小工具",
-      appName: "小组辩论赛倒计时裁判台",
-      goal: "供课堂辩论赛使用，支持正方/反方双计时器交替倒计时，一侧暂停时另一侧自动开始。",
-      features: "1. 顶部预设「立论 2分钟 / 自由辩论 4分钟 / 总结 90秒」快捷切换\n2. 左右两个大号数字面板分别代表正方（蓝）与反方（红），点击「切换发言」自动暂停当前方并启动对方\n3. 剩余最后 10 秒数字变红闪烁，时间归零时蜂鸣提醒并锁定按钮\n4. 顶部提供「全部重置」按钮与声音开关",
-      acceptance: "连续快速点击切换不会出现双方同时倒计时，重置后时间与按钮状态完整复位。",
+      appName: "小组辩论赛双人倒计时台",
+      goal: "给课堂辩论赛使用，左边正方、右边反方轮流倒计时，按一下切换就能自动暂停这一边、启动另一边。",
+      features: "1. 顶部放「立论 2分钟 / 自由辩论 4分钟 / 总结 90秒」三个快速选时间按钮\n2. 左右两个大号数字钟分别代表正方（蓝）与反方（红），点中间「切换发言」自动暂停当前方并启动对方\n3. 剩最后 10 秒数字变红闪烁提醒，时间到了发出提示音并停表\n4. 顶部放「全部重置」按钮和声音开关",
+      acceptance: "连续快速猛点切换按钮不会出现两边同时倒计时，点重置后双方时间和按钮状态完全恢复初始值。",
       constraints: ["single_html", "offline_zero_cdn", "dark_glass", "web_audio", "edge_guard"]
     },
     catcher: {
       appType: "小游戏",
       appName: "接住代码能量块（20 秒极速挑战）",
-      goal: "单人休闲接物小游戏：底部托盘左右移动接住掉落的绿色能量块，躲避红色 Bug 炸弹。",
-      features: "1. Canvas 区域 420×480，支持键盘左右方向键、A/D 与鼠标/触摸拖动托盘\n2. 绿色能量块 +10 分，金色超级块 +30 分，碰到红色 Bug 扣 1 颗心（共 3 颗心）\n3. 每局 20 秒倒计时，随剩余时间加快掉落速度\n4. 结算界面展示总分、历史最高分与「再来一局」按钮",
-      acceptance: "游戏结束时彻底停止生成新物体并清理定时器，重开后分数、血量和物体列表完全清零。",
+      goal: "单人休闲接物小游戏：控制底部的滑板左右移动接住掉落的绿色能量块，躲开红色炸弹。",
+      features: "1. 游戏区大小适中，同时支持键盘左右方向键、A/D 键，以及鼠标或手指直接拖动滑板\n2. 接到绿色方块 +10 分，接到金色方块 +30 分，碰到红色炸弹扣 1 颗心（一共 3 颗心）\n3. 每局限时 20 秒，时间越往后掉落速度稍微加快增加紧张感\n4. 时间到或心扣光时显示得分、本机最高分和「再来一局」按钮",
+      acceptance: "游戏结束时彻底停掉掉落和倒计时，点「再来一局」后分数、3 颗心和屏幕上的方块全部干干净净归零。",
       constraints: ["single_html", "offline_zero_cdn", "responsive_touch", "web_audio", "edge_guard"]
     }
   };
@@ -303,7 +303,7 @@
       ]),
       el("div", {
         className: "vibe-sandbox-notice",
-        textContent: "已启用隔离沙盒（allow-scripts 独立空源 + 禁外链 CSP）：可安全交互试玩，无法读取登录凭据、父页面或向外发送网络请求。"
+        textContent: "安全隔离试玩模式：可以放心点按体验，这里的网页代码无法读取你的聊天室账号，也不能访问外部网站。"
       }),
       iframe
     ]);
@@ -763,20 +763,20 @@
   function assembleBuilderPrompt() {
     const b = state.builder;
     const lines = [];
-    lines.push(`请帮我开发一个【${b.appType}】：${b.appName.trim() || "（请补充作品名称）"}`);
+    lines.push(`请帮我做一个【${b.appType}】：${b.appName.trim() || "（请补充作品名称）"}`);
     if (b.goal.trim()) {
-      lines.push(`\n一、核心目标与使用场景\n${b.goal.trim()}`);
+      lines.push(`\n一、给谁用、解决什么问题\n${b.goal.trim()}`);
     }
     if (b.features.trim()) {
-      lines.push(`\n二、功能拆解与交互规则\n${b.features.trim()}`);
+      lines.push(`\n二、具体怎么玩、怎么操作\n${b.features.trim()}`);
     }
     const pickedConstraints = BUILDER_CONSTRAINTS.filter((c) => b.constraints.has(c.id));
     if (pickedConstraints.length > 0) {
-      lines.push(`\n三、技术与视觉约束`);
+      lines.push(`\n三、外观与防坑要求`);
       pickedConstraints.forEach((c, idx) => lines.push(`${idx + 1}. ${c.text}`));
     }
     if (b.acceptance.trim()) {
-      lines.push(`\n四、验收标准与防坑要求\n${b.acceptance.trim()}`);
+      lines.push(`\n四、怎么算做成功（验收标准）\n${b.acceptance.trim()}`);
     }
     return lines.join("\n");
   }
@@ -787,36 +787,36 @@
     const tips = [];
 
     if (b.appName.trim().length >= 3) score += 15;
-    else tips.push("补充清晰的作品名称，帮助 AI 锚定主题。");
+    else tips.push("填一个清楚的作品名字，让 AI 一眼知道你想做什么。");
 
     if (b.goal.trim().length >= 12) score += 15;
-    else tips.push("写明「给谁用、解决什么问题」，避免 AI 自由发挥跑偏。");
+    else tips.push("写明「给谁用、解决什么问题」，防止 AI 想歪。");
 
     const featureLines = b.features.split(/\n+/).map((s) => s.trim()).filter(Boolean);
     if (featureLines.length >= 3) score += 25;
     else if (featureLines.length >= 1) {
       score += 12;
-      tips.push("建议至少拆出 3 条编号功能（布局、交互、异常状态），生成效果更稳。");
+      tips.push("建议至少拆出 3 条编号说明（比如界面长啥样、怎么点、出问题怎么办）。");
     } else {
-      tips.push("核心功能清单为空：把功能拆成 1/2/3 点是写好提示词的关键。");
+      tips.push("具体操作清单还空着：把想法拆成 1、2、3 条是写好提示词的核心秘诀！");
     }
 
     if (b.constraints.size >= 2) score += 15;
-    else tips.push("至少勾选 2 项技术/视觉约束（如单文件 HTML、纯离线可用）。");
+    else tips.push("建议至少勾选 2 个小积木（比如单独 HTML 网页、断网也能用）。");
 
-    const hasEdgeWords = /防|禁|校验|上限|重置|清零|空|报错|边界|验收|锁定/.test(
+    const hasEdgeWords = /防|禁|不许|不能|检查|上限|重置|归零|清零|空|提示|停|锁/.test(
       `${b.features}\n${b.acceptance}`
     );
     if (b.acceptance.trim().length >= 10 && hasEdgeWords) score += 15;
     else if (b.acceptance.trim().length >= 6) {
       score += 8;
-      tips.push("验收标准可补充边界检查词（如：防连点、清空定时器、重置复位）。");
+      tips.push("成功标准里可以多加点防出错保护（如：猛点不出错、重置彻底归零）。");
     } else {
-      tips.push("补充「做到什么才算完成」的验收标准，方便 AI 自查 Bug。");
+      tips.push("写一两句「做到什么现象才算成功」，AI 会做完自检再交给你。");
     }
 
     score = Math.min(100, score);
-    const verdict = score >= 85 ? "结构扎实 · 可直接发给 AI" : (score >= 60 ? "骨架不错 · 建议再补齐边界" : "信息偏少 · 容易让 AI 自由翻车");
+    const verdict = score >= 85 ? "写得很清楚 · 可直接发给 AI" : (score >= 60 ? "框架不错 · 再补一点防坑更好" : "说明太少 · AI 很容易乱发挥");
     return { score, verdict, tips, promptLength: promptText.length };
   }
 
@@ -991,7 +991,7 @@
           el("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } }, [
             el("span", { className: badgeCls, textContent: activeCase.badge }),
             el("span", { className: "vibe-tag", textContent: activeCase.difficulty }),
-            activeCase.track === "platform" ? el("span", { className: "vibe-tag", textContent: "教学级还原示范 Prompt" }) : null
+            activeCase.track === "platform" ? el("span", { className: "vibe-tag", textContent: "教学示范提问" }) : null
           ]),
           el("h2", { className: "vibe-detail-title", textContent: activeCase.title }),
           el("p", { className: "vibe-detail-sub", textContent: activeCase.subtitle })
@@ -1007,7 +1007,7 @@
         el("button", {
           type: "button",
           className: state.caseDetailView === "modules" ? "active" : "",
-          textContent: `功能模块 ↔ Prompt 对照 (${(activeCase.modules || []).length})`,
+          textContent: `拆解：各功能怎么提问 (${(activeCase.modules || []).length})`,
           onClick: () => {
             state.caseDetailView = "modules";
             render();
@@ -1016,7 +1016,7 @@
         el("button", {
           type: "button",
           className: state.caseDetailView === "timeline" ? "active" : "",
-          textContent: `从 0 到 1 迭代时间线 (${(activeCase.timeline || []).length})`,
+          textContent: `过程：一轮轮怎么改出来 (${(activeCase.timeline || []).length})`,
           onClick: () => {
             state.caseDetailView = "timeline";
             render();
@@ -1100,7 +1100,7 @@
 
     const leftCol = el("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } }, [
       el("div", { className: "vibe-panel-card" }, [
-        el("h3", { textContent: "好提示词的五要素公式" }),
+        el("h3", { textContent: "写好提示词的 5 个小秘诀" }),
         el("div", { className: "vibe-formula-grid" }, FORMULA_ELEMENTS.map((item) =>
           el("div", { className: "vibe-formula-item" }, [
             el("strong", { textContent: item.title }),
@@ -1111,7 +1111,7 @@
 
       el("div", { className: "vibe-panel-card" }, [
         el("div", { className: "vibe-sub-head" }, [
-          el("h3", { textContent: "「差 Prompt vs 好 Prompt」效果对照" }),
+          el("h3", { textContent: "「随便问 vs 聪明问」效果对比" }),
           el("div", { className: "vibe-pill-group" }, CONTRAST_SCENARIOS.map((s) =>
             el("button", {
               type: "button",
@@ -1132,7 +1132,7 @@
           ]),
           el("div", { className: "vibe-compare-col good" }, [
             el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" } }, [
-              el("strong", { textContent: "✅ 结构化 VibeCoding 提问", style: { color: "#6ee7b7" } }),
+              el("strong", { textContent: "✅ 条理清晰的聪明问法", style: { color: "#6ee7b7" } }),
               el("button", { type: "button", className: "vibe-btn sm", textContent: "复制好例子", onClick: () => copyPrompt(activeContrast.goodPrompt) })
             ]),
             el("pre", { className: "vibe-prompt-box", textContent: activeContrast.goodPrompt, style: { marginBottom: "8px" } }),
@@ -1142,7 +1142,7 @@
       ]),
 
       el("div", { className: "vibe-panel-card" }, [
-        el("h3", { textContent: "AI 翻车急救（Debug 追问话术库）" }),
+        el("h3", { textContent: "AI 做坏了怎么救场（常用追问话术）" }),
         el("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "10px" } },
           DEBUG_TEMPLATES.map((d) => el("div", { className: "vibe-module-card" }, [
             el("div", { className: "vibe-module-head" }, [
@@ -1187,7 +1187,7 @@
 
     const nameIn = el("input", {
       type: "text",
-      placeholder: "例如：小组辩论赛倒计时裁判台",
+      placeholder: "例如：小组辩论赛双人倒计时台",
       value: b.appName,
       onInput: (e) => {
         b.appName = e.target.value;
@@ -1196,7 +1196,7 @@
     });
     const goalIn = el("textarea", {
       rows: 2,
-      placeholder: "一句话描述谁在什么场景下使用、解决什么问题",
+      placeholder: "一句话说清给谁用、解决什么问题",
       value: b.goal,
       onInput: (e) => {
         b.goal = e.target.value;
@@ -1205,7 +1205,7 @@
     });
     const featuresIn = el("textarea", {
       rows: 5,
-      placeholder: "按 1. 2. 3. 列出核心功能与异常规则，越具体越不容易翻车...",
+      placeholder: "建议按 1. 2. 3. 写出具体操作和规则，写得越细 AI 做得越准...",
       value: b.features,
       onInput: (e) => {
         b.features = e.target.value;
@@ -1214,7 +1214,7 @@
     });
     const acceptIn = el("textarea", {
       rows: 2,
-      placeholder: "例如：快点切换不并发、重置后状态全清零、断网可正常操作",
+      placeholder: "例如：狂点按钮不出错、点重置全部归零、没网也能打开",
       value: b.acceptance,
       onInput: (e) => {
         b.acceptance = e.target.value;
@@ -1256,10 +1256,10 @@
         el("div", { className: "vibe-field" }, [el("label", { textContent: "作品类型" }), typeSel]),
         el("div", { className: "vibe-field" }, [el("label", { textContent: "作品名称" }), nameIn])
       ]),
-      el("div", { className: "vibe-field" }, [el("label", { textContent: "核心目标与使用场景" }), goalIn]),
-      el("div", { className: "vibe-field" }, [el("label", { textContent: "功能拆解清单（编号写法最佳）" }), featuresIn]),
+      el("div", { className: "vibe-field" }, [el("label", { textContent: "给谁用、解决什么问题" }), goalIn]),
+      el("div", { className: "vibe-field" }, [el("label", { textContent: "具体怎么玩、怎么操作（建议 1、2、3 分条写）" }), featuresIn]),
       el("div", { className: "vibe-field" }, [
-        el("label", { textContent: "勾选技术与视觉约束积木" }),
+        el("label", { textContent: "点选小要求积木" }),
         el("div", { style: { display: "flex", flexWrap: "wrap", gap: "7px" } }, BUILDER_CONSTRAINTS.map((c) => {
           const chk = el("input", {
             type: "checkbox",
@@ -1273,7 +1273,7 @@
           return el("label", { className: "vibe-chip-check" }, [chk, c.label]);
         }))
       ]),
-      el("div", { className: "vibe-field" }, [el("label", { textContent: "验收标准与防坑边界" }), acceptIn]),
+      el("div", { className: "vibe-field" }, [el("label", { textContent: "怎么算做成功（防出错小要求）" }), acceptIn]),
 
       el("div", { className: "vibe-score-bar" }, [
         scoreTextEl,
@@ -1283,7 +1283,7 @@
       tipsHost,
       el("div", { className: "vibe-field" }, [
         el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, [
-          el("label", { textContent: "实时组装生成的结构化 Prompt" }),
+          el("label", { textContent: "自动拼好的完整提示词" }),
           el("div", { style: { display: "flex", gap: "8px" } }, [
             el("button", { type: "button", className: "vibe-btn sm", textContent: "一键复制", onClick: () => copyPrompt(assembleBuilderPrompt()) }),
             el("button", {
