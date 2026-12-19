@@ -160,23 +160,32 @@
     document.getElementById("stat-front").textContent = `${snap.activeBattleCount}/${snap.batchTarget}`;
     document.getElementById("stat-enemies").textContent = String(engine.enemies.length);
 
-    // 刷新「点击训兵」大按钮状态
+    // 刷新「点击训兵」大按钮状态（出征期间暂停招兵，出征结束后按缺额补兵！）
     const trainBtn = document.getElementById("btn-manual-train");
     if (trainBtn) {
-      if (snap.autoTrainUnlocked) {
-        trainBtn.textContent = snap.trainingCount > 0
-          ? `⚡ 自动训兵 (点此加速)`
-          : `⚙️ 自动训兵中 (${snap.preparingCount}/${snap.batchTarget})`;
+      if (snap.expeditionActive) {
+        trainBtn.disabled = true;
+        trainBtn.textContent = `⏳ 出征中·战后补兵 (${snap.expeditionCount}人)`;
         trainBtn.classList.remove("cta-pulse");
-      } else if (snap.preparingCount < snap.batchTarget) {
-        trainBtn.textContent = `🗡️ 点击训兵 (${snap.preparingCount}/${snap.batchTarget})`;
-        trainBtn.classList.add("cta-pulse");
-      } else if (snap.trainingCount > 0) {
-        trainBtn.textContent = `⚡ 点击加速训兵 (${snap.trainingCount}练中)`;
-        trainBtn.classList.add("cta-pulse");
       } else {
-        trainBtn.textContent = `✅ 整备完成 (${snap.ralliedCount}/${snap.batchTarget})`;
-        trainBtn.classList.remove("cta-pulse");
+        trainBtn.disabled = false;
+        if (snap.autoTrainUnlocked) {
+          trainBtn.textContent = snap.trainingCount > 0
+            ? `⚡ 自动补兵中 (点此加速)`
+            : (snap.totalArmyCount < snap.batchTarget
+              ? `⚙️ 自动补兵中 (${snap.totalArmyCount}/${snap.batchTarget})`
+              : `✅ 满编待命 (${snap.ralliedCount}/${snap.batchTarget})`);
+          trainBtn.classList.remove("cta-pulse");
+        } else if (snap.totalArmyCount < snap.batchTarget) {
+          trainBtn.textContent = `🗡️ 点击训兵 (${snap.totalArmyCount}/${snap.batchTarget})`;
+          trainBtn.classList.add("cta-pulse");
+        } else if (snap.trainingCount > 0) {
+          trainBtn.textContent = `⚡ 点击加速训兵 (${snap.trainingCount}练中)`;
+          trainBtn.classList.add("cta-pulse");
+        } else {
+          trainBtn.textContent = `✅ 整备完成 (${snap.ralliedCount}/${snap.batchTarget})`;
+          trainBtn.classList.remove("cta-pulse");
+        }
       }
     }
 
@@ -184,10 +193,10 @@
     const launchBtn = document.getElementById("btn-launch-now");
     const retreatBtn = document.getElementById("btn-retreat-now");
     if (launchBtn) {
-      if (snap.activeBattleCount > 0) {
+      if (snap.expeditionActive) {
         launchBtn.disabled = true;
         launchBtn.classList.remove("cta-pulse");
-        launchBtn.textContent = `⚔️ 作战中 (${snap.activeBattleCount}/${snap.batchTarget})`;
+        launchBtn.textContent = `⚔️ 出征作战中 (${snap.activeBattleCount}/${snap.batchTarget})`;
       } else if (snap.ralliedCount > 0) {
         launchBtn.disabled = false;
         launchBtn.classList.add("cta-pulse");

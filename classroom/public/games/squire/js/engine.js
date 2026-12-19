@@ -1,4 +1,4 @@
-/* 《再派见习骑士来！》2.5D HD-2D 核心玩法引擎（微缩282密怪 + 金币自动合并防卡顿 + 图一城墙3人驻守 + 农田/投石机 + 魔王反攻与堡破保留科技树结算） */
+/* 《再派见习骑士来！》2.5D HD-2D 核心玩法引擎（分离排斥阵型 + 双攻击令牌外围助威 + 战后按缺额补兵 + 近战顶前/弓法绕翼 + 城墙/农田/投石机/反攻） */
 (() => {
   "use strict";
 
@@ -12,6 +12,19 @@
   const urlParams = new URLSearchParams(window.location.search);
   const IS_EMBED = urlParams.get("embed") === "chatroom" || window.parent !== window;
   const VALID_JOBS = new Set(["squire", "knight", "archer", "lancer", "mage", "priest"]);
+  const MAX_ATTACK_TOKENS_PER_ALLY = 2;
+
+  function halton(index, base) {
+    let result = 0;
+    let f = 1 / base;
+    let i = index;
+    while (i > 0) {
+      result += f * (i % base);
+      i = Math.floor(i / base);
+      f /= base;
+    }
+    return result;
+  }
 
   function makeDefaultProfile() {
     const buildings = {};
@@ -149,6 +162,7 @@
       this.enemiesPopulated = false;
       this.wasInBattle = false;
       this.currentWaveKills = 0;
+      this.lastLaunchCount = 0;
       this.cursorNearDrop = false;
       this.lastSweepAt = 0;
 
@@ -284,30 +298,77 @@
       return 1 + alc * 0.22 + this.profile.tech.elem_affinity * 0.24;
     }
 
+    getTotalArmyCount() {
+      let n = 0;
+      for (const a of this.allies) {
+        if (!a._retired) n++;
+      }
+      return n;
+    }
+
     getVillagePreparingCount() {
       let n = 0;
       for (const a of this.allies) {
-        if (a.state === "walk_to_dummy" || a.state === "train" || a.state === "walk_to_rally" || a.state === "rallied") n++;
+        if (!a._retired && (a.state === "walk_to_dummy" || a.state === "train" || a.state === "walk_to_rally" || a.state === "rallied")) n++;
       }
       return n;
     }
 
     getRalliedCount() {
       let n = 0;
-      for (const a of this.allies) if (a.state === "rallied") n++;
+      for (const a of this.allies) if (!a._retired && a.state === "rallied") n++;
       return n;
     }
 
     getTrainingCount() {
       let n = 0;
-      for (const a of this.allies) if (a.state === "train") n++;
+      for (const a of this.allies) if (!a._retired && a.state === "train") n++;
       return n;
     }
 
     getActiveBattleCount() {
       let n = 0;
-      for (const a of this.allies) if (a.state === "march" || a.state === "fight") n++;
+      for (const a of this.allies) if (!a._retired && (a.state === "march" || a.state === "fight")) n++;
       return n;
+    }
+
+    getExpeditionCount() {
+      let n = 0;
+      for (const a of this.allies) {
+        if (!a._retired && (a.state === "march" || a.state === "fight" || a.state === "retreat")) n++;
+      }
+      return n;
+    }
+
+    isExpeditionActive() {
+      return this.getExpeditionCount() > 0;
+    }
+
+    rebalanceRallySlots() {
+      const cap = this.getBatchTarget();
+      const used = new Set();
+      const villageUnits = this.allies.filter((a) => !a._retired && (a.state === "rallied" || a.state === "walk_to_rally"));
+      // 优先保持已占好的合法格子，避免无谓挪位
+      for (const u of villageUnits) {
+        if (Number.isInteger(u.rallySlot) && u.rallySlot >= 0 && u.rallySlot < cap && !used.has(u.rallySlot)) {
+          used.add(u.rallySlot);
+        } else {
+          u.rallySlot = -1;
+        }
+      }
+      let cursor = 0;
+      for (const u of villageUnits) {
+        if (u.rallySlot === -1) {
+          while (used.has(cursor) && cursor < cap + 25) cursor++;
+          u.rallySlot = cursor;
+          used.add(cursor);
+        }
+        const col = Math.floor(u.rallySlot / 5);
+        const row = u.rallySlot % 5;
+        u.laneRow = row;
+        u.rallyX = WORLD.RALLY_X - col * 1.08;
+        u.rallyZ = WORLD.LANE_ZS[row];
+      }
     }
 
     getRaiderCount() {
@@ -395,6 +456,7 @@
     }
 
     spawnRecruitForDummy(dummy) {
+      if (this.isExpeditionActive() || this.getTotalArmyCount() >= this.getBatchTarget()) return null;
       const def = HERO_DEFS.squire;
       const unit = {
         id: this.nextId++,
@@ -402,10 +464,11 @@
         jobId: "squire",
         def,
         x: WORLD.CASTLE_X + 3.2,
-        z: (Math.random() - 0.5) * 3.0,
+        z: dummy.z * 0.45 + (Math.random() - 0.5) * 0.8,
         laneRow: dummy.row,
         dummyId: dummy.id,
-        rallyX: WORLD.RALLY_X - (dummy.col % 3) * 0.95,
+        rallySlot: dummy.col * 5 + dummy.row,
+        rallyX: WORLD.RALLY_X - dummy.col * 1.08,
         rallyZ: dummy.z,
         hp: Math.round(def.hp * this.getGlobalHpMult()),
         maxHp: Math.round(def.hp * this.getGlobalHpMult()),
@@ -432,8 +495,15 @@
 
     manualTrainClick(specificDummyId = null) {
       if (this.cloud.gameLocked || this.gameOver) return { ok: false, reason: "locked", message: "当前不可操作" };
+      if (this.isExpeditionActive()) {
+        return {
+          ok: false,
+          reason: "in_battle",
+          message: `⚔️ 前线骑士团正在出征作战！待本波出征结束后将按缺额补兵，避免兵力叠加。`
+        };
+      }
       const target = this.getBatchTarget();
-      const preparing = this.getVillagePreparingCount();
+      const totalArmy = this.getTotalArmyCount();
 
       if (specificDummyId) {
         const d = this.dummies.find((item) => item.id === specificDummyId);
@@ -451,22 +521,24 @@
         }
       }
 
-      if (preparing < target) {
+      if (totalArmy < target) {
         let freeDummy = specificDummyId
           ? this.dummies.find((d) => d.id === specificDummyId && !d.occupantId)
           : null;
         if (!freeDummy) freeDummy = this.dummies.find((d) => !d.occupantId);
         if (freeDummy) {
-          this.spawnRecruitForDummy(freeDummy);
-          this.spawnRing(WORLD.CASTLE_X + 3.2, 0, 0x67c8ff, 2.2);
-          this.spawnParticles(freeDummy.x, 0.8, freeDummy.z, 0x77d0ff, 4);
-          this.addFloat(WORLD.CASTLE_X + 3.4, 2.4, 0, `🗡️ 招募新兵 (${preparing + 1}/${target})`, "#8fe0ff", 12);
-          audio.dummyTap();
-          return { ok: true, action: "spawn" };
+          const spawned = this.spawnRecruitForDummy(freeDummy);
+          if (spawned) {
+            this.spawnRing(WORLD.CASTLE_X + 3.2, 0, 0x67c8ff, 2.2);
+            this.spawnParticles(freeDummy.x, 0.8, freeDummy.z, 0x77d0ff, 4);
+            this.addFloat(WORLD.CASTLE_X + 3.4, 2.4, 0, `🗡️ 补兵招募 (${totalArmy + 1}/${target})`, "#8fe0ff", 12);
+            audio.dummyTap();
+            return { ok: true, action: "spawn" };
+          }
         }
       }
 
-      const trainingAllies = this.allies.filter((a) => a.state === "train");
+      const trainingAllies = this.allies.filter((a) => !a._retired && a.state === "train");
       if (trainingAllies.length > 0) {
         for (const u of trainingAllies) {
           u.trainProgress = Math.min(1, u.trainProgress + 0.28);
@@ -486,9 +558,7 @@
         return {
           ok: false,
           reason: "full",
-          message: this.getActiveBattleCount() > 0
-            ? `下一波已整备满编 (${rallied}/${target})，等待前线本波结束即可发兵！`
-            : `已满编集结 (${rallied}/${target})！快点「🎺 立即发兵」吹号冲锋！`
+          message: `已满编集结 (${rallied}/${target})！快点「🎺 立即发兵」吹号冲锋！`
         };
       }
       return { ok: true, action: "walking" };
@@ -514,6 +584,7 @@
       const dummy = this.dummies.find((d) => d.id === unit.dummyId);
       if (dummy && dummy.occupantId === unit.id) dummy.occupantId = null;
       unit.dummyId = null;
+      this.rebalanceRallySlots();
 
       this.profile.stats.totalTrained += 1;
       if (newJob !== "squire") {
@@ -537,25 +608,25 @@
 
     launchRalliedWave() {
       if (this.cloud.gameLocked || this.gameOver) return { ok: false, message: "当前不可出征" };
-      const activeBattle = this.getActiveBattleCount();
-      if (activeBattle > 0) {
+      const activeExp = this.getExpeditionCount();
+      if (activeExp > 0) {
         return {
           ok: false,
           reason: "in_battle",
-          message: `前线尚有 ${activeBattle} 名骑士正在作战！请等本波结束，或点击「撤回重整」后再派下一波。`
+          message: `前线尚有 ${activeExp} 名骑士正在出征/撤回中！请等本波出征结束后再派下一波。`
         };
       }
       if (this.enemies.length === 0) {
         return { ok: false, reason: "no_enemies", message: "全图怪物已清空！点击凯旋弹窗可开启下一周目远征！" };
       }
 
-      const readyUnits = this.allies.filter((a) => a.state === "rallied").slice(0, this.getBatchTarget());
+      const readyUnits = this.allies.filter((a) => !a._retired && a.state === "rallied").slice(0, this.getBatchTarget());
       if (readyUnits.length === 0) {
         return {
           ok: false,
           reason: "no_ready",
           message: this.isAutoTrainUnlocked()
-            ? "右侧集结线暂无就绪士兵，稍等片刻木桩练完即刻到位！"
+            ? "右侧集结线暂无就绪士兵，稍等片刻木桩补兵完成即刻到位！"
             : "还没有就绪士兵！先点击「🗡️ 点击训兵」或蓝城堡/木桩训练骑士！"
         };
       }
@@ -563,9 +634,11 @@
       const chargeDur = this.profile.tech.charge_banner > 0 ? 8.0 : 0;
       for (const u of readyUnits) {
         u.state = "march";
+        u.rallySlot = -1;
         if (chargeDur > 0) u.chargeTimer = chargeDur;
       }
       this.wasInBattle = true;
+      this.lastLaunchCount = readyUnits.length;
       this.currentWaveKills = 0;
       this.profile.stats.totalWaves += 1;
       this.spawnRing(WORLD.RALLY_X, 0, 0xffe066, 5.5);
@@ -685,14 +758,15 @@
       const prestigeHpScale = Math.pow(2.45, this.profile.prestige);
       const prestigeAtkScale = Math.pow(1.75, this.profile.prestige);
 
+      const spawnedRaiders = [];
       tpl.enemies.forEach((eid, idx) => {
         const def = ENEMY_DEFS[eid] || ENEMY_DEFS.wolf;
         const isBoss = !!def.boss;
-        const x = spawnStart + (isBoss ? 7.5 : (idx % 6) * 1.15);
-        const z = isBoss ? 0 : (((idx * 29) % 15) - 7) * 0.58;
+        const x = spawnStart + (isBoss ? 7.2 : halton(idx + 3, 2) * 6.8);
+        const z = isBoss ? 0 : (halton(idx + 3, 3) - 0.5) * 8.2;
         const maxHp = Math.round(def.hp * prestigeHpScale);
         const atk = Math.round(def.atk * prestigeAtkScale);
-        this.enemies.push({
+        const raider = {
           id: this.nextId++,
           side: "enemy",
           enemyId: def.id,
@@ -720,10 +794,16 @@
           slowTimer: 0,
           provokedTimer: 999,
           aggroTargetId: null,
+          _tokenAllyId: null,
+          targetAlly: null,
+          combatRole: "idle",
           boss: isBoss,
           elite: !!def.elite
-        });
+        };
+        spawnedRaiders.push(raider);
       });
+      this.relaxEnemyFormation(spawnedRaiders, spawnStart - 0.5, spawnStart + 8.5);
+      this.enemies.push(...spawnedRaiders);
 
       this.scene3d.screenShake = Math.max(this.scene3d.screenShake, 0.5);
       audio.marchHorn();
@@ -923,6 +1003,40 @@
     // =========================================================================
     // 全图 12 据点 282 只微缩怪物同步平铺 & 击杀进度持久保留！
     // =========================================================================
+    relaxEnemyFormation(units, minX, maxX) {
+      for (let iter = 0; iter < 8; iter++) {
+        for (let i = 0; i < units.length; i++) {
+          const u = units[i];
+          const ru = u.boss ? 0.96 : (u.elite ? 0.58 : 0.48);
+          for (let j = i + 1; j < units.length; j++) {
+            const v = units[j];
+            const minD = ru + (v.boss ? 0.96 : (v.elite ? 0.58 : 0.48));
+            const dx = u.x - v.x;
+            const dz = u.z - v.z;
+            const d = Math.hypot(dx, dz);
+            if (d < minD) {
+              const ang = d < 0.001 ? ((u.id * 2.39996) % (Math.PI * 2)) : 0;
+              const nx = d < 0.001 ? Math.cos(ang) : dx / d;
+              const nz = d < 0.001 ? Math.sin(ang) : dz / d;
+              const push = (minD - Math.max(0.001, d)) * 0.52;
+              if (!u.boss) { u.x += nx * push; u.z += nz * push; }
+              if (!v.boss) { v.x -= nx * push; v.z -= nz * push; }
+            }
+          }
+        }
+        for (const u of units) {
+          if (!u.boss) {
+            u.x = Math.max(minX, Math.min(maxX, u.x));
+            u.z = Math.max(-4.35, Math.min(4.35, u.z));
+          }
+          if (!u.isRaider) {
+            u.homeX = u.x;
+            u.homeZ = u.z;
+          }
+        }
+      }
+    }
+
     spawnAllUncapturedCamps() {
       this.enemies = [];
       this.capturedSet = new Set();
@@ -937,28 +1051,23 @@
         const killedArr = this.profile.campKilled[String(idx)] || [];
         const killedSet = new Set(killedArr);
         const list = camp.enemies;
-        const n = list.length;
 
-        let spawnedInCamp = 0;
+        const campUnits = [];
         list.forEach((eid, slotIdx) => {
           if (killedSet.has(slotIdx)) return;
           const def = ENEMY_DEFS[eid] || ENEMY_DEFS.slime;
           const isBoss = !!def.boss;
-          const t = isBoss ? 0.92 : (slotIdx / Math.max(1, n - 1));
-          // 确定性伪随机有机散点平铺（铺满整条战道且告别机械斜线排列！）
-          const h1 = Math.sin((slotIdx + 1) * 12.9898 + (idx + 1) * 78.233) * 43758.5453;
-          const r1 = h1 - Math.floor(h1);
-          const h2 = Math.sin((slotIdx + 1) * 39.3467 + (idx + 1) * 11.135) * 24634.6345;
-          const r2 = h2 - Math.floor(h2);
-          const jitterX = isBoss ? 0 : (r1 - 0.5) * 1.1;
-          const x = Math.max(camp.minX, Math.min(camp.maxX, camp.minX + t * (camp.maxX - camp.minX) + jitterX));
-          const laneZ = isBoss ? 0 : (r2 - 0.5) * 8.8;
+          // Halton 低差异散点 + 8 轮分离排斥松弛：彻底告别斜线/叠罗汉，自然成阵平铺整条大道！
+          const hx = halton(slotIdx + 1 + idx * 31, 2);
+          const hz = halton(slotIdx + 1 + idx * 31, 3);
+          const x = isBoss ? (camp.maxX - 0.5) : (camp.minX + 0.3 + hx * (camp.maxX - camp.minX - 0.8));
+          const laneZ = isBoss ? 0 : (hz - 0.5) * 8.4;
           const maxHp = Math.round(def.hp * prestigeHpScale);
           const savedBossHp = isBoss ? (this.profile.campBossHp[String(idx)] || 0) : 0;
           const hp = savedBossHp > 0 ? Math.min(maxHp, savedBossHp) : maxHp;
           const atk = Math.round(def.atk * prestigeAtkScale);
 
-          this.enemies.push({
+          campUnits.push({
             id: this.nextId++,
             side: "enemy",
             enemyId: def.id,
@@ -986,14 +1095,19 @@
             slowTimer: 0,
             provokedTimer: 0,
             aggroTargetId: null,
+            _tokenAllyId: null,
+            targetAlly: null,
+            combatRole: "idle",
             boss: isBoss,
             elite: !!def.elite
           });
-          spawnedInCamp++;
         });
 
-        if (spawnedInCamp === 0) {
+        if (campUnits.length === 0) {
           this.capturedSet.add(idx);
+        } else {
+          this.relaxEnemyFormation(campUnits, camp.minX, camp.maxX);
+          this.enemies.push(...campUnits);
         }
       }
 
@@ -1574,6 +1688,197 @@
       }
     }
 
+    // =========================================================================
+    // 攻击令牌分配（每名士兵最多同时被 2 只怪物攻击，其余外围举刀助威！）
+    // =========================================================================
+    assignEnemyAttackTokens() {
+      const combatAllies = this.allies.filter(
+        (a) => !a._retired && a.hp > 0 && (a.state === "march" || a.state === "fight")
+      );
+      const tokenCounts = new Map();
+      for (const a of combatAllies) tokenCounts.set(a.id, 0);
+
+      const aggroEnemies = [];
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        e.targetAlly = null;
+        e.combatRole = "idle";
+
+        const campDef = !e.isRaider ? CAMPS[e.campIdx] : null;
+        const isProvoked = e.isRaider || (e.provokedTimer || 0) > 0;
+        const searchRadius = e.isRaider ? 8.5 : (isProvoked ? 18.0 : 9.4);
+        const canPassiveAggro = !e.isRaider && e.campIdx <= this.profile.capturedCamps;
+
+        const cands = [];
+        for (const a of combatAllies) {
+          if (!isProvoked && !canPassiveAggro && campDef && a.x < campDef.minX - 5.2) continue;
+          const dist = Math.hypot(e.x - a.x, (e.z - a.z) * 0.82);
+          if (dist <= searchRadius) {
+            let score = dist;
+            if (a.def.taunt) score -= 3.6;
+            if (e.aggroTargetId === a.id && !a.def.taunt) score -= 1.4;
+            if (e._tokenAllyId === a.id) score -= 1.8;
+            if (dist <= e.range + 0.45) score -= 2.0;
+            cands.push({ ally: a, dist, score });
+          }
+        }
+
+        if (cands.length > 0) {
+          cands.sort((u, v) => u.score - v.score);
+          e._cands = cands;
+          aggroEnemies.push(e);
+        } else {
+          e._cands = null;
+          e._tokenAllyId = null;
+        }
+      }
+
+      // 优先级：Boss > 精英怪 > 已持令牌近身缠斗者 > 距离最近者
+      aggroEnemies.sort((u, v) => {
+        if (!!u.boss !== !!v.boss) return u.boss ? -1 : 1;
+        if (!!u.elite !== !!v.elite) return u.elite ? -1 : 1;
+        const uSticky = u._tokenAllyId === u._cands[0].ally.id && u._cands[0].dist <= u.range + 1.8 ? 1 : 0;
+        const vSticky = v._tokenAllyId === v._cands[0].ally.id && v._cands[0].dist <= v.range + 1.8 ? 1 : 0;
+        if (uSticky !== vSticky) return vSticky - uSticky;
+        return u._cands[0].dist - v._cands[0].dist;
+      });
+
+      for (const e of aggroEnemies) {
+        const primary = e._cands[0];
+        let claimed = null;
+        for (const c of e._cands) {
+          // 仅可转火紧邻的前排同伴，不越过前排冲入后排秒脆皮
+          if (c !== primary && (c.dist > primary.dist + 2.2 || (c.ally.def.healer && !primary.ally.def.healer))) {
+            continue;
+          }
+          const used = tokenCounts.get(c.ally.id) || 0;
+          if (used < MAX_ATTACK_TOKENS_PER_ALLY) {
+            claimed = c.ally;
+            tokenCounts.set(c.ally.id, used + 1);
+            break;
+          }
+        }
+        if (claimed) {
+          e.targetAlly = claimed;
+          e._tokenAllyId = claimed.id;
+          e.combatRole = "attack";
+        } else {
+          e.targetAlly = primary.ally;
+          e._tokenAllyId = null;
+          e.combatRole = "cheer";
+        }
+      }
+    }
+
+    // =========================================================================
+    // Boids 刚柔分离排斥（重叠肉球瞬间弹开成自然弧线阵型！）
+    // =========================================================================
+    applyUnitSeparation(dt) {
+      const combatAllies = this.allies.filter(
+        (a) => !a._retired && a.hp > 0 && (a.state === "march" || a.state === "fight")
+      );
+      const getRad = (u) => (u.boss ? 0.92 : (u.elite ? 0.56 : (u.side === "ally" ? 0.52 : 0.46)));
+      const getMass = (u) => (u.boss ? 4.5 : (u.def.taunt ? 1.5 : 1.0));
+
+      // 1. 友军之间分离排斥（肉球瞬间散开成战线）
+      for (let i = 0; i < combatAllies.length; i++) {
+        const u = combatAllies[i];
+        const ru = getRad(u);
+        for (let j = i + 1; j < combatAllies.length; j++) {
+          const v = combatAllies[j];
+          if (Math.abs(u.x - v.x) > 1.8) continue;
+          const minD = ru + getRad(v);
+          const dx = u.x - v.x;
+          const dz = u.z - v.z;
+          const d = Math.hypot(dx, dz);
+          if (d < minD) {
+            let nx, nz;
+            if (d < 0.001) {
+              const ang = ((u.id * 2.39996) % (Math.PI * 2));
+              nx = Math.cos(ang);
+              nz = Math.sin(ang);
+            } else {
+              nx = dx / d;
+              nz = dz / d;
+            }
+            const overlap = minD - Math.max(0.001, d);
+            const popRate = overlap > minD * 0.32 ? 22.0 : 15.0;
+            const step = Math.min(overlap * 0.55, overlap * popRate * dt);
+            const mu = getMass(u), mv = getMass(v), mt = mu + mv;
+            u.x += nx * step * (mv / mt) * 0.85;
+            u.z += nz * step * (mv / mt) * 1.18;
+            v.x -= nx * step * (mu / mt) * 0.85;
+            v.z -= nz * step * (mu / mt) * 1.18;
+          }
+        }
+      }
+
+      // 2. 敌军之间分离排斥（攻击者与外围助威圈均匀散开不叠模）
+      const activeEnemies = this.enemies;
+      for (let i = 0; i < activeEnemies.length; i++) {
+        const u = activeEnemies[i];
+        if (u.hp <= 0) continue;
+        const ru = getRad(u);
+        for (let j = i + 1; j < activeEnemies.length; j++) {
+          const v = activeEnemies[j];
+          if (v.hp <= 0 || Math.abs(u.x - v.x) > 2.1) continue;
+          if (u.combatRole === "idle" && v.combatRole === "idle" && !u.isRaider && !v.isRaider) continue;
+          const minD = ru + getRad(v);
+          const dx = u.x - v.x;
+          const dz = u.z - v.z;
+          const d = Math.hypot(dx, dz);
+          if (d < minD) {
+            let nx, nz;
+            if (d < 0.001) {
+              const ang = ((u.id * 2.39996) % (Math.PI * 2));
+              nx = Math.cos(ang);
+              nz = Math.sin(ang);
+            } else {
+              nx = dx / d;
+              nz = dz / d;
+            }
+            const overlap = minD - Math.max(0.001, d);
+            const popRate = overlap > minD * 0.32 ? 22.0 : 15.0;
+            const step = Math.min(overlap * 0.55, overlap * popRate * dt);
+            const mu = getMass(u), mv = getMass(v), mt = mu + mv;
+            u.x += nx * step * (mv / mt) * 0.90;
+            u.z += nz * step * (mv / mt) * 1.15;
+            v.x -= nx * step * (mu / mt) * 0.90;
+            v.z -= nz * step * (mu / mt) * 1.15;
+          }
+        }
+      }
+
+      // 3. 敌我近战交锋体积碰撞（面对面挥砍，绝不贴图穿模）
+      for (const a of combatAllies) {
+        const ra = getRad(a);
+        const ma = getMass(a);
+        for (const e of activeEnemies) {
+          if (e.hp <= 0 || Math.abs(a.x - e.x) > 2.1) continue;
+          const minD = (ra + getRad(e)) * 0.86;
+          const dx = a.x - e.x;
+          const dz = a.z - e.z;
+          const d = Math.hypot(dx, dz);
+          if (d < minD) {
+            const nx = d < 0.001 ? -1 : dx / d;
+            const nz = d < 0.001 ? 0.2 : dz / d;
+            const overlap = minD - Math.max(0.001, d);
+            const step = Math.min(overlap * 0.52, overlap * 16.0 * dt);
+            const me = getMass(e), mt = ma + me;
+            a.x += nx * step * (me / mt);
+            a.z += nz * step * (me / mt);
+            e.x -= nx * step * (ma / mt);
+            e.z -= nz * step * (ma / mt);
+          }
+        }
+      }
+
+      for (const a of combatAllies) a.z = Math.max(-4.65, Math.min(4.65, a.z));
+      for (const e of activeEnemies) {
+        if (e.hp > 0) e.z = Math.max(-4.65, Math.min(4.65, e.z));
+      }
+    }
+
     update(dt) {
       if (this.cloud.gameLocked || this.paused || this.gameOver) return;
       this.time += dt;
@@ -1582,13 +1887,13 @@
         this.spawnAllUncapturedCamps();
       }
 
-      // 1. 仅在点亮【自动训兵流水线】后自动造兵
+      // 1. 战后按缺额补兵：出征进行中绝不提前招兵防兵力叠加，待本波出征结束后自动/手动按缺额补齐！
       for (const d of this.dummies) {
         if (d.shake > 0) d.shake = Math.max(0, d.shake - dt);
       }
-      if (this.isAutoTrainUnlocked()) {
+      if (this.isAutoTrainUnlocked() && !this.isExpeditionActive()) {
         this.castleSpawnTimer -= dt;
-        if (this.castleSpawnTimer <= 0 && this.getVillagePreparingCount() < this.getBatchTarget()) {
+        if (this.castleSpawnTimer <= 0 && this.getTotalArmyCount() < this.getBatchTarget()) {
           const freeDummy = this.dummies.find((d) => !d.occupantId);
           if (freeDummy) {
             this.spawnRecruitForDummy(freeDummy);
@@ -1600,11 +1905,9 @@
       // 2. 更新边界主城墙 3 名驻守兵、黄金农田产金币 & 守城投石机轰炸！
       this.updateWallAndFrontier(dt);
 
-      // 3. 更新我方骑士全生命周期
+      // 3. 更新我方骑士全生命周期（近战顶正面、弓法绕侧翼、牧师稳后排）
       const trainRate = 1 / this.getTrainDuration();
       const marchMult = this.getMarchSpeedMult();
-      let healingNow = this.allies.filter((a) => a.state === "healing").length;
-      const hospitalCap = this.getHospitalCap();
       const hasRaidersNearVillage = this.enemies.some((e) => e.isRaider && e.hp > 0 && e.x <= WORLD.RALLY_X + 7.5);
 
       for (const a of this.allies) {
@@ -1616,7 +1919,7 @@
 
         if (a.state === "walk_to_dummy") {
           const dummy = this.dummies.find((d) => d.id === a.dummyId);
-          if (!dummy) { a.state = "walk_to_rally"; continue; }
+          if (!dummy) { a.state = "walk_to_rally"; this.rebalanceRallySlots(); continue; }
           const tx = dummy.x - 0.72;
           const tz = dummy.z;
           const dx = tx - a.x, dz = tz - a.z;
@@ -1667,6 +1970,8 @@
           // 若反攻怪物已突破城墙冲入村庄门口，集结士兵立刻挺身护城！
           if (hasRaidersNearVillage) {
             a.state = "march";
+            a.rallySlot = -1;
+            this.wasInBattle = true;
           }
           continue;
         }
@@ -1681,15 +1986,14 @@
           if (dist <= sp * dt + 0.25) {
             a.x = tx; a.z = tz;
             if (toHospital) {
-              if (healingNow < hospitalCap) {
-                a.state = "healing";
-                healingNow += 1;
-              }
+              a.state = "healing";
             } else {
               a._manualRetreat = false;
               a.hp = a.maxHp;
-              if (this.getVillagePreparingCount() < this.getBatchTarget()) a.state = "rallied";
-              else a._retired = true;
+              a.state = "rallied";
+              this.rebalanceRallySlots();
+              a.x = a.rallyX;
+              a.z = a.rallyZ;
             }
           } else {
             a.x += (dx / dist) * sp * dt;
@@ -1703,17 +2007,21 @@
           a.hp = Math.min(a.maxHp, a.hp + a.maxHp * this.getHospitalRate() * dt);
           if (a.hp >= a.maxHp) {
             a.hp = a.maxHp;
-            if (this.getVillagePreparingCount() < this.getBatchTarget()) {
-              a.state = "walk_to_rally";
-              a.rallyX = WORLD.RALLY_X - Math.random() * 1.2;
-              a.rallyZ = WORLD.LANE_ZS[a.laneRow % 5];
-              if (this.profile.tech.hospital_fervor > 0) a.inspiredTimer = 14.0;
-              this.addFloat(1.2, 2.8, WORLD.SOUTH_BUILD_Z, "✚ 满血归队!", "#7dff9d", 11);
-            } else {
-              a._retired = true;
-              this.addFloat(1.2, 2.6, WORLD.SOUTH_BUILD_Z, "✚ 痊愈入城", "#9be8ff", 10);
-            }
+            a.state = "walk_to_rally";
+            this.rebalanceRallySlots();
+            if (this.profile.tech.hospital_fervor > 0) a.inspiredTimer = 14.0;
+            this.addFloat(1.2, 2.8, WORLD.SOUTH_BUILD_Z, "✚ 满血归队!", "#7dff9d", 11);
           }
+          continue;
+        }
+
+        // 若全图所有怪物与反攻怪均已肃清，前线幸存骑士凯旋归队整编！
+        if (this.enemies.length === 0) {
+          a.hp = a.maxHp;
+          a.state = "rallied";
+          this.rebalanceRallySlots();
+          a.x = a.rallyX;
+          a.z = a.rallyZ;
           continue;
         }
 
@@ -1732,6 +2040,11 @@
             }
           }
           a.atkTimer -= dt;
+          const frontX = this.allies.reduce(
+            (m, u) => (!u._retired && (u.state === "march" || u.state === "fight") && !u.def.healer ? Math.max(m, u.x) : m),
+            WORLD.RALLY_X + 5
+          );
+          const desiredX = Math.min(WORLD.ENEMY_CASTLE_X - 9, frontX - 4.0);
           if (targetAlly && Math.hypot(targetAlly.x - a.x, targetAlly.z - a.z) <= a.range) {
             a.state = "fight";
             if (a.atkTimer <= 0) {
@@ -1743,8 +2056,6 @@
               this.addFloat(targetAlly.x, 1.5, targetAlly.z, `+${healAmt}`, "#7eff9e", 10);
             }
           } else {
-            const frontX = this.allies.reduce((m, u) => ((u.state === "march" || u.state === "fight") && !u.def.healer ? Math.max(m, u.x) : m), WORLD.RALLY_X + 5);
-            const desiredX = Math.min(WORLD.ENEMY_CASTLE_X - 9, frontX - 3.8);
             if (Math.abs(a.x - desiredX) > 0.5) {
               a.state = "march";
               a.x += Math.sign(desiredX - a.x) * a.speed * marchMult * fervorBoost * dt;
@@ -1770,6 +2081,60 @@
         }
 
         a.atkTimer -= dt;
+        const frontEnemyX = targetEnemy ? targetEnemy.x : (WORLD.ENEMY_CASTLE_X - 2);
+        const speedBoost = Math.abs(frontEnemyX - a.x) > 10 ? 1.48 : 1.0;
+        const sp = a.speed * marchMult * fervorBoost * speedBoost;
+
+        // 区分站位：弓箭手 & 元素法师自动向南北双翼弧线展开，侧翼交叉火力输出！
+        if (a.def.ranged && targetEnemy) {
+          const flankDir = a.laneRow < 2 ? -1 : (a.laneRow > 2 ? 1 : (a.id % 2 === 0 ? 1 : -1));
+          const flankZ = Math.max(-4.45, Math.min(4.45, targetEnemy.z * 0.22 + flankDir * (2.65 + (a.id % 2) * 0.85)));
+          const standoffX = targetEnemy.x - a.range * 0.82;
+
+          if (targetDist <= a.range) {
+            a.state = "fight";
+            if (Math.abs(a.z - flankZ) > 0.35 || targetDist < a.range * 0.52) {
+              const tx = targetDist < a.range * 0.52 ? Math.min(a.x, standoffX) : a.x;
+              const dx = tx - a.x, dz = flankZ - a.z;
+              const dd = Math.hypot(dx, dz) || 1;
+              a.x += (dx / dd) * sp * 0.56 * dt;
+              a.z += (dz / dd) * sp * 0.56 * dt;
+            }
+            if (a.atkTimer <= 0) {
+              a.atkTimer = a.cd * chargeCdMult;
+              a.atkAnim = 0.22;
+              const dmg = Math.round(a.atk * fervorBoost);
+              if (a.def.ranged === "arrow") {
+                const arrowElem = this.profile.tech.elem_affinity > 0 && Math.random() < this.profile.tech.elem_affinity * 0.08
+                  ? ELEMENT_LIST[Math.floor(Math.random() * ELEMENT_LIST.length)]
+                  : null;
+                this.projectiles.push({
+                  id: this.nextId++, x: a.x + 0.4, y: 0.85, z: a.z, target: targetEnemy, attacker: a,
+                  speed: 22, dmg, kind: "arrow", element: arrowElem, colorHex: 0xffe999
+                });
+                audio.arrow();
+              } else {
+                const elem = this.chooseSmartMageElement(targetEnemy);
+                this.projectiles.push({
+                  id: this.nextId++, x: a.x + 0.4, y: 0.9, z: a.z, target: targetEnemy, attacker: a,
+                  speed: 17, dmg, kind: "magic", element: elem, colorHex: parseInt(ELEMENT_DEFS[elem].color.slice(1), 16)
+                });
+                audio.magic();
+              }
+            }
+          } else {
+            a.state = "march";
+            const dx = standoffX - a.x, dz = flankZ - a.z;
+            const d = Math.hypot(dx, dz) || 1;
+            a.x += (dx / d) * sp * dt;
+            a.z += (dz / d) * sp * 0.88 * dt;
+            a.walkPhase += dt * 11 * speedBoost;
+          }
+          a.z = Math.max(-4.65, Math.min(4.65, a.z));
+          continue;
+        }
+
+        // 近战顶正面：盾剑骑士与见习骑士迎头卡住正面中路，长枪兵紧贴盾墙后半步贯穿突刺！
         if (targetEnemy && targetDist <= a.range) {
           a.state = "fight";
           if (a.atkTimer <= 0) {
@@ -1780,20 +2145,7 @@
               ? ELEMENT_LIST[Math.floor(Math.random() * ELEMENT_LIST.length)]
               : null;
 
-            if (a.def.ranged === "arrow") {
-              this.projectiles.push({
-                id: this.nextId++, x: a.x + 0.4, y: 0.85, z: a.z, target: targetEnemy, attacker: a,
-                speed: 22, dmg, kind: "arrow", element: meleeElem, colorHex: 0xffe999
-              });
-              audio.arrow();
-            } else if (a.def.ranged === "magic") {
-              const elem = this.chooseSmartMageElement(targetEnemy);
-              this.projectiles.push({
-                id: this.nextId++, x: a.x + 0.4, y: 0.9, z: a.z, target: targetEnemy, attacker: a,
-                speed: 17, dmg, kind: "magic", element: elem, colorHex: parseInt(ELEMENT_DEFS[elem].color.slice(1), 16)
-              });
-              audio.magic();
-            } else if (a.def.pierce) {
+            if (a.def.pierce) {
               const targets = this.enemies
                 .filter((e) => e.hp > 0 && Math.hypot(e.x - a.x, e.z - a.z) <= a.range + 1.8)
                 .sort((u, v) => Math.hypot(u.x - a.x, u.z - a.z) - Math.hypot(v.x - a.x, v.z - a.z))
@@ -1807,25 +2159,24 @@
           }
         } else {
           a.state = "march";
-          const frontEnemyX = targetEnemy ? targetEnemy.x : (WORLD.ENEMY_CASTLE_X - 2);
-          const speedBoost = Math.abs(frontEnemyX - a.x) > 10 ? 1.48 : 1.0;
-          const sp = a.speed * marchMult * fervorBoost * speedBoost;
           if (targetEnemy) {
-            const dx = targetEnemy.x - a.x;
-            const dz = targetEnemy.z - a.z;
+            const goalX = targetEnemy.x - (a.def.pierce ? 1.82 : 0.72);
+            const goalZ = targetEnemy.z * (a.def.taunt ? 0.72 : 0.82);
+            const dx = goalX - a.x;
+            const dz = goalZ - a.z;
             const d = Math.hypot(dx, dz) || 1;
             a.x += (dx / d) * sp * dt;
-            a.z += (dz / d) * sp * 0.55 * dt;
+            a.z += (dz / d) * sp * 0.68 * dt;
           } else if (a.x < WORLD.ENEMY_CASTLE_X - 2) {
             a.x += sp * dt;
           }
-          a.z = Math.max(-4.8, Math.min(4.8, a.z));
+          a.z = Math.max(-4.65, Math.min(4.65, a.z));
           a.walkPhase += dt * 11 * speedBoost;
         }
       }
       this.allies = this.allies.filter((a) => !a._retired);
 
-      // 4. 更新全图 282 常规怪 + 魔王反攻军团（常规怪 9.4 索敌 + 18 格远程反击；反攻怪左推砸城墙 -> 攻破蓝城堡！）
+      // 4. 分配攻击令牌（每名士兵最多 2 只怪物攻击，其余外围举刀助威！）并更新敌军
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
@@ -1842,37 +2193,25 @@
             if (e.poisonTick >= 1.0) {
               e.poisonTick = 0;
               this.damageEnemy(e, Math.max(5, Math.round(e.maxHp * 0.032)), null, null, true);
-              if (e.hp <= 0) continue;
             }
           }
           if (e.elementTimer <= 0) e.element = null;
         }
+      }
 
-        let targetAlly = null;
-        let bestScore = Infinity;
-        const campDef = !e.isRaider ? CAMPS[e.campIdx] : null;
-        const isProvoked = e.isRaider || (e.provokedTimer || 0) > 0;
-        const searchRadius = e.isRaider ? 8.5 : (isProvoked ? 18.0 : 9.4);
-        const canPassiveAggro = !e.isRaider && e.campIdx <= this.profile.capturedCamps;
+      this.assignEnemyAttackTokens();
 
-        for (const a of this.allies) {
-          if (a._retired || a.hp <= 0 || (a.state !== "march" && a.state !== "fight")) continue;
-          if (!isProvoked && !canPassiveAggro && campDef && a.x < campDef.minX - 5.2) continue;
-          const dist = Math.hypot(e.x - a.x, (e.z - a.z) * 0.8);
-          if (dist <= searchRadius) {
-            let score = dist;
-            if (a.def.taunt) score -= 3.6;
-            if (e.aggroTargetId === a.id && !a.def.taunt) score -= 1.6;
-            if (dist <= e.range + 0.4) score -= 2.2;
-            if (score < bestScore) {
-              bestScore = score;
-              targetAlly = a;
-            }
-          }
-        }
+      const hospitalCap = this.getHospitalCap();
+      let hospitalOccupied = this.allies.filter(
+        (a) => !a._retired && (a.state === "healing" || (a.state === "retreat" && !a._manualRetreat))
+      ).length;
 
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const targetAlly = e.targetAlly;
         e.atkTimer -= dt;
-        if (targetAlly) {
+
+        if (targetAlly && e.combatRole === "attack") {
           const dist = Math.hypot(e.x - targetAlly.x, e.z - targetAlly.z);
           if (dist <= e.range) {
             if (e.atkTimer <= 0) {
@@ -1895,10 +2234,11 @@
                 tAlly.hitFlash = 0.14;
                 if (tAlly.hp <= 0) {
                   const reviveChance = this.getHospitalReviveChance();
-                  if (reviveChance > 0 && Math.random() < reviveChance) {
+                  if (reviveChance > 0 && hospitalOccupied < hospitalCap && Math.random() < reviveChance) {
                     tAlly.hp = 1;
                     tAlly.state = "retreat";
                     tAlly._manualRetreat = false;
+                    hospitalOccupied += 1;
                     this.spawnRing(tAlly.x, tAlly.z, 0x6bffa8, 1.5);
                     this.spawnParticles(tAlly.x, 0.7, tAlly.z, 0x6bffa8, 6);
                     this.addFloat(tAlly.x, 1.8, tAlly.z, "🏥 奇迹抢救复活!", "#7dffb0", 12);
@@ -1914,9 +2254,26 @@
           } else {
             const sp = e.speed * (e.slowTimer > 0 ? 0.65 : 1);
             e.x += ((targetAlly.x - e.x) / dist) * sp * dt;
-            e.z += ((targetAlly.z - e.z) / dist) * sp * 0.6 * dt;
+            e.z += ((targetAlly.z - e.z) / dist) * sp * 0.68 * dt;
             e.walkPhase += dt * 10;
           }
+        } else if (targetAlly && e.combatRole === "cheer") {
+          // 未拿到攻击令牌的怪物：退居外围半圆阵地蹦跳举刀助威，待前排同伴阵亡即刻顶上！
+          e.atkTimer = Math.max(e.atkTimer, 0.28);
+          const baseAng = ((e.id * 1.91) % 2.1) - 1.05;
+          const cheerDist = 2.45 + (e.id % 3) * 0.42;
+          const swayAng = baseAng + Math.sin(this.time * 1.8 + e.id) * 0.14;
+          const gx = targetAlly.x + Math.cos(swayAng) * cheerDist;
+          const gz = Math.max(-4.45, Math.min(4.45, targetAlly.z + Math.sin(swayAng) * cheerDist));
+          const dx = gx - e.x;
+          const dz = gz - e.z;
+          const dd = Math.hypot(dx, dz);
+          const sp = e.speed * (e.slowTimer > 0 ? 0.65 : 0.88);
+          if (dd > 0.20) {
+            e.x += (dx / dd) * sp * dt;
+            e.z += (dz / dd) * sp * dt;
+          }
+          e.walkPhase += dt * 14;
         } else if (e.isRaider) {
           // 魔王反攻军团：一路向左推进 -> 先攻破 X=48 主城墙 -> 再攻破蓝城堡触发游戏结束！
           const wallStanding = this.profile.wallLevel > 0 && this.profile.wallHp > 0;
@@ -1969,16 +2326,26 @@
           }
         }
       }
+
       this.allies = this.allies.filter((a) => !a._retired);
       this.enemies = this.enemies.filter((e) => e.hp > 0);
 
-      const activeNow = this.getActiveBattleCount();
-      if (this.wasInBattle && activeNow === 0) {
+      // 4.5 帧末执行分离排斥，确保敌我阵型张弛有度、肉球瞬间弹开绝不叠模！
+      this.applyUnitSeparation(dt);
+
+      if (this.wasInBattle && !this.isExpeditionActive()) {
         this.wasInBattle = false;
+        this.castleSpawnTimer = 0.06;
+        this.rebalanceRallySlots();
         this.snapshotBossHps();
         this.syncProfileToCloud("wave_end");
         if (this.enemies.length > 0 && !this.gameOver) {
-          this.ui.showToast(`⚔️ 本波出征结束（击杀 ${this.currentWaveKills} 只，战果已保留）！点金币升级后再次发兵！`);
+          const cap = this.getBatchTarget();
+          const remain = this.getTotalArmyCount();
+          const deficit = Math.max(0, cap - remain);
+          this.ui.showToast(
+            `⚔️ 本波出征结束（击杀 ${this.currentWaveKills} 只）！归队/抢救 ${remain} 人，${this.isAutoTrainUnlocked() ? `正在自动补兵 ${deficit} 人` : `请点击补兵 ${deficit} 人`}！`
+          );
         }
       }
 
@@ -2195,12 +2562,15 @@
         floats: this.floats,
         flyingCoins: this.flyingCoins,
         autoTrainUnlocked: this.isAutoTrainUnlocked(),
+        expeditionActive: this.isExpeditionActive(),
+        expeditionCount: this.getExpeditionCount(),
+        totalArmyCount: this.getTotalArmyCount(),
         preparingCount: this.getVillagePreparingCount(),
         trainingCount: this.getTrainingCount(),
         ralliedCount: this.getRalliedCount(),
         activeBattleCount: this.getActiveBattleCount(),
         batchTarget: this.getBatchTarget(),
-        healingCount: this.allies.filter((a) => a.state === "healing").length,
+        healingCount: this.allies.filter((a) => !a._retired && a.state === "healing").length,
         hospitalCap: this.getHospitalCap(),
         magnetRadius: this.getMagnetRadius(),
         cursorNearDrop: this.cursorNearDrop
