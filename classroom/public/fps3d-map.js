@@ -1220,105 +1220,125 @@
     { id: "top_s", x: 0, y: 4.0, z: 24.5, neighbors: ["ramp_sw_top", "ramp_se_top"] }
   ];
 
-  const INFERNO_MAP_BOUNDS = { minX: -36, maxX: 36, minZ: -36, maxZ: 36 };
+  const INFERNO_MAP_BOUNDS = { minX: -42, maxX: 42, minZ: -36, maxZ: 36 };
   const INFERNO_BLOCKS = [
-    // --- Outer Tuscan Village Perimeter Walls (Height 9m) ---
-    { id: "inf_wall_n", x: -37.5, y: 0, z: -37.5, w: 75, h: 9, d: 1.5, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_wall_s", x: -37.5, y: 0, z: 36, w: 75, h: 9, d: 1.5, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_wall_w", x: -37.5, y: 0, z: -36, w: 1.5, h: 9, d: 72, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_wall_e", x: 36, y: 0, z: -36, w: 1.5, h: 9, d: 72, mat: "inferno_stucco", kind: "solid" },
+    // --- Outer Tuscan Perimeter Walls (Height 9.5m) ---
+    { id: "inf_wall_n", x: -43.5, y: 0, z: -37.5, w: 87, h: 9.5, d: 1.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_wall_s", x: -43.5, y: 0, z: 36, w: 87, h: 9.5, d: 1.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_wall_w", x: -43.5, y: 0, z: -36, w: 1.5, h: 9.5, d: 72, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_wall_e", x: 42, y: 0, z: -36, w: 1.5, h: 9.5, d: 72, mat: "inferno_stucco", kind: "solid" },
 
-    // --- T Spawn Courtyard & Bell Tower (Southwest) ---
-    { id: "inf_t_terrace", x: -36, y: 0, z: 23, w: 20, h: 0.8, d: 13, mat: "inferno_paving", kind: "solid" },
-    { id: "inf_t_ramp_banana", x: -32, y: 0, z: 19, w: 8, h: 0.8, d: 4, mat: "inferno_paving", kind: "ramp", rampAxis: "z", rampDir: 1 },
-    { id: "inf_t_ramp_mid", x: -16, y: 0, z: 24, w: 4, h: 0.8, d: 7, mat: "inferno_paving", kind: "ramp", rampAxis: "x", rampDir: -1 },
-    { id: "inf_t_tower_base", x: -36, y: 0.8, z: 30, w: 4.5, h: 8.2, d: 6, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_t_tower_roof", x: -36.2, y: 9.0, z: 29.8, w: 4.9, h: 1.3, d: 6.4, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_t_arch_pillar", x: -24, y: 0.8, z: 25, w: 1.6, h: 3.8, d: 1.6, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_t_cover_crate", x: -19, y: 0.8, z: 27, w: 2.2, h: 1.25, d: 2.2, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_t_porch_roof", x: -31.5, y: 4.6, z: 29.5, w: 12, h: 0.8, d: 5.5, mat: "inferno_terracotta", kind: "solid" },
+    // --- T Spawn Colonnade Courtyard & Bell Tower (Southwest, y = 0) ---
+    { id: "inf_t_belltower", x: -42, y: 0, z: 26, w: 6.0, h: 10.5, d: 10.0, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_t_belltower_roof", x: -42.3, y: 10.5, z: 25.7, w: 6.6, h: 1.4, d: 10.6, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_t_pillar_1", x: -29, y: 0, z: 21, w: 1.4, h: 4.2, d: 1.4, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_t_pillar_2", x: -29, y: 0, z: 29, w: 1.4, h: 4.2, d: 1.4, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_t_porch_roof", x: -36, y: 4.2, z: 19, w: 8.8, h: 0.7, d: 14.0, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_t_cart", x: -33, y: 0, z: 12, w: 2.4, h: 1.25, d: 2.0, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_t_north_house", x: -42, y: 0, z: 0, w: 17.5, h: 6.8, d: 8.0, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_t_north_roof", x: -42.2, y: 6.8, z: -0.2, w: 17.9, h: 0.9, d: 8.4, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_t_split_house", x: -26, y: 0, z: 15.5, w: 9.0, h: 6.0, d: 8.0, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_t_split_roof", x: -26.2, y: 6.0, z: 15.3, w: 9.4, h: 0.8, d: 8.4, mat: "inferno_terracotta", kind: "solid" },
 
-    // --- Banana (West Alley: Logs, Archway, Car, Half-Wall & B Entry) ---
-    { id: "inf_banana_west_house", x: -36, y: 0, z: -6, w: 5, h: 6.2, d: 22, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_banana_west_roof", x: -36.2, y: 6.2, z: -6.2, w: 5.4, h: 0.9, d: 22.4, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_banana_east_house", x: -22, y: 0, z: -14, w: 8, h: 6.0, d: 34, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_banana_east_roof", x: -22.2, y: 6.0, z: -14.2, w: 8.4, h: 0.9, d: 34.4, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_banana_logs", x: -24.6, y: 0, z: 11, w: 2.6, h: 1.05, d: 5.0, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_banana_arch_l", x: -31, y: 0, z: 6.5, w: 1.6, h: 4.0, d: 1.6, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_banana_arch_r", x: -23.6, y: 0, z: 6.5, w: 1.6, h: 4.0, d: 1.6, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_banana_arch_top", x: -31, y: 4.0, z: 6.5, w: 9.0, h: 1.5, d: 1.6, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_banana_car", x: -30.8, y: 0, z: -1.8, w: 2.6, h: 1.35, d: 3.4, mat: "inferno_slate", kind: "solid" },
-    { id: "inf_banana_car_hood", x: -30.8, y: 0, z: 1.6, w: 2.6, h: 0.75, d: 1.2, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_banana_halfwall", x: -25.4, y: 0, z: -5.2, w: 3.4, h: 1.32, d: 1.1, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_b_entry_wall_w", x: -36, y: 0, z: -12.5, w: 5.0, h: 5.5, d: 1.8, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_b_entry_wall_e", x: -24.5, y: 0, z: -12.5, w: 2.5, h: 5.5, d: 1.8, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_b_entry_lintel", x: -31, y: 4.1, z: -12.5, w: 6.5, h: 1.4, d: 1.8, mat: "inferno_terracotta", kind: "solid" },
+    // --- Uphill Banana Alley (West Corridor Climbing y=0 -> y=1.4m, Logs, Car & Halfwall) ---
+    { id: "inf_ban_logs", x: -17.5, y: 0, z: 1.0, w: 2.5, h: 0.95, d: 5.0, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_ban_lower_w", x: -42, y: 0, z: -8.5, w: 19.0, h: 7.0, d: 8.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_ban_car_alcove_w", x: -42, y: 0, z: -18.5, w: 12.0, h: 7.0, d: 10.0, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_ban_roof_w", x: -42.2, y: 7.0, z: -18.7, w: 19.4, h: 0.9, d: 18.9, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_ban_house_e", x: -15.0, y: 0, z: -18.5, w: 8.5, h: 6.8, d: 23.0, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_ban_roof_e", x: -15.2, y: 6.8, z: -18.7, w: 8.9, h: 0.9, d: 23.4, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_ban_hill_ramp", x: -23.0, y: 0, z: -8.0, w: 8.0, h: 1.4, d: 8.0, mat: "inferno_cobble", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "inf_ban_top_plat", x: -30.0, y: 0, z: -18.5, w: 15.0, h: 1.4, d: 10.5, mat: "inferno_paving", kind: "solid" },
+    { id: "inf_ban_car", x: -29.2, y: 1.4, z: -14.5, w: 3.0, h: 1.35, d: 3.6, mat: "inferno_slate", kind: "solid" },
+    { id: "inf_ban_car_hood", x: -29.2, y: 1.4, z: -10.9, w: 3.0, h: 0.72, d: 1.2, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_ban_sandbags", x: -25.5, y: 1.4, z: -9.8, w: 2.1, h: 1.25, d: 1.5, mat: "inferno_paving", kind: "solid" },
+    { id: "inf_ban_halfwall", x: -18.5, y: 1.4, z: -15.5, w: 3.5, h: 1.32, d: 1.1, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_b_gate_w", x: -42.0, y: 1.4, z: -20.2, w: 16.0, h: 5.8, d: 1.7, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_b_gate_e", x: -19.8, y: 1.4, z: -20.2, w: 4.8, h: 5.8, d: 1.7, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_b_gate_top", x: -26.0, y: 5.4, z: -20.2, w: 6.2, h: 1.8, d: 1.7, mat: "inferno_terracotta", kind: "solid" },
 
-    // --- B Bombsite & CT Ruins (Fountain, Oranges, Newbox, Coffins, Construction) ---
-    { id: "inf_b_dark_wing", x: -36, y: 0, z: -27, w: 3.5, h: 4.2, d: 1.4, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_b_fountain_base", x: -28.5, y: 0, z: -24.5, w: 5.0, h: 0.55, d: 5.0, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_b_fountain_water", x: -27.7, y: 0.55, z: -23.7, w: 3.4, h: 0.14, d: 3.4, mat: "inferno_fountain", kind: "solid" },
-    { id: "inf_b_fountain_post", x: -26.7, y: 0.69, z: -22.7, w: 1.4, h: 1.55, d: 1.4, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_b_fountain_bowl", x: -27.2, y: 2.24, z: -23.2, w: 2.4, h: 0.35, d: 2.4, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_b_first_orange", x: -21.5, y: 0, z: -25.0, w: 2.4, h: 1.5, d: 2.4, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_b_second_orange", x: -21.1, y: 1.5, z: -24.6, w: 1.6, h: 1.15, d: 1.6, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_b_newbox", x: -20.5, y: 0, z: -18.5, w: 2.4, h: 1.45, d: 2.6, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_b_newbox_step", x: -20.5, y: 0, z: -15.9, w: 1.4, h: 0.72, d: 1.2, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_b_coffin_1", x: -31.5, y: 0, z: -31.5, w: 2.8, h: 1.45, d: 2.0, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_b_coffin_2", x: -31.2, y: 1.45, z: -31.2, w: 1.8, h: 1.0, d: 1.4, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_b_mid_div", x: -16.5, y: 0, z: -27.7, w: 2.5, h: 6.0, d: 13.7, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_b_ruins_wall", x: -23.5, y: 0, z: -29.5, w: 7.0, h: 5.5, d: 1.8, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_ct_b_pillar", x: -16.0, y: 0, z: -36.0, w: 2.0, h: 4.8, d: 2.0, mat: "inferno_brick", kind: "solid" },
+    // --- B Bombsite Courtyard & Church Ruins (Northwest, elevated y = 1.4m) ---
+    { id: "inf_b_site_floor", x: -42.0, y: 0, z: -36.0, w: 27.0, h: 1.4, d: 17.5, mat: "inferno_cobble", kind: "solid" },
+    { id: "inf_b_fountain_base", x: -33.0, y: 1.4, z: -29.5, w: 5.2, h: 0.55, d: 5.2, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_b_fountain_water", x: -32.2, y: 1.95, z: -28.7, w: 3.6, h: 0.14, d: 3.6, mat: "inferno_fountain", kind: "solid" },
+    { id: "inf_b_fountain_post", x: -31.1, y: 2.09, z: -27.6, w: 1.4, h: 1.65, d: 1.4, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_b_fountain_bowl", x: -31.6, y: 3.74, z: -28.1, w: 2.4, h: 0.36, d: 2.4, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_b_first_orange", x: -23.0, y: 1.4, z: -30.0, w: 2.4, h: 1.45, d: 2.4, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_b_second_orange", x: -22.6, y: 2.85, z: -29.6, w: 1.6, h: 1.15, d: 1.6, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_b_newbox", x: -22.2, y: 1.4, z: -23.8, w: 2.4, h: 1.45, d: 2.6, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_b_newbox_step", x: -22.2, y: 1.4, z: -21.2, w: 1.4, h: 0.72, d: 1.1, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_b_dark_pillar", x: -37.2, y: 1.4, z: -29.5, w: 1.6, h: 3.5, d: 1.6, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_b_dark_roof", x: -42.0, y: 4.9, z: -29.5, w: 5.5, h: 0.7, d: 9.3, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_b_coffin_1", x: -36.5, y: 1.4, z: -35.5, w: 3.0, h: 1.45, d: 2.2, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_b_coffin_2", x: -36.1, y: 2.85, z: -35.1, w: 2.0, h: 0.95, d: 1.4, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_b_mid_house", x: -15.0, y: 0, z: -29.0, w: 8.5, h: 6.8, d: 10.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_b_mid_roof", x: -15.2, y: 6.8, z: -29.2, w: 8.9, h: 0.9, d: 10.9, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_ct_ruins_sub", x: -15.0, y: 0, z: -36.0, w: 11.0, h: 0.8, d: 7.0, mat: "inferno_paving", kind: "solid" },
+    { id: "inf_ct_ruins_ramp", x: -15.0, y: 0.8, z: -36.0, w: 11.0, h: 0.6, d: 7.0, mat: "inferno_paving", kind: "ramp", rampAxis: "x", rampDir: -1 },
+    { id: "inf_ruins_pillar", x: -17.0, y: 1.4, z: -36.0, w: 2.0, h: 4.8, d: 2.0, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_ruins_roof", x: -17.2, y: 6.2, z: -36.0, w: 13.2, h: 0.9, d: 7.0, mat: "inferno_terracotta", kind: "solid" },
 
-    // --- Center Mid, Second Mid Divider, Archways & Boiler Link ---
-    { id: "inf_mid_sep_house", x: 2.0, y: 0, z: -2.0, w: 6.0, h: 6.0, d: 12.5, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_mid_sep_roof", x: 1.8, y: 6.0, z: -2.2, w: 6.4, h: 0.9, d: 12.9, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_mid_cart", x: -6.8, y: 0, z: 1.5, w: 2.8, h: 1.35, d: 2.4, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_mid_west_nook", x: -14.0, y: 0, z: -11.0, w: 2.4, h: 4.5, d: 4.5, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_mid_east_porch", x: 0.5, y: 0, z: -8.5, w: 1.5, h: 3.8, d: 4.5, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_boiler_box", x: 7.5, y: 0, z: -11.5, w: 2.2, h: 1.35, d: 2.2, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_a_short_cover", x: 13.2, y: 0, z: -10.2, w: 2.4, h: 1.25, d: 2.0, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_arch_block_w", x: -14.0, y: 0, z: -16.5, w: 3.5, h: 6.0, d: 2.2, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_arch_block_m", x: -4.5, y: 0, z: -16.5, w: 7.5, h: 6.0, d: 2.2, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_arch_lintel", x: -10.5, y: 4.1, z: -16.5, w: 6.0, h: 1.9, d: 2.2, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_arch_library_island", x: 3.0, y: 0, z: -22.5, w: 8.5, h: 6.0, d: 8.2, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_arch_library_roof", x: 2.8, y: 6.0, z: -22.7, w: 8.9, h: 0.9, d: 8.6, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_arch_cubby_wall", x: -2.5, y: 0, z: -27.2, w: 3.2, h: 4.5, d: 1.6, mat: "inferno_brick", kind: "solid" },
+    // --- Mid Avenue, Underpass Tunnel (Mexico), Second Mid & Archway Link ---
+    { id: "inf_mid_north_house", x: -6.5, y: 0, z: -18.5, w: 13.0, h: 6.8, d: 23.0, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_mid_north_roof", x: -6.7, y: 6.8, z: -18.7, w: 13.4, h: 0.9, d: 23.4, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_mid_south_blk_w", x: -15.0, y: 0, z: 12.5, w: 12.0, h: 6.5, d: 9.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_mid_south_roof_w", x: -15.2, y: 6.5, z: 12.3, w: 12.4, h: 0.8, d: 9.9, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_mid_south_blk_e", x: 3.0, y: 0, z: 12.5, w: 12.0, h: 6.5, d: 9.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_mid_south_roof_e", x: 2.8, y: 6.5, z: 12.3, w: 12.4, h: 0.8, d: 9.9, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_underpass_roof", x: -3.0, y: 3.2, z: 12.5, w: 6.0, h: 3.3, d: 9.5, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_underpass_cap", x: -3.0, y: 6.5, z: 12.3, w: 6.0, h: 0.8, d: 9.9, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_mid_cart", x: -9.5, y: 0, z: 5.5, w: 2.6, h: 1.35, d: 2.2, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_mid_ramp", x: 3.0, y: 0, z: 4.5, w: 7.0, h: 0.8, d: 8.0, mat: "inferno_cobble", kind: "ramp", rampAxis: "x", rampDir: 1 },
+    { id: "inf_altmid_crate", x: 14.5, y: 0, z: 26.0, w: 2.4, h: 1.25, d: 2.2, mat: "inferno_wood", kind: "solid" },
 
-    // --- CT Spawn Courtyard & Well ---
-    { id: "inf_ct_well", x: -5.0, y: 0, z: -34.2, w: 2.6, h: 1.15, d: 2.6, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_ct_well_water", x: -4.4, y: 1.15, z: -33.6, w: 1.4, h: 0.08, d: 1.4, mat: "inferno_fountain", kind: "solid" },
-    { id: "inf_ct_crate", x: 5.5, y: 0, z: -32.5, w: 2.4, h: 1.45, d: 2.4, mat: "inferno_wood", kind: "solid" },
+    // --- Elevated Eastern Half Floor Slabs (y=0.8m across Top Mid, Arch, CT Spawn & A Site) ---
+    { id: "inf_ct_arch_slab", x: -4.0, y: 0, z: -36.0, w: 24.0, h: 0.8, d: 20.0, mat: "inferno_cobble", kind: "solid" },
+    { id: "inf_arch_lane_slab", x: 6.5, y: 0, z: -16.0, w: 7.0, h: 0.8, d: 20.5, mat: "inferno_cobble", kind: "solid" },
+    { id: "inf_topmid_slab", x: 10.0, y: 0, z: 4.5, w: 11.0, h: 0.8, d: 8.0, mat: "inferno_cobble", kind: "solid" },
+    { id: "inf_a_site_slab", x: 20.0, y: 0, z: -36.0, w: 22.0, h: 0.8, d: 35.0, mat: "inferno_cobble", kind: "solid" },
+    { id: "inf_a_long_slab", x: 13.5, y: 0, z: -16.0, w: 12.5, h: 0.8, d: 23.5, mat: "inferno_cobble", kind: "solid" },
+    { id: "inf_pit_ramp", x: 26.0, y: 0, z: -1.0, w: 4.5, h: 0.8, d: 4.5, mat: "inferno_paving", kind: "ramp", rampAxis: "x", rampDir: -1 },
 
-    // --- Second Mid, T Stairs & Walkable 2F Apartments + Balcony ---
-    { id: "inf_apps_south_wall", x: 8.0, y: 0, z: 5.0, w: 18.0, h: 6.3, d: 1.4, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_apps_stairs_base", x: 26.0, y: 0, z: 5.0, w: 10.0, h: 2.9, d: 1.4, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_t_stairs_lower", x: 19.0, y: 0, z: 13.0, w: 7.0, h: 1.45, d: 5.0, mat: "inferno_paving", kind: "ramp", rampAxis: "x", rampDir: 1 },
-    { id: "inf_t_stairs_landing", x: 26.0, y: 0, z: 12.0, w: 10.0, h: 1.45, d: 6.0, mat: "inferno_paving", kind: "solid" },
-    { id: "inf_t_stairs_upper", x: 27.0, y: 1.45, z: 6.4, w: 8.0, h: 1.45, d: 5.6, mat: "inferno_wood", kind: "ramp", rampAxis: "z", rampDir: -1 },
-    { id: "inf_apps_floor", x: 16.0, y: 2.6, z: -8.0, w: 20.0, h: 0.3, d: 13.0, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_apps_pillar", x: 23.5, y: 0, z: -3.0, w: 1.6, h: 2.6, d: 1.6, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_boiler_ramp", x: 8.0, y: 0, z: -7.2, w: 8.0, h: 2.9, d: 4.0, mat: "inferno_wood", kind: "ramp", rampAxis: "x", rampDir: 1 },
-    { id: "inf_apps_balcony", x: 24.0, y: 2.6, z: -11.5, w: 9.0, h: 0.3, d: 3.5, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_apps_balcony_rail", x: 24.5, y: 2.9, z: -11.5, w: 6.5, h: 0.85, d: 0.4, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_apps_west_n_wall", x: 16.0, y: 2.9, z: -8.8, w: 8.5, h: 3.4, d: 0.8, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_apps_east_n_wall", x: 32.5, y: 2.9, z: -8.8, w: 3.5, h: 3.4, d: 0.8, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_apps_roof", x: 16.0, y: 6.3, z: -8.8, w: 20.0, h: 0.7, d: 15.2, mat: "inferno_terracotta", kind: "solid" },
+    // --- Top Mid Divider, Archways, boiler & CT Spawn ---
+    { id: "inf_topmid_divider", x: 13.5, y: 0.8, z: -16.0, w: 8.0, h: 6.0, d: 14.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_topmid_divider_roof", x: 13.3, y: 6.8, z: -16.2, w: 8.4, h: 0.8, d: 14.9, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_arch_l", x: 6.5, y: 0.8, z: -10.5, w: 1.4, h: 4.0, d: 1.8, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_arch_r", x: 12.1, y: 0.8, z: -10.5, w: 1.4, h: 4.0, d: 1.8, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_arch_top", x: 6.5, y: 4.8, z: -10.5, w: 7.0, h: 1.9, d: 1.8, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_arch_cubby", x: 11.2, y: 0.8, z: -15.5, w: 2.2, h: 1.35, d: 2.2, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_ct_well", x: 2.0, y: 0.8, z: -34.2, w: 2.6, h: 1.1, d: 2.6, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_ct_well_water", x: 2.6, y: 1.9, z: -33.6, w: 1.4, h: 0.08, d: 1.4, mat: "inferno_fountain", kind: "solid" },
+    { id: "inf_ct_crate", x: 14.0, y: 0.8, z: -32.0, w: 2.4, h: 1.4, d: 2.4, mat: "inferno_wood", kind: "solid" },
 
-    // --- A Bombsite, Pit, Haystack, Graveyard, Moto & Library (Northeast) ---
-    { id: "inf_a_default_1", x: 21.5, y: 0, z: -21.5, w: 2.6, h: 1.45, d: 2.6, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_a_default_2", x: 21.9, y: 1.45, z: -21.1, w: 1.7, h: 1.25, d: 1.7, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_a_porch_pillar", x: 15.5, y: 0, z: -15.0, w: 2.2, h: 4.5, d: 2.2, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_a_site_crate", x: 17.5, y: 0, z: -18.0, w: 2.2, h: 1.3, d: 2.0, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_a_graveyard_plat", x: 31.5, y: 0, z: -25.0, w: 4.5, h: 1.35, d: 11.0, mat: "inferno_paving", kind: "solid" },
-    { id: "inf_a_graveyard_ramp", x: 31.5, y: 0, z: -28.5, w: 3.5, h: 1.35, d: 3.5, mat: "inferno_paving", kind: "ramp", rampAxis: "z", rampDir: 1 },
-    { id: "inf_a_graveyard_rail", x: 31.5, y: 1.35, z: -23.5, w: 0.45, h: 0.95, d: 8.0, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_a_pit_wall", x: 27.5, y: 0, z: -13.5, w: 0.8, h: 1.35, d: 4.8, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_a_haystack", x: 33.0, y: 0, z: -10.0, w: 2.6, h: 1.35, d: 2.6, mat: "inferno_wood", kind: "solid" },
-    { id: "inf_a_moto_cover", x: 15.0, y: 0, z: -29.0, w: 2.8, h: 1.4, d: 2.2, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_library_wall", x: 28.5, y: 0, z: -36.0, w: 7.5, h: 5.5, d: 4.5, mat: "inferno_stucco", kind: "solid" },
-    { id: "inf_library_roof", x: 28.3, y: 5.5, z: -36.2, w: 7.9, h: 0.8, d: 4.9, mat: "inferno_terracotta", kind: "solid" },
-    { id: "inf_library_crate", x: 25.0, y: 0, z: -32.5, w: 2.4, h: 1.4, d: 2.2, mat: "inferno_wood", kind: "solid" }
+    // --- Second Mid T-Stairs, Boiler Ramp & 2F Apartments + Balcony (y = 3.2m) ---
+    { id: "inf_apps_stairs_lower", x: 20.0, y: 0, z: 24.5, w: 9.0, h: 1.6, d: 5.0, mat: "inferno_paving", kind: "ramp", rampAxis: "x", rampDir: 1 },
+    { id: "inf_apps_stairs_landing", x: 29.0, y: 0, z: 22.0, w: 13.0, h: 1.6, d: 7.5, mat: "inferno_paving", kind: "solid" },
+    { id: "inf_apps_stairs_upper", x: 32.0, y: 1.6, z: 16.5, w: 9.0, h: 1.6, d: 5.5, mat: "inferno_wood", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "inf_apps_south_wall", x: 15.0, y: 0, z: 15.0, w: 17.0, h: 6.8, d: 1.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_apps_stairs_plinth", x: 32.0, y: 0, z: 15.0, w: 10.0, h: 3.2, d: 1.5, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_apps_floor", x: 20.5, y: 2.9, z: 7.5, w: 21.5, h: 0.3, d: 7.5, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_apps_south_pillar", x: 28.0, y: 0, z: 7.5, w: 1.4, h: 2.9, d: 1.4, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_boiler_ramp", x: 14.0, y: 0.8, z: 8.5, w: 6.5, h: 2.4, d: 4.0, mat: "inferno_wood", kind: "ramp", rampAxis: "x", rampDir: 1 },
+    { id: "inf_apps_balcony", x: 26.0, y: 2.9, z: 3.5, w: 10.0, h: 0.3, d: 4.0, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_apps_balcony_rail", x: 26.5, y: 3.2, z: 3.5, w: 7.0, h: 0.85, d: 0.4, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_apps_n_wall_w", x: 20.5, y: 3.2, z: 7.0, w: 6.0, h: 3.6, d: 0.8, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_apps_n_wall_e", x: 35.5, y: 3.2, z: 7.0, w: 6.5, h: 3.6, d: 0.8, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_apps_roof", x: 20.5, y: 6.8, z: 7.0, w: 21.5, h: 0.8, d: 9.5, mat: "inferno_terracotta", kind: "solid" },
+
+    // --- A Bombsite, Sunken Pit (y=0), Haystack, Graveyard (y=1.8m), Moto & Library ---
+    { id: "inf_a_haystack", x: 36.2, y: 0, z: 3.5, w: 2.8, h: 1.45, d: 2.8, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_a_pit_crate", x: 31.5, y: 0, z: 0.5, w: 2.4, h: 1.25, d: 1.4, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_a_default_1", x: 25.0, y: 0.8, z: -10.5, w: 2.6, h: 1.4, d: 2.6, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_a_default_2", x: 25.4, y: 2.2, z: -10.1, w: 1.7, h: 1.2, d: 1.7, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_a_quad_pillar", x: 20.5, y: 0.8, z: -4.5, w: 2.0, h: 4.6, d: 2.0, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_a_truck_crate", x: 22.0, y: 0.8, z: 2.0, w: 2.8, h: 1.35, d: 2.4, mat: "inferno_slate", kind: "solid" },
+    { id: "inf_a_graveyard_plat", x: 36.5, y: 0.8, z: -16.0, w: 5.5, h: 1.0, d: 14.0, mat: "inferno_paving", kind: "solid" },
+    { id: "inf_a_graveyard_ramp", x: 36.5, y: 0.8, z: -20.0, w: 4.0, h: 1.0, d: 4.0, mat: "inferno_paving", kind: "ramp", rampAxis: "z", rampDir: 1 },
+    { id: "inf_a_graveyard_rail", x: 36.5, y: 1.8, z: -14.5, w: 0.45, h: 0.9, d: 10.5, mat: "inferno_brick", kind: "solid" },
+    { id: "inf_moto_box", x: 20.5, y: 0.8, z: -22.5, w: 2.8, h: 1.4, d: 2.4, mat: "inferno_wood", kind: "solid" },
+    { id: "inf_library_house", x: 31.0, y: 0.8, z: -36.0, w: 11.0, h: 6.0, d: 9.0, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_library_roof", x: 30.8, y: 6.8, z: -36.2, w: 11.4, h: 0.9, d: 9.4, mat: "inferno_terracotta", kind: "solid" },
+    { id: "inf_library_porch_crate", x: 28.0, y: 0.8, z: -29.5, w: 2.2, h: 1.35, d: 2.2, mat: "inferno_brick", kind: "solid" }
   ];
 
   for (const b of INFERNO_BLOCKS) {
@@ -1331,18 +1351,18 @@
 
   const INFERNO_SPAWNS = {
     red: [
-      { x: -29.0, y: 0.85, z: 32.0, yaw: 0 },
-      { x: -25.0, y: 0.85, z: 32.5, yaw: -0.15 },
-      { x: -21.0, y: 0.85, z: 32.0, yaw: -0.35 },
-      { x: -18.5, y: 0.85, z: 24.8, yaw: -Math.PI * 0.42 },
-      { x: -28.0, y: 0.85, z: 25.5, yaw: 0 }
+      { x: -33.5, y: 0.05, z: 19.0, yaw: -Math.PI * 0.45 },
+      { x: -32.0, y: 0.05, z: 24.5, yaw: -Math.PI * 0.5 },
+      { x: -33.5, y: 0.05, z: 29.0, yaw: -Math.PI * 0.5 },
+      { x: -31.0, y: 0.05, z: 15.0, yaw: -Math.PI * 0.42 },
+      { x: -27.0, y: 0.05, z: 11.5, yaw: -Math.PI * 0.45 }
     ],
     blue: [
-      { x: -1.0, y: 0.05, z: -31.5, yaw: Math.PI },
-      { x: 2.5, y: 0.05, z: -31.5, yaw: Math.PI },
-      { x: 9.5, y: 0.05, z: -31.5, yaw: Math.PI * 0.78 },
-      { x: -9.5, y: 0.05, z: -31.5, yaw: Math.PI * 1.22 },
-      { x: -21.0, y: 0.05, z: -32.5, yaw: Math.PI * 1.15 }
+      { x: 8.5, y: 0.85, z: -31.5, yaw: Math.PI },
+      { x: 11.5, y: 0.85, z: -31.5, yaw: Math.PI * 0.9 },
+      { x: 18.0, y: 0.85, z: -31.5, yaw: Math.PI * 0.72 },
+      { x: -1.0, y: 0.85, z: -31.5, yaw: Math.PI * 1.25 },
+      { x: 6.0, y: 0.85, z: -28.0, yaw: Math.PI }
     ]
   };
 
@@ -1366,8 +1386,8 @@
       solidBlocks: INFERNO_SOLID_BLOCKS,
       rampBlocks: INFERNO_RAMP_BLOCKS,
       spawns: INFERNO_SPAWNS,
-      floorSize: 80,
-      podiumZ: 16.0
+      floorSize: 90,
+      podiumZ: 24.0
     },
     duel: {
       id: "duel",
@@ -1495,13 +1515,14 @@
   ];
   const FACE_UVS = [0, 1, 1, 1, 0, 0, 1, 0];
 
-  function buildMergedBoxGeometryData(boxes) {
+  function buildMergedBoxGeometryData(boxes, options = {}) {
     const count = boxes.length;
     const positions = new Float32Array(count * 24 * 3);
     const normals = new Float32Array(count * 24 * 3);
     const uvs = new Float32Array(count * 24 * 2);
     const IndexArray = count * 24 > 65535 ? Uint32Array : Uint16Array;
     const indices = new IndexArray(count * 36);
+    const tileMeters = Number(options?.tileMeters || 0);
 
     let vOff = 0;
     let iOff = 0;
@@ -1516,6 +1537,20 @@
       for (let fi = 0; fi < 6; fi++) {
         const face = BOX_FACES[fi];
         const baseVertex = vOff;
+        let spanU = 1;
+        let spanV = 1;
+        if (tileMeters > 0) {
+          if (fi < 2) {
+            spanU = Math.max(0.5, bd / tileMeters);
+            spanV = Math.max(0.35, bh / tileMeters);
+          } else if (fi < 4) {
+            spanU = Math.max(0.5, bw / tileMeters);
+            spanV = Math.max(0.5, bd / tileMeters);
+          } else {
+            spanU = Math.max(0.5, bw / tileMeters);
+            spanV = Math.max(0.35, bh / tileMeters);
+          }
+        }
         for (let ci = 0; ci < 4; ci++) {
           const c = face.corners[ci];
           const pIdx = vOff * 3;
@@ -1526,8 +1561,8 @@
           normals[pIdx + 1] = face.n[1];
           normals[pIdx + 2] = face.n[2];
           const uIdx = vOff * 2;
-          uvs[uIdx] = FACE_UVS[ci * 2];
-          uvs[uIdx + 1] = FACE_UVS[ci * 2 + 1];
+          uvs[uIdx] = FACE_UVS[ci * 2] * spanU;
+          uvs[uIdx + 1] = FACE_UVS[ci * 2 + 1] * spanV;
           vOff++;
         }
         indices[iOff++] = baseVertex;

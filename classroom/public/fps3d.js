@@ -2401,28 +2401,44 @@
             g.fillRect(x, y + 15, 32, 1);
           }
         }
-      }, 16, 16, 64) }),
-      inferno_stucco: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
-        g.fillStyle = "#e8d5b5";
+      }, 1, 1, 64) }),
+      inferno_cobble_ground: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#8a7f74";
         g.fillRect(0, 0, s, s);
-        g.fillStyle = "rgba(194, 165, 122, 0.24)";
-        for (let i = 0; i < 64; i++) g.fillRect((i * 19 + 5) % s, (i * 29 + 7) % s, 2, 2);
-        g.fillStyle = "#b96a48";
-        g.fillRect(0, s - 9, s, 9);
-        g.fillStyle = "rgba(120, 53, 15, 0.28)";
-        g.fillRect(0, s - 10, s, 1);
+        const stones = ["#9e9182", "#8f8375", "#b0a190", "#7d7267"];
+        for (let row = 0; row < 4; row++) {
+          const y = row * 16;
+          const off = (row % 2) * 16;
+          for (let col = -1; col < 3; col++) {
+            const x = col * 32 + off;
+            g.fillStyle = stones[(row * 3 + col + 4) % stones.length];
+            g.fillRect(x + 1, y + 1, 30, 14);
+            g.fillStyle = "rgba(255, 248, 236, 0.14)";
+            g.fillRect(x + 2, y + 2, 28, 2);
+            g.fillStyle = "rgba(41, 37, 36, 0.28)";
+            g.fillRect(x, y + 15, 32, 1);
+          }
+        }
+      }, 28, 22, 64) }),
+      inferno_stucco: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#ead9bc";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "rgba(196, 165, 118, 0.22)";
+        for (let i = 0; i < 84; i++) g.fillRect((i * 19 + 5) % s, (i * 29 + 7) % s, 3, 2);
+        g.fillStyle = "rgba(255, 248, 235, 0.18)";
+        for (let i = 0; i < 40; i++) g.fillRect((i * 31 + 11) % s, (i * 17 + 3) % s, 4, 2);
       }, 1, 1, 64) }),
       inferno_paving: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
-        g.fillStyle = "#c2ab8e";
+        g.fillStyle = "#c7b194";
         g.fillRect(0, 0, s, s);
-        g.fillStyle = "#b39a7d";
+        g.fillStyle = "#af9678";
         g.fillRect(0, 0, s, 2);
         g.fillRect(0, 0, 2, s);
         g.fillRect(s / 2, 0, 1, s);
         g.fillRect(0, s / 2, s, 1);
-        g.fillStyle = "rgba(255, 248, 236, 0.16)";
+        g.fillStyle = "rgba(255, 248, 236, 0.18)";
         g.fillRect(2, 2, s - 4, 2);
-      }, 4, 4, 64) }),
+      }, 1, 1, 64) }),
       inferno_terracotta: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
         g.fillStyle = "#a8442a";
         g.fillRect(0, 0, s, s);
@@ -2434,7 +2450,7 @@
         }
         g.fillStyle = "rgba(67, 20, 7, 0.28)";
         for (let y = 0; y < s; y += 16) g.fillRect(0, y, s, 2);
-      }, 3, 2, 64) }),
+      }, 1, 1, 64) }),
       inferno_wood: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
         g.fillStyle = "#7c4a26";
         g.fillRect(0, 0, s, s);
@@ -2460,7 +2476,8 @@
             g.fillRect(c * 16 + off + 1, y + 1, 14, 6);
           }
         }
-      }, 2, 2, 64) }),
+      }, 1, 1, 64) }),
+      inferno_foliage: new THREE.MeshLambertMaterial({ color: 0x2d5a27 }),
       inferno_slate: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
         g.fillStyle = "#3b4252";
         g.fillRect(0, 0, s, s);
@@ -2481,14 +2498,23 @@
     };
   }
 
-  function createRampGeometry(b) {
+  function createRampGeometry(b, tileMeters = 0) {
     const x0 = 0, x1 = b.w;
     const y0 = 0, y1 = b.h;
     const z0 = 0, z1 = b.d;
+    const uW = tileMeters > 0 ? b.w / tileMeters : 1;
+    const vH = tileMeters > 0 ? b.h / tileMeters : 1;
+    const uZ = tileMeters > 0 ? b.d / tileMeters : 1;
+    const slopeZ = tileMeters > 0 ? Math.hypot(b.d, b.h) / tileMeters : 1;
+    const slopeX = tileMeters > 0 ? Math.hypot(b.w, b.h) / tileMeters : 1;
     let vertices;
+    let uvs;
     if (b.rampAxis === "z") {
       const yNorth = b.rampDir < 0 ? y1 : y0;
       const ySouth = b.rampDir < 0 ? y0 : y1;
+      const vNorth = b.rampDir < 0 ? vH : 0;
+      const vSouth = b.rampDir < 0 ? 0 : vH;
+      const zBack = b.rampDir < 0 ? z0 : z1;
       vertices = new Float32Array([
         x0, yNorth, z0,  x0, ySouth, z1,  x1, ySouth, z1,
         x0, yNorth, z0,  x1, ySouth, z1,  x1, yNorth, z0,
@@ -2496,16 +2522,29 @@
         x0, y0, z0,  x0, ySouth, z1,  x0, yNorth, z0,
         x1, y0, z0,  x1, yNorth, z0,  x1, ySouth, z1,
         x1, y0, z0,  x1, ySouth, z1,  x1, y0, z1,
-        x0, y0, b.rampDir < 0 ? z0 : z1,
-        x1, y0, b.rampDir < 0 ? z0 : z1,
-        x1, y1, b.rampDir < 0 ? z0 : z1,
-        x0, y0, b.rampDir < 0 ? z0 : z1,
-        x1, y1, b.rampDir < 0 ? z0 : z1,
-        x0, y1, b.rampDir < 0 ? z0 : z1
+        x0, y0, zBack,
+        x1, y0, zBack,
+        x1, y1, zBack,
+        x0, y0, zBack,
+        x1, y1, zBack,
+        x0, y1, zBack
+      ]);
+      uvs = new Float32Array([
+        0, 0,  0, slopeZ,  uW, slopeZ,
+        0, 0,  uW, slopeZ,  uW, 0,
+        0, 0,  uZ, 0,  uZ, vSouth,
+        0, 0,  uZ, vSouth,  0, vNorth,
+        0, 0,  0, vNorth,  uZ, vSouth,
+        0, 0,  uZ, vSouth,  uZ, 0,
+        0, 0,  uW, 0,  uW, vH,
+        0, 0,  uW, vH,  0, vH
       ]);
     } else {
       const yWest = b.rampDir < 0 ? y1 : y0;
       const yEast = b.rampDir < 0 ? y0 : y1;
+      const vWest = b.rampDir < 0 ? vH : 0;
+      const vEast = b.rampDir < 0 ? 0 : vH;
+      const xBack = b.rampDir < 0 ? x0 : x1;
       vertices = new Float32Array([
         x0, yWest, z0,  x0, yWest, z1,  x1, yEast, z1,
         x0, yWest, z0,  x1, yEast, z1,  x1, yEast, z0,
@@ -2513,16 +2552,27 @@
         x0, y0, z0,  x1, yEast, z0,  x1, y0, z0,
         x0, y0, z1,  x1, y0, z1,  x1, yEast, z1,
         x0, y0, z1,  x1, yEast, z1,  x0, yWest, z1,
-        b.rampDir < 0 ? x0 : x1, y0, z0,
-        b.rampDir < 0 ? x0 : x1, y1, z0,
-        b.rampDir < 0 ? x0 : x1, y1, z1,
-        b.rampDir < 0 ? x0 : x1, y0, z0,
-        b.rampDir < 0 ? x0 : x1, y1, z1,
-        b.rampDir < 0 ? x0 : x1, y0, z1
+        xBack, y0, z0,
+        xBack, y1, z0,
+        xBack, y1, z1,
+        xBack, y0, z0,
+        xBack, y1, z1,
+        xBack, y0, z1
+      ]);
+      uvs = new Float32Array([
+        0, 0,  0, uZ,  slopeX, uZ,
+        0, 0,  slopeX, uZ,  slopeX, 0,
+        0, 0,  0, vWest,  uW, vEast,
+        0, 0,  uW, vEast,  uW, 0,
+        0, 0,  uW, 0,  uW, vEast,
+        0, 0,  uW, vEast,  0, vWest,
+        0, 0,  0, vH,  uZ, vH,
+        0, 0,  uZ, vH,  uZ, 0
       ]);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
     geo.computeVertexNormals();
     return geo;
   }
@@ -4983,6 +5033,49 @@
     pveCenterCore = { group: coreGrp, crystal, ringA, ringB, coreMat, ringMat };
   }
 
+  function buildInfernoDecorativeProps(targetGroup, mats) {
+    if (!targetGroup || !mats || !SHARED?.buildMergedBoxGeometryData) return;
+    const beamBoxes = [];
+    for (let bz = -6.5; bz <= 1.0; bz += 2.5) {
+      beamBoxes.push({ x: -23.0, y: 4.6, z: bz, w: 8.0, h: 0.24, d: 0.28 });
+    }
+    beamBoxes.push({ x: -23.0, y: 4.45, z: -7.0, w: 0.26, h: 0.2, d: 9.0 });
+    beamBoxes.push({ x: -15.26, y: 4.45, z: -7.0, w: 0.26, h: 0.2, d: 9.0 });
+    for (let mz = 4.8; mz <= 11.8; mz += 3.5) {
+      beamBoxes.push({ x: -6.5, y: 4.8, z: mz, w: 13.0, h: 0.22, d: 0.24 });
+    }
+
+    const foliageBoxes = [];
+    const planterBoxes = [];
+    const cypressSpots = [
+      { x: -39.5, y: 0, z: 22.0 },
+      { x: -4.8, y: 0.8, z: -34.6 },
+      { x: -39.8, y: 1.4, z: -34.2 },
+      { x: 40.0, y: 1.8, z: -14.2 },
+      { x: 24.5, y: 0.8, z: -34.5 }
+    ];
+    cypressSpots.forEach((pt) => {
+      planterBoxes.push({ x: pt.x - 0.75, y: pt.y, z: pt.z - 0.75, w: 1.5, h: 0.65, d: 1.5 });
+      foliageBoxes.push({ x: pt.x - 0.55, y: pt.y + 0.65, z: pt.z - 0.55, w: 1.1, h: 2.2, d: 1.1 });
+      foliageBoxes.push({ x: pt.x - 0.4, y: pt.y + 2.85, z: pt.z - 0.4, w: 0.8, h: 1.7, d: 0.8 });
+      foliageBoxes.push({ x: pt.x - 0.22, y: pt.y + 4.55, z: pt.z - 0.22, w: 0.44, h: 1.1, d: 0.44 });
+    });
+
+    const addBatched = (boxes, mat) => {
+      if (!boxes.length) return;
+      const raw = SHARED.buildMergedBoxGeometryData(boxes, { tileMeters: 2.4 });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(raw.positions, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(raw.normals, 3));
+      geo.setAttribute("uv", new THREE.BufferAttribute(raw.uvs, 2));
+      geo.setIndex(new THREE.BufferAttribute(raw.indices, 1));
+      targetGroup.add(new THREE.Mesh(geo, mat));
+    };
+    addBatched(beamBoxes, mats.inferno_wood);
+    addBatched(planterBoxes, mats.inferno_brick);
+    addBatched(foliageBoxes, mats.inferno_foliage);
+  }
+
   function rebuildMapWorld(mapId = "dust2") {
     if (!scene || !THREE || !SHARED) return;
     const targetMapId = SHARED.MAPS?.[mapId] ? mapId : "dust2";
@@ -5001,7 +5094,7 @@
     const isInferno = targetMapId === "inferno";
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(floorSize, floorSize),
-      isReactor ? mats.concrete_floor : (isInferno ? mats.inferno_cobble : mats.ground)
+      isReactor ? mats.concrete_floor : (isInferno ? mats.inferno_cobble_ground : mats.ground)
     );
     floor.rotation.x = -Math.PI / 2;
     mapGeometryGroup.add(floor);
@@ -5021,7 +5114,7 @@
 
     if (bTunnelLamp) {
       if (isInferno) {
-        bTunnelLamp.position.set(-26, 3.8, 5);
+        bTunnelLamp.position.set(-19, 3.8, -4);
         bTunnelLamp.intensity = 0.9;
       } else if (targetMapId === "dust2") {
         bTunnelLamp.position.set(-24, 3.7, 2);
@@ -5032,8 +5125,8 @@
     }
     if (aDoorsLamp) {
       if (isInferno) {
-        aDoorsLamp.position.set(25, 4.8, -1);
-        aDoorsLamp.intensity = 0.85;
+        aDoorsLamp.position.set(31, 5.4, 11);
+        aDoorsLamp.intensity = 0.9;
       } else if (targetMapId === "dust2") {
         aDoorsLamp.position.set(24, 3.4, 13);
         aDoorsLamp.intensity = 0.5;
@@ -5042,10 +5135,11 @@
       }
     }
 
+    const rampTileMeters = isInferno ? 2.6 : 0;
     const groupedBoxes = new Map();
     for (const b of mapCfg.blocks) {
       if (b.kind === "ramp") {
-        const rampMesh = new THREE.Mesh(createRampGeometry(b), mats[b.mat] || mats.sandstone);
+        const rampMesh = new THREE.Mesh(createRampGeometry(b, rampTileMeters), mats[b.mat] || mats.sandstone);
         rampMesh.position.set(b.x, b.y, b.z);
         mapGeometryGroup.add(rampMesh);
       } else {
@@ -5055,7 +5149,7 @@
       }
     }
     groupedBoxes.forEach((boxes, matKey) => {
-      const raw = SHARED.buildMergedBoxGeometryData(boxes);
+      const raw = SHARED.buildMergedBoxGeometryData(boxes, isInferno ? { tileMeters: 2.6 } : undefined);
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(raw.positions, 3));
       geo.setAttribute("normal", new THREE.BufferAttribute(raw.normals, 3));
@@ -5070,10 +5164,11 @@
       if (pveWorldGroup) pveWorldGroup.visible = false;
       if (pveDynamicGroup) pveDynamicGroup.visible = false;
     } else if (isInferno) {
-      addSiteDecal(mapGeometryGroup, "A", 35.8, 3.3, -21, -Math.PI / 2);
-      addSiteDecal(mapGeometryGroup, "A", 24, 3.2, -35.8, 0);
-      addSiteDecal(mapGeometryGroup, "B", -35.8, 3.2, -21, Math.PI / 2);
-      addSiteDecal(mapGeometryGroup, "B", -16.6, 3.2, -21, -Math.PI / 2);
+      buildInfernoDecorativeProps(mapGeometryGroup, mats);
+      addSiteDecal(mapGeometryGroup, "A", 41.8, 4.2, -8.0, -Math.PI / 2);
+      addSiteDecal(mapGeometryGroup, "A", 35.5, 3.4, -26.8, 0);
+      addSiteDecal(mapGeometryGroup, "B", -41.8, 3.8, -24.5, Math.PI / 2);
+      addSiteDecal(mapGeometryGroup, "B", -15.2, 3.8, -24.5, -Math.PI / 2);
       if (pveWorldGroup) pveWorldGroup.visible = false;
       if (pveDynamicGroup) pveDynamicGroup.visible = false;
     } else if (isReactor) {
