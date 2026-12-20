@@ -445,3 +445,37 @@ test("knife models enforce connected voxel geometry, hinged X-only butterfly piv
     assert.ok(maxBladeUSpan >= 0.85, `${id} blade UV span too narrow: ${maxBladeUSpan}`);
   }
 });
+
+test("external knife and covert skin textures exist on disk, stay compact, and wire into fps3d skin cache", () => {
+  const fps3dSrc = fs.readFileSync(path.join(ROOT, "public", "fps3d.js"), "utf8");
+  const expectedSkins = [
+    "fade",
+    "emerald",
+    "tiger_tooth",
+    "marble_fade",
+    "crimson_web",
+    "doppler_ruby",
+    "doppler_sapphire",
+    "doppler_black_pearl",
+    "lore",
+    "gamma_doppler",
+    "dragon",
+    "neo_noir",
+    "case_hardened",
+    "howl",
+    "medusa",
+    "bloodsport",
+    "emperor",
+    "wild_lotus",
+    "oni_taiji"
+  ];
+  for (const id of expectedSkins) {
+    assert.match(fps3dSrc, new RegExp(`${id}:\\s*["']/assets/skins/${id}\\.webp["']`));
+    const filePath = path.join(ROOT, "public", "assets", "skins", `${id}.webp`);
+    assert.ok(fs.existsSync(filePath), `missing skin texture: ${filePath}`);
+    const stat = fs.statSync(filePath);
+    assert.ok(stat.size > 1024 && stat.size <= 256 * 1024, `${id}.webp size out of range: ${stat.size}`);
+  }
+  assert.match(fps3dSrc, /function makeExternalAwareSkinTexture/);
+  assert.match(fps3dSrc, /ClampToEdgeWrapping/);
+});

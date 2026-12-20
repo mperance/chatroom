@@ -769,6 +769,44 @@
   const weaponRigs = new Map();
   const remoteWeaponCache = new Map();
   const skinMaterialCache = new Map();
+  const SKIN_ASSET_VERSION = "skin4";
+  const SKIN_TEXTURE_ASSETS = {
+    fade: "/assets/skins/fade.webp",
+    emerald: "/assets/skins/emerald.webp",
+    tiger_tooth: "/assets/skins/tiger_tooth.webp",
+    marble_fade: "/assets/skins/marble_fade.webp",
+    crimson_web: "/assets/skins/crimson_web.webp",
+    doppler_ruby: "/assets/skins/doppler_ruby.webp",
+    doppler_sapphire: "/assets/skins/doppler_sapphire.webp",
+    doppler_black_pearl: "/assets/skins/doppler_black_pearl.webp",
+    lore: "/assets/skins/lore.webp",
+    gamma_doppler: "/assets/skins/gamma_doppler.webp",
+    dragon: "/assets/skins/dragon.webp",
+    neo_noir: "/assets/skins/neo_noir.webp",
+    case_hardened: "/assets/skins/case_hardened.webp",
+    howl: "/assets/skins/howl.webp",
+    medusa: "/assets/skins/medusa.webp",
+    bloodsport: "/assets/skins/bloodsport.webp",
+    emperor: "/assets/skins/emperor.webp",
+    wild_lotus: "/assets/skins/wild_lotus.webp",
+    oni_taiji: "/assets/skins/oni_taiji.webp"
+  };
+  const SKIN_TEXTURE_OPTIONS = {
+    fade: { clampU: true, clampV: true },
+    marble_fade: { clampU: true, clampV: true },
+    lore: { repeatX: 3, repeatY: 1, clampU: false, clampV: true },
+    crimson_web: { repeatX: 3, repeatY: 0.85, clampU: false, clampV: false },
+    dragon: { repeatX: 1.65, repeatY: 1.25, offsetX: -0.26, offsetY: -0.12, clampU: true, clampV: true },
+    neo_noir: { repeatX: 1.45, repeatY: 1.15, offsetX: -0.14, offsetY: -0.07, clampU: true, clampV: true },
+    case_hardened: { repeatX: 1.25, repeatY: 1.0, clampU: false, clampV: false },
+    howl: { repeatX: 1.20, repeatY: 1.25, offsetX: -0.05, offsetY: -0.12, clampU: true, clampV: true },
+    medusa: { repeatX: 1.45, repeatY: 1.35, offsetX: 0, offsetY: -0.10, clampU: true, clampV: true },
+    bloodsport: { repeatX: 1.50, repeatY: 1.30, offsetX: -0.22, offsetY: -0.15, clampU: true, clampV: true },
+    emperor: { repeatX: 1.80, repeatY: 1.10, offsetX: -0.18, offsetY: -0.05, clampU: false, clampV: true },
+    wild_lotus: { repeatX: 1.55, repeatY: 1.15, offsetX: -0.24, offsetY: -0.08, clampU: true, clampV: true },
+    oni_taiji: { repeatX: 1.50, repeatY: 1.30, offsetX: -0.06, offsetY: -0.15, clampU: true, clampV: true }
+  };
+  const decodedSkinImageCache = new Map();
   const remotePlayerMeshes = new Map();
   const activeTracers = [];
   const activeCasings = [];
@@ -1128,6 +1166,66 @@
     return tex;
   }
 
+  function loadDecodedSkinImage(skinId, onReady) {
+    const assetPath = SKIN_TEXTURE_ASSETS[skinId];
+    if (!assetPath || typeof Image === "undefined" || typeof onReady !== "function") return;
+    let entry = decodedSkinImageCache.get(skinId);
+    if (entry && entry.loaded) {
+      onReady(entry.img);
+      return;
+    }
+    if (!entry) {
+      const img = new Image();
+      img.decoding = "async";
+      entry = { loaded: false, img, listeners: [onReady] };
+      decodedSkinImageCache.set(skinId, entry);
+      img.onload = () => {
+        entry.loaded = true;
+        if (typeof state === "object" && state) state.buyBgFrozen = false;
+        const cbs = entry.listeners.splice(0, entry.listeners.length);
+        for (let i = 0; i < cbs.length; i++) {
+          try { cbs[i](img); } catch (_) {}
+        }
+      };
+      img.onerror = () => {
+        entry.listeners.length = 0;
+      };
+      img.src = `${assetPath}?v=${SKIN_ASSET_VERSION}`;
+    } else {
+      entry.listeners.push(onReady);
+    }
+  }
+
+  function makeExternalAwareSkinTexture(skinId, drawFallbackFn, finishOverlayFn) {
+    const texOpt = SKIN_TEXTURE_OPTIONS[skinId] || {};
+    const repX = texOpt.repeatX || 1;
+    const repY = texOpt.repeatY || 1;
+    const tex = makeSkinTexture((g, s) => {
+      drawFallbackFn(g, s);
+      if (finishOverlayFn) finishOverlayFn(g, s, false);
+    }, repX, repY, 512, false);
+    if (texOpt.offsetX || texOpt.offsetY) {
+      tex.offset.set(texOpt.offsetX || 0, texOpt.offsetY || 0);
+    }
+    if (THREE.ClampToEdgeWrapping !== undefined) {
+      if (texOpt.clampU) tex.wrapS = THREE.ClampToEdgeWrapping;
+      if (texOpt.clampV) tex.wrapT = THREE.ClampToEdgeWrapping;
+    }
+    if (SKIN_TEXTURE_ASSETS[skinId]) {
+      const canvas = tex.image;
+      const g = canvas && typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+      if (g) {
+        loadDecodedSkinImage(skinId, (img) => {
+          g.clearRect(0, 0, canvas.width, canvas.height);
+          g.drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (finishOverlayFn) finishOverlayFn(g, canvas.width, true);
+          tex.needsUpdate = true;
+        });
+      }
+    }
+    return tex;
+  }
+
   function drawBrushedMetalGrain(g, s, alpha = 0.06) {
     g.save();
     for (let y = 0; y < s; y += 2) {
@@ -1389,7 +1487,7 @@
         edge: makeKnifeEdgeMaterial(0xf97316, wearShininessMult, surf, 0.24)
       };
     } else if (skinId === "fade") {
-      const tex = makeSkinTexture((g, s) => {
+      const tex = makeExternalAwareSkinTexture("fade", (g, s) => {
         const grad = g.createLinearGradient(0, 0, s, s * 0.35);
         grad.addColorStop(0.0, "#3b0764");
         grad.addColorStop(0.18, "#6d28d9");
@@ -1399,26 +1497,26 @@
         grad.addColorStop(1.0, "#fde047");
         g.fillStyle = grad;
         g.fillRect(0, 0, s, s);
-        // Subtle anodized chrome micro-sparkle bands
         const sheen = g.createLinearGradient(0, s * 0.2, s, s * 0.8);
         sheen.addColorStop(0, "rgba(255,255,255,0.02)");
         sheen.addColorStop(0.5, "rgba(255,255,255,0.16)");
         sheen.addColorStop(1, "rgba(255,255,255,0.02)");
         g.fillStyle = sheen;
         g.fillRect(0, 0, s, s);
-        drawBrushedMetalGrain(g, s, 0.075);
-        drawAnodizedSpeckle(g, s, 0.04);
+      }, (g, s, isExternal) => {
+        drawBrushedMetalGrain(g, s, isExternal ? 0.015 : 0.075);
+        if (!isExternal) drawAnodizedSpeckle(g, s, 0.04);
         applyWearOverlay(g, s, safeWear);
-      }, 1, 1, 512);
+      });
       set = {
         primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(78 * wearShininessMult), specular: 0xffffff }),
         secondary: new THREE.MeshPhongMaterial({ color: 0x181c24, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 22 }),
         accent: new THREE.MeshPhongMaterial({ color: 0xf472b6, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: 72, specular: 0xffffff }),
         blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.round(98 * wearShininessMult), specular: 0xffffff }),
-        edge: makeKnifeEdgeMaterial(0xfde047, wearShininessMult, surf, 0.22)
+        edge: makeKnifeEdgeMaterial(0xfde047, wearShininessMult, surf, 0.20)
       };
     } else if (skinId === "dragon") {
-      const tex = makeSkinTexture((g, s) => {
+      const tex = makeExternalAwareSkinTexture("dragon", (g, s) => {
         const bg = g.createLinearGradient(0, 0, s, s);
         bg.addColorStop(0, "#3b0707");
         bg.addColorStop(0.5, "#7f1d1d");
@@ -1466,9 +1564,10 @@
           g.bezierCurveTo(s * 0.28, yBase - 56, s * 0.66, yBase + 52, s, yBase - 16);
           g.stroke();
         }
-        drawBrushedMetalGrain(g, s, 0.045);
+      }, (g, s, isExternal) => {
+        drawBrushedMetalGrain(g, s, isExternal ? 0.014 : 0.045);
         applyWearOverlay(g, s, safeWear);
-      }, 1, 1, 512);
+      });
       set = {
         primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0014, shininess: Math.round(58 * wearShininessMult), specular: 0xfde68a }),
         secondary: new THREE.MeshPhongMaterial({ color: 0x292524, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 22 }),
@@ -1477,7 +1576,7 @@
         edge: makeKnifeEdgeMaterial(0xfbbf24, wearShininessMult, surf, 0.28)
       };
     } else if (skinId === "emerald") {
-      const tex = makeSkinTexture((g, s) => {
+      const tex = makeExternalAwareSkinTexture("emerald", (g, s) => {
         const bg = g.createLinearGradient(0, 0, s, s);
         bg.addColorStop(0, "#022c22");
         bg.addColorStop(0.42, "#047857");
@@ -1495,10 +1594,11 @@
           g.fillStyle = rad;
           g.fillRect(0, 0, s, s);
         }
-        drawBrushedMetalGrain(g, s, 0.065);
-        drawAnodizedSpeckle(g, s, 0.04);
+      }, (g, s, isExternal) => {
+        drawBrushedMetalGrain(g, s, isExternal ? 0.015 : 0.065);
+        if (!isExternal) drawAnodizedSpeckle(g, s, 0.04);
         applyWearOverlay(g, s, safeWear);
-      }, 1, 1, 512);
+      });
       set = {
         primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(82 * wearShininessMult), specular: 0xa7f3d0 }),
         secondary: new THREE.MeshPhongMaterial({ color: 0x0f172a, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 24 }),
@@ -1518,8 +1618,8 @@
         neon_rider: { bg: "#3b0764", p1: "#ec4899", p2: "#06b6d4", sec: 0x09090b, acc: 0x22d3ee, shiny: 66, spec: 0xf0abfc, pattern: "diag", bump: "metal" },
         printstream: { bg: "#f8fafc", p1: "#0f172a", p2: "#cbd5e1", sec: 0x0f172a, acc: 0xf1f5f9, shiny: 72, spec: 0xffffff, pattern: "printstream", bump: "metal" },
         hyper_beast: { bg: "#0f172a", p1: "#f43f5e", p2: "#f59e0b", p3: "#06b6d4", sec: 0x1e293b, acc: 0x06b6d4, shiny: 58, spec: 0xfef08a, pattern: "waves", bump: "metal" },
-        neo_noir: { bg: "#09090b", p1: "#db2777", p2: "#38bdf8", sec: 0x18181b, acc: 0xf472b6, shiny: 58, spec: 0xf9a8d4, pattern: "diag", bump: "metal" },
-        case_hardened: { bg: "#94a3b8", p1: "#2563eb", p2: "#eab308", p3: "#7c3aed", sec: 0x334155, acc: 0x3b82f6, shiny: 84, spec: 0xffffff, pattern: "case_hardened", bump: "metal" },
+        neo_noir: { bg: "#09090b", p1: "#db2777", p2: "#38bdf8", sec: 0x18181b, acc: 0xdb2777, shiny: 58, spec: 0xf9a8d4, pattern: "diag", bump: "metal" },
+        case_hardened: { bg: "#94a3b8", p1: "#2563eb", p2: "#eab308", p3: "#7c3aed", sec: 0x334155, acc: 0x2563eb, shiny: 84, spec: 0xffffff, pattern: "case_hardened", bump: "metal" },
         tiger_tooth: { bg: "#f59e0b", p1: "#fef08a", p2: "#78350f", sec: 0x1c1917, acc: 0xfbbf24, shiny: 88, spec: 0xfef08a, pattern: "tiger", bump: "metal" },
         marble_fade: { bg: "#dc2626", p1: "#eab308", p2: "#2563eb", sec: 0x1e293b, acc: 0xfacc15, shiny: 92, spec: 0xffffff, pattern: "marble", bump: "metal" },
         crimson_web: { bg: "#7f1d1d", p1: "#dc2626", p2: "#111827", sec: 0x111827, acc: 0xef4444, shiny: 70, spec: 0xfca5a5, pattern: "web", bump: "metal" },
@@ -1543,21 +1643,21 @@
         kill_confirmed: { bg: "#7f1d1d", p1: "#ef4444", p2: "#cbd5e1", p3: "#18181b", sec: 0x18181b, acc: 0xfca5a5, shiny: 64, spec: 0xfee2e2, pattern: "waves", bump: "metal" },
         the_traitor: { bg: "#7f1d1d", p1: "#f59e0b", p2: "#1e1b4b", sec: 0x450a0a, acc: 0xfbbf24, shiny: 74, spec: 0xfde68a, pattern: "imperial_filigree", bump: "metal" },
         decimator: { bg: "#09090b", p1: "#06b6d4", p2: "#e879f9", sec: 0x18181b, acc: 0x22d3ee, shiny: 72, spec: 0xf5d0fe, pattern: "hex_matrix", bump: "metal" },
-        howl: { bg: "#18181b", p1: "#dc2626", p2: "#f97316", p3: "#fde047", sec: 0x09090b, acc: 0xef4444, shiny: 72, spec: 0xfdba74, pattern: "howl_flame", bump: "metal" },
+        howl: { bg: "#18181b", p1: "#dc2626", p2: "#f97316", p3: "#fde047", sec: 0x09090b, acc: 0xb91c1c, shiny: 72, spec: 0xfdba74, pattern: "howl_flame", bump: "metal" },
         medusa: { bg: "#0c4a6e", p1: "#0284c7", p2: "#5eead4", p3: "#164e63", sec: 0x082f49, acc: 0x2dd4bf, shiny: 76, spec: 0x99f6e4, pattern: "medusa_coil", bump: "metal" },
-        bloodsport: { bg: "#dc2626", p1: "#f8fafc", p2: "#18181b", p3: "#facc15", sec: 0x09090b, acc: 0xf8fafc, shiny: 70, spec: 0xffffff, pattern: "vulcan_sport", bump: "metal" },
-        emperor: { bg: "#1e3a8a", p1: "#facc15", p2: "#3b82f6", sec: 0x172554, acc: 0xfde047, shiny: 82, spec: 0xfef08a, pattern: "imperial_filigree", bump: "metal" },
-        wild_lotus: { bg: "#064e3b", p1: "#f43f5e", p2: "#fb923c", sec: 0x022c22, acc: 0xfda4af, shiny: 72, spec: 0xfecdd3, pattern: "imperial_filigree", bump: "metal" },
-        oni_taiji: { bg: "#4c1d95", p1: "#dc2626", p2: "#facc15", sec: 0x1e1b4b, acc: 0xf43f5e, shiny: 78, spec: 0xfde047, pattern: "imperial_filigree", bump: "metal" },
+        bloodsport: { bg: "#dc2626", p1: "#f8fafc", p2: "#18181b", p3: "#facc15", sec: 0x09090b, acc: 0xdc2626, shiny: 70, spec: 0xffffff, pattern: "vulcan_sport", bump: "metal" },
+        emperor: { bg: "#1e3a8a", p1: "#facc15", p2: "#3b82f6", sec: 0x172554, acc: 0xd4af37, shiny: 82, spec: 0xfef08a, pattern: "imperial_filigree", bump: "metal" },
+        wild_lotus: { bg: "#064e3b", p1: "#f43f5e", p2: "#fb923c", sec: 0x022c22, acc: 0xd94664, shiny: 72, spec: 0xfecdd3, pattern: "imperial_filigree", bump: "metal" },
+        oni_taiji: { bg: "#4c1d95", p1: "#dc2626", p2: "#facc15", sec: 0x1e1b4b, acc: 0xb91c1c, shiny: 78, spec: 0xfde047, pattern: "imperial_filigree", bump: "metal" },
         doppler_ruby: { bg: "#450a0a", p1: "#dc2626", p2: "#fda4af", p3: "#7f1d1d", sec: 0x18181b, acc: 0xef4444, shiny: 98, spec: 0xffffff, pattern: "doppler_gem", bump: "metal" },
         doppler_sapphire: { bg: "#172554", p1: "#2563eb", p2: "#38bdf8", p3: "#1e3a8a", sec: 0x0f172a, acc: 0x60a5fa, shiny: 98, spec: 0xffffff, pattern: "doppler_gem", bump: "metal" },
         doppler_black_pearl: { bg: "#09090b", p1: "#581c87", p2: "#0f766e", p3: "#312e81", sec: 0x09090b, acc: 0xa855f7, shiny: 96, spec: 0xe9d5ff, pattern: "doppler_gem", bump: "metal" },
-        lore: { bg: "#b45309", p1: "#facc15", p2: "#fef08a", sec: 0x14532d, acc: 0xfde047, shiny: 92, spec: 0xfef9c3, pattern: "celtic_lore", bump: "metal" },
+        lore: { bg: "#b45309", p1: "#facc15", p2: "#fef08a", sec: 0x163d2b, acc: 0xd4af37, shiny: 88, spec: 0xfef3c7, pattern: "celtic_lore", bump: "metal" },
         gamma_doppler: { bg: "#022c22", p1: "#10b981", p2: "#22d3ee", p3: "#064e3b", sec: 0x0f172a, acc: 0x34d399, shiny: 98, spec: 0xa7f3d0, pattern: "doppler_gem", bump: "metal" }
       };
       const sp = specs[skinId];
       if (sp) {
-        const tex = makeSkinTexture((g, s) => {
+        const tex = makeExternalAwareSkinTexture(skinId, (g, s) => {
           g.fillStyle = sp.bg;
           g.fillRect(0, 0, s, s);
           if (sp.pattern === "carbon_stripe") {
@@ -1959,10 +2059,11 @@
               g.fill();
             }
           }
-          drawBrushedMetalGrain(g, s, 0.05);
-          drawAnodizedSpeckle(g, s, 0.028);
+        }, (g, s, isExternal) => {
+          drawBrushedMetalGrain(g, s, isExternal ? 0.014 : 0.05);
+          if (!isExternal) drawAnodizedSpeckle(g, s, 0.028);
           applyWearOverlay(g, s, safeWear);
-        }, 1, 1, 512);
+        });
         const effShiny = Math.max(8, Math.round(sp.shiny * wearShininessMult));
         const primaryBump = sp.bump === "carbon" ? surf.carbonBumpTex : (sp.bump === "polymer" ? surf.polymerBumpTex : surf.metalBumpTex);
         const primaryBumpScale = sp.bump === "carbon" ? 0.0024 : (sp.bump === "polymer" ? 0.002 : 0.0012);
