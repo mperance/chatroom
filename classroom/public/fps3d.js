@@ -1034,8 +1034,8 @@
     nova: { pos: [0.22, -0.21, -0.44], rot: [0.02, -0.04, 0] },
     deagle: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
     usp: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
-    knife: { pos: [0.16, -0.095, -0.30], rot: [0.44, 0.50, 1.32] },
-    butterfly: { pos: [0.16, -0.112, -0.305], rot: [0.02, 0.58, 0.62] },
+    knife: { pos: [0.168, -0.116, -0.305], rot: [0.40, 0.66, 0.24] },
+    butterfly: { pos: [0.165, -0.114, -0.310], rot: [0.04, 0.56, 0.58] },
     m9: { pos: [0.168, -0.108, -0.315], rot: [0.06, 0.54, 0.52] },
     hegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     smokegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
@@ -1071,9 +1071,9 @@
     nova: { right: [0, 0.018, 0.088], rightRotX: -0.24, left: [0, 0.016, -0.30], leftPose: "cradle", magGrip: [0, 0.02, -0.06], rackGrip: [0, 0.024, -0.26] },
     deagle: { right: [0, 0.016, 0.025], rightRotX: -0.22, left: [-0.022, -0.022, 0.032], leftPose: "cup", magGrip: [0, -0.03, 0.025], rackGrip: [0, 0.115, -0.04] },
     usp: { right: [0, 0.016, 0.025], rightRotX: -0.22, left: [-0.022, -0.022, 0.032], leftPose: "cup", magGrip: [0, -0.03, 0.025], rackGrip: [0, 0.11, -0.04] },
-    knife: { right: [-0.012, -0.008, 0.044], rightRotX: 0.0, rightShoulder: [0.27, -0.205, 0.22], rightPole: [0.55, -0.55, 0.10], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
-    butterfly: { right: [-0.008, -0.006, 0.012], rightRotX: -0.10, rightRotZ: 0.24, rightShoulder: [0.27, -0.215, 0.21], rightPole: [0.56, -0.56, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
-    m9: { right: [-0.008, -0.005, 0.010], rightRotX: -0.12, rightRotZ: 0.22, rightShoulder: [0.275, -0.22, 0.22], rightPole: [0.57, -0.57, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    knife: { right: [-0.018, -0.022, 0.032], rightRotX: -0.22, rightShoulder: [0.27, -0.205, 0.22], rightPole: [0.55, -0.55, 0.10], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    butterfly: { right: [-0.016, -0.020, 0.036], rightRotX: -0.14, rightRotZ: 0.24, rightShoulder: [0.27, -0.215, 0.21], rightPole: [0.56, -0.56, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    m9: { right: [-0.016, -0.018, 0.030], rightRotX: -0.14, rightRotZ: 0.22, rightShoulder: [0.275, -0.22, 0.22], rightPole: [0.57, -0.57, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     hegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
     smokegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
     flashbang: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
@@ -1283,6 +1283,24 @@
     g.restore();
   }
 
+  function makeKnifeEdgeMaterial(accentColorHex, wearShininessMult, surf, mixRatio = 0.42) {
+    const baseCol = new THREE.Color(0x94a3b8);
+    if (accentColorHex !== undefined && accentColorHex !== null) {
+      baseCol.lerp(new THREE.Color(accentColorHex), mixRatio);
+    }
+    if (wearShininessMult < 0.5) {
+      baseCol.multiplyScalar(0.76 + wearShininessMult * 0.48);
+    }
+    return new THREE.MeshPhongMaterial({
+      color: baseCol,
+      map: surf.accentMetalTex,
+      bumpMap: surf.metalBumpTex,
+      bumpScale: 0.0007,
+      shininess: Math.max(18, Math.round(78 * wearShininessMult)),
+      specular: wearShininessMult < 0.4 ? 0x64748b : 0xcbd5e1
+    });
+  }
+
   function getSkinMaterials(skinId = "default", wearId = "FN") {
     const safeWear = wearId || "FN";
     const cacheKey = `${skinId}:${safeWear}`;
@@ -1368,7 +1386,7 @@
         secondary: new THREE.MeshPhongMaterial({ color: 0x1e293b, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0022, shininess: 18 }),
         accent: new THREE.MeshPhongMaterial({ color: 0xf97316, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 42 }),
         blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.round(52 * wearShininessMult), specular: 0x777777 }),
-        edge: new THREE.MeshBasicMaterial({ color: 0xf97316 })
+        edge: makeKnifeEdgeMaterial(0xf97316, wearShininessMult, surf, 0.24)
       };
     } else if (skinId === "fade") {
       const tex = makeSkinTexture((g, s) => {
@@ -1397,7 +1415,7 @@
         secondary: new THREE.MeshPhongMaterial({ color: 0x181c24, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 22 }),
         accent: new THREE.MeshPhongMaterial({ color: 0xf472b6, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: 72, specular: 0xffffff }),
         blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.round(98 * wearShininessMult), specular: 0xffffff }),
-        edge: new THREE.MeshBasicMaterial({ color: 0xfde047 })
+        edge: makeKnifeEdgeMaterial(0xfde047, wearShininessMult, surf, 0.22)
       };
     } else if (skinId === "dragon") {
       const tex = makeSkinTexture((g, s) => {
@@ -1456,7 +1474,7 @@
         secondary: new THREE.MeshPhongMaterial({ color: 0x292524, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 22 }),
         accent: new THREE.MeshPhongMaterial({ color: 0xfbbf24, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 76, specular: 0xffffff }),
         blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(84 * wearShininessMult), specular: 0xfef08a }),
-        edge: new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+        edge: makeKnifeEdgeMaterial(0xfbbf24, wearShininessMult, surf, 0.28)
       };
     } else if (skinId === "emerald") {
       const tex = makeSkinTexture((g, s) => {
@@ -1486,7 +1504,7 @@
         secondary: new THREE.MeshPhongMaterial({ color: 0x0f172a, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 24 }),
         accent: new THREE.MeshPhongMaterial({ color: 0x34d399, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: 76, specular: 0xffffff }),
         blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.round(100 * wearShininessMult), specular: 0xffffff }),
-        edge: new THREE.MeshBasicMaterial({ color: 0x6ee7b7 })
+        edge: makeKnifeEdgeMaterial(0x6ee7b7, wearShininessMult, surf, 0.26)
       };
     } else {
       const specs = {
@@ -1821,7 +1839,7 @@
               }
             }
             g.fillStyle = "#14532d";
-            g.fillRect(0, s * 0.80, s, s * 0.20);
+            g.fillRect(0, 0, s, Math.round(s * 0.04));
           } else if (sp.pattern === "howl_flame") {
             const hGrad = g.createLinearGradient(0, 0, s, s * 0.6);
             hGrad.addColorStop(0, "#18181b");
@@ -1953,7 +1971,7 @@
           secondary: new THREE.MeshPhongMaterial({ color: sp.sec, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.002, shininess: 18 }),
           accent: new THREE.MeshPhongMaterial({ color: sp.acc, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 54, specular: 0xaaaaaa }),
           blade: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.001, shininess: Math.min(100, effShiny + 14), specular: 0xffffff }),
-          edge: new THREE.MeshBasicMaterial({ color: sp.acc })
+          edge: makeKnifeEdgeMaterial(sp.acc, wearShininessMult, surf, 0.22)
         };
       }
     }
@@ -2361,11 +2379,50 @@
     return merged;
   }
 
-  function applyWeaponPlanarUVsToGeometry(geo) {
+  function applyWeaponPlanarUVsToGeometry(geo, uvConfig = null) {
     const pos = geo?.attributes?.position;
     const norm = geo?.attributes?.normal;
     const uv = geo?.attributes?.uv;
     if (!pos || !uv) return;
+    if (uvConfig && uvConfig.mode === "knife_linear") {
+      const zSpan = Math.max(0.02, uvConfig.zMax - uvConfig.zMin);
+      const ySpan = Math.max(0.01, uvConfig.yMax - uvConfig.yMin);
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const pz = pos.getZ(i);
+        const u = clamp((uvConfig.zMax - pz) / zSpan, 0.005, 0.995);
+        const ny = norm ? Math.abs(norm.getY(i)) : 0;
+        const nz = norm ? Math.abs(norm.getZ(i)) : 0;
+        const vBase = (py - uvConfig.yMin) / ySpan;
+        const v = clamp(ny > 0.6 || nz > 0.6 ? vBase + px * 10 : vBase, 0.005, 0.995);
+        uv.setXY(i, u, v);
+      }
+      uv.needsUpdate = true;
+      return;
+    }
+    if (uvConfig && uvConfig.mode === "knife_arc") {
+      const perpY = uvConfig.dirZ;
+      const perpZ = -uvConfig.dirY;
+      const uSpan = Math.max(0.02, uvConfig.uSpan);
+      const vSpan = Math.max(0.01, uvConfig.vSpan);
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const pz = pos.getZ(i);
+        const dy = py - uvConfig.originY;
+        const dz = pz - uvConfig.originZ;
+        const projU = dy * uvConfig.dirY + dz * uvConfig.dirZ;
+        const projV = dy * perpY + dz * perpZ;
+        const u = clamp(projU / uSpan, 0.005, 0.995);
+        const nx = norm ? Math.abs(norm.getX(i)) : 1;
+        const vBase = (projV - uvConfig.vMin) / vSpan;
+        const v = clamp(nx < 0.6 ? vBase + px * 10 : vBase, 0.005, 0.995);
+        uv.setXY(i, u, v);
+      }
+      uv.needsUpdate = true;
+      return;
+    }
     for (let i = 0; i < pos.count; i++) {
       const px = pos.getX(i);
       const py = pos.getY(i);
@@ -2700,14 +2757,32 @@
         ];
       }
 
-      const totalT = (n - 1) * segSamples;
+      let maxPolyLen = 0;
+      for (let i = 0; i < n - 1; i++) {
+        maxPolyLen += Math.max(
+          Math.hypot(spinePts[i + 1][0] - spinePts[i][0], spinePts[i + 1][1] - spinePts[i][1]),
+          Math.hypot(edgePts[i + 1][0] - edgePts[i][0], edgePts[i + 1][1] - edgePts[i][1])
+        );
+      }
+      const totalT = Math.max((n - 1) * segSamples, Math.ceil(maxPolyLen / (step * 0.35)));
+      const stampCrossSection = (iy, iz, halfX, thick, mat, role) => {
+        for (let ix = -halfX - 1; ix <= halfX + 1; ix++) {
+          const xDist = Math.abs((ix + 0.5) * step);
+          if (xDist <= thick * 0.5 + step * 0.15) {
+            setCell(ix, iy, iz, mat, role);
+          }
+        }
+      };
+
       for (let ti = 0; ti <= totalT; ti++) {
         const t = ti / totalT;
         const [sy, sz] = samplePoly(spinePts, t);
         const [ey, ez] = samplePoly(edgePts, t);
         const chord = Math.hypot(ey - sy, ez - sz);
-        const sSteps = Math.max(4, Math.ceil(chord / (step * 0.45)));
+        const sSteps = Math.max(6, Math.ceil(chord / (step * 0.35)));
         const baseThick = maxThick + (tipThick - maxThick) * Math.pow(t, 1.35);
+        let prevIy = null;
+        let prevIz = null;
         for (let si = 0; si <= sSteps; si++) {
           const s = si / sSteps;
           const py = sy + (ey - sy) * s;
@@ -2718,22 +2793,22 @@
           }
           const thick = Math.max(step * 0.9, baseThick * profile);
           const halfX = Math.max(0, Math.round((thick * 0.5) * invStep) - 1);
-          const iy = Math.round(py * invStep);
-          const iz = Math.round(pz * invStep);
-          const isEdge = s >= edgeBand;
+          const iy = Math.floor(py * invStep);
+          const iz = Math.floor(pz * invStep);
+          const isEdge = s >= edgeBand && (chord >= step * 1.5 || s >= 0.92);
           const mat = isEdge ? edgeMat : bladeMat;
           const role = isEdge ? edgeRole : bladeRole;
-          for (let ix = -halfX - 1; ix <= halfX + 1; ix++) {
-            const xDist = Math.abs((ix + 0.5) * step);
-            if (xDist <= thick * 0.5 + step * 0.15) {
-              setCell(ix, iy, iz, mat, role);
-            }
+          if (prevIy !== null && iy !== prevIy && iz !== prevIz) {
+            stampCrossSection(prevIy, iz, halfX, thick, mat, role);
           }
+          stampCrossSection(iy, iz, halfX, thick, mat, role);
+          prevIy = iy;
+          prevIz = iz;
         }
       }
     }
 
-    function buildIntoGroup(group) {
+    function buildIntoGroup(group, uvConfig = null) {
       const dirSlices = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
       cells.forEach((bId, key) => {
         const ox = Math.floor(key / VOX_STRIDE_X);
@@ -2847,7 +2922,8 @@
         geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(buf.norm), 3));
         geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(buf.uv), 2));
         geo.setIndex(new THREE.BufferAttribute(new IndexArr(buf.idx), 1));
-        applyWeaponPlanarUVsToGeometry(geo);
+        const useUvCfg = (b.skinRole === "blade" || b.skinRole === "edge") ? uvConfig : null;
+        applyWeaponPlanarUVsToGeometry(geo, useUvCfg);
         geo.computeBoundingSphere();
         const mesh = new THREE.Mesh(geo, b.material);
         if (b.skinRole) mesh.userData.skinRole = b.skinRole;
@@ -3131,6 +3207,8 @@
     baseWeaponMatCache.mattePolymer = new THREE.MeshPhongMaterial({ color: 0x3a414d, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0022, shininess: 14, specular: 0x2b3340 });
     baseWeaponMatCache.steelMat = new THREE.MeshPhongMaterial({ color: 0xa8b2bf, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: 44, specular: 0x94a3b8 });
     baseWeaponMatCache.chromeMat = new THREE.MeshPhongMaterial({ color: 0xe2eaf2, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0008, shininess: 76, specular: 0xffffff });
+    baseWeaponMatCache.knifeBladeMat = new THREE.MeshPhongMaterial({ color: 0x8e9bab, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0008, shininess: 62, specular: 0xcbd5e1 });
+    baseWeaponMatCache.knifeEdgeMat = new THREE.MeshPhongMaterial({ color: 0xdbe4ef, map: surf.accentMetalTex, bumpMap: surf.metalBumpTex, bumpScale: 0.0005, shininess: 88, specular: 0xffffff });
     baseWeaponMatCache.walnutMat = new THREE.MeshPhongMaterial({ color: 0xffffff, map: woodTex, bumpMap: surf.woodBumpTex, bumpScale: 0.0016, shininess: 15, specular: 0x452b18 });
     baseWeaponMatCache.walnutLightMat = new THREE.MeshPhongMaterial({ color: 0xffffff, map: woodLightTex, bumpMap: surf.woodBumpTex, bumpScale: 0.0015, shininess: 18, specular: 0x4e311c });
     baseWeaponMatCache.oliveMat = new THREE.MeshPhongMaterial({ color: 0x465e41, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0020, shininess: 14, specular: 0x263423 });
@@ -3155,7 +3233,7 @@
   function buildWeaponModel(id) {
     const root = new THREE.Group();
     const {
-      gunMetal, mattePolymer, steelMat, chromeMat, walnutMat, walnutLightMat,
+      gunMetal, mattePolymer, steelMat, chromeMat, knifeBladeMat, knifeEdgeMat, walnutMat, walnutLightMat,
       oliveMat, lensMat, glowGreen, glowOrange, glowCyan, heGreenMat,
       smokeGreyMat, flashSilverMat, shellRedMat, yellowPinMat, smokeBandMat,
       flashRedMat, flashCyanMat
@@ -3661,73 +3739,93 @@
       muzzlePos = [0, 0.1, -0.40];
       ejectPos = [0.022, 0.112, -0.03];
     } else if (id === "butterfly") {
-      // High-Density 2mm Micro-Voxel Balisong (perforated channel handles, kukri-curved fuller blade, tail latch)
+      // High-Density 2mm Micro-Voxel Balisong (hinged side-cheek channel handles, rounded pivot bolsters, kukri-curved fuller blade, tail latch)
       usesVoxelGrid = true;
       const baliPoseGroup = new THREE.Group();
       baliPoseGroup.rotation.set(0.80, 0, -0.24);
       root.add(baliPoseGroup);
       extraStaticGroups.push(baliPoseGroup);
 
+      spinPivot = new THREE.Group();
+      spinPivot.position.set(0, 0.0095, 0.036);
+      const baliSpinInner = new THREE.Group();
+      baliSpinInner.position.set(0, -0.0095, -0.036);
+      spinPivot.add(baliSpinInner);
+      baliPoseGroup.add(spinPivot);
+
       handleA = new THREE.Group();
-      handleA.position.set(0, 0.010, -0.002);
+      handleA.position.set(0, 0.0095, 0);
       const hAGrid = createVoxelGrid(0.002);
-      hAGrid.fillBox(0, 0.007, 0.048, 0.016, 0.005, 0.112, mattePolymer, "primary");
-      hAGrid.fillBox(0, -0.007, 0.048, 0.016, 0.005, 0.112, mattePolymer, "primary");
-      hAGrid.fillBox(0, 0, 0.104, 0.016, 0.014, 0.008, steelMat, "accent");
+      hAGrid.fillBox(-0.0065, 0, 0.052, 0.004, 0.016, 0.116, mattePolymer, "secondary");
+      hAGrid.fillBox(0.0065, 0, 0.052, 0.004, 0.016, 0.116, mattePolymer, "secondary");
+      hAGrid.fillBox(0, 0.0065, 0.056, 0.015, 0.003, 0.108, gunMetal, "secondary");
+      hAGrid.fillBox(0, 0, 0.106, 0.016, 0.015, 0.008, steelMat, "accent");
+      hAGrid.fillCylinder("x", 0, 0, -0.009, 0.009, 0.0082, steelMat, "secondary");
+      hAGrid.fillCylinder("x", 0, 0, -0.0095, 0.0095, 0.0036, chromeMat, "accent");
       for (let i = 0; i < 4; i++) {
-        const hz = 0.016 + i * 0.024;
-        hAGrid.carveCylinder("y", 0, hz, -0.014, 0.014, 0.004);
+        hAGrid.carveCylinder("x", 0, 0.020 + i * 0.022, -0.012, 0.012, 0.0032);
       }
       for (let i = 0; i < 3; i++) {
-        hAGrid.fillBox(0, 0, 0.004 + i * 0.034, 0.018, 0.016, 0.006, steelMat, "accent");
+        hAGrid.fillBox(0, 0.006, 0.012 + i * 0.034, 0.017, 0.005, 0.006, gunMetal, "secondary");
       }
       hAGrid.buildIntoGroup(handleA);
-      baliPoseGroup.add(handleA);
+      baliSpinInner.add(handleA);
 
       bladePivot = new THREE.Group();
-      bladePivot.position.set(0, 0.010, -0.002);
+      bladePivot.position.set(0, 0.0095, 0);
       const bpGrid = createVoxelGrid(0.002);
-      bpGrid.fillBox(0, -0.008, -0.004, 0.011, 0.030, 0.030, steelMat, "accent");
+      bpGrid.fillBox(0, -0.0095, -0.006, 0.006, 0.032, 0.024, steelMat, "blade");
+      bpGrid.fillCylinder("x", 0, 0, -0.004, 0.004, 0.007, steelMat, "blade");
+      bpGrid.fillCylinder("x", 0, -0.019, -0.004, 0.004, 0.007, steelMat, "blade");
       const baliSpine = [
-        [0.013, -0.016],
-        [0.015, -0.068],
-        [0.014, -0.125],
-        [0.008, -0.168],
-        [-0.001, -0.194]
+        [0.003, -0.014],
+        [0.006, -0.062],
+        [0.012, -0.116],
+        [0.007, -0.162],
+        [-0.005, -0.194]
       ];
       const baliEdge = [
-        [-0.012, -0.018],
-        [-0.013, -0.068],
-        [-0.014, -0.125],
-        [-0.010, -0.168],
-        [-0.001, -0.194]
+        [-0.021, -0.014],
+        [-0.017, -0.058],
+        [-0.011, -0.112],
+        [-0.013, -0.158],
+        [-0.005, -0.194]
       ];
-      bpGrid.fillBladeArc(baliSpine, baliEdge, chromeMat, "blade", glowCyan, "edge", {
-        maxThickness: 0.008,
-        tipThickness: 0.003,
+      bpGrid.fillBladeArc(baliSpine, baliEdge, knifeBladeMat, "blade", knifeEdgeMat, "edge", {
+        maxThickness: 0.0065,
+        tipThickness: 0.0028,
         fuller: true,
-        edgeBand: 0.84
+        edgeBand: 0.88
       });
-      bpGrid.buildIntoGroup(bladePivot);
+      bpGrid.buildIntoGroup(bladePivot, {
+        mode: "knife_linear",
+        zMin: -0.194,
+        zMax: -0.014,
+        yMin: -0.021,
+        yMax: 0.012
+      });
 
       handleB = new THREE.Group();
-      handleB.position.set(0, -0.019, 0.002);
+      handleB.position.set(0, -0.019, 0);
       const hBGrid = createVoxelGrid(0.002);
-      hBGrid.fillBox(0, 0.007, 0.048, 0.016, 0.005, 0.110, gunMetal, "secondary");
-      hBGrid.fillBox(0, -0.007, 0.048, 0.016, 0.005, 0.110, gunMetal, "secondary");
+      hBGrid.fillBox(-0.0065, 0, 0.052, 0.004, 0.016, 0.114, mattePolymer, "secondary");
+      hBGrid.fillBox(0.0065, 0, 0.052, 0.004, 0.016, 0.114, mattePolymer, "secondary");
+      hBGrid.fillBox(0, -0.0065, 0.056, 0.015, 0.003, 0.106, gunMetal, "secondary");
+      hBGrid.fillCylinder("x", 0, 0, -0.009, 0.009, 0.0082, steelMat, "secondary");
+      hBGrid.fillCylinder("x", 0, 0, -0.0095, 0.0095, 0.0036, chromeMat, "accent");
       for (let i = 0; i < 4; i++) {
-        hBGrid.carveCylinder("y", 0, 0.016 + i * 0.023, -0.014, 0.014, 0.004);
+        hBGrid.carveCylinder("x", 0, 0.020 + i * 0.022, -0.012, 0.012, 0.0032);
       }
       for (let i = 0; i < 3; i++) {
-        hBGrid.fillBox(0, 0, 0.004 + i * 0.034, 0.018, 0.015, 0.006, steelMat, "accent");
+        hBGrid.fillBox(0, -0.006, 0.012 + i * 0.034, 0.017, 0.005, 0.006, gunMetal, "secondary");
       }
-      hBGrid.fillBox(0, -0.005, 0.106, 0.019, 0.014, 0.018, steelMat, "accent");
+      hBGrid.fillBox(0, 0.002, 0.108, 0.015, 0.020, 0.010, steelMat, "accent");
       hBGrid.buildIntoGroup(handleB);
       bladePivot.add(handleB);
-      baliPoseGroup.add(bladePivot);
+      baliSpinInner.add(bladePivot);
       muzzlePos = [0, 0.14, -0.16];
     } else if (id === "m9") {
-      // High-Density 2mm Micro-Voxel M9 Bayonet (cylindrical ribbed grip, torus muzzle ring, clip-point fuller blade, sawback)
+      // High-Density 2mm Micro-Voxel M9 Bayonet (solid full-tang grip-to-crossguard union, torus muzzle ring, clip-point fuller blade, sawback)
       usesVoxelGrid = true;
       const m9GripGroup = new THREE.Group();
       m9GripGroup.rotation.set(0.86, 0, -0.14);
@@ -3735,45 +3833,53 @@
       extraStaticGroups.push(m9GripGroup);
 
       const m9Grid = createVoxelGrid(0.002);
-      // Ribbed cylindrical handle + steel pommel cap + crossguard + circular bayonet muzzle ring
-      m9Grid.fillCylinder("z", 0, 0, -0.012, 0.090, 0.0165, oliveMat, "secondary");
+      // Continuous internal full-tang bar + ribbed cylindrical handle + steel pommel cap + crossguard + muzzle ring
+      m9Grid.fillBox(0, 0, 0.032, 0.010, 0.018, 0.130, gunMetal, "secondary");
+      m9Grid.fillCylinder("z", 0, 0, -0.018, 0.092, 0.0165, oliveMat, "secondary");
       for (let i = 0; i < 4; i++) {
-        m9Grid.fillCylinder("z", 0, 0, 0.004 + i * 0.020, 0.012 + i * 0.020, 0.0135, gunMetal, "secondary");
+        m9Grid.fillCylinder("z", 0, 0, 0.002 + i * 0.020, 0.010 + i * 0.020, 0.0135, gunMetal, "secondary");
       }
-      m9Grid.fillCylinder("z", 0, 0, 0.088, 0.100, 0.018, steelMat, "accent");
-      m9Grid.fillBox(0, 0.008, -0.022, 0.024, 0.056, 0.014, steelMat, "accent");
-      m9Grid.fillTorus("z", 0, 0.038, -0.022, 0.011, 0.004, steelMat);
-      // Clip-Point M9 Blade + Fuller + 10 Spine Saw Teeth + Glowing Edge
+      m9Grid.fillCylinder("z", 0, 0, 0.088, 0.102, 0.0185, gunMetal, "secondary");
+      m9Grid.fillCylinder("z", 0, 0, 0.096, 0.104, 0.012, steelMat, "accent");
+      m9Grid.fillBox(0, 0.008, -0.022, 0.024, 0.056, 0.016, gunMetal, "secondary");
+      m9Grid.fillTorus("z", 0, 0.038, -0.022, 0.011, 0.0045, gunMetal, "secondary");
+      // Clip-Point M9 Blade + Fuller + 10 Spine Saw Teeth (all blade-finished) + Honed Metallic Edge
       const m9Spine = [
-        [0.024, -0.028],
+        [0.024, -0.024],
         [0.024, -0.205],
         [0.008, -0.246],
-        [-0.008, -0.282]
+        [-0.008, -0.284]
       ];
       const m9Edge = [
-        [-0.020, -0.028],
+        [-0.020, -0.024],
         [-0.020, -0.195],
         [-0.017, -0.242],
-        [-0.008, -0.282]
+        [-0.008, -0.284]
       ];
-      m9Grid.fillBladeArc(m9Spine, m9Edge, chromeMat, "blade", glowCyan, "edge", {
+      m9Grid.fillBladeArc(m9Spine, m9Edge, knifeBladeMat, "blade", knifeEdgeMat, "edge", {
         maxThickness: 0.0085,
         tipThickness: 0.003,
         fuller: true,
-        edgeBand: 0.85
+        edgeBand: 0.88
       });
       for (let i = 0; i < 10; i++) {
-        m9Grid.fillRotatedBox(0, 0.027, -0.042 - i * 0.0165, 0.006, 0.009, 0.009, 0.78, 0, 0, steelMat, "accent");
+        m9Grid.fillRotatedBox(0, 0.025, -0.042 - i * 0.0165, 0.006, 0.009, 0.009, 0.78, 0, 0, knifeBladeMat, "blade");
       }
-      m9Grid.buildIntoGroup(m9GripGroup);
+      m9Grid.buildIntoGroup(m9GripGroup, {
+        mode: "knife_linear",
+        zMin: -0.284,
+        zMax: -0.024,
+        yMin: -0.020,
+        yMax: 0.027
+      });
       muzzlePos = [0, 0.19, -0.20];
     } else if (id === "knife") {
-      // High-Density 2mm Micro-Voxel Karambit (true machined torus ring, contoured finger-grooved handle, crescent fuller blade)
+      // High-Density 2mm Micro-Voxel Karambit (seamless ring-to-tang bridge, contoured polymer handle, crescent fuller blade)
       usesVoxelGrid = true;
       spinPivot = new THREE.Group();
       spinPivot.position.set(0, 0.005, 0.006);
       const bladeTiltGroup = new THREE.Group();
-      bladeTiltGroup.rotation.x = -0.88;
+      bladeTiltGroup.rotation.x = -0.18;
       const bladeGroup = new THREE.Group();
       bladeGroup.position.set(0, -0.005, -0.006);
       bladeTiltGroup.add(bladeGroup);
@@ -3784,58 +3890,68 @@
       const kg = createVoxelGrid(0.002);
       const rcY = 0.005;
       const rcZ = 0.006;
-      // Smooth machined finger ring (16mm thick flat-sided torus)
-      kg.fillTorus("x", 0, rcY, rcZ, 0.021, 0.0065, steelMat, "accent");
+      // Smooth machined finger ring (16mm thick flat-sided torus) + solid tang neck bridge
+      kg.fillTorus("x", 0, rcY, rcZ, 0.020, 0.0065, gunMetal, "secondary");
       kg.carveBox(-0.013, rcY, rcZ, 0.010, 0.060, 0.060);
       kg.carveBox(0.013, rcY, rcZ, 0.010, 0.060, 0.060);
+      kg.fillRotatedBox(0, -0.014, 0.000, 0.010, 0.018, 0.016, 0.28, 0, 0, gunMetal, "secondary");
 
-      // Curved steel tang + contoured polymer grip scales + 3 ergonomic finger grooves + bolster
+      // Contoured tactical polymer grip scales + full inner tang + bolster
       kg.fillSweptCurve([
-        { x: 0, y: -0.014, z: 0.001, w: 0.016, h: 0.024, d: 0.010, rx: 0.28, chamfer: true },
-        { x: 0, y: -0.034, z: -0.016, w: 0.020, h: 0.028, d: 0.010, rx: 0.38, chamfer: true },
-        { x: 0, y: -0.050, z: -0.036, w: 0.020, h: 0.028, d: 0.010, rx: 0.46, chamfer: true },
-        { x: 0, y: -0.058, z: -0.056, w: 0.022, h: 0.032, d: 0.010, rx: 0.18, chamfer: true }
-      ], mattePolymer, "primary");
+        { x: 0, y: -0.014, z: -0.002, w: 0.016, h: 0.024, d: 0.014, rx: 0.32, chamfer: true },
+        { x: 0, y: -0.034, z: -0.017, w: 0.019, h: 0.026, d: 0.014, rx: 0.42, chamfer: true },
+        { x: 0, y: -0.050, z: -0.037, w: 0.020, h: 0.026, d: 0.014, rx: 0.48, chamfer: true },
+        { x: 0, y: -0.058, z: -0.058, w: 0.021, h: 0.030, d: 0.014, rx: 0.16, chamfer: true }
+      ], mattePolymer, "secondary");
       kg.fillSweptCurve([
-        { x: 0, y: -0.015, z: 0.002, w: 0.008, h: 0.026, d: 0.010, rx: 0.28 },
-        { x: 0, y: -0.035, z: -0.015, w: 0.008, h: 0.030, d: 0.010, rx: 0.38 },
-        { x: 0, y: -0.051, z: -0.035, w: 0.008, h: 0.030, d: 0.010, rx: 0.46 },
-        { x: 0, y: -0.058, z: -0.055, w: 0.010, h: 0.034, d: 0.010, rx: 0.18 }
-      ], gunMetal, "primary");
-      // Finger grooves on upper/inner grip edge + handle rivets + steel bolster
-      kg.carveCylinder("x", -0.014, -0.016, -0.016, 0.016, 0.005);
-      kg.carveCylinder("x", -0.028, -0.032, -0.016, 0.016, 0.005);
-      kg.carveCylinder("x", -0.042, -0.048, -0.016, 0.016, 0.005);
-      kg.fillBox(0, -0.028, -0.010, 0.023, 0.004, 0.004, steelMat);
-      kg.fillBox(0, -0.048, -0.034, 0.023, 0.004, 0.004, steelMat);
-      kg.fillRotatedBox(0, -0.058, -0.058, 0.022, 0.036, 0.014, 0.12, 0, 0, steelMat, "accent");
+        { x: 0, y: -0.015, z: -0.001, w: 0.008, h: 0.026, d: 0.014, rx: 0.32 },
+        { x: 0, y: -0.035, z: -0.016, w: 0.008, h: 0.028, d: 0.014, rx: 0.42 },
+        { x: 0, y: -0.051, z: -0.036, w: 0.008, h: 0.028, d: 0.014, rx: 0.48 },
+        { x: 0, y: -0.058, z: -0.057, w: 0.010, h: 0.032, d: 0.014, rx: 0.16 }
+      ], gunMetal, "secondary");
+      // Ergonomic outer finger grooves (clear of tang spine & ring neck) + rivets + steel bolster
+      kg.carveCylinder("x", -0.044, -0.008, -0.016, 0.016, 0.0038);
+      kg.carveCylinder("x", -0.059, -0.026, -0.016, 0.016, 0.0038);
+      kg.carveCylinder("x", -0.068, -0.046, -0.016, 0.016, 0.0038);
+      kg.fillBox(0, -0.028, -0.012, 0.021, 0.004, 0.004, steelMat, "accent");
+      kg.fillBox(0, -0.048, -0.035, 0.021, 0.004, 0.004, steelMat, "accent");
+      kg.fillRotatedBox(0, -0.058, -0.060, 0.020, 0.034, 0.016, 0.12, 0, 0, gunMetal, "secondary");
 
-      // Swept Crescent Claw Blade with fuller groove & continuous glowing inner edge
+      // Swept Crescent Claw Blade embedded cleanly inside bolster + honed metallic edge
       const spinePts = [
-        [-0.076, -0.062],
-        [-0.070, -0.098],
-        [-0.054, -0.134],
-        [-0.030, -0.164],
-        [0.002, -0.186],
-        [0.030, -0.195],
+        [-0.073, -0.060],
+        [-0.069, -0.098],
+        [-0.053, -0.134],
+        [-0.028, -0.164],
+        [0.003, -0.186],
+        [0.032, -0.195],
         [0.056, -0.198]
       ];
       const edgePts = [
-        [-0.040, -0.064],
-        [-0.036, -0.096],
-        [-0.023, -0.124],
+        [-0.043, -0.062],
+        [-0.038, -0.096],
+        [-0.024, -0.124],
         [-0.004, -0.148],
         [0.018, -0.168],
         [0.037, -0.184],
         [0.056, -0.198]
       ];
-      kg.fillBladeArc(spinePts, edgePts, chromeMat, "blade", glowCyan, "edge", {
+      kg.fillBladeArc(spinePts, edgePts, knifeBladeMat, "blade", knifeEdgeMat, "edge", {
         maxThickness: 0.0085,
         tipThickness: 0.003,
         fuller: true,
-        edgeBand: 0.85
+        edgeBand: 0.88
       });
-      kg.buildIntoGroup(bladeGroup);
+      kg.buildIntoGroup(bladeGroup, {
+        mode: "knife_arc",
+        originY: -0.058,
+        originZ: -0.060,
+        dirY: 0.6369,
+        dirZ: -0.7709,
+        uSpan: 0.179,
+        vMin: -0.012,
+        vSpan: 0.060
+      });
       muzzlePos = [0, 0.02, -0.20];
     } else if (id === "hegrenade") {
       // High-Density 2.5mm Micro-Voxel M67 Pineapple Grenade (sculpted ovoid shell, waffle grooves, fuse neck, spoon & pull ring)
@@ -4247,11 +4363,12 @@
       bucket.entries.push({ mesh: obj, matrix: relMat });
     });
 
+    const isKnife = Boolean(SHARED?.isKnifeWeapon?.(wId));
     const parts = [];
     buckets.forEach((bucket) => {
       const mergedGeo = mergeMeshEntriesToGeometry(bucket.entries);
       if (mergedGeo) {
-        if (bucket.skinRole) applyWeaponPlanarUVsToGeometry(mergedGeo);
+        if (bucket.skinRole && !isKnife) applyWeaponPlanarUVsToGeometry(mergedGeo);
         parts.push({ geometry: mergedGeo, material: bucket.material, skinRole: bucket.skinRole });
       }
     });
@@ -6306,17 +6423,17 @@
         rx -= eq * 0.18;
         rz += Math.sin(d * Math.PI) * 0.24;
       } else if (wDef?.id === "butterfly" && rig.bladePivot) {
-        // CS Balisong Draw: keep handleA held, snap bladePivot & free handleB out and around fingers into lock
-        if (d < 0.48) {
-          const p1 = smoothStep(d / 0.48);
-          rig.bladePivot.rotation.x = Math.PI * (1.08 - p1 * 0.72);
-          rig.bladePivot.rotation.z = Math.sin(p1 * Math.PI) * 0.42;
-          if (rig.handleB) rig.handleB.rotation.x = -Math.PI * 0.92 * (1 - p1 * 0.15);
+        // CS Balisong Draw: keep handleA held, swing bladePivot & handleB strictly around their X-axis hinge pins into lock
+        if (d < 0.50) {
+          const p1 = smoothStep(d / 0.50);
+          rig.bladePivot.rotation.x = -Math.PI * (0.94 - p1 * 0.56);
+          if (rig.handleB) rig.handleB.rotation.x = Math.PI * (0.94 - p1 * 0.30);
+          if (rig.spinPivot) rig.spinPivot.rotation.z = Math.sin(p1 * Math.PI) * 0.32;
         } else {
-          const p2 = smoothStep((d - 0.48) / 0.52);
-          rig.bladePivot.rotation.x = Math.PI * 0.36 * (1 - p2);
-          rig.bladePivot.rotation.z = 0;
-          if (rig.handleB) rig.handleB.rotation.x = -Math.PI * 0.78 * (1 - p2);
+          const p2 = smoothStep((d - 0.50) / 0.50);
+          rig.bladePivot.rotation.x = -Math.PI * 0.38 * (1 - p2);
+          if (rig.handleB) rig.handleB.rotation.x = Math.PI * 0.64 * (1 - p2);
+          if (rig.spinPivot) rig.spinPivot.rotation.z = 0;
         }
         px += eq * 0.06;
         rx += Math.sin(d * Math.PI) * 0.14;
@@ -6568,45 +6685,45 @@
       } else {
         const it = state.inspectElapsed / state.inspectDuration;
         if (wDef?.id === "knife" && rig.spinPivot) {
-          // CS Karambit Inspect: keep wrist neutral & straight while crescent blade spins around index finger ring!
+          // CS Karambit Inspect: lift clear of cuff & showcase broad crescent face while spinning around index ring
           const lift = smoothStep(Math.sin(it * Math.PI));
-          px -= lift * 0.10;
-          py += lift * 0.05;
-          inspectGroup.rotation.set(0.05 * lift, 0.18 * lift, -0.18 * lift);
+          px -= lift * 0.115;
+          py += lift * 0.065;
+          pz += lift * 0.020;
+          inspectGroup.rotation.set(-0.08 * lift, 0.14 * lift, 0.16 * lift);
           if (it < 0.44) {
             const sp = smoothStep(it / 0.44);
-            rig.spinPivot.rotation.x = -sp * Math.PI * 4;
+            rig.spinPivot.rotation.x = -sp * Math.PI * 2;
           } else if (it < 0.72) {
             const hold = (it - 0.44) / 0.28;
-            rig.spinPivot.rotation.x = -Math.PI * 4 - Math.sin(hold * Math.PI) * 0.45;
+            rig.spinPivot.rotation.x = -Math.PI * 2 - Math.sin(hold * Math.PI) * 0.35;
             if (state.inspectFlipStage < 1) { state.inspectFlipStage = 1; fpsAudio.playKnifeFlip(true); }
           } else {
             const ret = smoothStep((it - 0.72) / 0.28);
-            rig.spinPivot.rotation.x = -Math.PI * 4 - ret * Math.PI * 2;
+            rig.spinPivot.rotation.x = -Math.PI * 2 - ret * Math.PI * 2;
           }
         } else if (wDef?.id === "butterfly" && rig.bladePivot) {
-          // CS Balisong Inspect: pinwheel fan around Z/forward axis + handleB flare so blade always stays forward in clear view!
+          // CS Balisong Inspect: lift clear of fist, fan handles smoothly on X hinges while rotating entire knife
           const lift = smoothStep(Math.sin(it * Math.PI));
-          px -= lift * 0.085;
-          py += lift * 0.03;
-          inspectGroup.rotation.set(-0.04 * lift, 0.12 * lift, 0.12 * lift);
-          if (it < 0.28) {
-            const p1 = smoothStep(it / 0.28);
-            rig.bladePivot.rotation.set(0.32 * p1, 0.22 * p1, p1 * 0.65);
-            if (rig.handleB) rig.handleB.rotation.x = p1 * 1.35;
+          px -= lift * 0.115;
+          py += lift * 0.055;
+          inspectGroup.rotation.set(-0.04 * lift, 0.48 * Math.sin(it * Math.PI), 0.16 * lift);
+          if (it < 0.26) {
+            const p1 = smoothStep(it / 0.26);
+            rig.bladePivot.rotation.x = -p1 * 0.68;
+            if (rig.handleB) rig.handleB.rotation.x = p1 * 1.15;
+            if (rig.spinPivot) rig.spinPivot.rotation.z = p1 * 0.35;
           } else if (it < 0.78) {
-            const mid = (it - 0.28) / 0.50;
-            rig.bladePivot.rotation.set(
-              0.32 + Math.sin(mid * Math.PI * 2) * 0.16,
-              0.22 * Math.cos(mid * Math.PI),
-              0.65 + mid * (Math.PI * 4 - 0.65)
-            );
-            if (rig.handleB) rig.handleB.rotation.x = 1.35 + Math.sin(mid * Math.PI * 2) * 0.45;
+            const mid = (it - 0.26) / 0.52;
+            rig.bladePivot.rotation.x = -0.68 - Math.sin(mid * Math.PI * 2) * 0.26;
+            if (rig.handleB) rig.handleB.rotation.x = 1.15 + Math.sin(mid * Math.PI * 2) * 0.35;
+            if (rig.spinPivot) rig.spinPivot.rotation.z = 0.35 + mid * (Math.PI * 2 - 0.35);
             if (state.inspectFlipStage < 1) { state.inspectFlipStage = 1; fpsAudio.playKnifeFlip(false); }
           } else {
             const ret = smoothStep((it - 0.78) / 0.22);
-            rig.bladePivot.rotation.set(0.32 * (1 - ret), -0.22 * (1 - ret), Math.PI * 4);
-            if (rig.handleB) rig.handleB.rotation.x = 1.35 * (1 - ret);
+            rig.bladePivot.rotation.x = -0.68 * (1 - ret);
+            if (rig.handleB) rig.handleB.rotation.x = 1.15 * (1 - ret);
+            if (rig.spinPivot) rig.spinPivot.rotation.z = Math.PI * 2;
             rx += Math.sin(ret * Math.PI) * 0.05;
             if (state.inspectFlipStage < 2) { state.inspectFlipStage = 2; fpsAudio.playKnifeFlip(true); }
           }
@@ -10573,7 +10690,7 @@
         applySkinToRig(currentRig, skinId || "default", wearId || "FN");
         const isMelee = SHARED?.isKnifeWeapon?.(safeW);
         const isPistol = SHARED?.WEAPONS?.[safeW]?.type === "pistol";
-        const scale = isMelee ? 1.55 : (isPistol ? 1.85 : (safeW === "awp" ? 0.88 : 1.08));
+        const scale = isMelee ? (safeW === "m9" ? 1.75 : 2.10) : (isPistol ? 1.85 : (safeW === "awp" ? 0.88 : 1.08));
         currentRig.root.scale.setScalar(scale);
         currentRig.root.rotation.set(0, Math.PI * 0.5, 0);
         currentRig.root.position.set(0, 0, 0);

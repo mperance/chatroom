@@ -292,3 +292,156 @@ test("Boss audio manifest registers all 7 cues with Web Audio synth fallbacks an
     assert.ok(fps3dSrc.includes(skinId), `fps3d.js getSkinMaterials missing renderer for skin ${skinId}`);
   }
 });
+
+test("knife models enforce connected voxel geometry, hinged X-only butterfly pivots, lit metallic edges, and fitted blade UVs", () => {
+  const vm = require("node:vm");
+  const fps3dSrc = fs.readFileSync(path.join(ROOT, "public", "fps3d.js"), "utf8").replace(/\r\n/g, "\n");
+
+  // 1. No unlit glowCyan on knives and no MeshBasicMaterial on skinned edge bevels
+  assert.doesNotMatch(fps3dSrc, /fillBladeArc\([^\n]*glowCyan/);
+  assert.doesNotMatch(fps3dSrc, /edge:\s*new THREE\.MeshBasicMaterial/);
+  assert.match(fps3dSrc, /function makeKnifeEdgeMaterial/);
+  assert.match(fps3dSrc, /mode\s*===\s*["']knife_linear["']/);
+  assert.match(fps3dSrc, /mode\s*===\s*["']knife_arc["']/);
+  assert.match(fps3dSrc, /if\s*\(bucket\.skinRole\s*&&\s*!isKnife\)\s*applyWeaponPlanarUVsToGeometry/);
+
+  // 2. Butterfly bladePivot must only rotate around X hinge (never Z/Y detachment in draw or inspect)
+  assert.doesNotMatch(fps3dSrc, /rig\.bladePivot\.rotation\.y\s*=/);
+  assert.doesNotMatch(fps3dSrc, /rig\.bladePivot\.rotation\.z\s*=/);
+  assert.doesNotMatch(fps3dSrc, /rig\.bladePivot\.rotation\.set\((?!0,\s*0,\s*0\))/);
+
+  // 3. Execute extracted voxel builder on m9, knife, butterfly and verify 6-connected components & full 0..1 blade UVs
+  const startIdx = fps3dSrc.indexOf("function applyWeaponPlanarUVsToGeometry");
+  const endIdx = fps3dSrc.indexOf("function buildArticulatedVoxelFinger");
+  const bStart = fps3dSrc.indexOf('} else if (id === "butterfly") {');
+  const kEnd = fps3dSrc.indexOf('} else if (id === "hegrenade") {');
+  assert.ok(startIdx > 0 && endIdx > startIdx && bStart > 0 && kEnd > bStart);
+
+  const voxelSlice = fps3dSrc
+    .slice(startIdx, endIdx)
+    .replace("buildIntoGroup\n    };", "buildIntoGroup,\n      _cells: cells\n    };");
+  const knifeIfSlice = fps3dSrc.slice(bStart + 2, kEnd).replace(/^else\s+/, "");
+
+  class Vec3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } }
+  class Euler { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } }
+  class Quat {
+    setFromEuler(e) {
+      const c1 = Math.cos(e.x / 2), c2 = Math.cos(e.y / 2), c3 = Math.cos(e.z / 2);
+      const s1 = Math.sin(e.x / 2), s2 = Math.sin(e.y / 2), s3 = Math.sin(e.z / 2);
+      this.x = s1 * c2 * c3 + c1 * s2 * s3;
+      this.y = c1 * s2 * c3 - s1 * c2 * s3;
+      this.z = c1 * c2 * s3 + s1 * s2 * c3;
+      this.w = c1 * c2 * c3 - s1 * s2 * s3;
+      return this;
+    }
+    invert() { this.x = -this.x; this.y = -this.y; this.z = -this.z; return this; }
+  }
+  class Mat4 {
+    constructor() { this.elements = new Float32Array(16); this.elements[0] = this.elements[5] = this.elements[10] = this.elements[15] = 1; }
+    makeRotationFromQuaternion(q) {
+      const { x, y, z, w } = q;
+      const x2 = x + x, y2 = y + y, z2 = z + z;
+      const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2;
+      const wx = w * x2, wy = w * y2, wz = w * z2;
+      const e = this.elements;
+      e[0] = 1 - (yy + zz); e[4] = xy - wz; e[8] = xz + wy;
+      e[1] = xy + wz; e[5] = 1 - (xx + zz); e[9] = yz - wx;
+      e[2] = xz - wy; e[6] = yz + wx; e[10] = 1 - (xx + yy);
+      return this;
+    }
+  }
+  class BufferAttr {
+    constructor(arr, itemSize) { this.array = arr; this.itemSize = itemSize; this.count = arr.length / itemSize; }
+    getX(i) { return this.array[i * this.itemSize]; }
+    getY(i) { return this.array[i * this.itemSize + 1]; }
+    getZ(i) { return this.array[i * this.itemSize + 2]; }
+    setXY(i, x, y) { this.array[i * 2] = x; this.array[i * 2 + 1] = y; }
+  }
+  class BufferGeometry {
+    constructor() { this.attributes = {}; this.index = null; }
+    setAttribute(k, v) { this.attributes[k] = v; }
+    setIndex(i) { this.index = i; }
+    computeBoundingSphere() {}
+  }
+  class Group {
+    constructor() { this.position = new Vec3(); this.rotation = new Euler(); this.children = []; this.userData = {}; }
+    add(...items) { this.children.push(...items); }
+  }
+  class Mesh {
+    constructor(geo, mat) { this.geometry = geo; this.material = mat; this.userData = {}; }
+  }
+  const mockTHREE = { Vector3: Vec3, Euler, Quaternion: Quat, Matrix4: Mat4, BufferAttribute: BufferAttr, BufferGeometry, Group, Mesh };
+
+  const scriptCode = `
+    function clamp(v, min, max) { return v < min ? min : (v > max ? max : v); }
+    ${voxelSlice}
+    function buildKnifeTest(id) {
+      const createdGrids = [];
+      const _origCreate = createVoxelGrid;
+      const createVoxelGridWrapped = (step, uv) => { const g = _origCreate(step, uv); createdGrids.push(g); return g; };
+      {
+        const createVoxelGrid = createVoxelGridWrapped;
+        const mattePolymer = { uuid: "poly" }, gunMetal = { uuid: "gun" }, steelMat = { uuid: "steel" };
+        const knifeBladeMat = { uuid: "blade" }, knifeEdgeMat = { uuid: "edge" }, oliveMat = { uuid: "olive" }, chromeMat = { uuid: "chrome" };
+        const root = new THREE.Group();
+        const extraStaticGroups = [];
+        let usesVoxelGrid = false;
+        let handleA, handleB, bladePivot, spinPivot, muzzlePos;
+        ${knifeIfSlice}
+        }
+        return { root, handleA, handleB, bladePivot, spinPivot, createdGrids };
+      }
+    }
+    module.exports = { buildKnifeTest };
+  `;
+  const sandbox = { THREE: mockTHREE, module: { exports: {} }, Math, Map, Set, Int32Array, Float32Array, Uint16Array, Uint32Array, Infinity };
+  vm.runInNewContext(scriptCode, sandbox);
+  const { buildKnifeTest } = sandbox.module.exports;
+
+  const countComponents = (cells) => {
+    const visited = new Set();
+    const deltas = [4194304, -4194304, 2048, -2048, 1, -1];
+    let count = 0;
+    for (const key of cells.keys()) {
+      if (visited.has(key)) continue;
+      count += 1;
+      const queue = [key];
+      visited.add(key);
+      for (let head = 0; head < queue.length; head++) {
+        const cur = queue[head];
+        for (const d of deltas) {
+          const nk = cur + d;
+          if (cells.has(nk) && !visited.has(nk)) { visited.add(nk); queue.push(nk); }
+        }
+      }
+    }
+    return count;
+  };
+
+  for (const id of ["m9", "knife", "butterfly"]) {
+    const res = buildKnifeTest(id);
+    assert.ok(res.createdGrids.length >= 1);
+    for (const g of res.createdGrids) {
+      assert.equal(countComponents(g._cells), 1, `${id} has disconnected voxel islands`);
+    }
+    // Verify at least one blade mesh spans >= 0.85 of [0..1] U range
+    let maxBladeUSpan = 0;
+    const walk = (grp) => {
+      for (const ch of grp.children) {
+        if (ch.geometry && ch.userData.skinRole === "blade") {
+          const uv = ch.geometry.attributes.uv;
+          let uMin = Infinity, uMax = -Infinity;
+          for (let i = 0; i < uv.count; i++) {
+            const u = uv.getX(i);
+            if (u < uMin) uMin = u;
+            if (u > uMax) uMax = u;
+          }
+          maxBladeUSpan = Math.max(maxBladeUSpan, uMax - uMin);
+        }
+        if (ch.children?.length) walk(ch);
+      }
+    };
+    walk(res.root);
+    assert.ok(maxBladeUSpan >= 0.85, `${id} blade UV span too narrow: ${maxBladeUSpan}`);
+  }
+});
