@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createFps3dEngine, FPS3D_ROOM_ID } = require("../fps3d_server.js");
+const { createFps3dEngine, FPS3D_ROOM_ID, FPS3D_INFERNO_ROOM_ID } = require("../fps3d_server.js");
 
 function advanceMs(t, totalMs, stepMs = 50) {
   for (let elapsed = 0; elapsed < totalMs; elapsed += stepMs) {
@@ -627,6 +627,53 @@ test("ended snapshot & buildArchive expose accuracy, heDamage, backstab/meleeKil
   const arch = h.engine.buildArchive();
   assert.equal(arch.players[0].topWeaponId, "butterfly");
   assert.equal(arch.players[0].meleeKills, 1);
+
+  h.engine.shutdown();
+});
+
+test("Inferno deathmatch room routes cleanly, isolates from Dust2, and simulates movement", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsDust = h.makeSocket("10.0.1.1");
+  const wsInfRed = h.makeSocket("10.0.1.2");
+  const wsInfBlue = h.makeSocket("10.0.1.3");
+  const profDust = { userId: "d1", username: "DustPlayer" };
+  const profRed = { userId: "i1", username: "InfRed" };
+  const profBlue = { userId: "i2", username: "InfBlue" };
+
+  // Sync Inferno room without explicitly joining
+  assert.equal(
+    h.engine.handleMessage(wsInfRed, { type: "fps3d_sync", payload: { roomId: FPS3D_INFERNO_ROOM_ID, mapId: "inferno" } }, profRed),
+    true
+  );
+  const syncTick = h.lastMsg(wsInfRed, "fps3d_tick").payload;
+  assert.equal(syncTick.roomId, FPS3D_INFERNO_ROOM_ID);
+  assert.equal(syncTick.mapId, "inferno");
+  assert.equal(syncTick.mode, "deathmatch");
+
+  // Join Dust2 & Inferno independently
+  h.engine.handleMessage(wsDust, { type: "fps3d_join", payload: { roomId: FPS3D_ROOM_ID, team: "red" } }, profDust);
+  h.engine.handleMessage(wsInfRed, { type: "fps3d_join", payload: { roomId: FPS3D_INFERNO_ROOM_ID, mapId: "inferno", team: "red" } }, profRed);
+  h.engine.handleMessage(wsInfBlue, { type: "fps3d_join", payload: { mapId: "inferno", team: "blue" } }, profBlue);
+
+  const infAck = h.lastMsg(wsInfRed, "fps3d_joined_ack").payload;
+  assert.equal(infAck.roomId, FPS3D_INFERNO_ROOM_ID);
+  assert.equal(infAck.mapId, "inferno");
+
+  const dustRoom = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const infRoom = h.engine._getRooms().get(FPS3D_INFERNO_ROOM_ID);
+  assert.equal(dustRoom.players.size, 1);
+  assert.equal(infRoom.players.size, 2);
+
+  // Move player in Mid Courtyard of Inferno (x=0, y=0, z=16, yaw=0 -> forward decreases z)
+  const pRed = infRoom.players.get("i1");
+  pRed.x = 0; pRed.y = 0; pRed.z = 16; pRed.vx = 0; pRed.vy = 0; pRed.vz = 0; pRed.grounded = true;
+  h.engine.handleMessage(wsInfRed, {
+    type: "fps3d_input",
+    payload: { roomId: FPS3D_INFERNO_ROOM_ID, controlToken: infAck.controlToken, forward: true, yaw: 0, pitch: 0 }
+  }, profRed);
+  t.mock.timers.tick(100);
+  assert.ok(pRed.z < 16, `expected Inferno player forward z < 16, got ${pRed.z}`);
 
   h.engine.shutdown();
 });

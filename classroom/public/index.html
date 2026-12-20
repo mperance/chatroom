@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=cases_preview1">
+  <link rel="stylesheet" href="style.css?v=inferno1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -388,8 +388,8 @@
               <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/fps3d.jpg" alt="3D 团队死斗图标"></span>
               <span class="game-hub-state is-running" id="game-hub-state-fps3d">运行中</span>
             </div>
-            <h3>3D 团队死斗 (Dust2)</h3>
-            <p>第一人称 3D 沙城对战 · 皮肤涂装 · 倍镜机瞄与 1v1 单挑</p>
+            <h3>3D 团队死斗 (Dust2 / 炼狱小镇)</h3>
+            <p>第一人称 3D 对战 · 沙城二 / 炼狱小镇 · 皮肤涂装与 1v1 单挑</p>
             <div class="game-hub-card-foot">
               <span id="game-hub-meta-fps3d">红蓝 30 杀对抗</span>
               <span class="game-hub-play">开始游戏 →</span>
@@ -805,7 +805,7 @@
             <div class="channel-meta">
               <div class="channel-title-row">
                 <span class="channel-name">3D 团队死斗</span>
-                <span class="channel-tag fps3d-card-tag">Dust2</span>
+                <span class="channel-tag fps3d-card-tag">Dust2 / 炼狱</span>
               </div>
               <div class="channel-preview" id="sidebar-fps3d-status" style="display:none;"></div>
             </div>
@@ -1284,6 +1284,7 @@
             </span>
             <div class="fps3d-mode-switcher" id="fps3d-mode-switcher" role="tablist" aria-label="3D 战场模式切换">
               <button type="button" class="fps3d-mode-tab active" data-fps3d-mode="deathmatch" id="fps3d-mode-pvp-btn">Dust2 死斗</button>
+              <button type="button" class="fps3d-mode-tab" data-fps3d-mode="inferno" id="fps3d-mode-inferno-btn">炼狱小镇</button>
               <button type="button" class="fps3d-mode-tab" data-fps3d-mode="pve_boss" id="fps3d-mode-pve-btn">反应堆核心 · PvE</button>
             </div>
             <span class="game-badge-timer" id="fps3d-time-pill">05:00</span>
@@ -1502,8 +1503,9 @@
                 <!-- 左栏：阵营切换 + 3D 像素人物模型实时预览 + 部署按钮 -->
                 <div class="fps3d-deploy-left">
                   <div class="fps3d-deploy-mode-row" id="fps3d-deploy-mode-row">
-                    <button type="button" class="fps3d-deploy-mode-btn active" data-deploy-mode="deathmatch" id="fps3d-deploy-mode-pvp">Dust2 死斗</button>
-                    <button type="button" class="fps3d-deploy-mode-btn" data-deploy-mode="pve_boss" id="fps3d-deploy-mode-pve">反应堆核心 PvE</button>
+                    <button type="button" class="fps3d-deploy-mode-btn active" data-deploy-mode="deathmatch" id="fps3d-deploy-mode-pvp">Dust2</button>
+                    <button type="button" class="fps3d-deploy-mode-btn" data-deploy-mode="inferno" id="fps3d-deploy-mode-inferno">炼狱小镇</button>
+                    <button type="button" class="fps3d-deploy-mode-btn" data-deploy-mode="pve_boss" id="fps3d-deploy-mode-pve">反应堆 PvE</button>
                   </div>
                   <div class="fps3d-deploy-team-row" id="fps3d-deploy-team-row">
                     <button type="button" class="fps3d-team-pick red active" data-team="red" id="fps3d-pick-red">
@@ -1688,7 +1690,7 @@
           <!-- Tab 实时战绩榜 -->
           <div class="fps3d-scoreboard-overlay" id="fps3d-scoreboard-overlay" style="display:none;">
             <div class="fps3d-scoreboard-card">
-              <div class="fps3d-sb-header">Dust2 · 30 杀制</div>
+              <div class="fps3d-sb-header" id="fps3d-sb-header">Dust2 · 30 杀制</div>
               <div class="fps3d-sb-cols">
                 <div>
                   <div class="fps3d-sb-team red">红队 · <span id="fps3d-sb-red-score">0</span></div>
@@ -2930,7 +2932,7 @@
   </div>
 
   <script src="fps3d-boss-model.js"></script>
-  <script src="fps3d.js?v=skin6"></script>
+  <script src="fps3d.js?v=inferno1"></script>
   <script src="cases.js?v=cases_preview1"></script>
 </body>
 </html>

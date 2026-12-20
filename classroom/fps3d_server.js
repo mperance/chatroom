@@ -5,6 +5,7 @@ const SHARED = require("./public/fps3d-map.js");
 const { createPveEngine, PVE_ROOM_ID, PVE_MAX_PLAYERS, PVE_ROUND_MS } = require("./fps3d_pve");
 
 const FPS3D_ROOM_ID = "fps3d_lobby";
+const FPS3D_INFERNO_ROOM_ID = "fps3d_inferno";
 const FPS3D_TICK_MS = 50;
 const FPS3D_MAX_PLAYERS = 12;
 const FPS3D_MAX_VIEWERS = 16;
@@ -242,7 +243,9 @@ function createFps3dEngine(deps) {
         : (options.mode === "pve_boss" || roomId === PVE_ROOM_ID ? "pve_boss" : "deathmatch");
       const mapId = mode === "duel" || options.mapId === "duel"
         ? "duel"
-        : (mode === "pve_boss" || options.mapId === "reactor_core" ? "reactor_core" : "dust2");
+        : (mode === "pve_boss" || options.mapId === "reactor_core"
+          ? "reactor_core"
+          : (options.mapId === "inferno" || roomId === FPS3D_INFERNO_ROOM_ID ? "inferno" : "dust2"));
       rooms.set(roomId, {
         roomId,
         mode,
@@ -1636,6 +1639,23 @@ function createFps3dEngine(deps) {
     safeSend(ws, { type: "warning", content: message, timestamp: Date.now() });
   }
 
+  function resolveTargetRoomId(payload = {}) {
+    if (payload.mode === "pve_boss" || payload.roomId === PVE_ROOM_ID) return PVE_ROOM_ID;
+    if (payload.roomId === FPS3D_INFERNO_ROOM_ID || (!payload.roomId && payload.mapId === "inferno")) {
+      return FPS3D_INFERNO_ROOM_ID;
+    }
+    return String(payload.roomId || FPS3D_ROOM_ID);
+  }
+
+  function getOrResolveRoomForClient(roomId, requestedMapId = "") {
+    if (roomId === FPS3D_ROOM_ID) return getOrCreateRoom(FPS3D_ROOM_ID, { mode: "deathmatch", mapId: "dust2" });
+    if (roomId === FPS3D_INFERNO_ROOM_ID || requestedMapId === "inferno") {
+      return getOrCreateRoom(FPS3D_INFERNO_ROOM_ID, { mode: "deathmatch", mapId: "inferno" });
+    }
+    if (roomId === PVE_ROOM_ID) return getOrCreateRoom(PVE_ROOM_ID, { mode: "pve_boss", mapId: "reactor_core" });
+    return rooms.get(roomId) || null;
+  }
+
   function handleMessage(ws, msg, currentProfile) {
     if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("fps3d_")) {
       return false;
@@ -1645,11 +1665,8 @@ function createFps3dEngine(deps) {
     const p = msg.payload || {};
 
     if (msg.type === "fps3d_sync") {
-      const wantPve = p.mode === "pve_boss" || p.roomId === PVE_ROOM_ID;
-      const roomId = wantPve ? PVE_ROOM_ID : String(p.roomId || FPS3D_ROOM_ID);
-      const room = roomId === FPS3D_ROOM_ID
-        ? getOrCreateRoom(FPS3D_ROOM_ID)
-        : (roomId === PVE_ROOM_ID ? getOrCreateRoom(PVE_ROOM_ID, { mode: "pve_boss", mapId: "reactor_core" }) : rooms.get(roomId));
+      const roomId = resolveTargetRoomId(p);
+      const room = getOrResolveRoomForClient(roomId, p.mapId);
       if (!room) {
         safeSend(ws, { type: "warning", content: "单挑房间不存在或已结束。", timestamp: Date.now() });
         return true;
@@ -1670,17 +1687,14 @@ function createFps3dEngine(deps) {
     }
 
     if (msg.type === "fps3d_join") {
-      const wantPve = p.mode === "pve_boss" || p.roomId === PVE_ROOM_ID;
-      const targetRoomId = wantPve ? PVE_ROOM_ID : String(p.roomId || FPS3D_ROOM_ID);
+      const targetRoomId = resolveTargetRoomId(p);
       const prevBinding = socketToPlayer.get(ws);
       if (prevBinding && prevBinding.roomId !== targetRoomId) {
         detachController(ws, { explicit: true });
         unsubscribeViewer(ws);
       }
 
-      const room = targetRoomId === FPS3D_ROOM_ID
-        ? getOrCreateRoom(FPS3D_ROOM_ID)
-        : (targetRoomId === PVE_ROOM_ID ? getOrCreateRoom(PVE_ROOM_ID, { mode: "pve_boss", mapId: "reactor_core" }) : rooms.get(targetRoomId));
+      const room = getOrResolveRoomForClient(targetRoomId, p.mapId);
       if (!room) {
         rejectJoin(ws, "单挑决斗房间不存在或已结束，请返回死斗大厅或重新发起邀请。", "duel_not_found");
         return true;
@@ -1996,7 +2010,11 @@ function createFps3dEngine(deps) {
   }
 
   function buildArchive() {
-    const room = rooms.get(FPS3D_ROOM_ID);
+    const dustRoom = rooms.get(FPS3D_ROOM_ID);
+    const infRoom = rooms.get(FPS3D_INFERNO_ROOM_ID);
+    const room = (infRoom && (infRoom.players.size > (dustRoom?.players?.size || 0) || (infRoom.round > 0 && !(dustRoom?.round > 0))))
+      ? infRoom
+      : dustRoom;
     if (!room) {
       return { round: 0, winnerTeam: "draw", roundDurationMs: 0, teamScores: { red: 0, blue: 0 }, mvpUserId: "", players: [] };
     }
@@ -2098,6 +2116,7 @@ function createFps3dEngine(deps) {
 
   return {
     FPS3D_ROOM_ID,
+    FPS3D_INFERNO_ROOM_ID,
     PVE_ROOM_ID,
     createDuelRoom,
     handleMessage,
@@ -2114,6 +2133,7 @@ function createFps3dEngine(deps) {
 module.exports = {
   createFps3dEngine,
   FPS3D_ROOM_ID,
+  FPS3D_INFERNO_ROOM_ID,
   PVE_ROOM_ID,
   getSupportingGroundY,
   resolveHorizontalCollisions,

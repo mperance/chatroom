@@ -13858,7 +13858,7 @@ body[data-app-route="chat"] .feishu-input::placeholder {
 .fps3d-deploy-mode-row {
   width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .fps3d-mode-tab,
@@ -13874,16 +13874,34 @@ body[data-app-route="chat"] .feishu-input::placeholder {
   transition: background 0.15s, color 0.15s;
 }
 
+.fps3d-deploy-mode-row .fps3d-deploy-mode-btn {
+  padding: 6px 5px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
 .fps3d-mode-tab.active,
 .fps3d-deploy-mode-btn.active {
   color: #f8fafc;
   background: linear-gradient(135deg, #0284c7, #06b6d4);
 }
 
+.fps3d-mode-tab[data-fps3d-mode="inferno"].active,
+.fps3d-deploy-mode-btn[data-deploy-mode="inferno"].active {
+  color: #fff7ed;
+  background: linear-gradient(135deg, #c2410c, #ea580c);
+}
+
 .game-badge-round.is-pve {
   background: rgba(6, 182, 212, 0.22);
   border-color: rgba(34, 211, 238, 0.55);
   color: #67e8f9;
+}
+
+.game-badge-round.is-inferno {
+  background: rgba(234, 88, 12, 0.24);
+  border-color: rgba(251, 146, 60, 0.6);
+  color: #fdba74;
 }
 
 .fps3d-pve-boss-hud {

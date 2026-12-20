@@ -16,6 +16,7 @@
   if (!stage || !playfield || !canvas) return;
 
   const FPS3D_ROOM_ID = "fps3d_lobby";
+  const FPS3D_INFERNO_ROOM_ID = "fps3d_inferno";
   const PVE_ROOM_ID = "fps3d_pve_lobby";
   const TOKEN_KEY = "chat_fps3d_control_token";
   const SKINS_MAP_KEY = "chat_fps3d_skins_map";
@@ -285,6 +286,7 @@
     skinTargetName: document.getElementById("fps3d-skin-target-name"),
     deployConfirmBtn: document.getElementById("fps3d-deploy-confirm-btn"),
     sbOverlay: document.getElementById("fps3d-scoreboard-overlay"),
+    sbHeader: document.getElementById("fps3d-sb-header"),
     sbRedScore: document.getElementById("fps3d-sb-red-score"),
     sbBlueScore: document.getElementById("fps3d-sb-blue-score"),
     sbRedList: document.getElementById("fps3d-sb-red-list"),
@@ -340,9 +342,11 @@
     archiveScoreboard: document.getElementById("fps3d-archive-scoreboard"),
     archiveCloseBtn: document.getElementById("fps3d-archive-close-btn"),
     modePvpBtn: document.getElementById("fps3d-mode-pvp-btn"),
+    modeInfernoBtn: document.getElementById("fps3d-mode-inferno-btn"),
     modePveBtn: document.getElementById("fps3d-mode-pve-btn"),
     deployModeRow: document.getElementById("fps3d-deploy-mode-row"),
     deployModePvp: document.getElementById("fps3d-deploy-mode-pvp"),
+    deployModeInferno: document.getElementById("fps3d-deploy-mode-inferno"),
     deployModePve: document.getElementById("fps3d-deploy-mode-pve"),
     deployTeamRow: document.getElementById("fps3d-deploy-team-row"),
     reserveVal: document.getElementById("fps3d-reserve-val"),
@@ -2378,7 +2382,102 @@
           g.fillRect(0, i, s, 1);
           g.fillRect(i, 0, 1, s);
         }
-      }, 1, 1, 32) })
+      }, 1, 1, 32) }),
+      // Inferno (Tuscan Village) procedural Mediterranean architectural textures
+      inferno_cobble: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#8a7f74";
+        g.fillRect(0, 0, s, s);
+        const stones = ["#9e9182", "#8f8375", "#b0a190", "#7d7267"];
+        for (let row = 0; row < 4; row++) {
+          const y = row * 16;
+          const off = (row % 2) * 16;
+          for (let col = -1; col < 3; col++) {
+            const x = col * 32 + off;
+            g.fillStyle = stones[(row * 3 + col + 4) % stones.length];
+            g.fillRect(x + 1, y + 1, 30, 14);
+            g.fillStyle = "rgba(255, 248, 236, 0.14)";
+            g.fillRect(x + 2, y + 2, 28, 2);
+            g.fillStyle = "rgba(41, 37, 36, 0.28)";
+            g.fillRect(x, y + 15, 32, 1);
+          }
+        }
+      }, 16, 16, 64) }),
+      inferno_stucco: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#e8d5b5";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "rgba(194, 165, 122, 0.24)";
+        for (let i = 0; i < 64; i++) g.fillRect((i * 19 + 5) % s, (i * 29 + 7) % s, 2, 2);
+        g.fillStyle = "#b96a48";
+        g.fillRect(0, s - 9, s, 9);
+        g.fillStyle = "rgba(120, 53, 15, 0.28)";
+        g.fillRect(0, s - 10, s, 1);
+      }, 1, 1, 64) }),
+      inferno_paving: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#c2ab8e";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#b39a7d";
+        g.fillRect(0, 0, s, 2);
+        g.fillRect(0, 0, 2, s);
+        g.fillRect(s / 2, 0, 1, s);
+        g.fillRect(0, s / 2, s, 1);
+        g.fillStyle = "rgba(255, 248, 236, 0.16)";
+        g.fillRect(2, 2, s - 4, 2);
+      }, 4, 4, 64) }),
+      inferno_terracotta: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#a8442a";
+        g.fillRect(0, 0, s, s);
+        for (let x = 0; x < s; x += 8) {
+          g.fillStyle = x % 16 === 0 ? "#c25436" : "#8c3420";
+          g.fillRect(x, 0, 6, s);
+          g.fillStyle = "rgba(255, 237, 213, 0.16)";
+          g.fillRect(x + 1, 0, 2, s);
+        }
+        g.fillStyle = "rgba(67, 20, 7, 0.28)";
+        for (let y = 0; y < s; y += 16) g.fillRect(0, y, s, 2);
+      }, 3, 2, 64) }),
+      inferno_wood: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#7c4a26";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#623718";
+        for (let y = 0; y < s; y += 12) g.fillRect(0, y, s, 2);
+        g.fillStyle = "#915931";
+        for (let i = 0; i < 14; i++) g.fillRect((i * 17) % s, (i * 13) % s, 18, 2);
+        g.fillStyle = "#3f2e21";
+        g.fillRect(0, 0, s, 3);
+        g.fillRect(0, s - 3, s, 3);
+        g.fillRect(0, 0, 3, s);
+        g.fillRect(s - 3, 0, 3, s);
+      }, 1, 1, 64) }),
+      inferno_brick: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#b8a99a";
+        g.fillRect(0, 0, s, s);
+        const bricks = ["#9d4e38", "#b15c43", "#8c422e", "#a4533c"];
+        for (let r = 0; r < 8; r++) {
+          const y = r * 8;
+          const off = (r % 2) * 8;
+          for (let c = -1; c < 5; c++) {
+            g.fillStyle = bricks[(r * 3 + c + 5) % bricks.length];
+            g.fillRect(c * 16 + off + 1, y + 1, 14, 6);
+          }
+        }
+      }, 2, 2, 64) }),
+      inferno_slate: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#3b4252";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#2e3440";
+        g.fillRect(0, 0, s, 4);
+        g.fillRect(0, s / 2, s, 3);
+        g.fillStyle = "#64748b";
+        g.fillRect(3, 6, s - 6, 2);
+      }, 1, 1, 32) }),
+      inferno_fountain: new THREE.MeshBasicMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#0ea5e9";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#38bdf8";
+        g.fillRect(2, 2, s - 4, s - 4);
+        g.fillStyle = "rgba(224, 242, 254, 0.45)";
+        for (let i = 0; i < 6; i++) g.fillRect((i * 11 + 3) % (s - 8), (i * 7 + 4) % (s - 4), 8, 2);
+      }, 2, 2, 32) })
     };
   }
 
@@ -2430,17 +2529,19 @@
 
   function addSiteDecal(targetScene, label, x, y, z, rotY) {
     const tex = makeCanvasTexture((g, s) => {
+      g.fillStyle = "#7f1d1d";
+      g.fillRect(0, 0, s, s);
       g.fillStyle = "#b91c1c";
-      g.fillRect(10, 10, s - 20, s - 20);
+      g.fillRect(8, 8, s - 16, s - 16);
       g.strokeStyle = "#fef08a";
       g.lineWidth = 6;
-      g.strokeRect(14, 14, s - 28, s - 28);
+      g.strokeRect(12, 12, s - 24, s - 24);
       g.fillStyle = "#ffffff";
-      g.font = "bold 78px sans-serif";
+      g.font = "bold 76px sans-serif";
       g.textAlign = "center";
       g.textBaseline = "middle";
       g.fillText(label, s / 2, s / 2 + 4);
-    });
+    }, 1, 1, 128);
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.7, 1.7),
       new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
@@ -4897,9 +4998,10 @@
     const mats = cachedMapMaterials || (cachedMapMaterials = createDust2Materials());
     const floorSize = mapCfg.floorSize || 80;
     const isReactor = targetMapId === "reactor_core";
+    const isInferno = targetMapId === "inferno";
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(floorSize, floorSize),
-      isReactor ? mats.concrete_floor : mats.ground
+      isReactor ? mats.concrete_floor : (isInferno ? mats.inferno_cobble : mats.ground)
     );
     floor.rotation.x = -Math.PI / 2;
     mapGeometryGroup.add(floor);
@@ -4908,9 +5010,35 @@
       if (isReactor) {
         scene.background = new THREE.Color(0x0f172a);
         scene.fog = new THREE.FogExp2(0x0f172a, 0.0085);
+      } else if (isInferno) {
+        scene.background = new THREE.Color(0x9bc4e8);
+        scene.fog = new THREE.FogExp2(0xd9d2c5, 0.0052);
       } else {
         scene.background = new THREE.Color(0xdcc9a3);
         scene.fog = new THREE.FogExp2(0xe3d2af, 0.0076);
+      }
+    }
+
+    if (bTunnelLamp) {
+      if (isInferno) {
+        bTunnelLamp.position.set(-26, 3.8, 5);
+        bTunnelLamp.intensity = 0.9;
+      } else if (targetMapId === "dust2") {
+        bTunnelLamp.position.set(-24, 3.7, 2);
+        bTunnelLamp.intensity = 0.85;
+      } else {
+        bTunnelLamp.intensity = 0;
+      }
+    }
+    if (aDoorsLamp) {
+      if (isInferno) {
+        aDoorsLamp.position.set(25, 4.8, -1);
+        aDoorsLamp.intensity = 0.85;
+      } else if (targetMapId === "dust2") {
+        aDoorsLamp.position.set(24, 3.4, 13);
+        aDoorsLamp.intensity = 0.5;
+      } else {
+        aDoorsLamp.intensity = 0;
       }
     }
 
@@ -4939,6 +5067,13 @@
     if (targetMapId === "dust2") {
       addSiteDecal(mapGeometryGroup, "A", 35.4, 3.2, -25, -Math.PI / 2);
       addSiteDecal(mapGeometryGroup, "B", -35.4, 3.0, -21, Math.PI / 2);
+      if (pveWorldGroup) pveWorldGroup.visible = false;
+      if (pveDynamicGroup) pveDynamicGroup.visible = false;
+    } else if (isInferno) {
+      addSiteDecal(mapGeometryGroup, "A", 35.8, 3.3, -21, -Math.PI / 2);
+      addSiteDecal(mapGeometryGroup, "A", 24, 3.2, -35.8, 0);
+      addSiteDecal(mapGeometryGroup, "B", -35.8, 3.2, -21, Math.PI / 2);
+      addSiteDecal(mapGeometryGroup, "B", -16.6, 3.2, -21, -Math.PI / 2);
       if (pveWorldGroup) pveWorldGroup.visible = false;
       if (pveDynamicGroup) pveDynamicGroup.visible = false;
     } else if (isReactor) {
@@ -5525,8 +5660,10 @@
     const allRanked = awardsData.allRanked || [];
     const redList = allRanked.filter((p) => p.team === "red");
     const blueList = allRanked.filter((p) => p.team === "blue");
-    const isDuel = (snap.mapId || state.activeMapId) === "duel";
-    const zBase = isDuel ? 5.6 : 14.0;
+    const curMapId = snap.mapId || state.activeMapId;
+    const mapCfg = SHARED?.getMapConfig?.(curMapId);
+    const isDuel = curMapId === "duel";
+    const zBase = Number.isFinite(mapCfg?.podiumZ) ? mapCfg.podiumZ : (isDuel ? 5.6 : 14.0);
     const bothTeamsPresent = redList.length > 0 && blueList.length > 0;
     const totalCount = allRanked.length;
     const selfId = getActiveSelfUserId();
@@ -8360,13 +8497,57 @@
     if (state.buyOpen) syncBuyPanelSelection();
   }
 
+  function getActiveArenaMeta(modeOverride = state.activeMode, mapOverride = state.activeMapId) {
+    if (modeOverride === "duel") {
+      return {
+        id: "duel",
+        badge: "1v1 单挑 · 决斗场",
+        shortLabel: "1v1 决斗场",
+        sbTitle: "1v1 决斗场 · 7 杀制",
+        buyTitle: "1v1 单挑 · 阵营与配装",
+        badgeClass: " is-duel"
+      };
+    }
+    if (modeOverride === "pve_boss") {
+      return {
+        id: "reactor_core",
+        badge: "反应堆核心 · PvE",
+        shortLabel: "反应堆核心 PvE",
+        sbTitle: "反应堆核心 · PvE 团本",
+        buyTitle: "反应堆核心 · PvE 团本配装",
+        badgeClass: " is-pve"
+      };
+    }
+    if (mapOverride === "inferno") {
+      return {
+        id: "inferno",
+        badge: "炼狱小镇 · Inferno",
+        shortLabel: "炼狱小镇 Inferno",
+        sbTitle: "炼狱小镇 (Inferno) · 30 杀制",
+        buyTitle: "炼狱小镇 Inferno · 阵营与配装",
+        badgeClass: " is-inferno"
+      };
+    }
+    return {
+      id: "dust2",
+      badge: "Dust2 死斗",
+      shortLabel: "Dust2",
+      sbTitle: "Dust2 · 30 杀制",
+      buyTitle: "Dust2 · 阵营与配装",
+      badgeClass: ""
+    };
+  }
+
   function syncBuyPanelSelection() {
     const isPve = state.activeMode === "pve_boss";
-    if (ui.deployModePvp) ui.deployModePvp.classList.toggle("active", !isPve);
+    const isInferno = !isPve && state.activeMapId === "inferno";
+    const arenaMeta = getActiveArenaMeta();
+    if (ui.deployModePvp) ui.deployModePvp.classList.toggle("active", !isPve && !isInferno);
+    if (ui.deployModeInferno) ui.deployModeInferno.classList.toggle("active", isInferno);
     if (ui.deployModePve) ui.deployModePve.classList.toggle("active", isPve);
     if (ui.deployTeamRow) ui.deployTeamRow.style.display = isPve ? "none" : "grid";
     if (ui.buyTitle) {
-      ui.buyTitle.textContent = isPve ? "反应堆核心 · PvE 团本配装" : "Dust2 · 阵营与配装";
+      ui.buyTitle.textContent = arenaMeta.buyTitle;
     }
     if (ui.pickRed) ui.pickRed.classList.toggle("active", state.selectedTeam === "red");
     if (ui.pickBlue) ui.pickBlue.classList.toggle("active", state.selectedTeam === "blue");
@@ -8528,15 +8709,17 @@
 
     const isDuelMode = state.activeMode === "duel";
     const isPveMode = state.activeMode === "pve_boss";
-    if (ui.modePvpBtn) ui.modePvpBtn.classList.toggle("active", !isPveMode && !isDuelMode);
+    const isInfernoMode = !isPveMode && !isDuelMode && state.activeMapId === "inferno";
+    const arenaMeta = getActiveArenaMeta();
+    if (ui.modePvpBtn) ui.modePvpBtn.classList.toggle("active", !isPveMode && !isDuelMode && !isInfernoMode);
+    if (ui.modeInfernoBtn) ui.modeInfernoBtn.classList.toggle("active", isInfernoMode);
     if (ui.modePveBtn) ui.modePveBtn.classList.toggle("active", isPveMode);
     if (ui.modeBadge) {
-      setTextCached(
-        ui.modeBadge,
-        "modeBadgeText",
-        isDuelMode ? "1v1 单挑 · 决斗场" : (isPveMode ? "反应堆核心 · PvE" : "Dust2 死斗")
-      );
-      setClassCached(ui.modeBadge, "modeBadgeClass", `game-badge-round${isDuelMode ? " is-duel" : (isPveMode ? " is-pve" : "")}`);
+      setTextCached(ui.modeBadge, "modeBadgeText", arenaMeta.badge);
+      setClassCached(ui.modeBadge, "modeBadgeClass", `game-badge-round${arenaMeta.badgeClass}`);
+    }
+    if (ui.sbHeader) {
+      setTextCached(ui.sbHeader, "sbHeaderTitle", arenaMeta.sbTitle);
     }
     setDisplayCached(ui.backDmBtn, "backDmDisplay", isDuelMode ? "inline-flex" : "none");
 
@@ -9266,7 +9449,8 @@
       : (winnerTeam === "red" ? "win-red" : (winnerTeam === "blue" ? "win-blue" : "win-draw"));
 
     if (targetEls.kicker) {
-      targetEls.kicker.textContent = opts.kickerPrefix || `${isPve ? "反应堆核心 PvE" : "Dust2"} · 第 ${Math.max(1, Number(data.round || 1))} 局结束`;
+      const roundArena = getActiveArenaMeta(data.mode || state.activeMode, data.mapId || state.activeMapId);
+      targetEls.kicker.textContent = opts.kickerPrefix || `${roundArena.shortLabel} · 第 ${Math.max(1, Number(data.round || 1))} 局结束`;
     }
     if (targetEls.title) {
       targetEls.title.textContent = titleText;
@@ -9417,6 +9601,9 @@
     if (!force && hudCache.sbSig === sig) return;
     hudCache.sbSig = sig;
 
+    if (ui.sbHeader) {
+      setTextCached(ui.sbHeader, "sbHeaderTitle", getActiveArenaMeta(snap.mode || state.activeMode, snap.mapId || state.activeMapId).sbTitle);
+    }
     if (ui.sbRedScore) ui.sbRedScore.textContent = String(redScore);
     if (ui.sbBlueScore) ui.sbBlueScore.textContent = String(blueScore);
     ui.sbRedList.textContent = "";
@@ -9731,7 +9918,7 @@
     state.buyBgFrozen = false;
     ui.buyOverlay.style.display = "flex";
     if (ui.buyTitle) {
-      ui.buyTitle.textContent = "Dust2 · 阵营与配装";
+      ui.buyTitle.textContent = getActiveArenaMeta().buyTitle;
     }
     populateBuyCardSilhouettes();
     if (document.pointerLockElement === canvas) {
@@ -9976,11 +10163,13 @@
   }
 
   function switchFps3dMode(nextMode) {
-    const targetMode = nextMode === "pve_boss" ? "pve_boss" : "deathmatch";
-    const targetRoomId = targetMode === "pve_boss" ? PVE_ROOM_ID : FPS3D_ROOM_ID;
-    const targetMapId = targetMode === "pve_boss" ? "reactor_core" : "dust2";
+    const isPve = nextMode === "pve_boss";
+    const isInferno = !isPve && (nextMode === "inferno" || nextMode === "deathmatch_inferno");
+    const targetMode = isPve ? "pve_boss" : "deathmatch";
+    const targetRoomId = isPve ? PVE_ROOM_ID : (isInferno ? FPS3D_INFERNO_ROOM_ID : FPS3D_ROOM_ID);
+    const targetMapId = isPve ? "reactor_core" : (isInferno ? "inferno" : "dust2");
     const prevRoomId = state.activeRoomId || FPS3D_ROOM_ID;
-    if (state.activeMode === targetMode && prevRoomId === targetRoomId) {
+    if (state.activeMode === targetMode && state.activeMapId === targetMapId && prevRoomId === targetRoomId) {
       syncBuyPanelSelection();
       updateHUD();
       return;
@@ -10008,7 +10197,7 @@
     resetRoomVisualState();
     if (state.isOpen) {
       rebuildMapWorld(targetMapId);
-      sendWs("fps3d_sync", { roomId: targetRoomId, mode: targetMode });
+      sendWs("fps3d_sync", { roomId: targetRoomId, mode: targetMode, mapId: targetMapId });
       if (state.buyOpen) syncBuyPanelSelection();
       updateHUD();
     }
@@ -10035,7 +10224,7 @@
       state.inputTimer = setInterval(publishInput, INPUT_INTERVAL_MS);
     }
 
-    sendWs("fps3d_sync", { roomId: state.activeRoomId || FPS3D_ROOM_ID });
+    sendWs("fps3d_sync", { roomId: state.activeRoomId || FPS3D_ROOM_ID, mode: state.activeMode, mapId: state.activeMapId });
     const audioCtx = fpsAudio.getCtx();
     if (audioCtx && window.FPS3D_AUDIO_BANK?.preload) {
       window.FPS3D_AUDIO_BANK.preload(audioCtx);
@@ -10169,8 +10358,10 @@
   if (ui.headerBtn) ui.headerBtn.addEventListener("click", toggleFps3dStage);
   if (ui.toolbarBtn) ui.toolbarBtn.addEventListener("click", toggleFps3dStage);
   if (ui.modePvpBtn) ui.modePvpBtn.addEventListener("click", () => switchFps3dMode("deathmatch"));
+  if (ui.modeInfernoBtn) ui.modeInfernoBtn.addEventListener("click", () => switchFps3dMode("inferno"));
   if (ui.modePveBtn) ui.modePveBtn.addEventListener("click", () => switchFps3dMode("pve_boss"));
   if (ui.deployModePvp) ui.deployModePvp.addEventListener("click", () => switchFps3dMode("deathmatch"));
+  if (ui.deployModeInferno) ui.deployModeInferno.addEventListener("click", () => switchFps3dMode("inferno"));
   if (ui.deployModePve) ui.deployModePve.addEventListener("click", () => switchFps3dMode("pve_boss"));
   if (ui.backDmBtn) ui.backDmBtn.addEventListener("click", returnToDeathmatchRoom);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeFps3dStage);
