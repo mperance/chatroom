@@ -133,7 +133,7 @@ chatroom/
      - 教师全班/定向空投（`/api/admin/drops/grant`）与手动调分（`/api/admin/points/adjust`）；
      - **PvE《反应堆核心》Boss 团本**局末积分奖励（每日默认上限 `150` 积分，含首通与防刷时长门槛）；
      - **《知识大乱斗》百关闯关联动**：学生每首通一关自动向 CS 武器库「领取积分」界面发放 **`+200` 待领积分**（100 关累计最高 `20,000` 积分，待领箱上限 `150` 笔，实时推送武器库红点与提示音，服务端防重领与防跳关）。
-   - **武器箱与概率**：内置 `case_dust2_classic`（60 积分，含爪子刀/M9 刺刀池）与 `case_mirage_legend`（80 积分，含蝴蝶刀/爪子刀池），钥匙默认 100 积分；支持「课堂爽快版（classroom）」与「官方概率版（official）」两套掉率权重，含 **24 次未出隐秘/金则第 25 发保底**（`SOFT_PITY_THRESHOLD = 24`）。
+   - **武器箱与概率**：内置 `case_dust2_classic`、`case_mirage_legend`、`case_cyber_reactor`、`case_crimson_abyss`、`case_imperial_vault` 五款主题武器箱（统一 `80` 积分/箱），钥匙默认 `50` 积分；支持「课堂爽快版（classroom）」与「官方概率版（official）」两套掉率权重，含 **24 次未出隐秘/金则第 25 发保底**（`SOFT_PITY_THRESHOLD = 24`）。
    - **5 级稀有度与 5 级磨损**：`milspec` → `restricted` → `classified` → `covert` → `exceedingly_rare`（刀具）；磨损分 `FN`/`MW`/`FT`/`WW`/`BS`；支持 **StatTrak™** 击杀计数器实战持久化。
    - **库存流转与 5 合 1 汰换**：装备配装（服务端权威校验所有权）、单件/批量回收换积分、**5 合 1 汰换融合**（`fuseSkins`）、聊天室皮肤炫耀卡。
 3. **学生皮肤交易市场（`84a778d`，`economy_store.js` + `cases.js`）**：

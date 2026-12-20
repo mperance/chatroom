@@ -7,8 +7,8 @@ const SHARED = require("./public/fps3d-map");
 
 const MAX_PENDING_DROPS_PER_USER = 150;
 const MAX_INVENTORY_ITEMS_PER_USER = 500;
-const DEFAULT_KEY_PRICE_POINTS = 100;
-const DEFAULT_CASE_PRICE_POINTS = 60;
+const DEFAULT_KEY_PRICE_POINTS = Math.max(1, Math.round(Number(SHARED.DEFAULT_KEY_PRICE_POINTS) || 50));
+const DEFAULT_CASE_PRICE_POINTS = Math.max(1, Math.round(Number(SHARED.DEFAULT_CASE_PRICE_POINTS) || 80));
 const SOFT_PITY_THRESHOLD = 24; // 24 non-rare opens => 25th guarantees covert or knife
 const DEFAULT_PVE_DAILY_CAP = 150;
 const MAX_MARKET_LISTINGS_PER_USER = 20;
@@ -68,6 +68,7 @@ function createEconomyStore(options = {}) {
     keyPricePoints: DEFAULT_KEY_PRICE_POINTS,
     pveDailyCap: DEFAULT_PVE_DAILY_CAP
   };
+  let keyPricePointsCustomized = false;
 
   let dirty = false;
   let flushTimer = null;
@@ -146,6 +147,7 @@ function createEconomyStore(options = {}) {
     }
     return {
       version: 1,
+      keyPricePointsCustomized: keyPricePointsCustomized ? true : undefined,
       config: { ...config },
       users,
       marketListings: marketListings.map((l) => ({ ...l, item: { ...l.item } })),
@@ -262,11 +264,15 @@ function createEconomyStore(options = {}) {
     marketHistory = [];
     const saved = readJsonFileSafe(economyFile);
     if (saved && typeof saved === "object") {
+      keyPricePointsCustomized = !!saved.keyPricePointsCustomized;
       if (saved.config && typeof saved.config === "object") {
         config.dropRateMode = saved.config.dropRateMode === "official" ? "official" : "classroom";
         config.broadcastRareDrops = saved.config.broadcastRareDrops !== false;
         const kp = Number(saved.config.keyPricePoints);
-        config.keyPricePoints = Number.isFinite(kp) && kp >= 10 && kp <= 1000 ? Math.round(kp) : DEFAULT_KEY_PRICE_POINTS;
+        // Migrate legacy uncustomized 100-point default to current DEFAULT_KEY_PRICE_POINTS (50)
+        config.keyPricePoints = Number.isFinite(kp) && kp >= 10 && kp <= 1000 && (keyPricePointsCustomized || Math.round(kp) !== 100)
+          ? Math.round(kp)
+          : DEFAULT_KEY_PRICE_POINTS;
         const cap = Number(saved.config.pveDailyCap);
         config.pveDailyCap = Number.isFinite(cap) && cap >= 0 && cap <= 5000 ? Math.round(cap) : DEFAULT_PVE_DAILY_CAP;
       }
@@ -430,6 +436,7 @@ function createEconomyStore(options = {}) {
       const kp = Number(patch.keyPricePoints);
       if (Number.isFinite(kp) && kp >= 10 && kp <= 1000) {
         config.keyPricePoints = Math.round(kp);
+        keyPricePointsCustomized = true;
       }
     }
     if (patch.pveDailyCap !== undefined) {

@@ -551,6 +551,9 @@
     gamma_doppler: { id: "gamma_doppler", name: "伽马多普勒", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #022c22, #10b981, #22d3ee)" }
   };
 
+  const DEFAULT_KEY_PRICE_POINTS = 50;
+  const DEFAULT_CASE_PRICE_POINTS = 80;
+
   const FPS3D_CASES = {
     case_dust2_classic: {
       id: "case_dust2_classic",
@@ -558,7 +561,7 @@
       subtitle: "沙城历战经典收藏 · 含爪子刀 / M9 刺刀出金池",
       accentColor: "#f59e0b",
       badgeText: "DUST2",
-      pricePoints: 60,
+      pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
           { weaponId: "mp9", skinId: "sand_dune" },
@@ -595,7 +598,7 @@
       subtitle: "潮汐潮流涂装系列 · 含蝴蝶刀 / 爪子刀出金池",
       accentColor: "#38bdf8",
       badgeText: "LEGEND",
-      pricePoints: 80,
+      pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
           { weaponId: "ak47", skinId: "safari_mesh" },
@@ -633,7 +636,7 @@
       subtitle: "未来竞技工业涂装 · 含宝石多普勒与传说刀池",
       accentColor: "#22d3ee",
       badgeText: "CYBER",
-      pricePoints: 90,
+      pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
           { weaponId: "usp", skinId: "glacier_ddpat" },
@@ -672,7 +675,7 @@
       subtitle: "咆哮 / 美杜莎限定池 · 双宝石与传说出金",
       accentColor: "#f43f5e",
       badgeText: "ABYSS",
-      pricePoints: 110,
+      pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
           { weaponId: "ak47", skinId: "graphite_slate" },
@@ -712,7 +715,7 @@
       subtitle: "幽兰野荷 / 鬼面太极典藏 · 全金涂装臻选",
       accentColor: "#eab308",
       badgeText: "ROYAL",
-      pricePoints: 120,
+      pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
           { weaponId: "awp", skinId: "desert_viper" },
@@ -1817,6 +1820,8 @@
     SKINS: FPS3D_SKINS,
     RARITIES: FPS3D_RARITIES,
     WEARS: FPS3D_WEARS,
+    DEFAULT_KEY_PRICE_POINTS,
+    DEFAULT_CASE_PRICE_POINTS,
     CASES: FPS3D_CASES,
     GRENADE_ORDER,
     BLOCKS: DUST2_BLOCKS,

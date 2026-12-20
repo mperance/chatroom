@@ -338,6 +338,7 @@
     const caseOwnedCount = getEl("cases-active-owned");
     const pityTip = getEl("cases-pity-tip");
     const autoBuy = getEl("cases-autobuy-checkbox");
+    const autoBuyText = getEl("cases-autobuy-text");
     const caseBoxVisual = getEl("cases-box-visual");
 
     if (!SHARED?.CASES) return;
@@ -384,10 +385,13 @@
     syncCaseStageViewer(false);
     const ownedCaseCount = ecoState?.cases?.[selectedCaseId] || 0;
     const keyCount = ecoState?.keys || 0;
-    const keyPrice = ecoState?.config?.keyPricePoints || 100;
+    const keyPrice = ecoState?.config?.keyPricePoints || SHARED?.DEFAULT_KEY_PRICE_POINTS || 50;
     const points = ecoState?.points || 0;
     const isUnlimited = !!ecoState?.unlimitedPoints;
     const mode = ecoState?.config?.dropRateMode || "classroom";
+    if (autoBuyText) {
+      autoBuyText.textContent = `无钥匙时自动花费 ${keyPrice} 积分买钥匙并开启`;
+    }
 
     renderTeacherCaseBar(casesList);
 
@@ -1456,7 +1460,7 @@
   }
 
   function renderShopTab() {
-    const keyPrice = ecoState?.config?.keyPricePoints || 100;
+    const keyPrice = ecoState?.config?.keyPricePoints || SHARED?.DEFAULT_KEY_PRICE_POINTS || 50;
     const isUnlimited = !!ecoState?.unlimitedPoints;
     const points = ecoState?.points ?? 0;
     const priceEl = getEl("cases-shop-key-price");
@@ -1473,7 +1477,7 @@
     if (casesGrid && SHARED?.CASES) {
       casesGrid.textContent = "";
       Object.values(SHARED.CASES).forEach((c) => {
-        const unitPrice = Number(c.pricePoints || 60);
+        const unitPrice = Number(c.pricePoints || SHARED?.DEFAULT_CASE_PRICE_POINTS || 80);
         const ownedCount = ecoState?.cases?.[c.id] || 0;
         const card = document.createElement("div");
         card.className = "cases-shop-case-card";

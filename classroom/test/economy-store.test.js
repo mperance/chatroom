@@ -14,6 +14,8 @@ function makeTempDir() {
 
 test("shared catalog defines rarities, wears, 50+ skins, 5 cases without PvE weapons, and recycle values", () => {
   assert.ok(Object.keys(SHARED.SKINS).length >= 50, `expected >=50 skins, got ${Object.keys(SHARED.SKINS).length}`);
+  assert.equal(SHARED.DEFAULT_KEY_PRICE_POINTS, 50);
+  assert.equal(SHARED.DEFAULT_CASE_PRICE_POINTS, 80);
   assert.ok(Object.keys(SHARED.CASES).length >= 5);
   assert.ok(SHARED.CASES.case_dust2_classic);
   assert.ok(SHARED.CASES.case_mirage_legend);
@@ -21,6 +23,7 @@ test("shared catalog defines rarities, wears, 50+ skins, 5 cases without PvE wea
   assert.ok(SHARED.CASES.case_crimson_abyss);
   assert.ok(SHARED.CASES.case_imperial_vault);
   for (const c of Object.values(SHARED.CASES)) {
+    assert.equal(c.pricePoints, 80, `case ${c.id} should cost 80 points`);
     for (const pool of Object.values(c.pools || {})) {
       for (const entry of pool) {
         assert.ok(SHARED.WEAPONS[entry.weaponId], `missing weapon ${entry.weaponId}`);
@@ -101,15 +104,28 @@ test("buyKeys, buyCases, openCase 55-slot reel, soft pity at 25th open, equip, a
   const buyOk = store.buyKeys("stu_pity", 20);
   assert.equal(buyOk.ok, true);
   assert.equal(buyOk.keys, 20);
-  assert.equal(buyOk.points, 3000);
+  assert.equal(buyOk.totalCost, 1000);
+  assert.equal(buyOk.points, 4000);
 
   // Buy 25 classic cases using points (20 + 5)
   const buyCases1 = store.buyCases("stu_pity", "case_dust2_classic", 20);
   assert.equal(buyCases1.ok, true);
+  assert.equal(buyCases1.unitPrice, 80);
   const buyCases2 = store.buyCases("stu_pity", "case_dust2_classic", 5);
   assert.equal(buyCases2.ok, true);
   assert.equal(buyCases2.caseCount, 25);
-  assert.equal(buyCases2.points, 3000 - 25 * (SHARED.CASES.case_dust2_classic.pricePoints || 60));
+  assert.equal(buyCases2.unitPrice, 80);
+  assert.equal(buyCases2.points, 4000 - 25 * 80);
+
+  // Every case in shop costs 80 points per case
+  store.adjustPoints("stu_all_cases", 500);
+  for (const caseId of Object.keys(SHARED.CASES)) {
+    const res = store.buyCases("stu_all_cases", caseId, 1);
+    assert.equal(res.ok, true);
+    assert.equal(res.unitPrice, 80);
+    assert.equal(res.totalCost, 80);
+  }
+  assert.equal(store.getUserSnapshot("stu_all_cases").points, 500 - Object.keys(SHARED.CASES).length * 80);
 
   // First 24 opens should be milspec and build pityCounter
   for (let i = 0; i < SOFT_PITY_THRESHOLD; i++) {
@@ -385,6 +401,29 @@ test("skin market supports escrow listing, reprice, cancel restore, persistence 
   assert.equal(afterMarket.recentTrades.length, 1);
   assert.equal(afterMarket.recentTrades[0].price, 220);
   assert.equal(afterMarket.recentTrades[0].buyerName, "买家乙");
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("legacy uncustomized 100-point keyPricePoints migrates to 50 while explicit custom keyPricePoints persists", () => {
+  const dir = makeTempDir();
+  const ecoPath = path.join(dir, "economy.json");
+  fs.writeFileSync(ecoPath, JSON.stringify({
+    version: 1,
+    config: { dropRateMode: "classroom", broadcastRareDrops: true, keyPricePoints: 100, pveDailyCap: 150 },
+    users: {},
+    marketListings: [],
+    marketHistory: []
+  }), "utf8");
+
+  const migrated = createEconomyStore({ dataDir: dir, writeDebounceMs: 0 });
+  migrated.loadInitialState();
+  assert.equal(migrated.getConfig().keyPricePoints, 50);
+
+  migrated.updateConfig({ keyPricePoints: 100 });
+  const reloaded = createEconomyStore({ dataDir: dir, writeDebounceMs: 0 });
+  reloaded.loadInitialState();
+  assert.equal(reloaded.getConfig().keyPricePoints, 100);
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
