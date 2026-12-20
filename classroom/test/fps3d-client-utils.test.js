@@ -446,29 +446,11 @@ test("knife models enforce connected voxel geometry, hinged X-only butterfly piv
   }
 });
 
-test("external knife and covert skin textures exist on disk, stay compact, and wire into fps3d skin cache", () => {
+test("all 49 non-default catalog skin textures exist on disk, stay compact, and wire into fps3d skin cache", () => {
+  const fps3dMap = require(path.join(ROOT, "public", "fps3d-map.js"));
   const fps3dSrc = fs.readFileSync(path.join(ROOT, "public", "fps3d.js"), "utf8");
-  const expectedSkins = [
-    "fade",
-    "emerald",
-    "tiger_tooth",
-    "marble_fade",
-    "crimson_web",
-    "doppler_ruby",
-    "doppler_sapphire",
-    "doppler_black_pearl",
-    "lore",
-    "gamma_doppler",
-    "dragon",
-    "neo_noir",
-    "case_hardened",
-    "howl",
-    "medusa",
-    "bloodsport",
-    "emperor",
-    "wild_lotus",
-    "oni_taiji"
-  ];
+  const expectedSkins = Object.keys(fps3dMap.SKINS).filter((id) => id !== "default");
+  assert.equal(expectedSkins.length, 49);
   for (const id of expectedSkins) {
     assert.match(fps3dSrc, new RegExp(`${id}:\\s*["']/assets/skins/${id}\\.webp["']`));
     const filePath = path.join(ROOT, "public", "assets", "skins", `${id}.webp`);

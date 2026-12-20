@@ -769,7 +769,7 @@
   const weaponRigs = new Map();
   const remoteWeaponCache = new Map();
   const skinMaterialCache = new Map();
-  const SKIN_ASSET_VERSION = "skin4";
+  const SKIN_ASSET_VERSION = "skin6";
   const SKIN_TEXTURE_ASSETS = {
     fade: "/assets/skins/fade.webp",
     emerald: "/assets/skins/emerald.webp",
@@ -789,7 +789,37 @@
     bloodsport: "/assets/skins/bloodsport.webp",
     emperor: "/assets/skins/emperor.webp",
     wild_lotus: "/assets/skins/wild_lotus.webp",
-    oni_taiji: "/assets/skins/oni_taiji.webp"
+    oni_taiji: "/assets/skins/oni_taiji.webp",
+    asiimov: "/assets/skins/asiimov.webp",
+    printstream: "/assets/skins/printstream.webp",
+    hyper_beast: "/assets/skins/hyper_beast.webp",
+    vulcan: "/assets/skins/vulcan.webp",
+    fuel_injector: "/assets/skins/fuel_injector.webp",
+    neon_revolution: "/assets/skins/neon_revolution.webp",
+    kill_confirmed: "/assets/skins/kill_confirmed.webp",
+    the_traitor: "/assets/skins/the_traitor.webp",
+    decimator: "/assets/skins/decimator.webp",
+    redline: "/assets/skins/redline.webp",
+    cortex: "/assets/skins/cortex.webp",
+    blue_steel: "/assets/skins/blue_steel.webp",
+    neon_rider: "/assets/skins/neon_rider.webp",
+    carbon_gold: "/assets/skins/carbon_gold.webp",
+    aurora_pulse: "/assets/skins/aurora_pulse.webp",
+    mecha_industries: "/assets/skins/mecha_industries.webp",
+    crimson_bloom: "/assets/skins/crimson_bloom.webp",
+    kumicho_dragon: "/assets/skins/kumicho_dragon.webp",
+    cobalt_disruption: "/assets/skins/cobalt_disruption.webp",
+    toxic_biohazard: "/assets/skins/toxic_biohazard.webp",
+    sand_dune: "/assets/skins/sand_dune.webp",
+    urban_ddpat: "/assets/skins/urban_ddpat.webp",
+    safari_mesh: "/assets/skins/safari_mesh.webp",
+    cobalt: "/assets/skins/cobalt.webp",
+    glacier_ddpat: "/assets/skins/glacier_ddpat.webp",
+    desert_viper: "/assets/skins/desert_viper.webp",
+    graphite_slate: "/assets/skins/graphite_slate.webp",
+    copper_oxide: "/assets/skins/copper_oxide.webp",
+    night_ops: "/assets/skins/night_ops.webp",
+    citrus_strike: "/assets/skins/citrus_strike.webp"
   };
   const SKIN_TEXTURE_OPTIONS = {
     fade: { clampU: true, clampV: true },
@@ -804,7 +834,37 @@
     bloodsport: { repeatX: 1.50, repeatY: 1.30, offsetX: -0.22, offsetY: -0.15, clampU: true, clampV: true },
     emperor: { repeatX: 1.80, repeatY: 1.10, offsetX: -0.18, offsetY: -0.05, clampU: false, clampV: true },
     wild_lotus: { repeatX: 1.55, repeatY: 1.15, offsetX: -0.24, offsetY: -0.08, clampU: true, clampV: true },
-    oni_taiji: { repeatX: 1.50, repeatY: 1.30, offsetX: -0.06, offsetY: -0.15, clampU: true, clampV: true }
+    oni_taiji: { repeatX: 1.50, repeatY: 1.30, offsetX: -0.06, offsetY: -0.15, clampU: true, clampV: true },
+    asiimov: { repeatX: 1.45, repeatY: 1.30, offsetX: -0.05, offsetY: -0.14, clampU: true, clampV: true },
+    printstream: { repeatX: 1.50, repeatY: 1.50, offsetX: -0.14, offsetY: -0.30, clampU: true, clampV: true },
+    hyper_beast: { repeatX: 1.35, repeatY: 1.35, offsetX: -0.04, offsetY: -0.16, clampU: true, clampV: true },
+    vulcan: { repeatX: 1.45, repeatY: 1.35, offsetX: -0.12, offsetY: -0.17, clampU: false, clampV: true },
+    fuel_injector: { repeatX: 1.85, repeatY: 1.45, offsetX: -0.24, offsetY: -0.34, clampU: false, clampV: true },
+    neon_revolution: { repeatX: 1.50, repeatY: 1.35, offsetX: -0.05, offsetY: -0.16, clampU: false, clampV: true },
+    kill_confirmed: { repeatX: 2.30, repeatY: 2.00, offsetX: -0.41, offsetY: -0.68, clampU: true, clampV: true },
+    the_traitor: { repeatX: 1.80, repeatY: 1.45, offsetX: -0.34, offsetY: -0.28, clampU: true, clampV: true },
+    decimator: { repeatX: 2.20, repeatY: 1.50, clampU: false, clampV: false },
+    redline: { repeatX: 2.20, repeatY: 1.45, offsetY: -0.22, clampU: false, clampV: true },
+    cortex: { repeatX: 1.80, repeatY: 1.85, offsetY: -0.58, clampU: false, clampV: true },
+    blue_steel: { repeatX: 1.80, repeatY: 1.30, clampU: false, clampV: false },
+    neon_rider: { repeatX: 1.90, repeatY: 1.50, offsetX: -0.22, offsetY: -0.25, clampU: true, clampV: true },
+    carbon_gold: { repeatX: 2.20, repeatY: 1.45, offsetY: -0.22, clampU: false, clampV: true },
+    aurora_pulse: { repeatX: 1.80, repeatY: 1.50, offsetY: -0.20, clampU: false, clampV: true },
+    mecha_industries: { repeatX: 1.90, repeatY: 1.70, offsetX: -0.10, offsetY: -0.35, clampU: false, clampV: true },
+    crimson_bloom: { repeatX: 1.80, repeatY: 1.60, offsetX: -0.22, offsetY: -0.38, clampU: true, clampV: true },
+    kumicho_dragon: { repeatX: 2.45, repeatY: 1.75, offsetX: -0.52, offsetY: -0.52, clampU: true, clampV: true },
+    cobalt_disruption: { repeatX: 2.20, repeatY: 1.50, clampU: false, clampV: false },
+    toxic_biohazard: { repeatX: 2.20, repeatY: 1.75, offsetX: -0.32, offsetY: -0.38, clampU: true, clampV: true },
+    sand_dune: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
+    urban_ddpat: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
+    safari_mesh: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
+    cobalt: { repeatX: 1.65, repeatY: 1.35, clampU: false, clampV: false },
+    glacier_ddpat: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
+    desert_viper: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
+    graphite_slate: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
+    copper_oxide: { repeatX: 2.00, repeatY: 1.40, clampU: false, clampV: false },
+    night_ops: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
+    citrus_strike: { repeatX: 1.65, repeatY: 1.35, clampU: false, clampV: false }
   };
   const decodedSkinImageCache = new Map();
   const remotePlayerMeshes = new Map();
@@ -1411,7 +1471,7 @@
     if (skinId === "default") {
       set = null;
     } else if (skinId === "asiimov") {
-      const tex = makeSkinTexture((g, s) => {
+      const tex = makeExternalAwareSkinTexture("asiimov", (g, s) => {
         const bgGrad = g.createLinearGradient(0, 0, 0, s);
         bgGrad.addColorStop(0, "#ffffff");
         bgGrad.addColorStop(0.65, "#f1f5f9");
@@ -1475,10 +1535,11 @@
         g.fillStyle = "#f97316";
         g.fillRect(s * 0.76, s * 0.18, 22, 6);
         g.fillRect(s * 0.82, s * 0.18, 8, 6);
-        drawBrushedMetalGrain(g, s, 0.035);
-        drawAnodizedSpeckle(g, s, 0.02);
+      }, (g, s, isExternal) => {
+        drawBrushedMetalGrain(g, s, isExternal ? 0.012 : 0.035);
+        if (!isExternal) drawAnodizedSpeckle(g, s, 0.02);
         applyWearOverlay(g, s, safeWear);
-      }, 1, 1, 512);
+      });
       set = {
         primary: new THREE.MeshPhongMaterial({ map: tex, bumpMap: surf.metalBumpTex, bumpScale: 0.0012, shininess: Math.round(32 * wearShininessMult), specular: 0x555555 }),
         secondary: new THREE.MeshPhongMaterial({ color: 0x1e293b, map: surf.polymerColorTex, bumpMap: surf.polymerBumpTex, bumpScale: 0.0022, shininess: 18 }),
@@ -1616,8 +1677,8 @@
         cortex: { bg: "#18181b", p1: "#f472b6", p2: "#38bdf8", sec: 0x27272a, acc: 0xf472b6, shiny: 48, spec: 0xfbcfe8, pattern: "waves", bump: "metal" },
         blue_steel: { bg: "#273447", p1: "#475569", p2: "#93c5fd", sec: 0x1e293b, acc: 0x60a5fa, shiny: 78, spec: 0xbfdbfe, pattern: "patina", bump: "metal" },
         neon_rider: { bg: "#3b0764", p1: "#ec4899", p2: "#06b6d4", sec: 0x09090b, acc: 0x22d3ee, shiny: 66, spec: 0xf0abfc, pattern: "diag", bump: "metal" },
-        printstream: { bg: "#f8fafc", p1: "#0f172a", p2: "#cbd5e1", sec: 0x0f172a, acc: 0xf1f5f9, shiny: 72, spec: 0xffffff, pattern: "printstream", bump: "metal" },
-        hyper_beast: { bg: "#0f172a", p1: "#f43f5e", p2: "#f59e0b", p3: "#06b6d4", sec: 0x1e293b, acc: 0x06b6d4, shiny: 58, spec: 0xfef08a, pattern: "waves", bump: "metal" },
+        printstream: { bg: "#f8fafc", p1: "#0f172a", p2: "#cbd5e1", sec: 0x0f172a, acc: 0xe2e8f0, shiny: 44, spec: 0xcbd5e1, pattern: "printstream", bump: "metal" },
+        hyper_beast: { bg: "#0f172a", p1: "#f43f5e", p2: "#f59e0b", p3: "#06b6d4", sec: 0x0f172a, acc: 0x0891b2, shiny: 58, spec: 0xfef08a, pattern: "waves", bump: "metal" },
         neo_noir: { bg: "#09090b", p1: "#db2777", p2: "#38bdf8", sec: 0x18181b, acc: 0xdb2777, shiny: 58, spec: 0xf9a8d4, pattern: "diag", bump: "metal" },
         case_hardened: { bg: "#94a3b8", p1: "#2563eb", p2: "#eab308", p3: "#7c3aed", sec: 0x334155, acc: 0x2563eb, shiny: 84, spec: 0xffffff, pattern: "case_hardened", bump: "metal" },
         tiger_tooth: { bg: "#f59e0b", p1: "#fef08a", p2: "#78350f", sec: 0x1c1917, acc: 0xfbbf24, shiny: 88, spec: 0xfef08a, pattern: "tiger", bump: "metal" },
@@ -1632,17 +1693,17 @@
         citrus_strike: { bg: "#18181b", p1: "#a3e635", p2: "#3f6212", sec: 0x09090b, acc: 0xbef264, shiny: 54, spec: 0xd9f99d, pattern: "diag", bump: "metal" },
         carbon_gold: { bg: "#141417", p1: "#232329", p2: "#f59e0b", sec: 0x09090b, acc: 0xfbbf24, shiny: 58, spec: 0xfde68a, pattern: "carbon_stripe", bump: "carbon" },
         aurora_pulse: { bg: "#0f172a", p1: "#2dd4bf", p2: "#a855f7", p3: "#38bdf8", sec: 0x1e1b4b, acc: 0x5eead4, shiny: 68, spec: 0xc084fc, pattern: "waves", bump: "metal" },
-        mecha_industries: { bg: "#f8fafc", p1: "#0f172a", p2: "#ef4444", sec: 0x0f172a, acc: 0xef4444, shiny: 62, spec: 0xffffff, pattern: "mecha_panel", bump: "metal" },
-        crimson_bloom: { bg: "#18181b", p1: "#e11d48", p2: "#fb923c", sec: 0x27272a, acc: 0xf43f5e, shiny: 60, spec: 0xfda4af, pattern: "diag", bump: "metal" },
-        kumicho_dragon: { bg: "#e2e8f0", p1: "#6d28d9", p2: "#94a3b8", sec: 0x312e81, acc: 0xc4b5fd, shiny: 76, spec: 0xffffff, pattern: "hex_matrix", bump: "metal" },
+        mecha_industries: { bg: "#f8fafc", p1: "#0f172a", p2: "#ef4444", sec: 0x0f172a, acc: 0xdc2626, shiny: 42, spec: 0xcbd5e1, pattern: "mecha_panel", bump: "metal" },
+        crimson_bloom: { bg: "#18181b", p1: "#e11d48", p2: "#fb923c", sec: 0x27272a, acc: 0xe11d48, shiny: 60, spec: 0xfda4af, pattern: "diag", bump: "metal" },
+        kumicho_dragon: { bg: "#e2e8f0", p1: "#6d28d9", p2: "#94a3b8", sec: 0x312e81, acc: 0x8b5cf6, shiny: 50, spec: 0xdbe2ea, pattern: "hex_matrix", bump: "metal" },
         cobalt_disruption: { bg: "#1e3a8a", p1: "#3b82f6", p2: "#93c5fd", sec: 0x0f172a, acc: 0x60a5fa, shiny: 78, spec: 0xbfdbfe, pattern: "hex_matrix", bump: "metal" },
         toxic_biohazard: { bg: "#09090b", p1: "#22c55e", p2: "#bef264", p3: "#15803d", sec: 0x14532d, acc: 0x4ade80, shiny: 54, spec: 0xbef264, pattern: "graffiti_splash", bump: "metal" },
-        vulcan: { bg: "#f8fafc", p1: "#0f172a", p2: "#38bdf8", p3: "#64748b", sec: 0x0f172a, acc: 0x38bdf8, shiny: 68, spec: 0xe0f2fe, pattern: "vulcan_sport", bump: "metal" },
-        fuel_injector: { bg: "#facc15", p1: "#334155", p2: "#f59e0b", sec: 0x1e293b, acc: 0xfde047, shiny: 66, spec: 0xfef08a, pattern: "mecha_panel", bump: "metal" },
-        neon_revolution: { bg: "#18181b", p1: "#ec4899", p2: "#22d3ee", p3: "#84cc16", sec: 0x09090b, acc: 0xf472b6, shiny: 62, spec: 0xf9a8d4, pattern: "graffiti_splash", bump: "metal" },
-        kill_confirmed: { bg: "#7f1d1d", p1: "#ef4444", p2: "#cbd5e1", p3: "#18181b", sec: 0x18181b, acc: 0xfca5a5, shiny: 64, spec: 0xfee2e2, pattern: "waves", bump: "metal" },
-        the_traitor: { bg: "#7f1d1d", p1: "#f59e0b", p2: "#1e1b4b", sec: 0x450a0a, acc: 0xfbbf24, shiny: 74, spec: 0xfde68a, pattern: "imperial_filigree", bump: "metal" },
-        decimator: { bg: "#09090b", p1: "#06b6d4", p2: "#e879f9", sec: 0x18181b, acc: 0x22d3ee, shiny: 72, spec: 0xf5d0fe, pattern: "hex_matrix", bump: "metal" },
+        vulcan: { bg: "#f8fafc", p1: "#0f172a", p2: "#38bdf8", p3: "#64748b", sec: 0x0f172a, acc: 0x0284c7, shiny: 68, spec: 0xe0f2fe, pattern: "vulcan_sport", bump: "metal" },
+        fuel_injector: { bg: "#facc15", p1: "#334155", p2: "#f59e0b", sec: 0x1e293b, acc: 0xeab308, shiny: 66, spec: 0xfef08a, pattern: "mecha_panel", bump: "metal" },
+        neon_revolution: { bg: "#18181b", p1: "#ec4899", p2: "#22d3ee", p3: "#84cc16", sec: 0x09090b, acc: 0xdb2777, shiny: 62, spec: 0xf9a8d4, pattern: "graffiti_splash", bump: "metal" },
+        kill_confirmed: { bg: "#7f1d1d", p1: "#ef4444", p2: "#cbd5e1", p3: "#18181b", sec: 0x18181b, acc: 0xb91c1c, shiny: 64, spec: 0xfee2e2, pattern: "waves", bump: "metal" },
+        the_traitor: { bg: "#7f1d1d", p1: "#f59e0b", p2: "#1e1b4b", sec: 0x3b0d14, acc: 0xd4af37, shiny: 74, spec: 0xfde68a, pattern: "imperial_filigree", bump: "metal" },
+        decimator: { bg: "#09090b", p1: "#06b6d4", p2: "#e879f9", sec: 0x18181b, acc: 0x0891b2, shiny: 72, spec: 0xf5d0fe, pattern: "hex_matrix", bump: "metal" },
         howl: { bg: "#18181b", p1: "#dc2626", p2: "#f97316", p3: "#fde047", sec: 0x09090b, acc: 0xb91c1c, shiny: 72, spec: 0xfdba74, pattern: "howl_flame", bump: "metal" },
         medusa: { bg: "#0c4a6e", p1: "#0284c7", p2: "#5eead4", p3: "#164e63", sec: 0x082f49, acc: 0x2dd4bf, shiny: 76, spec: 0x99f6e4, pattern: "medusa_coil", bump: "metal" },
         bloodsport: { bg: "#dc2626", p1: "#f8fafc", p2: "#18181b", p3: "#facc15", sec: 0x09090b, acc: 0xdc2626, shiny: 70, spec: 0xffffff, pattern: "vulcan_sport", bump: "metal" },
