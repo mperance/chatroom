@@ -9493,9 +9493,36 @@ html.has-game-presentation body {
   transition: transform 130ms ease, border-color 130ms ease;
 }
 
+.cases-item-tile:hover,
+.cases-item-tile:focus-visible,
 .cases-inv-card:hover {
   transform: translateY(-2px);
   border-color: var(--rarity-color, #94a3b8);
+  box-shadow: 0 6px 16px rgba(2, 6, 23, 0.45);
+  outline: none;
+}
+
+.cases-tile-preview-tag {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  opacity: 0.78;
+  transition: opacity 130ms ease, border-color 130ms ease, color 130ms ease;
+  pointer-events: none;
+}
+
+.cases-item-tile:hover .cases-tile-preview-tag,
+.cases-item-tile:focus-visible .cases-tile-preview-tag {
+  opacity: 1;
+  color: #ffffff;
+  border-color: var(--rarity-color, #38bdf8);
 }
 
 .cases-inv-card.is-equipped {
@@ -9837,6 +9864,109 @@ html.has-game-presentation body {
   border-radius: 2px;
   box-shadow: 0 0 6px #000;
   transform: translateX(-50%);
+}
+
+.cases-preview-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.cases-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cases-preview-wear-row,
+.cases-preview-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cases-preview-wear-chip,
+.cases-preview-nav-btn,
+.cases-preview-gold-btn,
+.cases-preview-gold-chip {
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #1e293b;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.cases-preview-wear-chip:hover,
+.cases-preview-nav-btn:hover,
+.cases-preview-gold-btn:hover,
+.cases-preview-gold-chip:hover {
+  border-color: rgba(248, 250, 252, 0.5);
+  color: #f8fafc;
+}
+
+.cases-preview-wear-chip.is-active {
+  background: #0ea5e9;
+  border-color: #38bdf8;
+  color: #082f49;
+}
+
+.cases-preview-index {
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  min-width: 44px;
+  text-align: center;
+}
+
+.cases-preview-gold-btn {
+  border-color: rgba(255, 215, 0, 0.45);
+  color: #fde047;
+  background: rgba(113, 63, 18, 0.4);
+}
+
+.cases-preview-gold-btn.is-active {
+  background: linear-gradient(135deg, #facc15, #ca8a04);
+  border-color: #fde047;
+  color: #1c1917;
+}
+
+.cases-preview-gold-pool {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(255, 215, 0, 0.24);
+}
+
+.cases-preview-gold-pool-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde047;
+}
+
+.cases-preview-gold-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+.cases-preview-gold-chip.is-active {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(202, 138, 4, 0.28));
+  border-color: #ffd700;
+  color: #fef08a;
 }
 
 .cases-inspect-actions {

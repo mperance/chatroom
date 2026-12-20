@@ -461,3 +461,208 @@ test("all 49 non-default catalog skin textures exist on disk, stay compact, and 
   assert.match(fps3dSrc, /function makeExternalAwareSkinTexture/);
   assert.match(fps3dSrc, /ClampToEdgeWrapping/);
 });
+
+test("case loot preview tiles open 3D inspect preview modal with wear & gold knife switchers", () => {
+  const vm = require("node:vm");
+  const fps3dMap = require(path.join(ROOT, "public", "fps3d-map.js"));
+  const casesSrc = fs.readFileSync(path.join(ROOT, "public", "cases.js"), "utf8");
+
+  const byId = new Map();
+  const docListeners = new Map();
+  const makeClassList = () => {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) => (force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : (force ? set.add(c) : set.delete(c))),
+      contains: (c) => set.has(c)
+    };
+  };
+  const makeEl = (tag = "div", id = "") => {
+    let textVal = "";
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      children: [],
+      dataset: {},
+      className: "",
+      style: {
+        _vars: {},
+        setProperty(k, v) { this._vars[k] = String(v); }
+      },
+      classList: makeClassList(),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) || null,
+      append(...nodes) { this.children.push(...nodes); },
+      appendChild(node) { this.children.push(node); return node; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, evt = {}) {
+        const eventObj = { target: this, preventDefault() {}, stopPropagation() {}, ...evt };
+        for (const fn of listeners.get(type) || []) fn(eventObj);
+        return eventObj;
+      },
+      get textContent() { return textVal; },
+      set textContent(v) {
+        textVal = String(v);
+        if (textVal === "") this.children = [];
+      }
+    };
+    if (id) byId.set(id, el);
+    return el;
+  };
+
+  [
+    "cases-center-modal",
+    "cases-contents-grid",
+    "cases-inspect-modal",
+    "cases-inspect-card",
+    "inspect-rarity-kicker",
+    "inspect-item-title",
+    "inspect-stattrak-badge",
+    "inspect-wear-label",
+    "inspect-float-marker",
+    "inspect-recycle-btn",
+    "inspect-equip-btn",
+    "inspect-share-btn",
+    "inspect-list-market-btn",
+    "inspect-buy-market-btn",
+    "inspect-cancel-market-btn",
+    "cases-inspect-canvas",
+    "inspect-preview-controls",
+    "inspect-preview-wear-row",
+    "inspect-preview-prev-btn",
+    "inspect-preview-index",
+    "inspect-preview-next-btn",
+    "inspect-preview-gold-btn",
+    "inspect-preview-gold-pool",
+    "inspect-preview-gold-chips",
+    "inspect-close-btn",
+    "inspect-modal-x"
+  ].forEach((id) => makeEl(id.includes("btn") ? "button" : "div", id));
+
+  const documentMock = {
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => makeEl(tag),
+    querySelectorAll: () => [],
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }
+  };
+
+  const setItemCalls = [];
+  let viewerCreated = 0;
+  let viewerDisposed = 0;
+  const windowMock = {
+    FPS3D_SHARED: fps3dMap,
+    createFps3dInspectViewer: () => {
+      viewerCreated += 1;
+      return {
+        setItem: (weaponId, skinId, wear) => setItemCalls.push({ weaponId, skinId, wear }),
+        dispose: () => { viewerDisposed += 1; }
+      };
+    }
+  };
+
+  vm.runInNewContext(casesSrc, {
+    window: windowMock,
+    document: documentMock,
+    console,
+    Math,
+    Set,
+    Map,
+    Array,
+    Number,
+    String,
+    Boolean,
+    Object,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({ ok: false, text: async () => "{}" })
+  });
+
+  windowMock.syncEconomyFromAuthAck({
+    points: 100,
+    keys: 0,
+    cases: { case_dust2_classic: 1 },
+    inventory: [],
+    equipped: {}
+  });
+  windowMock.openCasesModal("cases");
+
+  const grid = byId.get("cases-contents-grid");
+  const dust2 = fps3dMap.CASES.case_dust2_classic;
+  const gunCount = ["milspec", "restricted", "classified", "covert"]
+    .reduce((sum, r) => sum + dust2.pools[r].length, 0);
+  const goldCount = dust2.pools.exceedingly_rare.length;
+  assert.equal(grid.children.length, gunCount + 1);
+  assert.equal(grid.children[0].getAttribute("role"), "button");
+  assert.equal(grid.children[gunCount].getAttribute("role"), "button");
+
+  // Click a covert skin tile (last gun tile before the gold tile)
+  const lastGunEntry = dust2.pools.covert[dust2.pools.covert.length - 1];
+  grid.children[gunCount - 1].dispatch("click");
+
+  const inspectModal = byId.get("cases-inspect-modal");
+  assert.ok(inspectModal.classList.contains("active"));
+  assert.equal(viewerCreated, 1);
+  assert.equal(viewerDisposed, 0);
+  assert.deepEqual(setItemCalls[0], {
+    weaponId: lastGunEntry.weaponId,
+    skinId: lastGunEntry.skinId,
+    wear: "FN"
+  });
+  assert.equal(byId.get("inspect-preview-controls").style.display, "flex");
+  assert.equal(byId.get("inspect-preview-wear-row").children.length, 5);
+  assert.equal(byId.get("inspect-preview-index").textContent, `${gunCount} / ${gunCount + goldCount}`);
+  assert.equal(byId.get("inspect-equip-btn").style.display, "none");
+  assert.equal(byId.get("inspect-recycle-btn").style.display, "none");
+
+  // Switch preview wear to Battle-Scarred (index 4) without recreating the WebGL viewer
+  byId.get("inspect-preview-wear-row").children[4].dispatch("click");
+  assert.equal(viewerCreated, 1);
+  assert.deepEqual(setItemCalls[1], {
+    weaponId: lastGunEntry.weaponId,
+    skinId: lastGunEntry.skinId,
+    wear: "BS"
+  });
+
+  // Jump to gold knife pool via button and switch to second gold knife chip
+  byId.get("inspect-preview-gold-btn").dispatch("click");
+  const goldChips = byId.get("inspect-preview-gold-chips");
+  assert.equal(byId.get("inspect-preview-gold-pool").style.display, "flex");
+  assert.equal(goldChips.children.length, goldCount);
+  assert.deepEqual(setItemCalls[2], {
+    weaponId: dust2.pools.exceedingly_rare[0].weaponId,
+    skinId: dust2.pools.exceedingly_rare[0].skinId,
+    wear: "BS"
+  });
+  goldChips.children[1].dispatch("click");
+  assert.deepEqual(setItemCalls[3], {
+    weaponId: dust2.pools.exceedingly_rare[1].weaponId,
+    skinId: dust2.pools.exceedingly_rare[1].skinId,
+    wear: "BS"
+  });
+
+  // Close with Escape and verify cleanup
+  for (const fn of docListeners.get("keydown") || []) fn({ key: "Escape", preventDefault() {} });
+  assert.ok(!inspectModal.classList.contains("active"));
+  assert.equal(viewerDisposed, 1);
+  assert.equal(byId.get("inspect-preview-controls").style.display, "none");
+
+  // Click the gold tile directly -> opens gold knife #0 with FN default wear
+  grid.children[gunCount].dispatch("click");
+  assert.ok(inspectModal.classList.contains("active"));
+  assert.equal(byId.get("inspect-preview-gold-pool").style.display, "flex");
+  assert.deepEqual(setItemCalls[4], {
+    weaponId: dust2.pools.exceedingly_rare[0].weaponId,
+    skinId: dust2.pools.exceedingly_rare[0].skinId,
+    wear: "FN"
+  });
+});

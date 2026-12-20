@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=vibe1">
+  <link rel="stylesheet" href="style.css?v=cases_preview1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -2688,7 +2688,7 @@
             </div>
           </div>
 
-          <div class="cases-contents-head">箱内可开出物品（★ 罕见金可解锁专属刀具与涂装）</div>
+          <div class="cases-contents-head">箱内可开出物品（点击任意皮肤即可进入 360° 3D 预览 · ★ 罕见金可切换全部刀具）</div>
           <div class="cases-contents-grid" id="cases-contents-grid"></div>
         </div>
 
@@ -2849,6 +2849,21 @@
           <i class="cases-float-marker" id="inspect-float-marker" style="left:3%;"></i>
         </div>
       </div>
+      <div class="cases-preview-controls" id="inspect-preview-controls" style="display:none;">
+        <div class="cases-preview-toolbar">
+          <div class="cases-preview-wear-row" id="inspect-preview-wear-row" role="group" aria-label="切换预览磨损"></div>
+          <div class="cases-preview-nav-row">
+            <button type="button" class="cases-preview-nav-btn" id="inspect-preview-prev-btn">← 上一件</button>
+            <span class="cases-preview-index" id="inspect-preview-index">1 / 1</span>
+            <button type="button" class="cases-preview-nav-btn" id="inspect-preview-next-btn">下一件 →</button>
+            <button type="button" class="cases-preview-gold-btn" id="inspect-preview-gold-btn" style="display:none;">★ 出金刀池</button>
+          </div>
+        </div>
+        <div class="cases-preview-gold-pool" id="inspect-preview-gold-pool" style="display:none;">
+          <div class="cases-preview-gold-pool-label">罕见特殊物品刀池（点击切换 3D 检视）</div>
+          <div class="cases-preview-gold-chips" id="inspect-preview-gold-chips"></div>
+        </div>
+      </div>
       <div class="cases-inspect-actions">
         <button type="button" class="cases-unlock-btn" id="inspect-equip-btn">立即装备到 Dust2</button>
         <button type="button" class="cases-market-list-action-btn" id="inspect-list-market-btn" style="display:none;">挂到交易市场</button>
@@ -2916,6 +2931,6 @@
 
   <script src="fps3d-boss-model.js"></script>
   <script src="fps3d.js?v=skin6"></script>
-  <script src="cases.js?v=shop50"></script>
+  <script src="cases.js?v=cases_preview1"></script>
 </body>
 </html>

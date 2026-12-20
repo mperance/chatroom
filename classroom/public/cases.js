@@ -21,9 +21,18 @@
   let inspectViewer = null;
   let currentInspectItem = null;
   let currentInspectMarketListing = null;
+  let currentInspectPreview = null;
   let marketListDraft = null;
   let selectedRecycleIds = new Set();
   let selectedFusionIds = [];
+
+  const PREVIEW_WEAR_PRESETS = [
+    { id: "FN", shortName: "崭新", floatValue: 0.03 },
+    { id: "MW", shortName: "略磨", floatValue: 0.10 },
+    { id: "FT", shortName: "久经", floatValue: 0.22 },
+    { id: "WW", shortName: "破损", floatValue: 0.41 },
+    { id: "BS", shortName: "战痕", floatValue: 0.65 }
+  ];
 
   const CaseAudio = {
     ctx: null,
@@ -427,20 +436,31 @@
 
     if (contentsGrid) {
       contentsGrid.textContent = "";
-      const tiers = ["milspec", "restricted", "classified", "covert"];
-      tiers.forEach((rId) => {
-        const rarity = getRarityInfo(rId);
-        const pool = activeCase.pools?.[rId] || [];
-        pool.forEach((entry) => {
-          contentsGrid.appendChild(buildPreviewItemTile(entry.weaponId, entry.skinId, rId, rarity.color, false));
-        });
+      const previewEntries = buildCasePreviewEntries(activeCase);
+      previewEntries.forEach((entry, idx) => {
+        if (entry.isSpecial) return;
+        contentsGrid.appendChild(
+          buildPreviewItemTile(entry, () => openCasePreviewModal(activeCase, previewEntries, idx))
+        );
       });
-      // Special Exceedingly Rare Gold tile
+
+      const firstGoldIndex = previewEntries.findIndex((entry) => entry.isSpecial);
+      const goldEntries = firstGoldIndex >= 0 ? previewEntries.slice(firstGoldIndex) : [];
       const goldTile = document.createElement("div");
       goldTile.className = "cases-item-tile is-gold-special";
+      goldTile.style.setProperty("--rarity-color", "#ffd700");
+      if (firstGoldIndex >= 0) {
+        goldTile.setAttribute("role", "button");
+        goldTile.tabIndex = 0;
+        goldTile.title = "点击进入 3D 预览并切换全部罕见特殊物品刀具";
+        goldTile.setAttribute("aria-label", `3D 预览罕见特殊物品（${goldEntries.length} 款刀具）`);
+      }
       const gBar = document.createElement("div");
       gBar.className = "cases-tile-bar";
       gBar.style.background = "#ffd700";
+      const gTag = document.createElement("span");
+      gTag.className = "cases-tile-preview-tag";
+      gTag.textContent = firstGoldIndex >= 0 ? `3D 预览 (${goldEntries.length})` : "罕见金";
       const gStar = document.createElement("div");
       gStar.className = "cases-gold-star";
       gStar.textContent = "★";
@@ -449,34 +469,204 @@
       gTitle.textContent = "罕见特殊物品";
       const gSkin = document.createElement("div");
       gSkin.className = "cases-tile-skin";
-      const knifeNames = Array.from(new Set((activeCase.pools?.exceedingly_rare || []).map((e) => getWeaponShort(e.weaponId))));
-      gSkin.textContent = knifeNames.join(" / ") || "稀有刀具";
-      goldTile.append(gBar, gStar, gTitle, gSkin);
+      const knifeNames = Array.from(new Set(goldEntries.map((e) => getWeaponShort(e.weaponId))));
+      gSkin.textContent = knifeNames.length > 0 ? `${knifeNames.join(" / ")} · 点击预览` : "稀有刀具";
+      goldTile.append(gBar, gTag, gStar, gTitle, gSkin);
+      if (firstGoldIndex >= 0) {
+        bindTileActivation(goldTile, () => openCasePreviewModal(activeCase, previewEntries, firstGoldIndex));
+      }
       contentsGrid.appendChild(goldTile);
     }
   }
 
-  function buildPreviewItemTile(weaponId, skinId, rarityId, color, isSpecial) {
+  /**
+   * Collects every droppable entry of a case in display order (gun tiers then gold knives).
+   */
+  function buildCasePreviewEntries(activeCase) {
+    const entries = [];
+    if (!activeCase || !activeCase.pools) return entries;
+    ["milspec", "restricted", "classified", "covert", "exceedingly_rare"].forEach((rarityId) => {
+      const pool = activeCase.pools[rarityId] || [];
+      pool.forEach((entry) => {
+        entries.push({
+          weaponId: entry.weaponId,
+          skinId: entry.skinId,
+          rarity: rarityId,
+          isSpecial: rarityId === "exceedingly_rare"
+        });
+      });
+    });
+    return entries;
+  }
+
+  function makePreviewItem(entry, wearId = "FN") {
+    const preset = PREVIEW_WEAR_PRESETS.find((w) => w.id === wearId) || PREVIEW_WEAR_PRESETS[0];
+    return {
+      weaponId: entry.weaponId,
+      skinId: entry.skinId,
+      rarity: entry.rarity,
+      wear: preset.id,
+      floatValue: preset.floatValue,
+      statTrak: false
+    };
+  }
+
+  function bindTileActivation(el, handler) {
+    el.addEventListener("click", handler);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handler();
+      }
+    });
+  }
+
+  function buildPreviewItemTile(entry, onActivate) {
+    const rarity = getRarityInfo(entry.rarity);
+    const skinInfo = getSkinInfo(entry.skinId);
+    const weaponShort = getWeaponShort(entry.weaponId);
     const tile = document.createElement("div");
     tile.className = "cases-item-tile";
+    tile.style.setProperty("--rarity-color", rarity.color);
+    tile.setAttribute("role", "button");
+    tile.tabIndex = 0;
+    tile.title = `点击 3D 预览：${weaponShort} | ${skinInfo.name}`;
+    tile.setAttribute("aria-label", `3D 预览 ${weaponShort} | ${skinInfo.name}`);
+
     const bar = document.createElement("div");
     bar.className = "cases-tile-bar";
-    bar.style.background = color;
+    bar.style.background = rarity.color;
+
+    const previewTag = document.createElement("span");
+    previewTag.className = "cases-tile-preview-tag";
+    previewTag.textContent = "3D 预览";
 
     const swatch = document.createElement("div");
     swatch.className = "cases-tile-swatch";
-    swatch.style.background = getSkinInfo(skinId).swatch;
+    swatch.style.background = skinInfo.swatch;
 
     const wName = document.createElement("div");
     wName.className = "cases-tile-weapon";
-    wName.textContent = `${isSpecial ? "★ " : ""}${getWeaponShort(weaponId)}`;
+    wName.textContent = `${entry.isSpecial ? "★ " : ""}${weaponShort}`;
 
     const sName = document.createElement("div");
     sName.className = "cases-tile-skin";
-    sName.textContent = getSkinInfo(skinId).name;
+    sName.textContent = skinInfo.name;
 
-    tile.append(bar, swatch, wName, sName);
+    tile.append(bar, previewTag, swatch, wName, sName);
+    if (typeof onActivate === "function") {
+      bindTileActivation(tile, onActivate);
+    }
     return tile;
+  }
+
+  function openCasePreviewModal(activeCase, entries, index, wearId = "FN", reuseViewer = false) {
+    if (isOpeningAnimation || !activeCase || !Array.isArray(entries) || entries.length === 0) return;
+    const total = entries.length;
+    const safeIndex = ((index % total) + total) % total;
+    const safeWear = PREVIEW_WEAR_PRESETS.some((w) => w.id === wearId) ? wearId : "FN";
+    currentInspectPreview = {
+      caseId: activeCase.id,
+      caseName: activeCase.name,
+      entries,
+      index: safeIndex,
+      wearId: safeWear
+    };
+    const item = makePreviewItem(entries[safeIndex], safeWear);
+    openInspectModal(item, {
+      isPreview: true,
+      previewCaseName: activeCase.name,
+      reuseViewer
+    });
+  }
+
+  function updateActiveCasePreview(nextIndex, nextWearId) {
+    if (!currentInspectPreview || !currentInspectPreview.entries.length) return;
+    const activeCase = SHARED?.CASES?.[currentInspectPreview.caseId] || {
+      id: currentInspectPreview.caseId,
+      name: currentInspectPreview.caseName
+    };
+    openCasePreviewModal(
+      activeCase,
+      currentInspectPreview.entries,
+      nextIndex,
+      nextWearId || currentInspectPreview.wearId,
+      true
+    );
+  }
+
+  function stepCasePreview(delta) {
+    if (!currentInspectPreview) return;
+    updateActiveCasePreview(currentInspectPreview.index + delta, currentInspectPreview.wearId);
+  }
+
+  function setCasePreviewWear(wearId) {
+    if (!currentInspectPreview) return;
+    updateActiveCasePreview(currentInspectPreview.index, wearId);
+  }
+
+  function renderInspectPreviewControls() {
+    const wrap = getEl("inspect-preview-controls");
+    if (!wrap) return;
+    if (!currentInspectPreview) {
+      wrap.style.display = "none";
+      return;
+    }
+    wrap.style.display = "flex";
+    const { entries, index, wearId } = currentInspectPreview;
+    const curEntry = entries[index];
+
+    const wearRow = getEl("inspect-preview-wear-row");
+    if (wearRow) {
+      wearRow.textContent = "";
+      PREVIEW_WEAR_PRESETS.forEach((preset) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `cases-preview-wear-chip${preset.id === wearId ? " is-active" : ""}`;
+        btn.textContent = preset.shortName;
+        btn.title = `${getWearInfo(preset.id).name} (${preset.id})`;
+        btn.addEventListener("click", () => setCasePreviewWear(preset.id));
+        wearRow.appendChild(btn);
+      });
+    }
+
+    const idxEl = getEl("inspect-preview-index");
+    if (idxEl) idxEl.textContent = `${index + 1} / ${entries.length}`;
+
+    const prevBtn = getEl("inspect-preview-prev-btn");
+    const nextBtn = getEl("inspect-preview-next-btn");
+    if (prevBtn) prevBtn.disabled = entries.length <= 1;
+    if (nextBtn) nextBtn.disabled = entries.length <= 1;
+
+    const firstGoldIdx = entries.findIndex((entry) => entry.isSpecial);
+    const goldEntries = firstGoldIdx >= 0 ? entries.slice(firstGoldIdx) : [];
+    const goldBtn = getEl("inspect-preview-gold-btn");
+    if (goldBtn) {
+      goldBtn.style.display = goldEntries.length > 0 ? "" : "none";
+      goldBtn.classList.toggle("is-active", !!curEntry?.isSpecial);
+      goldBtn.textContent = `★ 出金刀池 (${goldEntries.length})`;
+    }
+
+    const goldPoolEl = getEl("inspect-preview-gold-pool");
+    const goldChipsEl = getEl("inspect-preview-gold-chips");
+    if (goldPoolEl && goldChipsEl) {
+      if (curEntry?.isSpecial && goldEntries.length > 0) {
+        goldPoolEl.style.display = "flex";
+        goldChipsEl.textContent = "";
+        goldEntries.forEach((entry, offset) => {
+          const targetIdx = firstGoldIdx + offset;
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = `cases-preview-gold-chip${targetIdx === index ? " is-active" : ""}`;
+          chip.textContent = `★ ${getWeaponShort(entry.weaponId)} | ${getSkinInfo(entry.skinId).name}`;
+          chip.addEventListener("click", () => updateActiveCasePreview(targetIdx, currentInspectPreview?.wearId));
+          goldChipsEl.appendChild(chip);
+        });
+      } else {
+        goldPoolEl.style.display = "none";
+        goldChipsEl.textContent = "";
+      }
+    }
   }
 
   async function handleStartOpenCase() {
@@ -1666,6 +1856,10 @@
   function openInspectModal(item, opts = {}) {
     const modal = getEl("cases-inspect-modal");
     if (!modal || !item) return;
+    const isPreview = !!opts.isPreview;
+    if (!isPreview) {
+      currentInspectPreview = null;
+    }
     currentInspectItem = item;
     currentInspectMarketListing = opts.marketListing || null;
     const rarity = getRarityInfo(item.rarity);
@@ -1680,8 +1874,11 @@
     const kicker = getEl("inspect-rarity-kicker");
     if (kicker) {
       const pityTxt = opts.triggeredPity ? " · 小保底出货！" : "";
-      const prefixTxt = opts.fromFusion ? "融合成功 · " : (opts.fromUnbox ? "恭喜获得 · " : "");
-      kicker.textContent = `${prefixTxt}${rarity.name}${pityTxt}`;
+      const caseSuffix = isPreview && opts.previewCaseName ? ` · ${opts.previewCaseName}` : "";
+      const prefixTxt = isPreview
+        ? "产物图鉴预览 · "
+        : (opts.fromFusion ? "融合成功 · " : (opts.fromUnbox ? "恭喜获得 · " : ""));
+      kicker.textContent = `${prefixTxt}${rarity.name}${pityTxt}${caseSuffix}`;
       kicker.style.color = rarity.color;
     }
     const title = getEl("inspect-item-title");
@@ -1689,13 +1886,15 @@
 
     const stBadge = getEl("inspect-stattrak-badge");
     if (stBadge) {
-      stBadge.style.display = item.statTrak ? "inline-flex" : "none";
+      stBadge.style.display = !isPreview && item.statTrak ? "inline-flex" : "none";
       stBadge.textContent = `StatTrak™ 已记录击杀：${item.statTrakKills || 0}`;
     }
 
     const wearLabel = getEl("inspect-wear-label");
     if (wearLabel) {
-      wearLabel.textContent = `${wearInfo.name} (${item.wear}) · Float: ${Number(item.floatValue || 0).toFixed(9)}`;
+      wearLabel.textContent = isPreview
+        ? `${wearInfo.name} (${item.wear}) · 预览磨损: ${Number(item.floatValue || 0).toFixed(2)}（可在下方切换磨损）`
+        : `${wearInfo.name} (${item.wear}) · Float: ${Number(item.floatValue || 0).toFixed(9)}`;
     }
     const floatMarker = getEl("inspect-float-marker");
     if (floatMarker) {
@@ -1703,7 +1902,7 @@
       floatMarker.style.left = `${pct}%`;
     }
 
-    const ownedByMe = Boolean(ecoState?.inventory?.some((x) => x.itemId === item.itemId));
+    const ownedByMe = !isPreview && Boolean(item.itemId && ecoState?.inventory?.some((x) => x.itemId === item.itemId));
     const recycleBtn = getEl("inspect-recycle-btn");
     if (recycleBtn) {
       recycleBtn.style.display = ownedByMe ? "" : "none";
@@ -1711,7 +1910,7 @@
     }
 
     const equipBtn = getEl("inspect-equip-btn");
-    const isEquipped = ecoState?.equipped?.[item.weaponId] === item.itemId;
+    const isEquipped = !isPreview && ecoState?.equipped?.[item.weaponId] === item.itemId;
     if (equipBtn) {
       equipBtn.style.display = ownedByMe ? "" : "none";
       equipBtn.textContent = isEquipped ? "已装备到 Dust2" : "立即装备到 Dust2";
@@ -1730,7 +1929,7 @@
 
     const buyMarketBtn = getEl("inspect-buy-market-btn");
     const cancelMarketBtn = getEl("inspect-cancel-market-btn");
-    if (currentInspectMarketListing && !ownedByMe) {
+    if (currentInspectMarketListing && !ownedByMe && !isPreview) {
       const isMineListing = !!currentInspectMarketListing.isMine;
       if (cancelMarketBtn) {
         cancelMarketBtn.style.display = isMineListing ? "" : "none";
@@ -1748,17 +1947,22 @@
       if (cancelMarketBtn) cancelMarketBtn.style.display = "none";
     }
 
+    renderInspectPreviewControls();
     modal.classList.add("active");
 
     const canvas = getEl("cases-inspect-canvas");
     if (canvas && typeof window.createFps3dInspectViewer === "function") {
-      if (inspectViewer) {
-        inspectViewer.dispose();
-        inspectViewer = null;
-      }
-      inspectViewer = window.createFps3dInspectViewer(canvas);
-      if (inspectViewer) {
+      if (opts.reuseViewer && inspectViewer) {
         inspectViewer.setItem(item.weaponId, item.skinId, item.wear);
+      } else {
+        if (inspectViewer) {
+          inspectViewer.dispose();
+          inspectViewer = null;
+        }
+        inspectViewer = window.createFps3dInspectViewer(canvas);
+        if (inspectViewer) {
+          inspectViewer.setItem(item.weaponId, item.skinId, item.wear);
+        }
       }
     }
   }
@@ -1772,6 +1976,8 @@
     }
     currentInspectItem = null;
     currentInspectMarketListing = null;
+    currentInspectPreview = null;
+    renderInspectPreviewControls();
   }
 
   async function openCasesModal(initialTab = "") {
@@ -1914,8 +2120,53 @@
 
     const inspectClose = getEl("inspect-close-btn");
     const inspectX = getEl("inspect-modal-x");
+    const inspectModal = getEl("cases-inspect-modal");
     if (inspectClose) inspectClose.addEventListener("click", closeInspectModal);
     if (inspectX) inspectX.addEventListener("click", closeInspectModal);
+    if (inspectModal) {
+      let inspectBackdropPointerDown = false;
+      inspectModal.addEventListener("pointerdown", (e) => {
+        inspectBackdropPointerDown = e.target === inspectModal;
+      });
+      inspectModal.addEventListener("click", (e) => {
+        if (inspectBackdropPointerDown && e.target === inspectModal) {
+          closeInspectModal();
+        }
+        inspectBackdropPointerDown = false;
+      });
+    }
+
+    const previewPrevBtn = getEl("inspect-preview-prev-btn");
+    const previewNextBtn = getEl("inspect-preview-next-btn");
+    const previewGoldBtn = getEl("inspect-preview-gold-btn");
+    if (previewPrevBtn) previewPrevBtn.addEventListener("click", () => stepCasePreview(-1));
+    if (previewNextBtn) previewNextBtn.addEventListener("click", () => stepCasePreview(1));
+    if (previewGoldBtn) {
+      previewGoldBtn.addEventListener("click", () => {
+        if (!currentInspectPreview) return;
+        const firstGoldIdx = currentInspectPreview.entries.findIndex((entry) => entry.isSpecial);
+        if (firstGoldIdx >= 0) updateActiveCasePreview(firstGoldIdx, currentInspectPreview.wearId);
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (!inspectModal || !inspectModal.classList.contains("active")) return;
+      if (getEl("cases-market-list-modal")?.classList.contains("active")) return;
+      if (e.key === "Escape") {
+        closeInspectModal();
+        return;
+      }
+      if (!currentInspectPreview) return;
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepCasePreview(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepCasePreview(1);
+      }
+    });
 
     const equipBtn = getEl("inspect-equip-btn");
     if (equipBtn) {
