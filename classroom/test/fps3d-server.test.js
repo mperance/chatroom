@@ -268,7 +268,7 @@ test("melee heavy/light and HE/Smoke/Flashbang grenades behave authoritatively",
     type: "fps3d_select_weapon",
     payload: { controlToken: tokA, weaponId: "flashbang" }
   }, profA);
-  advanceMs(t, 800); // wait past heavy knife cooldown (740ms)
+  advanceMs(t, 920); // wait past heavy knife cooldown (900ms)
   h.engine.handleMessage(wsA, {
     type: "fps3d_input",
     payload: { controlToken: tokA, heavyMelee: true, yaw: 0, pitch: -0.25 }
@@ -674,6 +674,77 @@ test("Inferno deathmatch room routes cleanly, isolates from Dust2, and simulates
   }, profRed);
   t.mock.timers.tick(100);
   assert.ok(pRed.z < 29, `expected Inferno player forward z < 29, got ${pRed.z}`);
+
+  h.engine.shutdown();
+});
+
+test("melee backstab checks true behind-angle damage, frontal exclusion, and wall impact surface", (t) => {
+  const fps3dMap = require("../public/fps3d-map.js");
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.0.2.1");
+  const wsB = h.makeSocket("10.0.2.2");
+  const profA = { userId: "k1", username: "Backstabber" };
+  const profB = { userId: "k2", username: "Target" };
+
+  h.engine.handleMessage(wsA, { type: "fps3d_join", payload: { team: "red", weaponId: "ak47" } }, profA);
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { team: "blue", weaponId: "ak47" } }, profB);
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = room.players.get("k1");
+  const pB = room.players.get("k2");
+  pA.spawnShieldUntil = 0;
+  pB.spawnShieldUntil = 0;
+
+  // 1. Frontal heavy melee against armored victim: NOT a backstab
+  assert.equal(fps3dMap.isMeleeBackstabPose({ x: 0, y: 0, z: 11.4 }, { x: 0, y: 0, z: 10, yaw: Math.PI }), false);
+  pA.x = 0; pA.y = 0; pA.z = 11.4; pA.yaw = 0; pA.pitch = 0;
+  pB.x = 0; pB.y = 0; pB.z = 10; pB.yaw = Math.PI; pB.hp = 100; pB.armor = 50;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, slot: 3, heavyMelee: true, yaw: 0, pitch: 0 }
+  }, profA);
+  const frontHit = h.lastMsg(wsA, "fps3d_hit").payload;
+  assert.equal(frontHit.melee, true);
+  assert.equal(frontHit.backstab, false);
+  assert.equal(frontHit.surface, "armor");
+  assert.equal(pA.backstabKills, 0);
+
+  // 2. True behind-angle heavy melee: deals >= 180 backstabDamage and increments backstabKills
+  advanceMs(t, 950);
+  pB.alive = true; pB.respawnAt = 0; pB.spawnShieldUntil = 0;
+  pB.hp = 100; pB.armor = 100; pB.x = 0; pB.y = 0; pB.z = 10; pB.yaw = 0; // looking -Z away from attacker
+  pA.x = 0; pA.y = 0; pA.z = 11.4; pA.yaw = 0; pA.pitch = 0;
+  pA.prevHeavyMelee = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, slot: 3, heavyMelee: true, yaw: 0, pitch: 0 }
+  }, profA);
+  const backHit = h.lastMsg(wsA, "fps3d_hit").payload;
+  assert.equal(backHit.melee, true);
+  assert.equal(backHit.backstab, true);
+  assert.ok(fps3dMap.WEAPONS.knife.backstabDamage >= 180);
+  assert.ok(backHit.damage >= 150, `expected armored backstab lethal damage >= 150, got ${backHit.damage}`);
+  assert.equal(pB.alive, false);
+  assert.equal(pA.backstabKills, 1);
+
+  // 3. Missing players and slashing solid map geometry reports surface: "wall"
+  advanceMs(t, 950);
+  pB.x = 50; pB.z = 50; pB.alive = false;
+  const wallBlock = fps3dMap.BLOCKS.find((b) => b.kind !== "ramp" && b.y <= 0.2 && b.y + b.h >= 1.8 && b.w >= 2 && b.d >= 1);
+  assert.ok(wallBlock, "expected an eye-height wall block in BLOCKS");
+  pA.x = wallBlock.x;
+  pA.y = 0;
+  pA.z = wallBlock.z + wallBlock.d * 0.5 + 1.0;
+  pA.prevHeavyMelee = false;
+  pA.prevShoot = false;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, slot: 3, shoot: true, yaw: 0, pitch: 0 }
+  }, profA);
+  const wallHit = h.lastMsg(wsA, "fps3d_hit").payload;
+  assert.equal(wallHit.melee, true);
+  assert.equal(wallHit.surface, "wall");
 
   h.engine.shutdown();
 });

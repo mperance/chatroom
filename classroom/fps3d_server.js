@@ -613,15 +613,10 @@ function createFps3dEngine(deps) {
       const wDef = SHARED.WEAPONS[weaponId];
       if (wDef?.type === "melee") {
         killer.meleeKills = (killer.meleeKills || 0) + 1;
-      }
-      // 检测背后偷袭（攻击者位置到受击者方向与受击者面朝方向同向，或近战偷袭）
-      const atkDx = victim.x - killer.x;
-      const atkDz = victim.z - killer.z;
-      const atkDist = Math.hypot(atkDx, atkDz);
-      const vicFwdX = -Math.sin(victim.yaw || 0);
-      const vicFwdZ = -Math.cos(victim.yaw || 0);
-      const behindDot = atkDist > 1e-4 ? (atkDx * vicFwdX + atkDz * vicFwdZ) / atkDist : 0;
-      if (behindDot > 0.35 || wDef?.type === "melee") {
+        if (SHARED.isMeleeBackstabPose(killer, victim)) {
+          killer.backstabKills = (killer.backstabKills || 0) + 1;
+        }
+      } else if (SHARED.isMeleeBackstabPose(killer, victim)) {
         killer.backstabKills = (killer.backstabKills || 0) + 1;
       }
       if (!killer.weaponKills) killer.weaponKills = {};
@@ -798,11 +793,36 @@ function createFps3dEngine(deps) {
     }
 
     if (hitTarget) {
-      const dmg = isHeavy
+      const isBackstab = Boolean(isHeavy && SHARED.isMeleeBackstabPose(shooter, hitTarget));
+      const baseDmg = isHeavy
         ? (hitHeadshot ? weapon.heavyHeadDamage : weapon.heavyBodyDamage)
         : (hitHeadshot ? weapon.headDamage : weapon.bodyDamage);
-      const label = isHeavy ? `${weapon.shortName}(重击)` : weapon.shortName;
-      applyDamageToPlayer(room, shooter, hitTarget, dmg, label, weapon.id, hitHeadshot, now, { melee: true });
+      const dmg = isBackstab ? Math.max(baseDmg, weapon.backstabDamage || 185) : baseDmg;
+      const surface = (hitTarget.armor || 0) > 0 ? "armor" : "flesh";
+      const label = isBackstab
+        ? `${weapon.shortName}(背刺)`
+        : (isHeavy ? `${weapon.shortName}(重击)` : weapon.shortName);
+      applyDamageToPlayer(room, shooter, hitTarget, dmg, label, weapon.id, hitHeadshot || isBackstab, now, {
+        melee: true,
+        heavy: !!isHeavy,
+        backstab: isBackstab,
+        surface
+      });
+    } else if (wallDist < maxRange - 1e-4 && shooter.controllerSocket) {
+      safeSend(shooter.controllerSocket, {
+        type: "fps3d_hit",
+        payload: {
+          targetId: "",
+          damage: 0,
+          headshot: false,
+          remainingHp: 0,
+          killed: false,
+          melee: true,
+          heavy: !!isHeavy,
+          backstab: false,
+          surface: "wall"
+        }
+      });
     }
   }
 

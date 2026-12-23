@@ -90,6 +90,101 @@
     return buffer;
   }
 
+  function buildWhooshBuffer(ctx, fStart, fEnd, durSec, gain = 0.6, seed = 0) {
+    const len = Math.floor(SR * durSec);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let bp1 = 0;
+    let bp2 = 0;
+    let phase = seed * 1.37;
+    const fRatio = 1 + ((seed % 3) - 1) * 0.04;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const p = t / durSec;
+      const n = Math.random() * 2 - 1;
+      const fc = (fStart + (fEnd - fStart) * p) * fRatio;
+      const a = Math.min(0.85, (2 * Math.PI * fc) / SR);
+      bp1 += a * (n - bp1);
+      bp2 += (a * 0.45) * (bp1 - bp2);
+      const band = bp1 - bp2;
+      phase += (2 * Math.PI * fc * 0.48) / SR;
+      const env = Math.sin(Math.min(1, p / 0.25) * (Math.PI / 2)) * Math.pow(Math.max(0, 1 - p), 0.72);
+      out[i] = Math.tanh((band * 2.2 + Math.sin(phase) * 0.14) * env * gain * 1.8) * 0.85;
+    }
+    return buffer;
+  }
+
+  function buildKarambitSpinLoopBuffer(ctx) {
+    const durSec = 0.66;
+    const len = Math.floor(SR * durSec);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let bp = 0;
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      const sweep = 980 + 520 * Math.sin((t / durSec) * Math.PI * 2);
+      const a = Math.min(0.8, (2 * Math.PI * sweep) / SR);
+      bp += a * (n - bp);
+      lp += (a * 0.4) * (bp - lp);
+      const tick = (t < 0.025 || (t > 0.33 && t < 0.355)) ? Math.sin(2 * Math.PI * 2200 * t) * 0.22 : 0;
+      const wrapFade = Math.min(1, Math.min(t / 0.04, (durSec - t) / 0.04));
+      out[i] = Math.tanh(((bp - lp) * 1.8 + tick) * wrapFade) * 0.56;
+    }
+    return buffer;
+  }
+
+  function buildDoubleClickBuffer(ctx, f1, f2, delaySec = 0.026, durSec = 0.11, gain = 0.65) {
+    const len = Math.floor(SR * durSec);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      const c1 = (Math.sin(2 * Math.PI * f1 * t) * 0.55 + Math.sin(2 * Math.PI * f1 * 2.18 * t) * 0.28 + n * 0.3) * Math.exp(-t * 95);
+      const t2 = Math.max(0, t - delaySec);
+      const c2 = t >= delaySec
+        ? (Math.sin(2 * Math.PI * f2 * t2) * 0.6 + Math.sin(2 * Math.PI * f2 * 2.4 * t2) * 0.32 + n * 0.35) * Math.exp(-t2 * 78)
+        : 0;
+      out[i] = Math.tanh((c1 * 0.72 + c2) * gain * 1.8) * 0.84;
+    }
+    return buffer;
+  }
+
+  function buildMeleeImpactBuffer(ctx, kind) {
+    const isBackstab = kind === "backstab";
+    const durSec = isBackstab ? 0.25 : (kind === "armor" ? 0.15 : 0.12);
+    const len = Math.floor(SR * durSec);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    let p = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.22 * (n - lp);
+      if (kind === "armor") {
+        const f = 1480 - 780 * (t / durSec);
+        p += (2 * Math.PI * f) / SR;
+        const clang = (Math.sin(p) * 0.55 + Math.sin(p * 2.35) * 0.35 + n * 0.4) * Math.exp(-t * 28);
+        out[i] = Math.tanh(clang * 1.5) * 0.82;
+      } else if (kind === "wall") {
+        const f = 2050 - 1150 * (t / durSec);
+        p += (2 * Math.PI * f) / SR;
+        const ping = (Math.sin(p) * 0.48 + n * 0.45) * Math.exp(-t * 42);
+        out[i] = Math.tanh(ping * 1.45) * 0.72;
+      } else {
+        const f = isBackstab ? (175 * Math.exp(-t * 14) + 38) : (220 * Math.exp(-t * 22) + 56);
+        p += (2 * Math.PI * f) / SR;
+        const body = Math.sin(p) * Math.exp(-t * (isBackstab ? 11 : 19)) * (isBackstab ? 1.25 : 0.9);
+        const tear = lp * Math.exp(-t * (isBackstab ? 14 : 26)) * (isBackstab ? 0.95 : 0.65);
+        out[i] = Math.tanh((body + tear) * 1.45) * (isBackstab ? 0.9 : 0.8);
+      }
+    }
+    return buffer;
+  }
+
   function buildMechClickBuffer(ctx, fStart, fEnd, durSec, gain = 0.5) {
     const len = Math.floor(SR * durSec);
     const buffer = ctx.createBuffer(1, len, SR);
@@ -367,6 +462,38 @@
     return buffer;
   }
 
+  const MELEE_EVENT_BUILDERS = {
+    m9_draw_out: (ctx, s) => buildDoubleClickBuffer(ctx, 460 + s * 22, 820, 0.03, 0.14, 0.48),
+    m9_roll_whoosh: (ctx, s) => buildWhooshBuffer(ctx, 520, 190, 0.26, 0.58, s),
+    m9_grip_snap: (ctx, s) => buildDoubleClickBuffer(ctx, 185, 920 + s * 35, 0.014, 0.13, 0.68),
+    m9_inspect_lift: (ctx, s) => buildWhooshBuffer(ctx, 320, 210, 0.15, 0.28, s),
+    m9_inspect_turn: (ctx, s) => buildWhooshBuffer(ctx, 640, 340, 0.14, 0.34, s),
+    m9_light_whoosh: (ctx, s) => buildWhooshBuffer(ctx, 760, 240, 0.17, 0.68, s),
+    m9_heavy_windup: (ctx, s) => buildWhooshBuffer(ctx, 290, 440, 0.10, 0.36, s),
+    m9_heavy_thrust: (ctx, s) => buildWhooshBuffer(ctx, 940, 215, 0.24, 0.82, s),
+    karambit_draw_ring: (ctx, s) => buildMechClickBuffer(ctx, 1950 + s * 40, 1420, 0.09, 0.52),
+    karambit_whip_whoosh: (ctx, s) => buildWhooshBuffer(ctx, 1680, 580, 0.20, 0.66, s),
+    karambit_palm_catch: (ctx) => buildMechClickBuffer(ctx, 560, 150, 0.09, 0.68),
+    karambit_spin_start: (ctx, s) => buildWhooshBuffer(ctx, 920, 1650, 0.18, 0.45, s),
+    karambit_spin_loop: (ctx) => buildKarambitSpinLoopBuffer(ctx),
+    karambit_light_whoosh: (ctx, s) => buildWhooshBuffer(ctx, 1440, 520, 0.14, 0.64, s),
+    karambit_heavy_windup: (ctx, s) => buildWhooshBuffer(ctx, 460, 780, 0.09, 0.36, s),
+    karambit_heavy_slash: (ctx, s) => buildWhooshBuffer(ctx, 1840, 360, 0.24, 0.80, s),
+    bfly_draw_start: (ctx, s) => buildMechClickBuffer(ctx, 1320 + s * 30, 1580, 0.06, 0.35),
+    bfly_open_clack: (ctx, s) => buildDoubleClickBuffer(ctx, 1620 + s * 40, 2260, 0.018, 0.09, 0.58),
+    bfly_close_snap: (ctx, s) => buildDoubleClickBuffer(ctx, 1940 + s * 45, 1180, 0.022, 0.11, 0.76),
+    bfly_inspect_rub: (ctx, s) => buildWhooshBuffer(ctx, 420, 290, 0.12, 0.24, s),
+    bfly_palm_spin: (ctx, s) => buildWhooshBuffer(ctx, 1480, 960, 0.26, 0.42, s),
+    bfly_toss_rattle: (ctx, s) => buildDoubleClickBuffer(ctx, 860 + s * 30, 1560, 0.045, 0.20, 0.52),
+    bfly_light_whoosh: (ctx, s) => buildWhooshBuffer(ctx, 1560, 620, 0.13, 0.62, s),
+    bfly_heavy_windup: (ctx, s) => buildWhooshBuffer(ctx, 380, 520, 0.08, 0.30, s),
+    bfly_heavy_stab: (ctx, s) => buildWhooshBuffer(ctx, 1780, 520, 0.19, 0.76, s),
+    melee_hit_flesh: (ctx) => buildMeleeImpactBuffer(ctx, "flesh"),
+    melee_hit_armor: (ctx) => buildMeleeImpactBuffer(ctx, "armor"),
+    melee_hit_wall: (ctx) => buildMeleeImpactBuffer(ctx, "wall"),
+    melee_hit_backstab: (ctx) => buildMeleeImpactBuffer(ctx, "backstab")
+  };
+
   const BOSS_CUE_MANIFEST = {
     boss_spawn: "boss_spawn.ogg",
     boss_charge_prep: "boss_charge.ogg",
@@ -424,17 +551,21 @@
       this.buffers = new Map();
       this.loading = new Map();
       this.externalProbed = new Set();
+      this.activeTaggedSources = new Map();
       this.BOSS_CUE_MANIFEST = { ...BOSS_CUE_MANIFEST };
       this.SYNTH_KEYS = Object.freeze(Object.keys(SYNTH_ONLY_BUILDERS));
+      this.MELEE_EVENT_KEYS = Object.freeze(Object.keys(MELEE_EVENT_BUILDERS));
     }
 
-    getBuffer(ctx, key) {
+    getBuffer(ctx, key, variant = 0) {
       if (!ctx) return null;
-      if (this.buffers.has(key)) return this.buffers.get(key);
+      const cacheKey = variant > 0 ? `${key}#v${variant}` : key;
+      if (this.buffers.has(cacheKey)) return this.buffers.get(cacheKey);
 
       // Build immediate PCM buffer so first shot never lags, while asynchronously loading local CC0 files
       let buf = null;
-      if (SYNTH_ONLY_BUILDERS[key]) buf = SYNTH_ONLY_BUILDERS[key](ctx);
+      if (MELEE_EVENT_BUILDERS[key]) buf = MELEE_EVENT_BUILDERS[key](ctx, variant);
+      else if (SYNTH_ONLY_BUILDERS[key]) buf = SYNTH_ONLY_BUILDERS[key](ctx);
       else if (PRESETS[key]) buf = buildGunBuffer(ctx, PRESETS[key]);
       else if (key === "explosion") buf = buildExplosionBuffer(ctx);
       else if (key === "flashbang") buf = buildFlashBuffer(ctx);
@@ -448,7 +579,7 @@
       else if (key === "knife_heavy") buf = buildSmokeBuffer(ctx);
       else if (key === "knife_flip") buf = buildMechClickBuffer(ctx, 950, 1420, 0.06, 0.35);
 
-      if (buf) this.buffers.set(key, buf);
+      if (buf) this.buffers.set(cacheKey, buf);
       if (KNOWN_EXTS[key]) {
         this.tryLoadExternal(ctx, key);
       }
@@ -487,20 +618,54 @@
       }
     }
 
-    play(ctx, key, volume = 0.42, pitchJitter = 0.04) {
+    fadeOutTag(ctx, tag, fadeSec = 0.05) {
+      if (!ctx || !tag) return;
+      const list = this.activeTaggedSources.get(tag);
+      if (!list || !list.length) return;
+      const now = ctx.currentTime;
+      const dur = Math.max(0.01, Number(fadeSec) || 0.05);
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        try {
+          const curVal = entry.gain.gain.value;
+          entry.gain.gain.cancelScheduledValues(now);
+          entry.gain.gain.setValueAtTime(curVal, now);
+          entry.gain.gain.linearRampToValueAtTime(0.0001, now + dur);
+          entry.src.stop(now + dur + 0.008);
+        } catch (_) {}
+      }
+      this.activeTaggedSources.delete(tag);
+    }
+
+    play(ctx, key, volume = 0.42, pitchJitter = 0.04, opts = {}) {
       if (!ctx) return false;
-      const buf = this.getBuffer(ctx, key);
+      const variant = opts.variants > 1 ? Math.floor(Math.random() * opts.variants) : 0;
+      const buf = this.getBuffer(ctx, key, variant);
       if (!buf) return false;
       try {
+        if (opts.tag && opts.replaceTag) {
+          this.fadeOutTag(ctx, opts.tag, 0.05);
+        }
         const src = ctx.createBufferSource();
         src.buffer = buf;
+        if (opts.loop) src.loop = true;
         if (pitchJitter > 0) {
           src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
         }
         const gain = ctx.createGain();
-        gain.gain.value = volume;
+        gain.gain.setValueAtTime(volume, ctx.currentTime);
         src.connect(gain);
         gain.connect(ctx.destination);
+        if (opts.tag) {
+          if (!this.activeTaggedSources.has(opts.tag)) this.activeTaggedSources.set(opts.tag, []);
+          const arr = this.activeTaggedSources.get(opts.tag);
+          const entry = { src, gain };
+          arr.push(entry);
+          src.onended = () => {
+            const idx = arr.indexOf(entry);
+            if (idx >= 0) arr.splice(idx, 1);
+          };
+        }
         src.start(ctx.currentTime);
         return true;
       } catch (_) {

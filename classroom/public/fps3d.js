@@ -214,6 +214,14 @@
     channelCard: document.getElementById("channel-card-fps3d"),
     modeBadge: document.getElementById("fps3d-mode-badge"),
     backDmBtn: document.getElementById("fps3d-back-dm-btn"),
+    meleeDebugBtn: document.getElementById("fps3d-melee-debug-btn"),
+    meleeDebugPanel: document.getElementById("fps3d-melee-debug-panel"),
+    mdSandboxBtn: document.getElementById("fps3d-md-sandbox-btn"),
+    mdKnifeRow: document.getElementById("fps3d-md-knife-row"),
+    mdSpeedRow: document.getElementById("fps3d-md-speed-row"),
+    mdActionRow: document.getElementById("fps3d-md-action-row"),
+    mdStatus: document.getElementById("fps3d-md-status"),
+    mdLog: document.getElementById("fps3d-md-log"),
     joinBtn: document.getElementById("fps3d-join-btn"),
     settingsBtn: document.getElementById("fps3d-settings-btn"),
     weaponBtn: document.getElementById("fps3d-weapon-btn"),
@@ -457,6 +465,26 @@
     meleeSwingAt: 0,
     meleeSwingDuration: 340,
     meleeSwingHeavy: false,
+    meleeAltStage: 0,
+    meleeHitstopUntil: 0,
+    meleeDebugOpen: false,
+    meleeSandboxMode: false,
+    meleeTimeScale: 1,
+    meleeDebugKnifeId: "",
+    meleeAudioLog: [],
+    meleeFsm: {
+      state: "HIDDEN",
+      weaponId: "",
+      clipKey: "draw",
+      elapsed: 0,
+      duration: 0,
+      firedEvents: new Set(),
+      trailActive: false,
+      holdInspect: false,
+      blendElapsed: 0,
+      blendDuration: 0.06,
+      blendFrom: null
+    },
     inspectActive: false,
     inspectElapsed: 0,
     inspectDuration: 2.8,
@@ -576,6 +604,24 @@
         osc.stop(t + 1.45);
       } catch (_) {}
     },
+    playMeleeEvent(weaponId, eventName, pitchJitter = 0.05, opts = {}) {
+      const ctx = this.getCtx();
+      const bank = window.FPS3D_AUDIO_BANK;
+      const isHeavyWhoosh = eventName.includes("heavy") || eventName.includes("snap") || eventName.includes("backstab");
+      const vol = opts.volume !== undefined ? opts.volume : (isHeavyWhoosh ? 0.38 : 0.28);
+      if (ctx && bank) {
+        bank.play(ctx, eventName, vol, pitchJitter, opts);
+      }
+      return { weaponId, eventName, pitchJitter };
+    },
+    fadeOutKnifeAudio(fadeSec = 0.05) {
+      const ctx = this.getCtx();
+      const bank = window.FPS3D_AUDIO_BANK;
+      if (!ctx || !bank || typeof bank.fadeOutTag !== "function") return;
+      bank.fadeOutTag(ctx, "knife_draw", fadeSec);
+      bank.fadeOutTag(ctx, "knife_inspect", fadeSec);
+      bank.fadeOutTag(ctx, "knife_loop", fadeSec);
+    },
     playMeleeSlash(heavy) {
       const ctx = this.getCtx();
       if (!ctx) return;
@@ -628,12 +674,12 @@
       } catch (_) {}
     },
     playEquip(weaponId) {
+      const def = SHARED?.WEAPONS?.[weaponId];
+      if (def?.type === "melee") return;
       const ctx = this.getCtx();
       if (!ctx) return;
       const bank = window.FPS3D_AUDIO_BANK;
-      const def = SHARED?.WEAPONS?.[weaponId];
-      const key = def?.type === "melee" ? "knife_flip" : "draw";
-      if (bank) bank.play(ctx, key, 0.24, 0.04);
+      if (bank) bank.play(ctx, "draw", 0.24, 0.04);
     },
     playReloadStage(stageName) {
       const ctx = this.getCtx();
@@ -673,9 +719,19 @@
       if (bank) return bank.play(ctx, key, volume, 0.03);
       return false;
     },
-    playHit(headshot, melee) {
+    playHit(headshot, melee, hitMeta = null) {
       const ctx = this.getCtx();
       if (!ctx) return;
+      const bank = window.FPS3D_AUDIO_BANK;
+      if (melee && bank) {
+        const hitKey = hitMeta?.backstab
+          ? "melee_hit_backstab"
+          : (hitMeta?.surface === "wall"
+            ? "melee_hit_wall"
+            : (hitMeta?.surface === "armor" ? "melee_hit_armor" : "melee_hit_flesh"));
+        const vol = hitMeta?.backstab ? 0.56 : (hitMeta?.surface === "wall" ? 0.36 : 0.46);
+        if (bank.play(ctx, hitKey, vol, 0.05)) return;
+      }
       try {
         const t = ctx.currentTime;
         const osc = ctx.createOscillator();
@@ -759,6 +815,13 @@
   let renderer = null;
   let scene = null;
   let camera = null;
+  let viewmodelScene = null;
+  let viewmodelCamera = null;
+  let vmHemiLight = null;
+  let vmSunLight = null;
+  let bladeTrailMesh = null;
+  const BLADE_TRAIL_POINTS = 12;
+  const bladeTrailHistory = [];
   let hemiLight = null;
   let bTunnelLamp = null;
   let aDoorsLamp = null;
@@ -1136,7 +1199,7 @@
     nova: { pos: [0.22, -0.21, -0.44], rot: [0.02, -0.04, 0] },
     deagle: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
     usp: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
-    knife: { pos: [0.168, -0.116, -0.305], rot: [0.40, 0.66, 0.24] },
+    knife: { pos: [0.175, -0.075, -0.355], rot: [0.165, 0.11, 0.02] },
     butterfly: { pos: [0.165, -0.114, -0.310], rot: [0.04, 0.56, 0.58] },
     m9: { pos: [0.168, -0.108, -0.315], rot: [0.06, 0.54, 0.52] },
     hegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
@@ -1173,7 +1236,7 @@
     nova: { right: [0, 0.018, 0.088], rightRotX: -0.24, left: [0, 0.016, -0.30], leftPose: "cradle", magGrip: [0, 0.02, -0.06], rackGrip: [0, 0.024, -0.26] },
     deagle: { right: [0, 0.016, 0.025], rightRotX: -0.22, left: [-0.022, -0.022, 0.032], leftPose: "cup", magGrip: [0, -0.03, 0.025], rackGrip: [0, 0.115, -0.04] },
     usp: { right: [0, 0.016, 0.025], rightRotX: -0.22, left: [-0.022, -0.022, 0.032], leftPose: "cup", magGrip: [0, -0.03, 0.025], rackGrip: [0, 0.11, -0.04] },
-    knife: { right: [-0.018, -0.022, 0.032], rightRotX: -0.22, rightShoulder: [0.27, -0.205, 0.22], rightPole: [0.55, -0.55, 0.10], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    knife: { right: [0.006, -0.011, 0.026], rightRotX: 0, rightRotY: 0, rightRotZ: 1.28, rightShoulder: [0.27, -0.205, 0.295], rightPole: [0.46, -0.58, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     butterfly: { right: [-0.016, -0.020, 0.036], rightRotX: -0.14, rightRotZ: 0.24, rightShoulder: [0.27, -0.215, 0.21], rightPole: [0.56, -0.56, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     m9: { right: [-0.016, -0.018, 0.030], rightRotX: -0.14, rightRotZ: 0.22, rightShoulder: [0.275, -0.22, 0.22], rightPole: [0.57, -0.57, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     hegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
@@ -2181,6 +2244,9 @@
 
     if (hemiLight) {
       hemiLight.intensity = prof.tunnelLights ? 0.62 : 0.76;
+    }
+    if (vmHemiLight) {
+      vmHemiLight.intensity = prof.tunnelLights ? 0.72 : 0.86;
     }
     if (scene && bTunnelLamp) {
       if (prof.tunnelLights && !bTunnelLamp.parent) scene.add(bTunnelLamp);
@@ -4197,6 +4263,13 @@
       hBGrid.fillBox(0, 0.002, 0.108, 0.015, 0.020, 0.010, steelMat, "accent");
       hBGrid.buildIntoGroup(handleB);
       bladePivot.add(handleB);
+      const bTipAnchor = new THREE.Group();
+      bTipAnchor.position.set(0, -0.005, -0.194);
+      bladePivot.add(bTipAnchor);
+      root.userData = root.userData || {};
+      root.userData.bladeTipAnchor = bTipAnchor;
+      root.userData.baliPoseGroup = baliPoseGroup;
+      root.userData.baliSpinInner = baliSpinInner;
       baliSpinInner.add(bladePivot);
       muzzlePos = [0, 0.14, -0.16];
     } else if (id === "m9") {
@@ -4247,20 +4320,31 @@
         yMin: -0.020,
         yMax: 0.027
       });
+      const m9TipAnchor = new THREE.Group();
+      m9TipAnchor.position.set(0, -0.008, -0.284);
+      m9GripGroup.add(m9TipAnchor);
+      root.userData = root.userData || {};
+      root.userData.bladeTipAnchor = m9TipAnchor;
       muzzlePos = [0, 0.19, -0.20];
     } else if (id === "knife") {
       // High-Density 2mm Micro-Voxel Karambit (seamless ring-to-tang bridge, contoured polymer handle, crescent fuller blade)
       usesVoxelGrid = true;
+      const karambitYawGroup = new THREE.Group();
+      karambitYawGroup.position.set(0, 0.005, 0.006);
+      karambitYawGroup.rotation.y = 1.05;
+      const karambitRollGroup = new THREE.Group();
+      karambitRollGroup.rotation.z = 0.55;
+      karambitYawGroup.add(karambitRollGroup);
       spinPivot = new THREE.Group();
-      spinPivot.position.set(0, 0.005, 0.006);
+      karambitRollGroup.add(spinPivot);
       const bladeTiltGroup = new THREE.Group();
-      bladeTiltGroup.rotation.x = -0.18;
+      bladeTiltGroup.rotation.x = -0.65;
       const bladeGroup = new THREE.Group();
       bladeGroup.position.set(0, -0.005, -0.006);
       bladeTiltGroup.add(bladeGroup);
       extraStaticGroups.push(bladeGroup);
       spinPivot.add(bladeTiltGroup);
-      root.add(spinPivot);
+      root.add(karambitYawGroup);
 
       const kg = createVoxelGrid(0.002);
       const rcY = 0.005;
@@ -4327,6 +4411,11 @@
         vMin: -0.012,
         vSpan: 0.060
       });
+      const kTipAnchor = new THREE.Group();
+      kTipAnchor.position.set(0, 0.056, -0.198);
+      bladeGroup.add(kTipAnchor);
+      root.userData = root.userData || {};
+      root.userData.bladeTipAnchor = kTipAnchor;
       muzzlePos = [0, 0.02, -0.20];
     } else if (id === "hegrenade") {
       // High-Density 2.5mm Micro-Voxel M67 Pineapple Grenade (sculpted ovoid shell, waffle grooves, fuse neck, spoon & pull ring)
@@ -4715,7 +4804,7 @@
       }
     }
 
-    return { root, magGroup, boltPart, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, drumPivot, arcSpinPart, muzzlePos, ejectPos };
+    return { root, magGroup, boltPart, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, drumPivot, arcSpinPart, muzzlePos, ejectPos, bladeTipAnchor: root.userData?.bladeTipAnchor || null, baliPoseGroup: root.userData?.baliPoseGroup || null, baliSpinInner: root.userData?.baliSpinInner || null };
   }
 
   function getRemoteWeaponTemplate(wId) {
@@ -5330,6 +5419,8 @@
       renderer.setPixelRatio(state.pixelRatioScale);
       renderer.outputEncoding = THREE.sRGBEncoding || renderer.outputEncoding;
       renderer.shadowMap.enabled = false;
+      renderer.autoClear = false;
+      if (renderer.info) renderer.info.autoReset = false;
 
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0xdcc9a3);
@@ -5366,8 +5457,50 @@
       cachedMapMaterials || (cachedMapMaterials = createDust2Materials());
       rebuildMapWorld(state.activeMapId || "dust2");
 
+      viewmodelScene = new THREE.Scene();
+      viewmodelCamera = new THREE.PerspectiveCamera(75, 16 / 9, 0.01, 10);
+      viewmodelCamera.rotation.order = "YXZ";
+      viewmodelScene.add(viewmodelCamera);
+
+      vmHemiLight = new THREE.HemisphereLight(0xfff5e0, 0x6e553b, prof.tunnelLights ? 0.72 : 0.86);
+      viewmodelScene.add(vmHemiLight);
+      vmSunLight = new THREE.DirectionalLight(0xfff7e6, 0.92);
+      vmSunLight.position.set(1.8, 3.2, 2.2);
+      viewmodelScene.add(vmSunLight);
+      const vmRimLight = new THREE.DirectionalLight(0xbfd8ff, 0.34);
+      vmRimLight.position.set(-2.0, 1.4, -1.8);
+      viewmodelScene.add(vmRimLight);
+
+      const trailGeo = new THREE.BufferGeometry();
+      const trailPositions = new Float32Array(BLADE_TRAIL_POINTS * 2 * 3);
+      const trailColors = new Float32Array(BLADE_TRAIL_POINTS * 2 * 3);
+      const trailIndices = [];
+      for (let i = 0; i < BLADE_TRAIL_POINTS - 1; i++) {
+        const v0 = i * 2;
+        const v1 = v0 + 1;
+        const v2 = v0 + 2;
+        const v3 = v0 + 3;
+        trailIndices.push(v0, v1, v2, v1, v3, v2);
+      }
+      trailGeo.setIndex(trailIndices);
+      trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
+      trailGeo.setAttribute("color", new THREE.BufferAttribute(trailColors, 3));
+      const trailMat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      bladeTrailMesh = new THREE.Mesh(trailGeo, trailMat);
+      bladeTrailMesh.frustumCulled = false;
+      bladeTrailMesh.visible = false;
+      bladeTrailHistory.length = 0;
+      viewmodelScene.add(bladeTrailMesh);
+
       weaponAnchor = new THREE.Group();
-      camera.add(weaponAnchor);
+      viewmodelScene.add(weaponAnchor);
 
       inspectGroup = new THREE.Group();
       weaponAnchor.add(inspectGroup);
@@ -6038,6 +6171,10 @@
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    if (viewmodelCamera) {
+      viewmodelCamera.aspect = w / h;
+      viewmodelCamera.updateProjectionMatrix();
+    }
     state.buyBgFrozen = false;
   }
 
@@ -6403,6 +6540,15 @@
   const _casingUp = new THREE.Vector3();
   const _casingFwd = new THREE.Vector3();
 
+  function inspectLocalToWorld(vec) {
+    if (!vec || !inspectGroup || !camera) return vec;
+    inspectGroup.updateMatrixWorld(true);
+    inspectGroup.localToWorld(vec);
+    camera.updateMatrixWorld();
+    vec.applyMatrix4(camera.matrixWorld);
+    return vec;
+  }
+
   function spawnShellCasing(wDef, rig) {
     if (!scene || !THREE || !wDef || !rig || wDef.type === "melee" || wDef.type === "grenade") return;
     if (!camera || !inspectGroup) return;
@@ -6413,8 +6559,7 @@
     const isShell = wDef.type === "shotgun";
     const ep = rig.ejectPos || [0.028, 0.095, -0.04];
     _casingStart.set(ep[0], ep[1], ep[2]);
-    inspectGroup.updateMatrixWorld(true);
-    inspectGroup.localToWorld(_casingStart);
+    inspectLocalToWorld(_casingStart);
 
     const geo = isShell ? shotgunShellGeo : bulletCasingGeo;
     const mat = isShell ? redShellMat : brassCasingMat;
@@ -6813,22 +6958,720 @@
   // ========================================================================
   // Animations: Calibrated Hands, Reload, Equip, Recoil, Shotgun Pump & CS Inspect
   // ========================================================================
+  const KNIFE_EASE = {
+    linear: (t) => t,
+    quadIn: (t) => t * t,
+    quadOut: (t) => 1 - (1 - t) * (1 - t),
+    quadInOut: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+    cubicIn: (t) => t * t * t,
+    cubicOut: (t) => 1 - Math.pow(1 - t, 3),
+    cubicInOut: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+    expoOut: (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t)),
+    smooth: (t) => t * t * (3 - 2 * t),
+    backOut: (t) => {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    }
+  };
+
+  const KNIFE_STATE_PRIORITY = {
+    HIDDEN: -1,
+    IDLE: 0,
+    INSPECT: 0,
+    DRAW: 1,
+    LIGHT_ATTACK: 3,
+    HEAVY_ATTACK: 4,
+    HEAVY_BACKSTAB: 4
+  };
+
+  const ZERO_POSE = {
+    anchor: [0, 0, 0, 0, 0, 0],
+    inspect: [0, 0, 0],
+    spin: [0, 0, 0],
+    root: [0, 0, 0, 0, 0, 0],
+    hinges: [180, -180],
+    hand: [0, 0, 0, 0, 0, 0],
+    flatten: 0
+  };
+
+  const KNIFE_ANIM_TRACKS = {
+    m9: {
+      draw: {
+        state: "DRAW",
+        duration: 0.68,
+        trailWindows: [[0.14, 0.58]],
+        events: [
+          { at: 0.02, event: "m9_draw_out", pitchJitter: 0.04, opts: { tag: "knife_draw" } },
+          { at: 0.16, event: "m9_roll_whoosh", pitchJitter: 0.06, opts: { tag: "knife_draw" } },
+          { at: 0.64, event: "m9_grip_snap", pitchJitter: 0.05, opts: { tag: "knife_draw" } }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0.09, -0.18, 0.06, -0.48, -0.84, -0.58], root: [0, -0.02, 0, -0.55, 0, 0], ease: "quadOut" },
+          { t: 0.28, anchor: [0.03, -0.04, 0.01, -0.16, -0.32, -0.18], root: [0, 0.01, 0, -Math.PI * 1.15, 0.12, 0.08], ease: "cubicInOut" },
+          { t: 0.68, anchor: [-0.01, 0.012, -0.01, 0.06, 0.05, 0.04], root: [0, 0, 0, -Math.PI * 2.04, 0, 0], ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], root: [0, 0, 0, -Math.PI * 2, 0, 0], ease: "smooth" }
+        ]
+      },
+      inspect: {
+        state: "INSPECT",
+        duration: 2.50,
+        trailWindows: [],
+        events: [
+          { at: 0.04, event: "m9_inspect_lift", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.52, event: "m9_inspect_turn", pitchJitter: 0.05, opts: { tag: "knife_inspect" } }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], ease: "smooth" },
+          { t: 0.26, anchor: [-0.11, 0.062, 0.016, 0, 0, 0], inspect: [0.05, 0.94, -0.26], spin: [0, 0, 0], ease: "cubicOut" },
+          { t: 0.52, anchor: [-0.12, 0.066, 0.016, 0, 0, 0], inspect: [0.06, 0.92, -0.25], spin: [0.02, 0.04, 0], ease: "smooth" },
+          { t: 0.80, anchor: [-0.11, 0.058, 0.015, 0, 0, 0], inspect: [0.07, -0.90, 0.36], spin: [0, -0.05, 0.04], ease: "cubicInOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], ease: "smooth" }
+        ]
+      },
+      light_0: {
+        state: "LIGHT_ATTACK",
+        duration: 0.38,
+        trailWindows: [[0.14, 0.56]],
+        events: [{ at: 0.14, event: "m9_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.16, anchor: [0.04, 0.04, 0.03, 0.18, -0.24, -0.18], ease: "quadOut" },
+          { t: 0.42, anchor: [-0.24, -0.06, -0.16, -0.48, 0.86, 0.66], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      light_1: {
+        state: "LIGHT_ATTACK",
+        duration: 0.38,
+        trailWindows: [[0.14, 0.56]],
+        events: [{ at: 0.14, event: "m9_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.16, anchor: [-0.15, -0.06, 0.02, -0.24, 0.58, 0.44], ease: "quadOut" },
+          { t: 0.44, anchor: [0.06, 0.05, -0.15, 0.24, -0.52, -0.62], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      heavy: {
+        state: "HEAVY_ATTACK",
+        duration: 0.82,
+        trailWindows: [[0.22, 0.55]],
+        events: [
+          { at: 0.02, event: "m9_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.22, event: "m9_heavy_thrust", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], root: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.24, anchor: [0.06, 0.05, 0.08, 0.34, -0.28, -0.16], root: [0, 0, 0.02, 0.12, 0, 0], ease: "quadIn" },
+          { t: 0.42, anchor: [-0.18, -0.03, -0.28, -0.68, 0.22, 0.24], root: [0, 0, -0.04, 0, 0, 0], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], root: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      backstab: {
+        state: "HEAVY_BACKSTAB",
+        duration: 0.86,
+        trailWindows: [[0.22, 0.56]],
+        events: [
+          { at: 0.02, event: "m9_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.22, event: "m9_heavy_thrust", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], root: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.24, anchor: [0.05, 0.09, 0.06, 0.52, -0.18, 0.35], root: [0, 0.02, 0, -0.45, 0, 0], ease: "quadIn" },
+          { t: 0.44, anchor: [-0.15, -0.08, -0.26, -0.92, 0.16, 0.12], root: [0, 0, -0.03, -0.25, 0, 0], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], root: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      }
+    },
+    knife: {
+      draw: {
+        state: "DRAW",
+        duration: 0.64,
+        trailWindows: [[0.14, 0.64]],
+        events: [
+          { at: 0.03, event: "karambit_draw_ring", pitchJitter: 0.05, opts: { tag: "knife_draw" } },
+          { at: 0.18, event: "karambit_whip_whoosh", pitchJitter: 0.06, opts: { tag: "knife_draw" } },
+          { at: 0.66, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_draw" } }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0.09, -0.16, 0.04, -0.22, 0.10, 0.14], spin: [0, 0, 0], ease: "quadOut" },
+          { t: 0.54, anchor: [0.02, -0.02, 0, -0.06, 0.02, 0.24], spin: [-Math.PI * 1.92, 0, 0], ease: "cubicOut" },
+          { t: 0.78, anchor: [-0.01, 0.01, 0, 0.03, 0, 0.06], spin: [-Math.PI * 2.12, 0, 0], ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [-Math.PI * 2, 0, 0], ease: "smooth" }
+        ]
+      },
+      inspect: {
+        state: "INSPECT",
+        duration: 2.30,
+        trailWindows: [[0.10, 0.44], [0.72, 0.94]],
+        events: [
+          { at: 0.04, event: "karambit_spin_start", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.44, event: "karambit_spin_loop", pitchJitter: 0.02, opts: { tag: "knife_inspect", volume: 0.22 } },
+          { at: 0.74, event: "karambit_whip_whoosh", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.90, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], hand: [0, 0, 0, 0, 0, 0], ease: "smooth" },
+          { t: 0.38, anchor: [-0.105, 0.055, 0.02, 0, 0, 0], inspect: [-0.06, 0.24, -0.42], spin: [-Math.PI * 2, 0, 0], hand: [0.005, -0.004, 0, -0.08, 0, 0], ease: "cubicInOut" },
+          { t: 0.72, anchor: [-0.108, 0.058, 0.022, 0, 0, 0], inspect: [-0.05, 0.26, -0.40], spin: [-Math.PI * 2 - 0.36, 0, 0], hand: [0.005, -0.004, 0, -0.08, 0, 0], ease: "smooth" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [-Math.PI * 4, 0, 0], hand: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      light_0: {
+        state: "LIGHT_ATTACK",
+        duration: 0.35,
+        trailWindows: [[0.12, 0.56]],
+        events: [{ at: 0.12, event: "karambit_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "quadOut" },
+          { t: 0.16, anchor: [0.03, 0.02, 0.03, 0.14, -0.22, -0.18], spin: [0.18, 0, 0], ease: "quadOut" },
+          { t: 0.40, anchor: [-0.24, -0.02, -0.15, -0.38, 1.08, 0.86], spin: [-0.24, 0, 0], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      light_1: {
+        state: "LIGHT_ATTACK",
+        duration: 0.35,
+        trailWindows: [[0.12, 0.56]],
+        events: [{ at: 0.12, event: "karambit_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "quadOut" },
+          { t: 0.16, anchor: [-0.16, -0.04, 0.02, -0.26, 0.64, 0.52], spin: [-0.36, 0, 0], ease: "quadOut" },
+          { t: 0.42, anchor: [0.05, 0.03, -0.14, 0.18, -0.62, -0.76], spin: [0, 0, 0], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      heavy: {
+        state: "HEAVY_ATTACK",
+        duration: 0.78,
+        trailWindows: [[0.20, 0.58]],
+        events: [
+          { at: 0.02, event: "karambit_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.20, event: "karambit_heavy_slash", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "quadOut" },
+          { t: 0.22, anchor: [0.06, 0.04, 0.06, 0.28, -0.30, -0.24], spin: [-0.42, 0, 0], ease: "quadIn" },
+          { t: 0.42, anchor: [-0.22, 0.02, -0.22, -0.95, 0.72, 0.82], spin: [0.22, 0, 0], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      backstab: {
+        state: "HEAVY_BACKSTAB",
+        duration: 0.84,
+        trailWindows: [[0.20, 0.58]],
+        events: [
+          { at: 0.02, event: "karambit_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.20, event: "karambit_heavy_slash", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "quadOut" },
+          { t: 0.22, anchor: [0.05, 0.08, 0.06, 0.46, -0.18, 0.22], spin: [-0.55, 0, 0], ease: "quadIn" },
+          { t: 0.44, anchor: [-0.14, -0.06, -0.25, -1.18, 0.35, 0.92], spin: [0.18, 0, 0], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], ease: "cubicInOut" }
+        ]
+      }
+    },
+    butterfly: {
+      draw: {
+        state: "DRAW",
+        duration: 0.76,
+        trailWindows: [[0.18, 0.74]],
+        events: [
+          { at: 0.02, event: "bfly_draw_start", pitchJitter: 0.04, opts: { tag: "knife_draw" } },
+          { at: 0.28, event: "bfly_open_clack", pitchJitter: 0.05, opts: { tag: "knife_draw" } },
+          { at: 0.76, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_draw" } }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0.07, -0.15, 0.05, 0, 0, 0], spin: [0, 0, -0.15], hinges: [0, 0], ease: "quadOut" },
+          { t: 0.28, anchor: [0.02, -0.05, 0.01, 0.12, 0, 0], spin: [0, 0, 0.42], hinges: [132, -96], ease: "cubicOut" },
+          { t: 0.56, anchor: [0, -0.01, 0, 0.14, 0, 0], spin: [0, 0, -0.28], hinges: [148, -128], ease: "cubicInOut" },
+          { t: 0.80, anchor: [0, 0.006, 0, 0.02, 0, 0], spin: [0, 0, 0.06], hinges: [180, -180], ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], hinges: [180, -180], ease: "smooth" }
+        ]
+      },
+      inspect: {
+        state: "INSPECT",
+        duration: 2.60,
+        trailWindows: [[0.24, 0.80]],
+        events: [
+          { at: 0.06, event: "bfly_inspect_rub", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.26, event: "bfly_open_clack", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.52, event: "bfly_palm_spin", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.84, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], hinges: [180, -180], ease: "smooth" },
+          { t: 0.26, anchor: [-0.115, 0.055, 0, 0, 0, 0], inspect: [-0.04, 0.44, 0.16], spin: [0, 0, 0.36], hinges: [125, -88], ease: "cubicOut" },
+          { t: 0.52, anchor: [-0.118, 0.058, 0, 0, 0, 0], inspect: [-0.04, 0.48, 0.18], spin: [0, 0, Math.PI * 1.15], hinges: [152, -126], ease: "smooth" },
+          { t: 0.78, anchor: [-0.115, 0.052, 0, 0, 0, 0], inspect: [-0.03, 0.36, 0.14], spin: [0, 0, Math.PI * 2], hinges: [128, -94], ease: "cubicInOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, Math.PI * 2], hinges: [180, -180], ease: "smooth" }
+        ]
+      },
+      inspect_rare: {
+        state: "INSPECT",
+        duration: 3.10,
+        trailWindows: [[0.18, 0.72]],
+        events: [
+          { at: 0.04, event: "bfly_inspect_rub", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.18, event: "bfly_palm_spin", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.45, event: "bfly_palm_spin", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.73, event: "bfly_toss_rattle", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.85, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], root: [0, 0, 0, 0, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "smooth" },
+          { t: 0.16, anchor: [-0.125, 0.028, -0.045, -0.04, -0.56, -0.58], inspect: [0.14, 0, 0], spin: [0, 0, 0], root: [0, 0.045, 0, 0, 0, 0], hinges: [180, -180], hand: [0.032, -0.018, -0.016, 0.22, 0.48, -1.78], flatten: 1, ease: "cubicInOut" },
+          { t: 0.72, anchor: [-0.125, 0.036, -0.045, -0.04, -0.56, -0.58], inspect: [0.14, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0.068, 0, 0, 0, 0], hinges: [180, -180], hand: [0.032, -0.018, -0.016, 0.22, 0.48, -1.78], flatten: 1, ease: "cubicInOut" },
+          { t: 0.81, anchor: [-0.105, 0.042, -0.035, -0.04, -0.45, -0.46], inspect: [0.08, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0.115, 0, -Math.PI, 0, 0], hinges: [180, -180], hand: [0.022, -0.012, -0.010, 0.14, 0.30, -1.12], flatten: 0.75, ease: "quadOut" },
+          { t: 0.89, anchor: [-0.045, 0.012, -0.015, -0.02, -0.18, -0.18], inspect: [0.02, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0.012, 0, -Math.PI * 2, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0.2, ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0, 0, -Math.PI * 2, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "smooth" }
+        ]
+      },
+      light_0: {
+        state: "LIGHT_ATTACK",
+        duration: 0.36,
+        trailWindows: [[0.12, 0.56]],
+        events: [{ at: 0.12, event: "bfly_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], hinges: [180, -180], ease: "quadOut" },
+          { t: 0.15, anchor: [0.03, 0.03, 0.03, 0.15, -0.20, -0.15], hinges: [168, -160], ease: "quadOut" },
+          { t: 0.40, anchor: [-0.22, -0.05, -0.15, -0.46, 0.74, 0.58], hinges: [176, -172], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], hinges: [180, -180], ease: "cubicInOut" }
+        ]
+      },
+      light_1: {
+        state: "LIGHT_ATTACK",
+        duration: 0.36,
+        trailWindows: [[0.12, 0.56]],
+        events: [{ at: 0.12, event: "bfly_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], hinges: [180, -180], ease: "quadOut" },
+          { t: 0.15, anchor: [-0.14, -0.04, 0.02, -0.22, 0.52, 0.42], hinges: [160, -148], ease: "quadOut" },
+          { t: 0.42, anchor: [0.05, 0.04, -0.14, 0.22, -0.58, -0.62], hinges: [178, -176], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], hinges: [180, -180], ease: "cubicInOut" }
+        ]
+      },
+      heavy: {
+        state: "HEAVY_ATTACK",
+        duration: 0.80,
+        trailWindows: [[0.20, 0.56]],
+        events: [
+          { at: 0.02, event: "bfly_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.20, event: "bfly_heavy_stab", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], hinges: [180, -180], ease: "quadOut" },
+          { t: 0.22, anchor: [0.05, 0.04, 0.06, 0.26, -0.22, -0.14], hinges: [164, -156], ease: "quadIn" },
+          { t: 0.42, anchor: [-0.16, -0.03, -0.25, -0.72, 0.24, 0.28], hinges: [180, -180], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], hinges: [180, -180], ease: "cubicInOut" }
+        ]
+      },
+      backstab: {
+        state: "HEAVY_BACKSTAB",
+        duration: 0.84,
+        trailWindows: [[0.20, 0.56]],
+        events: [
+          { at: 0.02, event: "bfly_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.20, event: "bfly_heavy_stab", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], hinges: [180, -180], ease: "quadOut" },
+          { t: 0.22, anchor: [0.04, 0.08, 0.05, 0.44, -0.16, 0.26], spin: [0, 0, -0.35], hinges: [158, -142], ease: "quadIn" },
+          { t: 0.44, anchor: [-0.14, -0.06, -0.26, -1.04, 0.20, 0.42], spin: [0, 0, 0], hinges: [180, -180], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], hinges: [180, -180], ease: "cubicInOut" }
+        ]
+      }
+    }
+  };
+
+  function lerpArr(a, b, t) {
+    const out = new Array(a.length);
+    for (let i = 0; i < a.length; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+    return out;
+  }
+
+  function evalKnifeClipPose(clip, pct) {
+    const keys = clip?.keys;
+    if (!keys || keys.length === 0) return ZERO_POSE;
+    const p = clamp(pct, 0, 1);
+    let k0 = keys[0];
+    let k1 = keys[keys.length - 1];
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (p >= keys[i].t && p <= keys[i + 1].t) {
+        k0 = keys[i];
+        k1 = keys[i + 1];
+        break;
+      }
+    }
+    const span = Math.max(0.0001, k1.t - k0.t);
+    const localT = clamp((p - k0.t) / span, 0, 1);
+    const easeFn = KNIFE_EASE[k1.ease] || KNIFE_EASE.smooth;
+    const w = easeFn(localT);
+    const f0 = k0.flatten || 0;
+    const f1 = k1.flatten || 0;
+    return {
+      anchor: lerpArr(k0.anchor || ZERO_POSE.anchor, k1.anchor || ZERO_POSE.anchor, w),
+      inspect: lerpArr(k0.inspect || ZERO_POSE.inspect, k1.inspect || ZERO_POSE.inspect, w),
+      spin: lerpArr(k0.spin || ZERO_POSE.spin, k1.spin || ZERO_POSE.spin, w),
+      root: lerpArr(k0.root || ZERO_POSE.root, k1.root || ZERO_POSE.root, w),
+      hinges: lerpArr(k0.hinges || ZERO_POSE.hinges, k1.hinges || ZERO_POSE.hinges, w),
+      hand: lerpArr(k0.hand || ZERO_POSE.hand, k1.hand || ZERO_POSE.hand, w),
+      flatten: f0 + (f1 - f0) * w
+    };
+  }
+
+  function setButterflyHinges(rig, degA, degB) {
+    if (!rig) return;
+    const radA = (degA * Math.PI) / 180;
+    const radB = (Math.abs(degB) * Math.PI) / 180;
+    if (rig.bladePivot) rig.bladePivot.rotation.x = -(Math.PI - radA);
+    if (rig.handleB) rig.handleB.rotation.x = Math.PI - radB;
+  }
+
+  function onWeaponAudioEvent(weaponId, eventName, pitchJitter = 0.05, opts = {}) {
+    fpsAudio.playMeleeEvent(weaponId, eventName, pitchJitter, opts);
+    state.meleeAudioLog.unshift({
+      ts: performance.now(),
+      weaponId,
+      eventName,
+      pitchJitter
+    });
+    if (state.meleeAudioLog.length > 24) state.meleeAudioLog.length = 24;
+    updateMeleeDebugUi();
+  }
+
+  const _trailTipVec = new THREE.Vector3();
+  const _trailBaseVec = new THREE.Vector3();
+  const _trailRootVec = new THREE.Vector3();
+  const _trailDirVec = new THREE.Vector3();
+  let bladeTrailFade = 0;
+
+  function updateBladeTrail(rig, active, dt = 0) {
+    if (!bladeTrailMesh || !bladeTrailMesh.geometry) return;
+    if (active && rig && rig.bladeTipAnchor && weaponAnchor && weaponAnchor.visible) {
+      bladeTrailMesh.visible = true;
+      bladeTrailFade = 1;
+      rig.bladeTipAnchor.updateMatrixWorld(true);
+      rig.bladeTipAnchor.getWorldPosition(_trailTipVec);
+      const isAttack = state.meleeFsm.state === "LIGHT_ATTACK" || state.meleeFsm.state === "HEAVY_ATTACK" || state.meleeFsm.state === "HEAVY_BACKSTAB";
+      const maxWidth = isAttack ? 0.068 : 0.036;
+      const fracWidth = isAttack ? 0.40 : 0.24;
+      const rootNode = rig.bladePivot || rig.root;
+      if (rootNode) {
+        rootNode.updateMatrixWorld(true);
+        rootNode.getWorldPosition(_trailRootVec);
+        _trailDirVec.subVectors(_trailRootVec, _trailTipVec);
+        const len = _trailDirVec.length();
+        if (len > 0.01) {
+          _trailDirVec.multiplyScalar(Math.min(maxWidth, len * fracWidth) / len);
+          _trailBaseVec.copy(_trailTipVec).add(_trailDirVec);
+        } else {
+          _trailBaseVec.copy(_trailTipVec).addScaledVector(_trailRootVec.set(0, -0.01, 0.04), 1);
+        }
+      } else {
+        _trailBaseVec.copy(_trailTipVec);
+        _trailBaseVec.z += maxWidth;
+      }
+      if (bladeTrailHistory.length === 0 || _trailTipVec.distanceToSquared(bladeTrailHistory[0].tip) > 0.00001 || dt === 0) {
+        if (dt > 0 || bladeTrailHistory.length === 0) {
+          bladeTrailHistory.unshift({ tip: _trailTipVec.clone(), base: _trailBaseVec.clone() });
+          if (bladeTrailHistory.length > BLADE_TRAIL_POINTS) bladeTrailHistory.length = BLADE_TRAIL_POINTS;
+        }
+      }
+    } else if (bladeTrailHistory.length > 0) {
+      bladeTrailFade = Math.max(0, bladeTrailFade - Math.max(0.01, dt) * 11);
+      if (bladeTrailFade <= 0.01) {
+        bladeTrailHistory.length = 0;
+        bladeTrailMesh.visible = false;
+        return;
+      }
+    } else {
+      bladeTrailMesh.visible = false;
+      return;
+    }
+
+    if (bladeTrailHistory.length < 2) {
+      bladeTrailMesh.visible = false;
+      return;
+    }
+    const posAttr = bladeTrailMesh.geometry.getAttribute("position");
+    const colAttr = bladeTrailMesh.geometry.getAttribute("color");
+    const count = bladeTrailHistory.length;
+    for (let i = 0; i < BLADE_TRAIL_POINTS; i++) {
+      const sample = bladeTrailHistory[Math.min(i, count - 1)];
+      const normT = 1 - i / Math.max(1, count - 1);
+      const alpha = Math.pow(normT, 1.55) * bladeTrailFade;
+      const vi = i * 2;
+      posAttr.setXYZ(vi, sample.tip.x, sample.tip.y, sample.tip.z);
+      posAttr.setXYZ(vi + 1, sample.base.x, sample.base.y, sample.base.z);
+      colAttr.setXYZ(vi, 0.72 * alpha, 0.84 * alpha, 0.96 * alpha);
+      colAttr.setXYZ(vi + 1, 0.18 * alpha, 0.34 * alpha, 0.62 * alpha);
+    }
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    bladeTrailMesh.geometry.setDrawRange(0, Math.max(0, (count - 1) * 6));
+  }
+
+  function updateMeleeDebugUi() {
+    if (!state.meleeDebugOpen || !ui.meleeDebugPanel) return;
+    const fsm = state.meleeFsm;
+    if (ui.mdSandboxBtn) {
+      ui.mdSandboxBtn.textContent = `测试接管: ${state.meleeSandboxMode ? "开" : "关"}`;
+      ui.mdSandboxBtn.classList.toggle("active", state.meleeSandboxMode);
+    }
+    if (ui.mdKnifeRow) {
+      const curKnife = state.meleeSandboxMode && state.meleeDebugKnifeId
+        ? state.meleeDebugKnifeId
+        : (SHARED?.WEAPONS[state.activeWeaponId]?.type === "melee" ? state.activeWeaponId : state.meleeDebugKnifeId);
+      ui.mdKnifeRow.querySelectorAll("[data-knife]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.knife === curKnife);
+      });
+    }
+    if (ui.mdSpeedRow) {
+      ui.mdSpeedRow.querySelectorAll("[data-speed]").forEach((btn) => {
+        btn.classList.toggle("active", Math.abs(Number(btn.dataset.speed) - state.meleeTimeScale) < 0.02);
+      });
+    }
+    if (ui.mdStatus) {
+      const pct = fsm.duration > 0 ? Math.round(clamp(fsm.elapsed / fsm.duration, 0, 1) * 100) : 0;
+      const wLabel = fsm.weaponId || state.meleeDebugKnifeId || state.activeWeaponId;
+      ui.mdStatus.textContent = `${wLabel.toUpperCase()} · ${fsm.state} (${fsm.clipKey}) ${pct}% · 拖尾:${fsm.trailActive ? "开" : "关"}`;
+    }
+    if (ui.mdLog) {
+      const lines = state.meleeAudioLog.slice(0, 6).map((e) => {
+        const sec = ((e.ts / 1000) % 1000).toFixed(2).padStart(6, " ");
+        return `${sec}s [${e.weaponId}] ${e.eventName}`;
+      });
+      ui.mdLog.textContent = lines.join("\n") || "等待音效事件...";
+    }
+  }
+
+  function resetMeleeFsmToHidden() {
+    const fsm = state.meleeFsm;
+    fpsAudio.fadeOutKnifeAudio(0.05);
+    fsm.state = "HIDDEN";
+    fsm.weaponId = "";
+    fsm.clipKey = "draw";
+    fsm.elapsed = 0;
+    fsm.duration = 0;
+    fsm.firedEvents.clear();
+    fsm.trailActive = false;
+    fsm.holdInspect = false;
+    fsm.karambitLoopActive = false;
+    fsm.karambitLoopSpin = 0;
+    fsm.blendElapsed = 0;
+    fsm.blendFrom = null;
+    bladeTrailHistory.length = 0;
+    if (bladeTrailMesh) bladeTrailMesh.visible = false;
+    updateMeleeDebugUi();
+  }
+
+  function triggerKnifeState(weaponId, clipKey, opts = {}) {
+    const tracks = KNIFE_ANIM_TRACKS[weaponId];
+    const clip = tracks?.[clipKey];
+    if (!clip) return false;
+    const fsm = state.meleeFsm;
+    const curPri = KNIFE_STATE_PRIORITY[fsm.state] ?? -1;
+    const nextPri = KNIFE_STATE_PRIORITY[clip.state] ?? 0;
+
+    if (!opts.force && fsm.weaponId === weaponId && fsm.state !== "HIDDEN" && fsm.state !== "IDLE") {
+      if (fsm.state === "DRAW" && clip.state === "INSPECT") {
+        const pct = fsm.duration > 0 ? fsm.elapsed / fsm.duration : 0;
+        if (pct < 0.5) return false;
+      } else if (nextPri < curPri) {
+        return false;
+      }
+    }
+
+    let prevPose = null;
+    if (fsm.weaponId === weaponId && fsm.state !== "HIDDEN" && fsm.state !== "IDLE") {
+      const curClip = tracks[fsm.clipKey];
+      const curPct = fsm.duration > 0 ? clamp(fsm.elapsed / fsm.duration, 0, 1) : 0;
+      prevPose = curClip ? evalKnifeClipPose(curClip, curPct) : { ...ZERO_POSE };
+      if (fsm.karambitLoopActive && weaponId === "knife") {
+        prevPose = { ...prevPose, spin: [fsm.karambitLoopSpin, 0, 0] };
+      }
+    } else if (fsm.state === "IDLE") {
+      prevPose = { ...ZERO_POSE };
+    }
+
+    fpsAudio.fadeOutKnifeAudio(0.05);
+    fsm.state = clip.state;
+    fsm.weaponId = weaponId;
+    fsm.clipKey = clipKey;
+    fsm.elapsed = 0;
+    fsm.duration = clip.duration;
+    fsm.firedEvents.clear();
+    fsm.trailActive = false;
+    fsm.holdInspect = Boolean(opts.holdInspect);
+    fsm.karambitLoopActive = false;
+    fsm.karambitLoopSpin = 0;
+    fsm.blendFrom = prevPose;
+    fsm.blendElapsed = 0;
+    fsm.blendDuration = prevPose ? (opts.blendSec ?? (nextPri >= 3 ? 0.035 : 0.065)) : 0;
+    if (!prevPose) bladeTrailHistory.length = 0;
+    updateMeleeDebugUi();
+    return true;
+  }
+
+  function isClientLookingAtEnemyBack(me, wDef) {
+    const snap = state.snapshot;
+    if (!me || !snap) return false;
+    const maxDist = (wDef?.range || 2.1) + 0.65;
+    const fwdX = -Math.sin(state.yaw);
+    const fwdZ = -Math.cos(state.yaw);
+    const attackerPose = { x: state.localPos.x, y: state.localPos.y, z: state.localPos.z, team: me.team };
+    if (Array.isArray(snap.players)) {
+      for (const pl of snap.players) {
+        if (!pl || pl.userId === me.userId || !pl.alive || pl.downed) continue;
+        if (snap.mode !== "pve_boss" && pl.team === me.team) continue;
+        const dx = pl.x - state.localPos.x;
+        const dz = pl.z - state.localPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > maxDist || dist < 0.05) continue;
+        const aimDot = (dx * fwdX + dz * fwdZ) / dist;
+        if (aimDot < 0.45) continue;
+        if (SHARED?.isMeleeBackstabPose?.(attackerPose, pl)) return true;
+      }
+    }
+    return false;
+  }
+
+  function stepMeleeFsm(rig, weaponId, effDt) {
+    const fsm = state.meleeFsm;
+    const tracks = KNIFE_ANIM_TRACKS[weaponId];
+    if (!tracks) return ZERO_POSE;
+    if (fsm.weaponId !== weaponId || fsm.state === "HIDDEN") {
+      triggerKnifeState(weaponId, "draw", { force: true });
+    }
+    const clip = tracks[fsm.clipKey];
+    if (fsm.state === "IDLE" || !clip) {
+      fsm.trailActive = false;
+      updateMeleeDebugUi();
+      return ZERO_POSE;
+    }
+
+    const prevPct = fsm.duration > 0 ? clamp(fsm.elapsed / fsm.duration, 0, 1) : 1;
+    if (fsm.blendFrom && fsm.blendDuration > 0 && effDt > 0) {
+      fsm.blendElapsed = Math.min(fsm.blendDuration, fsm.blendElapsed + effDt);
+      if (fsm.blendElapsed >= fsm.blendDuration) fsm.blendFrom = null;
+    }
+
+    // Karambit hold-F continuous finger-ring loop between 40%..72%
+    if (weaponId === "knife" && fsm.state === "INSPECT" && fsm.holdInspect && prevPct >= 0.40) {
+      if (!fsm.karambitLoopActive) {
+        fsm.karambitLoopActive = true;
+        fsm.karambitLoopSpin = -Math.PI * 2;
+        onWeaponAudioEvent("knife", "karambit_spin_loop", 0.02, { loop: true, tag: "knife_loop", replaceTag: "knife_loop", volume: 0.24 });
+      }
+      fsm.elapsed = fsm.duration * 0.40;
+      fsm.karambitLoopSpin -= effDt * 13.4;
+      fsm.trailActive = true;
+      const basePose = evalKnifeClipPose(clip, 0.40);
+      basePose.spin = [fsm.karambitLoopSpin, basePose.spin[1], basePose.spin[2]];
+      updateMeleeDebugUi();
+      return basePose;
+    }
+
+    if (fsm.karambitLoopActive && !fsm.holdInspect) {
+      fsm.karambitLoopActive = false;
+      fpsAudio.fadeOutKnifeAudio(0.05);
+      const curPose = evalKnifeClipPose(clip, 0.40);
+      const modSpin = -Math.PI * 2 + (fsm.karambitLoopSpin % (-Math.PI * 2));
+      curPose.spin = [modSpin, curPose.spin[1], curPose.spin[2]];
+      fsm.blendFrom = curPose;
+      fsm.blendElapsed = 0;
+      fsm.blendDuration = 0.07;
+      fsm.elapsed = fsm.duration * 0.72;
+      fsm.firedEvents.add(1);
+    }
+
+    fsm.elapsed += effDt;
+    const nextPct = fsm.duration > 0 ? clamp(fsm.elapsed / fsm.duration, 0, 1) : 1;
+
+    if (Array.isArray(clip.events)) {
+      for (let i = 0; i < clip.events.length; i++) {
+        if (fsm.firedEvents.has(i)) continue;
+        const ev = clip.events[i];
+        if (nextPct >= ev.at) {
+          fsm.firedEvents.add(i);
+          onWeaponAudioEvent(weaponId, ev.event, ev.pitchJitter ?? 0.05, ev.opts || {});
+        }
+      }
+    }
+
+    let inTrail = false;
+    if (Array.isArray(clip.trailWindows)) {
+      for (const win of clip.trailWindows) {
+        if (nextPct >= win[0] && nextPct <= win[1]) {
+          inTrail = true;
+          break;
+        }
+      }
+    }
+    fsm.trailActive = inTrail;
+
+    let pose = evalKnifeClipPose(clip, nextPct);
+    if (fsm.blendFrom && fsm.blendDuration > 0 && fsm.blendElapsed < fsm.blendDuration) {
+      const bw = KNIFE_EASE.smooth(clamp(fsm.blendElapsed / fsm.blendDuration, 0, 1));
+      const bFlat = pose.flatten || 0;
+      pose = {
+        anchor: lerpArr(fsm.blendFrom.anchor, pose.anchor, bw),
+        inspect: lerpArr(fsm.blendFrom.inspect, pose.inspect, bw),
+        spin: lerpArr(fsm.blendFrom.spin, pose.spin, bw),
+        root: lerpArr(fsm.blendFrom.root, pose.root, bw),
+        hinges: lerpArr(fsm.blendFrom.hinges, pose.hinges, bw),
+        hand: lerpArr(fsm.blendFrom.hand, pose.hand, bw),
+        flatten: (fsm.blendFrom.flatten || 0) + (bFlat - (fsm.blendFrom.flatten || 0)) * bw
+      };
+    }
+
+    if (fsm.elapsed >= fsm.duration) {
+      fsm.state = "IDLE";
+      fsm.trailActive = false;
+      fsm.blendFrom = null;
+    }
+    updateMeleeDebugUi();
+    return pose;
+  }
+
   function cancelInspect() {
     state.inspectActive = false;
     state.inspectElapsed = 0;
     state.inspectFlipStage = 0;
+    if (state.meleeFsm.state === "INSPECT") {
+      fpsAudio.fadeOutKnifeAudio(0.05);
+      state.meleeFsm.state = "IDLE";
+      state.meleeFsm.holdInspect = false;
+      state.meleeFsm.karambitLoopActive = false;
+      state.meleeFsm.trailActive = false;
+    }
   }
 
-  function startInspect() {
+  function startInspect(opts = {}) {
     const me = getSelfPlayer();
-    if (!state.joined || !me || !me.alive || state.buyOpen) return;
+    const activeWId = (state.meleeSandboxMode && state.meleeDebugKnifeId)
+      ? state.meleeDebugKnifeId
+      : state.activeWeaponId;
+    const wDef = SHARED?.WEAPONS[activeWId];
+    if (!state.meleeSandboxMode && (!state.joined || !me || !me.alive || state.buyOpen)) return;
     if (state.adsLevel > 0 || isCurrentlyReloading(me)) return;
-    const wDef = SHARED?.WEAPONS[state.activeWeaponId];
+    if (wDef?.type === "melee") {
+      let clipKey = "inspect";
+      if (wDef.id === "butterfly") {
+        clipKey = (opts.rare || (!opts.normal && Math.random() < 0.2)) ? "inspect_rare" : "inspect";
+      }
+      triggerKnifeState(wDef.id, clipKey, {
+        holdInspect: Boolean(opts.holdInspect && wDef.id === "knife")
+      });
+      return;
+    }
     state.inspectActive = true;
     state.inspectElapsed = 0;
     state.inspectFlipStage = 0;
-    state.inspectDuration = wDef?.id === "butterfly" ? 2.6 : (wDef?.type === "melee" ? 2.4 : 2.8);
-    if (wDef?.type === "melee") fpsAudio.playKnifeFlip(false);
+    state.inspectDuration = 2.8;
   }
 
   function isCurrentlyReloading(me) {
@@ -6873,6 +7716,8 @@
     if (rig.handleB) rig.handleB.rotation.set(0, 0, 0);
     if (rig.bladePivot) rig.bladePivot.rotation.set(0, 0, 0);
     if (rig.spinPivot) rig.spinPivot.rotation.set(0, 0, 0);
+    if (rig.baliPoseGroup) rig.baliPoseGroup.rotation.set(0.80, 0, -0.24);
+    if (rig.baliSpinInner) rig.baliSpinInner.rotation.set(0, 0, 0);
     rig.root.position.set(0, 0, 0);
     rig.root.rotation.set(0, 0, 0);
     inspectGroup.position.set(0, 0, 0);
@@ -6916,42 +7761,13 @@
     let ry = hip.rot[1] + (ads.rot[1] - hip.rot[1]) * state.adsBlend;
     let rz = hip.rot[2] || 0;
 
-    // 0. CS:GO Authentic Equip / Draw Raise Curves (distinct per melee knife!)
-    if (state.equipAnim > 0) {
-      const equipSpeed = wDef?.id === "knife" ? 2.0 : (wDef?.id === "butterfly" ? 1.85 : (wDef?.id === "m9" ? 1.75 : 3.1));
+    // 0. CS:GO Authentic Equip / Draw Raise Curves (melee driven by KNIFE_ANIM_TRACKS FSM)
+    if (!isMelee && state.equipAnim > 0) {
+      const equipSpeed = 3.1;
       state.equipAnim = Math.max(0, state.equipAnim - dt * equipSpeed);
       const eq = smoothStep(state.equipAnim);
-      const d = 1 - eq; // 0 -> 1 draw progress
       py -= eq * 0.14;
-      if (wDef?.id === "knife" && rig.spinPivot) {
-        // CS Karambit Draw: pull up from bottom-right & whip ring around index finger once into reverse grip
-        px += eq * 0.08;
-        rig.spinPivot.rotation.x = -(1 - d) * Math.PI * 2.1;
-        rx -= eq * 0.18;
-        rz += Math.sin(d * Math.PI) * 0.24;
-      } else if (wDef?.id === "butterfly" && rig.bladePivot) {
-        // CS Balisong Draw: keep handleA held, swing bladePivot & handleB strictly around their X-axis hinge pins into lock
-        if (d < 0.50) {
-          const p1 = smoothStep(d / 0.50);
-          rig.bladePivot.rotation.x = -Math.PI * (0.94 - p1 * 0.56);
-          if (rig.handleB) rig.handleB.rotation.x = Math.PI * (0.94 - p1 * 0.30);
-          if (rig.spinPivot) rig.spinPivot.rotation.z = Math.sin(p1 * Math.PI) * 0.32;
-        } else {
-          const p2 = smoothStep((d - 0.50) / 0.50);
-          rig.bladePivot.rotation.x = -Math.PI * 0.38 * (1 - p2);
-          if (rig.handleB) rig.handleB.rotation.x = Math.PI * 0.64 * (1 - p2);
-          if (rig.spinPivot) rig.spinPivot.rotation.z = 0;
-        }
-        px += eq * 0.06;
-        rx += Math.sin(d * Math.PI) * 0.14;
-      } else if (wDef?.id === "m9") {
-        // CS M9 Bayonet Draw: sweep up from lower-right with bold wrist twist into upright saber ready pose
-        px += eq * 0.06;
-        py -= Math.sin(d * Math.PI) * 0.04;
-        ry -= eq * 0.92;
-        rz -= eq * 0.56;
-        rx -= eq * 0.42;
-      } else if (wDef?.type === "pistol") {
+      if (wDef?.type === "pistol") {
         rx -= eq * 0.65;
         rz += eq * 0.28;
       } else {
@@ -7135,124 +7951,65 @@
       state.reloadShellCount = 0;
     }
 
-    // 3. Melee Slash & Grenade Throw Wind-up
-    if ((isMelee || isGrenade) && state.meleeSwingAt > 0) {
-      const elapsed = nowMs - state.meleeSwingAt;
-      if (elapsed < state.meleeSwingDuration) {
-        const t = elapsed / state.meleeSwingDuration;
-        const swing = Math.sin(t * Math.PI);
-        if (isGrenade) {
+    // 3. Melee Data-Driven FSM (Draw / Inspect / Light / Heavy / Backstab / Trail / Hitstop) & Grenade Throw
+    if (isMelee && wDef?.id) {
+      const hitstopped = nowMs < state.meleeHitstopUntil;
+      const effDt = hitstopped ? 0 : dt * clamp(state.meleeTimeScale || 1, 0.1, 2);
+      const pose = stepMeleeFsm(rig, wDef.id, effDt);
+      px += pose.anchor[0];
+      py += pose.anchor[1];
+      pz += pose.anchor[2];
+      rx += pose.anchor[3];
+      ry += pose.anchor[4];
+      rz += pose.anchor[5];
+      inspectGroup.rotation.set(pose.inspect[0], pose.inspect[1], pose.inspect[2]);
+      if (rig.spinPivot) rig.spinPivot.rotation.set(pose.spin[0], pose.spin[1], pose.spin[2]);
+      rig.root.position.set(pose.root[0], pose.root[1], pose.root[2]);
+      rig.root.rotation.set(pose.root[3], pose.root[4], pose.root[5]);
+      if (wDef.id === "butterfly") {
+        setButterflyHinges(rig, pose.hinges[0], pose.hinges[1]);
+        const flat = clamp(pose.flatten || 0, 0, 1);
+        if (rig.baliPoseGroup) {
+          rig.baliPoseGroup.rotation.set(0.80 * (1 - flat), 0, -0.24 * (1 - flat));
+        }
+        if (rig.baliSpinInner) {
+          rig.baliSpinInner.rotation.set(0, 0, -Math.PI * 0.44 * flat);
+        }
+      }
+      if (rightHand && pose.hand) {
+        rightHand.position.set(
+          anchorCfg.right[0] + pose.hand[0],
+          anchorCfg.right[1] + pose.hand[1],
+          anchorCfg.right[2] + pose.hand[2]
+        );
+        rightHand.rotation.set(
+          (anchorCfg.rightRotX || 0) + pose.hand[3],
+          (anchorCfg.rightRotY || 0) + pose.hand[4],
+          (anchorCfg.rightRotZ || 0) + pose.hand[5]
+        );
+      }
+      updateBladeTrail(rig, state.meleeFsm.trailActive && !hitstopped, effDt);
+    } else {
+      updateBladeTrail(null, false, dt);
+      if (isGrenade && state.meleeSwingAt > 0) {
+        const elapsed = nowMs - state.meleeSwingAt;
+        if (elapsed < state.meleeSwingDuration) {
+          const swing = Math.sin((elapsed / state.meleeSwingDuration) * Math.PI);
           pz += swing * 0.18;
           py -= swing * 0.08;
           rx += swing * 0.82;
-        } else if (state.meleeSwingHeavy) {
-          if (wDef?.id === "m9" || wDef?.id === "butterfly") {
-            // CS Saber-Grip Right-Click Heavy Thrust / Stab
-            px -= swing * 0.16;
-            py -= swing * 0.03;
-            pz -= swing * 0.24;
-            rx -= swing * 0.72;
-            ry += swing * 0.24;
-            rz += swing * 0.28;
-          } else {
-            px -= swing * 0.2;
-            py += Math.sin(t * Math.PI * 2) * 0.05;
-            pz -= swing * 0.22;
-            rx -= swing * 1.1;
-            ry += swing * 0.65;
-            rz += swing * 0.75;
-          }
         } else {
-          if (wDef?.id === "m9" || wDef?.id === "butterfly") {
-            // CS Saber-Grip Left-Click Fast Diagonal Slash
-            px -= swing * 0.22;
-            py -= swing * 0.05;
-            pz -= swing * 0.15;
-            rx -= swing * 0.46;
-            ry += swing * 0.72;
-            rz += swing * 0.58;
-          } else {
-            px -= swing * 0.25;
-            pz -= swing * 0.16;
-            rx -= swing * 0.42;
-            ry += swing * 1.18;
-            rz += swing * 0.9;
-          }
+          state.meleeSwingAt = 0;
         }
-      } else {
-        state.meleeSwingAt = 0;
       }
-    }
 
-    // 4. CS:GO Authentic F-Inspect Animations
-    if (state.inspectActive) {
-      state.inspectElapsed += dt;
-      if (state.inspectElapsed >= state.inspectDuration) {
-        cancelInspect();
-      } else {
-        const it = state.inspectElapsed / state.inspectDuration;
-        if (wDef?.id === "knife" && rig.spinPivot) {
-          // CS Karambit Inspect: lift clear of cuff & showcase broad crescent face while spinning around index ring
-          const lift = smoothStep(Math.sin(it * Math.PI));
-          px -= lift * 0.115;
-          py += lift * 0.065;
-          pz += lift * 0.020;
-          inspectGroup.rotation.set(-0.08 * lift, 0.14 * lift, 0.16 * lift);
-          if (it < 0.44) {
-            const sp = smoothStep(it / 0.44);
-            rig.spinPivot.rotation.x = -sp * Math.PI * 2;
-          } else if (it < 0.72) {
-            const hold = (it - 0.44) / 0.28;
-            rig.spinPivot.rotation.x = -Math.PI * 2 - Math.sin(hold * Math.PI) * 0.35;
-            if (state.inspectFlipStage < 1) { state.inspectFlipStage = 1; fpsAudio.playKnifeFlip(true); }
-          } else {
-            const ret = smoothStep((it - 0.72) / 0.28);
-            rig.spinPivot.rotation.x = -Math.PI * 2 - ret * Math.PI * 2;
-          }
-        } else if (wDef?.id === "butterfly" && rig.bladePivot) {
-          // CS Balisong Inspect: lift clear of fist, fan handles smoothly on X hinges while rotating entire knife
-          const lift = smoothStep(Math.sin(it * Math.PI));
-          px -= lift * 0.115;
-          py += lift * 0.055;
-          inspectGroup.rotation.set(-0.04 * lift, 0.48 * Math.sin(it * Math.PI), 0.16 * lift);
-          if (it < 0.26) {
-            const p1 = smoothStep(it / 0.26);
-            rig.bladePivot.rotation.x = -p1 * 0.68;
-            if (rig.handleB) rig.handleB.rotation.x = p1 * 1.15;
-            if (rig.spinPivot) rig.spinPivot.rotation.z = p1 * 0.35;
-          } else if (it < 0.78) {
-            const mid = (it - 0.26) / 0.52;
-            rig.bladePivot.rotation.x = -0.68 - Math.sin(mid * Math.PI * 2) * 0.26;
-            if (rig.handleB) rig.handleB.rotation.x = 1.15 + Math.sin(mid * Math.PI * 2) * 0.35;
-            if (rig.spinPivot) rig.spinPivot.rotation.z = 0.35 + mid * (Math.PI * 2 - 0.35);
-            if (state.inspectFlipStage < 1) { state.inspectFlipStage = 1; fpsAudio.playKnifeFlip(false); }
-          } else {
-            const ret = smoothStep((it - 0.78) / 0.22);
-            rig.bladePivot.rotation.x = -0.68 * (1 - ret);
-            if (rig.handleB) rig.handleB.rotation.x = 1.15 * (1 - ret);
-            if (rig.spinPivot) rig.spinPivot.rotation.z = Math.PI * 2;
-            rx += Math.sin(ret * Math.PI) * 0.05;
-            if (state.inspectFlipStage < 2) { state.inspectFlipStage = 2; fpsAudio.playKnifeFlip(true); }
-          }
-        } else if (wDef?.id === "m9") {
-          const lift = smoothStep(Math.sin(it * Math.PI));
-          px -= lift * 0.12;
-          py += lift * 0.06;
-          if (it < 0.28) {
-            const p1 = smoothStep(it / 0.28);
-            inspectGroup.rotation.set(0.05 * p1, p1 * 0.92, -p1 * 0.26);
-          } else if (it < 0.52) {
-            inspectGroup.rotation.set(0.05, 0.92, -0.26);
-          } else if (it < 0.80) {
-            const p2 = smoothStep((it - 0.52) / 0.28);
-            inspectGroup.rotation.set(0.05, 0.92 - p2 * 1.80, -0.26 + p2 * 0.62);
-            if (p2 > 0.4 && state.inspectFlipStage < 1) { state.inspectFlipStage = 1; fpsAudio.playKnifeFlip(true); }
-          } else {
-            const p3 = smoothStep((it - 0.80) / 0.20);
-            inspectGroup.rotation.set(0.05 * (1 - p3), -0.88 * (1 - p3), 0.36 * (1 - p3));
-          }
+      // 4. CS:GO Authentic F-Inspect Animations (Firearms & Grenades)
+      if (state.inspectActive) {
+        state.inspectElapsed += dt;
+        if (state.inspectElapsed >= state.inspectDuration) {
+          cancelInspect();
         } else {
-          // CS Firearms Showcase: smooth lift, 3/4 side view, opposite bevel roll, settle (both hands stay gripped cleanly!)
+          const it = state.inspectElapsed / state.inspectDuration;
           const lift = smoothStep(Math.sin(it * Math.PI));
           px -= lift * 0.125;
           py += lift * 0.04;
@@ -8024,6 +8781,10 @@
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = targetFov;
         camera.updateProjectionMatrix();
+        if (viewmodelCamera) {
+          viewmodelCamera.fov = targetFov;
+          viewmodelCamera.updateProjectionMatrix();
+        }
       }
       state.endLineupAnimSec += dt;
       const bossSnap = state.snapshot?.pve?.boss;
@@ -8044,6 +8805,10 @@
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov = targetFov;
         camera.updateProjectionMatrix();
+        if (viewmodelCamera) {
+          viewmodelCamera.fov = targetFov;
+          viewmodelCamera.updateProjectionMatrix();
+        }
       }
       updateEndLineupFrame(dt);
     } else {
@@ -8085,6 +8850,10 @@
       if (Math.abs(camera.fov - targetFov) > 0.05) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 15);
         camera.updateProjectionMatrix();
+        if (viewmodelCamera) {
+          viewmodelCamera.fov = camera.fov;
+          viewmodelCamera.updateProjectionMatrix();
+        }
       }
     }
 
@@ -8112,12 +8881,26 @@
           }
         }
       }
-      weaponAnchor.visible = Boolean(!isRoundEnded && state.joined && me && me.alive && (!isScoped || isStimInjecting) && !me.operatingTurretId && !me.downed);
-      if (weaponAnchor.visible && !isStimInjecting) {
-        const rig = hudCache.visibleWeaponId === state.activeWeaponId
-          ? weaponRigs.get(state.activeWeaponId)
-          : syncActiveViewmodelWeapon(state.activeWeaponId);
-        animateViewmodel(rig, wDef, me, nowMs, dt);
+      const sandboxActive = Boolean(state.meleeSandboxMode && state.isOpen && !state.buyOpen && !state.settingsOpen);
+      const sandboxWId = sandboxActive
+        ? (state.meleeDebugKnifeId || (wDef?.type === "melee" ? state.activeWeaponId : "butterfly"))
+        : "";
+      weaponAnchor.visible = Boolean(
+        sandboxActive ||
+        (!isRoundEnded && state.joined && me && me.alive && (!isScoped || isStimInjecting) && !me.operatingTurretId && !me.downed)
+      );
+      if (weaponAnchor.visible && (!isStimInjecting || sandboxActive)) {
+        const effWeaponId = sandboxActive ? sandboxWId : state.activeWeaponId;
+        const effDef = SHARED?.WEAPONS?.[effWeaponId] || wDef;
+        if (sandboxActive && effWeaponId !== state.activeWeaponId) {
+          state.activeWeaponId = effWeaponId;
+        }
+        const rig = hudCache.visibleWeaponId === effWeaponId
+          ? weaponRigs.get(effWeaponId)
+          : syncActiveViewmodelWeapon(effWeaponId);
+        animateViewmodel(rig, effDef, me, nowMs, dt);
+      } else {
+        updateBladeTrail(null, false, dt);
       }
     }
 
@@ -8360,7 +9143,13 @@
     }
 
     if (!state.buyOpen || !state.buyBgFrozen) {
+      if (renderer.info) renderer.info.reset();
+      renderer.clear();
       renderer.render(scene, camera);
+      if (viewmodelScene && viewmodelCamera && weaponAnchor && weaponAnchor.visible) {
+        renderer.clearDepth();
+        renderer.render(viewmodelScene, viewmodelCamera);
+      }
       if (state.buyOpen) state.buyBgFrozen = true;
     }
     if (state.buyOpen && previewRenderer && previewScene && previewCamera) {
@@ -8988,8 +9777,16 @@
       state.activeWeaponId = me.weaponId || state.activeWeaponId;
       if (state.lastRenderedWeaponId !== state.activeWeaponId) {
         state.lastRenderedWeaponId = state.activeWeaponId;
-        state.equipAnim = 1.0;
-        fpsAudio.playEquip(state.activeWeaponId);
+        const nextDef = SHARED?.WEAPONS[state.activeWeaponId];
+        if (nextDef?.type === "melee") {
+          state.equipAnim = 0;
+          state.meleeAltStage = 0;
+          triggerKnifeState(state.activeWeaponId, "draw", { force: true });
+        } else {
+          resetMeleeFsmToHidden();
+          state.equipAnim = 1.0;
+          fpsAudio.playEquip(state.activeWeaponId);
+        }
       }
       const activeSkin = me.skinId || state.skinsMap[state.activeWeaponId] || "default";
       const activeWear = me.skinWear || getEquippedWearForWeapon(state.activeWeaponId);
@@ -9971,26 +10768,36 @@
     }
   }
 
-  function toggleAdsOrSecondaryAction(isPress = true) {
+  function toggleAdsOrSecondaryAction(isPress = true, opts = {}) {
     const me = getSelfPlayer();
-    if (!state.joined || !me || !me.alive || me.downed || me.operatingTurretId || state.buyOpen || state.settingsOpen) return;
-    const wDef = SHARED?.WEAPONS[state.activeWeaponId];
+    const sandbox = state.meleeSandboxMode;
+    if (!sandbox && (!state.joined || !me || !me.alive || me.downed || me.operatingTurretId)) return;
+    if (state.buyOpen || state.settingsOpen) return;
+    const wId = sandbox ? (state.meleeDebugKnifeId || state.activeWeaponId) : state.activeWeaponId;
+    const wDef = SHARED?.WEAPONS[wId];
     if (!wDef) return;
 
     cancelInspect();
     if (wDef.type === "melee" || wDef.type === "grenade") {
       if (!isPress) return;
       const now = performance.now();
-      if (now < state.nextClientShotAt) return;
-      if (wDef.type === "grenade" && me.ammo <= 0) return;
-      state.nextClientShotAt = now + (wDef.heavyIntervalMs || wDef.fireIntervalMs || 650);
-      state.meleeSwingAt = now;
-      state.meleeSwingDuration = wDef.type === "grenade" ? 320 : 540;
-      state.meleeSwingHeavy = true;
-      state.input.heavyMelee = true;
-      fpsAudio.playMeleeSlash(true);
-      publishInput();
-      state.input.heavyMelee = false;
+      if (!opts.force && now < state.nextClientShotAt) return;
+      if (!sandbox && wDef.type === "grenade" && me.ammo <= 0) return;
+      state.nextClientShotAt = now + (wDef.heavyIntervalMs || wDef.fireIntervalMs || 900);
+      if (wDef.type === "melee") {
+        const isBackstab = Boolean(opts.forceBackstab || isClientLookingAtEnemyBack(me, wDef));
+        triggerKnifeState(wDef.id, isBackstab ? "backstab" : "heavy", { force: true });
+      } else {
+        state.meleeSwingAt = now;
+        state.meleeSwingDuration = 320;
+        state.meleeSwingHeavy = true;
+        fpsAudio.playMeleeSlash(true);
+      }
+      if (state.joined) {
+        state.input.heavyMelee = true;
+        publishInput();
+        state.input.heavyMelee = false;
+      }
       return;
     }
 
@@ -10025,31 +10832,42 @@
     updateHUD();
   }
 
-  function triggerClientShotFeedback(nowMs = performance.now()) {
+  function triggerClientShotFeedback(nowMs = performance.now(), opts = {}) {
     const me = getSelfPlayer();
-    const wDef = SHARED?.WEAPONS[state.activeWeaponId];
-    if (!me || !me.alive || me.downed || !wDef) return;
-    if (me.operatingTurretId) {
-      // Turret mode completely stows player firearm; play only turret audio cadence
-      const ts = state.snapshot?.pve?.turrets?.find((t) => t.id === me.operatingTurretId);
-      if (ts?.kind === "gatling" && !ts.overheated && nowMs >= state.nextClientShotAt) {
-        state.nextClientShotAt = nowMs + 75;
-        fpsAudio.playShot("turret_gatling");
+    const sandbox = state.meleeSandboxMode;
+    const wId = sandbox ? (state.meleeDebugKnifeId || state.activeWeaponId) : state.activeWeaponId;
+    const wDef = SHARED?.WEAPONS[wId];
+    if (!wDef) return;
+    if (!sandbox) {
+      if (!me || !me.alive || me.downed) return;
+      if (me.operatingTurretId) {
+        // Turret mode completely stows player firearm; play only turret audio cadence
+        const ts = state.snapshot?.pve?.turrets?.find((t) => t.id === me.operatingTurretId);
+        if (ts?.kind === "gatling" && !ts.overheated && nowMs >= state.nextClientShotAt) {
+          state.nextClientShotAt = nowMs + 75;
+          fpsAudio.playShot("turret_gatling");
+        }
+        return;
       }
-      return;
+      if (isCurrentlyReloading(me)) return;
+      if (state.activeMode === "pve_boss" && ((me.stimChannelPct || 0) > 0 || nowMs < (state.localStimUntil || 0))) return;
     }
-    if (isCurrentlyReloading(me)) return;
-    if (state.activeMode === "pve_boss" && ((me.stimChannelPct || 0) > 0 || nowMs < (state.localStimUntil || 0))) return;
 
     cancelInspect();
     if (wDef.type === "melee" || wDef.type === "grenade") {
-      if (nowMs < state.nextClientShotAt) return;
-      if (wDef.type === "grenade" && me.ammo <= 0) return;
-      state.nextClientShotAt = nowMs + (wDef.fireIntervalMs || 400);
-      state.meleeSwingAt = nowMs;
-      state.meleeSwingDuration = 340;
-      state.meleeSwingHeavy = false;
-      fpsAudio.playMeleeSlash(wDef.type === "grenade");
+      if (!opts.force && nowMs < state.nextClientShotAt) return;
+      if (!sandbox && wDef.type === "grenade" && me.ammo <= 0) return;
+      state.nextClientShotAt = nowMs + (wDef.fireIntervalMs || 380);
+      if (wDef.type === "melee") {
+        const clipKey = state.meleeAltStage === 0 ? "light_0" : "light_1";
+        state.meleeAltStage = 1 - state.meleeAltStage;
+        triggerKnifeState(wDef.id, clipKey, { force: true });
+      } else {
+        state.meleeSwingAt = nowMs;
+        state.meleeSwingDuration = 340;
+        state.meleeSwingHeavy = false;
+        fpsAudio.playMeleeSlash(true);
+      }
       return;
     }
 
@@ -10078,8 +10896,7 @@
     spawnShellCasing(wDef, activeRig);
     if (activeRig?.muzzlePos && inspectGroup && camera) {
       _muzzleWorldVec.set(activeRig.muzzlePos[0], activeRig.muzzlePos[1], activeRig.muzzlePos[2]);
-      inspectGroup.updateMatrixWorld(true);
-      inspectGroup.localToWorld(_muzzleWorldVec);
+      inspectLocalToWorld(_muzzleWorldVec);
       _muzzleFwdVec.set(0, 0, -1).applyQuaternion(camera.quaternion);
       spawnVoxelParticles(_muzzleWorldVec.x, _muzzleWorldVec.y, _muzzleWorldVec.z, 4, {
         colors: [0xfef08a, 0xf97316, 0x9ca3af],
@@ -10671,6 +11488,75 @@
   if (ui.buyClose) ui.buyClose.addEventListener("click", closeBuyOverlay);
   if (ui.deployConfirmBtn) ui.deployConfirmBtn.addEventListener("click", deployIntoMatch);
 
+  function toggleMeleeDebugPanel(forceState = null) {
+    state.meleeDebugOpen = forceState === null ? !state.meleeDebugOpen : Boolean(forceState);
+    if (ui.meleeDebugPanel) ui.meleeDebugPanel.style.display = state.meleeDebugOpen ? "flex" : "none";
+    if (ui.meleeDebugBtn) ui.meleeDebugBtn.classList.toggle("active", state.meleeDebugOpen);
+    updateMeleeDebugUi();
+  }
+
+  function triggerMeleeDebugAction(act) {
+    const curId = state.meleeDebugKnifeId || (SHARED?.WEAPONS[state.activeWeaponId]?.type === "melee" ? state.activeWeaponId : "butterfly");
+    state.meleeSandboxMode = true;
+    state.meleeDebugKnifeId = curId;
+    state.activeWeaponId = curId;
+    if (act === "draw") triggerKnifeState(curId, "draw", { force: true });
+    else if (act === "inspect") startInspect({ normal: true });
+    else if (act === "inspect_rare") startInspect({ rare: true });
+    else if (act === "light") triggerClientShotFeedback(performance.now(), { force: true });
+    else if (act === "heavy") toggleAdsOrSecondaryAction(true, { force: true });
+    else if (act === "backstab") toggleAdsOrSecondaryAction(true, { force: true, forceBackstab: true });
+    updateMeleeDebugUi();
+  }
+
+  if (ui.meleeDebugBtn) {
+    ui.meleeDebugBtn.addEventListener("click", () => toggleMeleeDebugPanel());
+  }
+  if (ui.meleeDebugPanel) {
+    ui.meleeDebugPanel.addEventListener("mousedown", (e) => e.stopPropagation());
+    ui.meleeDebugPanel.addEventListener("pointerdown", (e) => e.stopPropagation());
+  }
+  if (ui.mdSandboxBtn) {
+    ui.mdSandboxBtn.addEventListener("click", () => {
+      state.meleeSandboxMode = !state.meleeSandboxMode;
+      if (state.meleeSandboxMode) {
+        const curK = SHARED?.WEAPONS[state.activeWeaponId]?.type === "melee"
+          ? state.activeWeaponId
+          : (state.meleeDebugKnifeId || "butterfly");
+        state.meleeDebugKnifeId = curK;
+        state.activeWeaponId = curK;
+        triggerKnifeState(curK, "draw", { force: true });
+      }
+      updateMeleeDebugUi();
+    });
+  }
+  if (ui.mdKnifeRow) {
+    ui.mdKnifeRow.querySelectorAll("[data-knife]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const kId = btn.dataset.knife;
+        if (!KNIFE_ANIM_TRACKS[kId]) return;
+        state.meleeSandboxMode = true;
+        state.meleeDebugKnifeId = kId;
+        state.activeWeaponId = kId;
+        triggerKnifeState(kId, "draw", { force: true });
+        updateMeleeDebugUi();
+      });
+    });
+  }
+  if (ui.mdSpeedRow) {
+    ui.mdSpeedRow.querySelectorAll("[data-speed]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.meleeTimeScale = clamp(Number(btn.dataset.speed) || 1, 0.1, 2);
+        updateMeleeDebugUi();
+      });
+    });
+  }
+  if (ui.mdActionRow) {
+    ui.mdActionRow.querySelectorAll("[data-melee-act]").forEach((btn) => {
+      btn.addEventListener("click", () => triggerMeleeDebugAction(btn.dataset.meleeAct));
+    });
+  }
+
   if (ui.pickRed) {
     ui.pickRed.addEventListener("click", () => {
       state.selectedTeam = "red";
@@ -10776,13 +11662,13 @@
     canvas.focus();
     if (e.button === 2) {
       e.preventDefault();
-      if (state.pointerLocked || state.joined) {
-        toggleAdsOrSecondaryAction(true);
+      if (state.pointerLocked || state.joined || state.meleeSandboxMode) {
+        toggleAdsOrSecondaryAction(true, { forceBackstab: Boolean(e.shiftKey && state.meleeSandboxMode) });
       }
       return;
     }
-    if (e.button === 0 && state.joined && !state.buyOpen && !state.settingsOpen) {
-      if (!state.pointerLocked && canvas.requestPointerLock) {
+    if (e.button === 0 && (state.joined || state.meleeSandboxMode) && !state.buyOpen && !state.settingsOpen) {
+      if (!state.pointerLocked && canvas.requestPointerLock && !state.meleeSandboxMode) {
         try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch (_) {}
       }
       state.draggingLook = true;
@@ -10790,7 +11676,7 @@
       state.lastMouseY = e.clientY;
       state.input.shoot = true;
       triggerClientShotFeedback();
-      publishInput();
+      if (state.joined) publishInput();
     }
   });
 
@@ -10874,7 +11760,31 @@
       else openBuyOverlay(state.joined ? "loadout" : "deploy");
       return;
     }
-    if (!state.joined || state.buyOpen) return;
+    if (e.code === "F8") {
+      e.preventDefault();
+      toggleMeleeDebugPanel();
+      return;
+    }
+    if (!state.joined && !state.meleeSandboxMode) return;
+    if (state.buyOpen) return;
+
+    if (state.meleeSandboxMode && !e.repeat) {
+      if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") {
+        const kMap = { Digit1: "m9", Digit2: "knife", Digit3: "butterfly" };
+        const nextK = kMap[e.code];
+        state.meleeDebugKnifeId = nextK;
+        state.activeWeaponId = nextK;
+        triggerKnifeState(nextK, "draw", { force: true });
+        updateMeleeDebugUi();
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        state.meleeTimeScale = state.meleeTimeScale > 0.75 ? 0.5 : (state.meleeTimeScale > 0.35 ? 0.25 : 1);
+        updateMeleeDebugUi();
+        return;
+      }
+    }
 
     if (matchesKeyAction(e, "forward")) state.input.forward = true;
     else if (matchesKeyAction(e, "back")) state.input.back = true;
@@ -10886,11 +11796,13 @@
       if (!state.input.shoot) {
         state.input.shoot = true;
         triggerClientShotFeedback();
-        publishInput();
+        if (state.joined) publishInput();
       }
     } else if (matchesKeyAction(e, "inspect")) {
       e.preventDefault();
-      startInspect();
+      if (!e.repeat) {
+        startInspect({ rare: Boolean(e.shiftKey), holdInspect: true });
+      }
     } else if (matchesKeyAction(e, "interact")) {
       if (!e.repeat && state.activeMode === "pve_boss") {
         const me = getSelfPlayer();
@@ -10943,6 +11855,9 @@
     else if (matchesKeyAction(e, "jump")) state.input.jump = false;
     else if (matchesKeyAction(e, "crouch")) state.input.crouch = false;
     else if (matchesKeyAction(e, "shoot")) state.input.shoot = false;
+    else if (matchesKeyAction(e, "inspect")) {
+      state.meleeFsm.holdInspect = false;
+    }
     else if (matchesKeyAction(e, "interact")) {
       if (state.activeMode === "pve_boss" && state.activeInteractCancel) {
         sendWs("fps3d_interact", {
@@ -11007,7 +11922,11 @@
         const dmgVal = Math.round(Number(p.damage));
         spawnDamageFloat(p.headshot ? `-${dmgVal} 爆头` : `-${dmgVal}`, "outgoing", !!p.headshot);
       }
-      fpsAudio.playHit(!!p.headshot, !!p.melee);
+      if (p.melee && p.surface !== "wall") {
+        state.meleeHitstopUntil = performance.now() + 40;
+        state.recoilVisual = Math.min(1.8, state.recoilVisual + (p.heavy ? 0.42 : 0.24));
+      }
+      fpsAudio.playHit(!!p.headshot, !!p.melee, p);
       return;
     }
 
@@ -11913,12 +12832,55 @@
     },
     setViewAngles(yaw, pitch) { state.yaw = yaw; state.pitch = pitch; },
     setInspectProgress(t) {
-      startInspect();
-      state.inspectElapsed = clamp(t, 0, 0.99) * state.inspectDuration;
+      startInspect({ normal: true });
+      const wDef = SHARED?.WEAPONS[state.meleeSandboxMode && state.meleeDebugKnifeId ? state.meleeDebugKnifeId : state.activeWeaponId];
+      if (wDef?.type === "melee") {
+        state.meleeFsm.elapsed = clamp(t, 0, 0.99) * state.meleeFsm.duration;
+      } else {
+        state.inspectElapsed = clamp(t, 0, 0.99) * state.inspectDuration;
+      }
     },
     setEquipProgress(v) {
       cancelInspect();
-      state.equipAnim = clamp(v, 0.01, 0.99);
+      const curWId = state.meleeSandboxMode && state.meleeDebugKnifeId ? state.meleeDebugKnifeId : state.activeWeaponId;
+      const wDef = SHARED?.WEAPONS[curWId];
+      if (wDef?.type === "melee") {
+        triggerKnifeState(wDef.id, "draw", { force: true });
+        state.meleeFsm.elapsed = (1 - clamp(v, 0.01, 0.99)) * state.meleeFsm.duration;
+      } else {
+        state.equipAnim = clamp(v, 0.01, 0.99);
+      }
+    },
+    getKnifeAnimState() {
+      return {
+        state: state.meleeFsm.state,
+        weaponId: state.meleeFsm.weaponId,
+        clipKey: state.meleeFsm.clipKey,
+        elapsed: state.meleeFsm.elapsed,
+        duration: state.meleeFsm.duration,
+        trailActive: state.meleeFsm.trailActive,
+        trailPoints: bladeTrailHistory.length,
+        timeScale: state.meleeTimeScale,
+        sandboxMode: state.meleeSandboxMode,
+        hitstopRemainingMs: Math.max(0, state.meleeHitstopUntil - performance.now()),
+        dualPassActive: Boolean(viewmodelScene && viewmodelCamera && viewmodelCamera.near === 0.01)
+      };
+    },
+    getMeleeAudioLog() {
+      return state.meleeAudioLog.slice();
+    },
+    setKnifeDebugSpeed(scale) {
+      state.meleeTimeScale = clamp(Number(scale) || 1, 0.1, 2);
+      updateMeleeDebugUi();
+      return state.meleeTimeScale;
+    },
+    toggleMeleeDebugPanel,
+    triggerKnifeDebugAction(act, knifeId) {
+      if (knifeId && KNIFE_ANIM_TRACKS[knifeId]) {
+        state.meleeDebugKnifeId = knifeId;
+        state.activeWeaponId = knifeId;
+      }
+      triggerMeleeDebugAction(act);
     },
     triggerFlash(durationMs = 2400) {
       const now = performance.now();

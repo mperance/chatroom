@@ -666,3 +666,44 @@ test("case loot preview tiles open 3D inspect preview modal with wear & gold kni
     wear: "FN"
   });
 });
+
+test("builtin melee audio bank and dual-pass knife FSM tracks wire all 29 cues and all 3 knives", () => {
+  const vm = require("node:vm");
+  const sfxSrc = fs.readFileSync(path.join(ROOT, "public", "assets", "audio", "builtin-sfx.js"), "utf8");
+  const fps3dSrc = fs.readFileSync(path.join(ROOT, "public", "fps3d.js"), "utf8");
+
+  const ctx = { window: {}, fetch: null, Math };
+  vm.runInNewContext(sfxSrc, ctx);
+  const bank = ctx.window.FPS3D_AUDIO_BANK;
+  assert.ok(bank);
+  assert.equal(typeof bank.fadeOutTag, "function");
+  assert.ok(Array.isArray(bank.MELEE_EVENT_KEYS));
+  assert.ok(bank.MELEE_EVENT_KEYS.length >= 29, `expected >= 29 melee cues, got ${bank.MELEE_EVENT_KEYS.length}`);
+
+  const fakeAudioCtx = {
+    sampleRate: 22050,
+    currentTime: 0,
+    destination: {},
+    createBuffer(channels, length, sampleRate) {
+      const ch = new Float32Array(length);
+      return { channels, length, sampleRate, duration: length / sampleRate, getChannelData: () => ch };
+    }
+  };
+  for (const key of bank.MELEE_EVENT_KEYS) {
+    for (let v = 0; v < 3; v++) {
+      const buf = bank.getBuffer(fakeAudioCtx, key, v);
+      assert.ok(buf && buf.length > 0, `expected non-empty buffer for ${key}#v${v}`);
+    }
+  }
+
+  // Dual-pass viewmodel & data-driven melee animation FSM invariants
+  assert.match(fps3dSrc, /viewmodelCamera\s*=\s*new THREE\.PerspectiveCamera\(75,\s*16\s*\/\s*9,\s*0\.01,\s*10\)/);
+  assert.match(fps3dSrc, /renderer\.clearDepth\(\)/);
+  assert.match(fps3dSrc, /const KNIFE_ANIM_TRACKS = \{/);
+  assert.match(fps3dSrc, /inspect_rare:/);
+  assert.match(fps3dSrc, /setButterflyHinges\(/);
+  assert.match(fps3dSrc, /bladeTipAnchor/);
+  for (const knifeId of ["m9", "knife", "butterfly"]) {
+    assert.match(fps3dSrc, new RegExp(`${knifeId}:\\s*\\{[\\s\\S]*?backstab:`));
+  }
+});

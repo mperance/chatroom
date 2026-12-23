@@ -169,14 +169,15 @@
       shortName: "爪子刀",
       type: "melee",
       auto: false,
-      fireIntervalMs: 400,
-      heavyIntervalMs: 740,
+      fireIntervalMs: 380,
+      heavyIntervalMs: 900,
       magSize: 0,
       reloadMs: 0,
       bodyDamage: 55,
       headDamage: 110,
       heavyBodyDamage: 85,
       heavyHeadDamage: 165,
+      backstabDamage: 185,
       hipSpread: 0,
       adsSpread: 0,
       moveSpreadPenalty: 0,
@@ -194,14 +195,15 @@
       shortName: "蝴蝶刀",
       type: "melee",
       auto: false,
-      fireIntervalMs: 370,
-      heavyIntervalMs: 700,
+      fireIntervalMs: 380,
+      heavyIntervalMs: 900,
       magSize: 0,
       reloadMs: 0,
       bodyDamage: 52,
       headDamage: 105,
       heavyBodyDamage: 82,
       heavyHeadDamage: 160,
+      backstabDamage: 180,
       hipSpread: 0,
       adsSpread: 0,
       moveSpreadPenalty: 0,
@@ -219,14 +221,15 @@
       shortName: "M9刺刀",
       type: "melee",
       auto: false,
-      fireIntervalMs: 450,
-      heavyIntervalMs: 800,
+      fireIntervalMs: 400,
+      heavyIntervalMs: 950,
       magSize: 0,
       reloadMs: 0,
       bodyDamage: 60,
       headDamage: 120,
       heavyBodyDamage: 92,
       heavyHeadDamage: 175,
+      backstabDamage: 200,
       hipSpread: 0,
       adsSpread: 0,
       moveSpreadPenalty: 0,
@@ -765,6 +768,19 @@
 
   function isKnifeWeapon(weaponId) {
     return weaponId === "knife" || weaponId === "butterfly" || weaponId === "m9";
+  }
+
+  function isMeleeBackstabPose(attacker, victim) {
+    if (!attacker || !victim) return false;
+    const dx = victim.x - attacker.x;
+    const dz = victim.z - attacker.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 1e-4) return false;
+    if (Math.abs((victim.y || 0) - (attacker.y || 0)) > 2.1) return false;
+    const vicFwdX = -Math.sin(victim.yaw || 0);
+    const vicFwdZ = -Math.cos(victim.yaw || 0);
+    const behindDot = (dx * vicFwdX + dz * vicFwdZ) / dist;
+    return behindDot > 0.35;
   }
 
   const FUSION_NEXT_RARITY = {
@@ -2086,6 +2102,7 @@
     buildMergedBoxGeometryData,
     getWearByFloat,
     isKnifeWeapon,
+    isMeleeBackstabPose,
     FUSION_NEXT_RARITY,
     getNextFusionRarity,
     canUseInFusion,

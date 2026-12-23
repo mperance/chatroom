@@ -617,7 +617,7 @@ function createPveEngine(deps) {
     }
   }
 
-  function applyBossDamage(room, attacker, rawDmg, hitKind, now, weaponName = "") {
+  function applyBossDamage(room, attacker, rawDmg, hitKind, now, weaponName = "", options = {}) {
     const pve = room.pve;
     const boss = pve?.boss;
     if (!pve || !boss || boss.hp <= 0) return { dmg: 0, killed: false, crit: false };
@@ -689,7 +689,11 @@ function createPveEngine(deps) {
           damage: totalApplied,
           headshot: crit || hitKind === "head",
           remainingHp: boss.hp,
-          killed: boss.hp <= 0
+          killed: boss.hp <= 0,
+          melee: !!options.melee,
+          heavy: !!options.heavy,
+          backstab: false,
+          surface: options.melee ? "armor" : ""
         }
       });
     }
@@ -749,7 +753,11 @@ function createPveEngine(deps) {
           damage: dmg,
           headshot: !!headshot,
           remainingHp: mob.hp,
-          killed
+          killed,
+          melee: !!options.melee,
+          heavy: !!options.heavy,
+          backstab: false,
+          surface: options.surface || ""
         }
       });
     }
@@ -1161,7 +1169,11 @@ function createPveEngine(deps) {
         if (mob.hp <= 0) continue;
         const mHit = rayIntersectMob(ox, oy, oz, dx, dy, dz, mob, wallDist);
         if (mHit) {
-          applyMobDamage(room, mob, shooter, isHeavy ? (weapon.heavyHeadDamage || 160) : rawDmg, mHit.headshot, now, { melee: true });
+          applyMobDamage(room, mob, shooter, isHeavy ? (weapon.heavyHeadDamage || 160) : rawDmg, mHit.headshot, now, {
+            melee: true,
+            heavy: !!isHeavy,
+            surface: mob.kind === "mob_heavy" ? "armor" : "flesh"
+          });
           pve.mobs = pve.mobs.filter((m) => m.hp > 0);
           return true;
         }
@@ -1169,8 +1181,28 @@ function createPveEngine(deps) {
       if (pve.boss && pve.boss.hp > 0) {
         const bHit = rayIntersectBoss(ox, oy, oz, dx, dy, dz, pve.boss, wallDist);
         if (bHit) {
-          applyBossDamage(room, shooter, rawDmg, bHit.hitKind, now, weapon.shortName);
+          applyBossDamage(room, shooter, rawDmg, bHit.hitKind, now, weapon.shortName, {
+            melee: true,
+            heavy: !!isHeavy
+          });
+          return true;
         }
+      }
+      if (wallDist < maxRange - 1e-4 && shooter.controllerSocket) {
+        safeSend(shooter.controllerSocket, {
+          type: "fps3d_hit",
+          payload: {
+            targetId: "",
+            damage: 0,
+            headshot: false,
+            remainingHp: 0,
+            killed: false,
+            melee: true,
+            heavy: !!isHeavy,
+            backstab: false,
+            surface: "wall"
+          }
+        });
       }
       return true;
     }

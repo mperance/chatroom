@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=inferno1">
+  <link rel="stylesheet" href="style.css?v=knife1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -1302,6 +1302,9 @@
             <button type="button" class="game-btn game-btn-secondary" id="fps3d-back-dm-btn" style="display:none;" title="退出 1v1 决斗并返回常规 Dust2 团队死斗">
               返回死斗
             </button>
+            <button type="button" class="game-btn game-btn-secondary" id="fps3d-melee-debug-btn" title="手刀动作调试面板 (F8)">
+              手刀调试
+            </button>
             <button type="button" class="game-btn game-btn-secondary" id="fps3d-settings-btn" title="灵敏度与键位设置">
               设置
             </button>
@@ -1361,6 +1364,35 @@
           <div class="fps3d-top-hud">
             <span class="fps3d-team-badge" id="fps3d-my-team-badge">观战</span>
             <span id="fps3d-kd-pill">0 / 0 · 0</span>
+          </div>
+
+          <!-- 可选手刀动作调试面板 (F8 或顶部按钮切换，不影响实战键位) -->
+          <div class="fps3d-melee-debug" id="fps3d-melee-debug-panel" style="display:none;">
+            <div class="fps3d-md-head">
+              <strong>近战手刀动作调试</strong>
+              <button type="button" class="fps3d-md-pill" id="fps3d-md-sandbox-btn">测试接管: 关</button>
+            </div>
+            <div class="fps3d-md-row" id="fps3d-md-knife-row">
+              <button type="button" class="fps3d-md-chip" data-knife="m9">M9 刺刀</button>
+              <button type="button" class="fps3d-md-chip" data-knife="knife">爪子刀</button>
+              <button type="button" class="fps3d-md-chip" data-knife="butterfly">蝴蝶刀</button>
+            </div>
+            <div class="fps3d-md-row" id="fps3d-md-speed-row">
+              <span>倍速:</span>
+              <button type="button" class="fps3d-md-chip" data-speed="0.25">0.25x</button>
+              <button type="button" class="fps3d-md-chip" data-speed="0.5">0.5x</button>
+              <button type="button" class="fps3d-md-chip active" data-speed="1">1.0x</button>
+            </div>
+            <div class="fps3d-md-row fps3d-md-actions" id="fps3d-md-action-row">
+              <button type="button" class="fps3d-md-chip" data-melee-act="draw">切刀</button>
+              <button type="button" class="fps3d-md-chip" data-melee-act="inspect">检视</button>
+              <button type="button" class="fps3d-md-chip" data-melee-act="inspect_rare">稀有</button>
+              <button type="button" class="fps3d-md-chip" data-melee-act="light">轻击</button>
+              <button type="button" class="fps3d-md-chip" data-melee-act="heavy">重击</button>
+              <button type="button" class="fps3d-md-chip" data-melee-act="backstab">背刺</button>
+            </div>
+            <div class="fps3d-md-status" id="fps3d-md-status">状态: IDLE · 拖尾: 关</div>
+            <div class="fps3d-md-log" id="fps3d-md-log"></div>
           </div>
 
           <!-- 右上角击杀播报 -->
@@ -2600,8 +2632,8 @@
   </div>
 
   <script src="vendor/three.min.js"></script>
-  <script src="assets/audio/builtin-sfx.js"></script>
-  <script src="fps3d-map.js?v=shop50"></script>
+  <script src="assets/audio/builtin-sfx.js?v=knife1"></script>
+  <script src="fps3d-map.js?v=knife1"></script>
   <script src="game-fullscreen.js?v=sq1"></script>
   <script src="app.js?v=skin6"></script>
   <script src="vibe.js?v=vibe2"></script>
@@ -2932,7 +2964,7 @@
   </div>
 
   <script src="fps3d-boss-model.js"></script>
-  <script src="fps3d.js?v=inferno1"></script>
+  <script src="fps3d.js?v=knife1"></script>
   <script src="cases.js?v=cases_preview1"></script>
 </body>
 </html>
