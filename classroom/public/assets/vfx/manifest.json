@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "generator": "pixelfx",
+  "effects": {
+    "muzzle_basic": {
+      "sourceId": "arena/muzzle-basic",
+      "file": "assets/vfx/muzzle_basic.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 10,
+      "frameSize": [
+        64,
+        40
+      ],
+      "columns": 3,
+      "pivot": [
+        12,
+        20
+      ],
+      "sheetSize": [
+        192,
+        160
+      ]
+    },
+    "muzzle_smg": {
+      "sourceId": "arena/muzzle-smg",
+      "file": "assets/vfx/muzzle_smg.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 6,
+      "frameSize": [
+        68,
+        40
+      ],
+      "columns": 2,
+      "pivot": [
+        12,
+        20
+      ],
+      "sheetSize": [
+        136,
+        120
+      ]
+    },
+    "rocket_blast": {
+      "sourceId": "arena/rocket-blast",
+      "file": "assets/vfx/rocket_blast.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 29,
+      "frameSize": [
+        152,
+        152
+      ],
+      "columns": 6,
+      "pivot": [
+        76,
+        76
+      ],
+      "sheetSize": [
+        912,
+        760
+      ]
+    },
+    "bomb_blast": {
+      "sourceId": "arena/bomb-blast",
+      "file": "assets/vfx/bomb_blast.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 33,
+      "frameSize": [
+        184,
+        184
+      ],
+      "columns": 6,
+      "pivot": [
+        92,
+        92
+      ],
+      "sheetSize": [
+        1104,
+        1104
+      ]
+    },
+    "hit_spark": {
+      "sourceId": "arena/hit-spark",
+      "file": "assets/vfx/hit_spark.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 12,
+      "frameSize": [
+        84,
+        60
+      ],
+      "columns": 3,
+      "pivot": [
+        20,
+        30
+      ],
+      "sheetSize": [
+        252,
+        240
+      ]
+    },
+    "crit_hit": {
+      "sourceId": "arena/crit-hit",
+      "file": "assets/vfx/crit_hit.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 18,
+      "frameSize": [
+        120,
+        108
+      ],
+      "columns": 5,
+      "pivot": [
+        60,
+        54
+      ],
+      "sheetSize": [
+        600,
+        432
+      ]
+    },
+    "wall_impact": {
+      "sourceId": "arena/wall-impact",
+      "file": "assets/vfx/wall_impact.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 13,
+      "frameSize": [
+        84,
+        68
+      ],
+      "columns": 4,
+      "pivot": [
+        66,
+        34
+      ],
+      "sheetSize": [
+        336,
+        272
+      ]
+    },
+    "landing_dust": {
+      "sourceId": "arena/landing-dust",
+      "file": "assets/vfx/landing_dust.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 18,
+      "frameSize": [
+        116,
+        48
+      ],
+      "columns": 3,
+      "pivot": [
+        58,
+        38
+      ],
+      "sheetSize": [
+        348,
+        288
+      ]
+    },
+    "respawn_beam": {
+      "sourceId": "arena/respawn-beam",
+      "file": "assets/vfx/respawn_beam.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 28,
+      "frameSize": [
+        84,
+        112
+      ],
+      "columns": 7,
+      "pivot": [
+        42,
+        98
+      ],
+      "sheetSize": [
+        588,
+        448
+      ]
+    },
+    "death_poof": {
+      "sourceId": "arena/death-poof",
+      "file": "assets/vfx/death_poof.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 23,
+      "frameSize": [
+        92,
+        76
+      ],
+      "columns": 5,
+      "pivot": [
+        46,
+        42
+      ],
+      "sheetSize": [
+        460,
+        380
+      ]
+    },
+    "rocket_flight": {
+      "sourceId": "projectiles/rocket",
+      "file": "assets/vfx/rocket_flight.png",
+      "fps": 24,
+      "loop": true,
+      "frames": 29,
+      "frameSize": [
+        288,
+        76
+      ],
+      "columns": 3,
+      "pivot": [
+        252,
+        42
+      ],
+      "sheetSize": [
+        864,
+        760
+      ]
+    },
+    "loot_machinegun": {
+      "sourceId": "pickups/collect-burst",
+      "file": "assets/vfx/loot_machinegun.png",
+      "fps": 24,
+      "loop": false,
+      "frames": 33,
+      "frameSize": [
+        112,
+        108
+      ],
+      "columns": 6,
+      "pivot": [
+        56,
+        64
+      ],
+      "sheetSize": [
+        672,
+        648
+      ]
+    },
+    "loot_rocket": {
+      "sourceId": "pickups/collect-burst",
+      "file": "assets/vfx/loot_rocket.png",
+      "fps": 24,
+      "loop": false,
+      "frames": 33,
+      "frameSize": [
+        112,
+        108
+      ],
+      "columns": 6,
+      "pivot": [
+        56,
+        64
+      ],
+      "sheetSize": [
+        672,
+        648
+      ]
+    },
+    "loot_bomb": {
+      "sourceId": "pickups/collect-burst",
+      "file": "assets/vfx/loot_bomb.png",
+      "fps": 24,
+      "loop": false,
+      "frames": 33,
+      "frameSize": [
+        112,
+        108
+      ],
+      "columns": 6,
+      "pivot": [
+        56,
+        64
+      ],
+      "sheetSize": [
+        672,
+        648
+      ]
+    }
+  }
+}
