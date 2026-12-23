@@ -1290,9 +1290,10 @@
     { id: "inf_t_mid_div_roof", x: -30.7, y: 6.4, z: 12.3, w: 8.4, h: 0.8, d: 6.9, mat: "inferno_terracotta", kind: "solid" },
 
     // --- Sweeping Uphill Banana (Bot Mid -> Logs/Barrels -> Arch Bridge -> Car/Halfwall -> B Gate) ---
-    { id: "inf_ban_ramp_1", x: -18.0, y: 0, z: -8.0, w: 10.0, h: 0.7, d: 6.0, mat: "inferno_cobble", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "inf_ban_ramp_1", x: -18.0, y: 0, z: -8.0, w: 10.5, h: 0.7, d: 6.0, mat: "inferno_cobble", kind: "ramp", rampAxis: "z", rampDir: -1 },
     { id: "inf_ban_mid_plat", x: -18.0, y: 0, z: -14.0, w: 10.5, h: 0.7, d: 6.0, mat: "inferno_cobble", kind: "solid" },
-    { id: "inf_ban_ramp_2", x: -17.5, y: 0.7, z: -20.0, w: 10.0, h: 0.7, d: 6.0, mat: "inferno_cobble", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "inf_ban_ramp_2_sub", x: -18.0, y: 0, z: -20.0, w: 10.5, h: 0.7, d: 6.0, mat: "inferno_cobble", kind: "solid" },
+    { id: "inf_ban_ramp_2", x: -18.0, y: 0.7, z: -20.0, w: 10.5, h: 0.7, d: 6.0, mat: "inferno_cobble", kind: "ramp", rampAxis: "z", rampDir: -1 },
     { id: "inf_ban_top_plat", x: -21.0, y: 0, z: -24.0, w: 15.0, h: 1.4, d: 4.0, mat: "inferno_cobble", kind: "solid" },
     // Banana Overhead Tuscan Bridge Arch (Matches Reference Photo)
     { id: "inf_ban_bridge", x: -18.0, y: 4.5, z: -13.0, w: 10.5, h: 2.8, d: 2.6, mat: "inferno_stucco", kind: "solid" },
@@ -1398,6 +1399,9 @@
     // --- 2F A Apartments, Boiler Approach & Balcony (y = 3.2m overlooking A Site & Sunken Pit) ---
     { id: "inf_apps_stairs_lower", x: 11.5, y: 0, z: 33.0, w: 8.5, h: 1.6, d: 5.0, mat: "inferno_paving", kind: "ramp", rampAxis: "x", rampDir: 1 },
     { id: "inf_apps_stairs_landing", x: 20.0, y: 0, z: 31.0, w: 11.0, h: 1.6, d: 8.0, mat: "inferno_paving", kind: "solid" },
+    { id: "inf_apps_stairs_upper_sub", x: 19.5, y: 0, z: 25.5, w: 15.5, h: 1.6, d: 5.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_apps_sub_side_w", x: 19.5, y: 1.6, z: 25.5, w: 3.5, h: 1.3, d: 5.5, mat: "inferno_stucco", kind: "solid" },
+    { id: "inf_apps_sub_side_e", x: 31.0, y: 1.6, z: 25.5, w: 4.0, h: 1.3, d: 5.5, mat: "inferno_stucco", kind: "solid" },
     { id: "inf_apps_stairs_upper", x: 23.0, y: 1.6, z: 25.5, w: 8.0, h: 1.6, d: 5.5, mat: "inferno_wood", kind: "ramp", rampAxis: "z", rampDir: -1 },
     { id: "inf_apps_under_wall", x: 19.5, y: 0, z: 24.0, w: 15.5, h: 2.9, d: 1.5, mat: "inferno_stucco", kind: "solid" },
     { id: "inf_apps_wall_mid_n", x: 24.0, y: 3.2, z: 24.0, w: 5.5, h: 3.6, d: 0.8, mat: "inferno_stucco", kind: "solid" },
@@ -1434,7 +1438,7 @@
     { id: "inf_a_graveyard_plat", x: 42.5, y: 0.8, z: 9.0, w: 5.5, h: 1.0, d: 14.5, mat: "inferno_paving", kind: "solid" },
     { id: "inf_a_graveyard_ramp", x: 42.5, y: 0.8, z: 5.0, w: 4.5, h: 1.0, d: 4.0, mat: "inferno_paving", kind: "ramp", rampAxis: "z", rampDir: 1 },
     { id: "inf_a_graveyard_rail", x: 42.5, y: 1.8, z: 10.5, w: 0.45, h: 0.9, d: 11.5, mat: "inferno_brick", kind: "solid" },
-    { id: "inf_pit_ramp", x: 36.2, y: 0, z: 24.0, w: 4.5, h: 0.8, d: 4.5, mat: "inferno_paving", kind: "ramp", rampAxis: "z", rampDir: -1 },
+    { id: "inf_pit_ramp", x: 35.9, y: 0, z: 24.0, w: 4.8, h: 0.8, d: 4.5, mat: "inferno_paving", kind: "ramp", rampAxis: "z", rampDir: -1 },
     { id: "inf_a_haystack", x: 43.8, y: 0, z: 31.5, w: 2.8, h: 1.45, d: 2.8, mat: "inferno_wood", kind: "solid" },
     { id: "inf_a_pit_crate", x: 39.5, y: 0, z: 27.5, w: 2.2, h: 1.25, d: 1.4, mat: "inferno_brick", kind: "solid" },
     { id: "inf_pit_south_wall", x: 35.5, y: 0, z: 37.5, w: 12.5, h: 6.8, d: 4.5, mat: "inferno_red_wall", kind: "solid" },
@@ -1648,47 +1652,58 @@
     return groundY;
   }
 
+  function pushCircleOutOfRect(pos, b, radius, dx, dz, distSq) {
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      pos.x += (dx / dist) * push;
+      pos.z += (dz / dist) * push;
+      return;
+    }
+    const leftPen = pos.x - b.x;
+    const rightPen = b.x2 - pos.x;
+    const frontPen = pos.z - b.z;
+    const backPen = b.z2 - pos.z;
+    const minPen = Math.min(leftPen, rightPen, frontPen, backPen);
+    if (minPen === leftPen) pos.x = b.x - radius;
+    else if (minPen === rightPen) pos.x = b.x2 + radius;
+    else if (minPen === frontPen) pos.z = b.z - radius;
+    else pos.z = b.z2 + radius;
+  }
+
+  function resolveBlockListCollisions(pos, footY, height, blocks, radius, rSq, isRamp) {
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (footY >= b.y2 - 0.48 || footY + height <= b.y + 0.05) {
+        continue;
+      }
+      const closestX = clamp(pos.x, b.x, b.x2);
+      const closestZ = clamp(pos.z, b.z, b.z2);
+      const dx = pos.x - closestX;
+      const dz = pos.z - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= rSq) continue;
+      if (isRamp && footY >= getRampSurfaceY(b, closestX, closestZ) - 0.48) {
+        continue;
+      }
+      pushCircleOutOfRect(pos, b, radius, dx, dz, distSq);
+    }
+  }
+
   function resolveHorizontalCollisions(x, footY, z, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT, mapId = "dust2") {
     const mapCfg = getMapConfig(mapId);
     const solids = mapCfg.solidBlocks;
+    const ramps = mapCfg.rampBlocks || [];
     const bounds = mapCfg.bounds;
-    let nx = x;
-    let nz = z;
+    const pos = { x, z };
     const rSq = radius * radius;
     for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < solids.length; i++) {
-        const b = solids[i];
-        if (footY >= b.y2 - 0.48 || footY + height <= b.y + 0.05) {
-          continue;
-        }
-        const closestX = clamp(nx, b.x, b.x2);
-        const closestZ = clamp(nz, b.z, b.z2);
-        const dx = nx - closestX;
-        const dz = nz - closestZ;
-        const distSq = dx * dx + dz * dz;
-        if (distSq >= rSq) continue;
-
-        if (distSq > 1e-8) {
-          const dist = Math.sqrt(distSq);
-          const push = radius - dist;
-          nx += (dx / dist) * push;
-          nz += (dz / dist) * push;
-        } else {
-          const leftPen = nx - b.x;
-          const rightPen = b.x2 - nx;
-          const frontPen = nz - b.z;
-          const backPen = b.z2 - nz;
-          const minPen = Math.min(leftPen, rightPen, frontPen, backPen);
-          if (minPen === leftPen) nx = b.x - radius;
-          else if (minPen === rightPen) nx = b.x2 + radius;
-          else if (minPen === frontPen) nz = b.z - radius;
-          else nz = b.z2 + radius;
-        }
-      }
-      nx = clamp(nx, bounds.minX + radius, bounds.maxX - radius);
-      nz = clamp(nz, bounds.minZ + radius, bounds.maxZ - radius);
+      resolveBlockListCollisions(pos, footY, height, solids, radius, rSq, false);
+      resolveBlockListCollisions(pos, footY, height, ramps, radius, rSq, true);
+      pos.x = clamp(pos.x, bounds.minX + radius, bounds.maxX - radius);
+      pos.z = clamp(pos.z, bounds.minZ + radius, bounds.maxZ - radius);
     }
-    return { x: nx, z: nz };
+    return pos;
   }
 
   // Pure typed-array box geometry merger for zero-overhead static map batching (24 verts, 36 indices per box)

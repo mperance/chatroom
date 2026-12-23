@@ -224,14 +224,6 @@
     channelCard: document.getElementById("channel-card-fps3d"),
     modeBadge: document.getElementById("fps3d-mode-badge"),
     backDmBtn: document.getElementById("fps3d-back-dm-btn"),
-    meleeDebugBtn: document.getElementById("fps3d-melee-debug-btn"),
-    meleeDebugPanel: document.getElementById("fps3d-melee-debug-panel"),
-    mdSandboxBtn: document.getElementById("fps3d-md-sandbox-btn"),
-    mdKnifeRow: document.getElementById("fps3d-md-knife-row"),
-    mdSpeedRow: document.getElementById("fps3d-md-speed-row"),
-    mdActionRow: document.getElementById("fps3d-md-action-row"),
-    mdStatus: document.getElementById("fps3d-md-status"),
-    mdLog: document.getElementById("fps3d-md-log"),
     joinBtn: document.getElementById("fps3d-join-btn"),
     settingsBtn: document.getElementById("fps3d-settings-btn"),
     weaponBtn: document.getElementById("fps3d-weapon-btn"),
@@ -501,11 +493,6 @@
     meleeSwingHeavy: false,
     meleeAltStage: 0,
     meleeHitstopUntil: 0,
-    meleeDebugOpen: false,
-    meleeSandboxMode: false,
-    meleeTimeScale: 1,
-    meleeDebugKnifeId: "",
-    meleeAudioLog: [],
     meleeFsm: {
       state: "HIDDEN",
       weaponId: "",
@@ -7550,14 +7537,6 @@
 
   function onWeaponAudioEvent(weaponId, eventName, pitchJitter = 0.05, opts = {}) {
     fpsAudio.playMeleeEvent(weaponId, eventName, pitchJitter, opts);
-    state.meleeAudioLog.unshift({
-      ts: performance.now(),
-      weaponId,
-      eventName,
-      pitchJitter
-    });
-    if (state.meleeAudioLog.length > 24) state.meleeAudioLog.length = 24;
-    updateMeleeDebugUi();
   }
 
   const _trailTipVec = new THREE.Vector3();
@@ -7632,40 +7611,6 @@
     bladeTrailMesh.geometry.setDrawRange(0, Math.max(0, (count - 1) * 6));
   }
 
-  function updateMeleeDebugUi() {
-    if (!state.meleeDebugOpen || !ui.meleeDebugPanel) return;
-    const fsm = state.meleeFsm;
-    if (ui.mdSandboxBtn) {
-      ui.mdSandboxBtn.textContent = `测试接管: ${state.meleeSandboxMode ? "开" : "关"}`;
-      ui.mdSandboxBtn.classList.toggle("active", state.meleeSandboxMode);
-    }
-    if (ui.mdKnifeRow) {
-      const curKnife = state.meleeSandboxMode && state.meleeDebugKnifeId
-        ? state.meleeDebugKnifeId
-        : (SHARED?.WEAPONS[state.activeWeaponId]?.type === "melee" ? state.activeWeaponId : state.meleeDebugKnifeId);
-      ui.mdKnifeRow.querySelectorAll("[data-knife]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.knife === curKnife);
-      });
-    }
-    if (ui.mdSpeedRow) {
-      ui.mdSpeedRow.querySelectorAll("[data-speed]").forEach((btn) => {
-        btn.classList.toggle("active", Math.abs(Number(btn.dataset.speed) - state.meleeTimeScale) < 0.02);
-      });
-    }
-    if (ui.mdStatus) {
-      const pct = fsm.duration > 0 ? Math.round(clamp(fsm.elapsed / fsm.duration, 0, 1) * 100) : 0;
-      const wLabel = fsm.weaponId || state.meleeDebugKnifeId || state.activeWeaponId;
-      ui.mdStatus.textContent = `${wLabel.toUpperCase()} · ${fsm.state} (${fsm.clipKey}) ${pct}% · 拖尾:${fsm.trailActive ? "开" : "关"}`;
-    }
-    if (ui.mdLog) {
-      const lines = state.meleeAudioLog.slice(0, 6).map((e) => {
-        const sec = ((e.ts / 1000) % 1000).toFixed(2).padStart(6, " ");
-        return `${sec}s [${e.weaponId}] ${e.eventName}`;
-      });
-      ui.mdLog.textContent = lines.join("\n") || "等待音效事件...";
-    }
-  }
-
   function resetMeleeFsmToHidden() {
     const fsm = state.meleeFsm;
     fpsAudio.fadeOutKnifeAudio(0.05);
@@ -7683,7 +7628,6 @@
     fsm.blendFrom = null;
     bladeTrailHistory.length = 0;
     if (bladeTrailMesh) bladeTrailMesh.visible = false;
-    updateMeleeDebugUi();
   }
 
   function triggerKnifeState(weaponId, clipKey, opts = {}) {
@@ -7730,7 +7674,6 @@
     fsm.blendElapsed = 0;
     fsm.blendDuration = prevPose ? (opts.blendSec ?? (nextPri >= 3 ? 0.035 : 0.065)) : 0;
     if (!prevPose) bladeTrailHistory.length = 0;
-    updateMeleeDebugUi();
     return true;
   }
 
@@ -7767,7 +7710,6 @@
     const clip = tracks[fsm.clipKey];
     if (fsm.state === "IDLE" || !clip) {
       fsm.trailActive = false;
-      updateMeleeDebugUi();
       return ZERO_POSE;
     }
 
@@ -7789,7 +7731,6 @@
       fsm.trailActive = true;
       const basePose = evalKnifeClipPose(clip, 0.40);
       basePose.spin = [fsm.karambitLoopSpin, basePose.spin[1], basePose.spin[2]];
-      updateMeleeDebugUi();
       return basePose;
     }
 
@@ -7851,7 +7792,6 @@
       fsm.trailActive = false;
       fsm.blendFrom = null;
     }
-    updateMeleeDebugUi();
     return pose;
   }
 
@@ -7870,11 +7810,8 @@
 
   function startInspect(opts = {}) {
     const me = getSelfPlayer();
-    const activeWId = (state.meleeSandboxMode && state.meleeDebugKnifeId)
-      ? state.meleeDebugKnifeId
-      : state.activeWeaponId;
-    const wDef = SHARED?.WEAPONS[activeWId];
-    if (!state.meleeSandboxMode && (!state.joined || !me || !me.alive || state.buyOpen)) return;
+    const wDef = SHARED?.WEAPONS[state.activeWeaponId];
+    if (!state.joined || !me || !me.alive || state.buyOpen) return;
     if (state.adsLevel > 0 || isCurrentlyReloading(me)) return;
     if (wDef?.type === "melee") {
       let clipKey = "inspect";
@@ -8177,7 +8114,7 @@
     // 3. Melee Data-Driven FSM (Draw / Inspect / Light / Heavy / Backstab / Trail / Hitstop) & Grenade Throw
     if (isMelee && wDef?.id) {
       const hitstopped = nowMs < state.meleeHitstopUntil;
-      const effDt = hitstopped ? 0 : dt * clamp(state.meleeTimeScale || 1, 0.1, 2);
+      const effDt = hitstopped ? 0 : dt;
       const pose = stepMeleeFsm(rig, wDef.id, effDt);
       px += pose.anchor[0];
       py += pose.anchor[1];
@@ -9125,24 +9062,14 @@
           }
         }
       }
-      const sandboxActive = Boolean(state.meleeSandboxMode && state.isOpen && !state.buyOpen && !state.settingsOpen);
-      const sandboxWId = sandboxActive
-        ? (state.meleeDebugKnifeId || (wDef?.type === "melee" ? state.activeWeaponId : "butterfly"))
-        : "";
       weaponAnchor.visible = Boolean(
-        sandboxActive ||
-        (!isRoundEnded && state.joined && me && me.alive && (!isScoped || isStimInjecting) && !me.operatingTurretId && !me.downed)
+        !isRoundEnded && state.joined && me && me.alive && (!isScoped || isStimInjecting) && !me.operatingTurretId && !me.downed
       );
-      if (weaponAnchor.visible && (!isStimInjecting || sandboxActive)) {
-        const effWeaponId = sandboxActive ? sandboxWId : state.activeWeaponId;
-        const effDef = SHARED?.WEAPONS?.[effWeaponId] || wDef;
-        if (sandboxActive && effWeaponId !== state.activeWeaponId) {
-          state.activeWeaponId = effWeaponId;
-        }
-        const rig = hudCache.visibleWeaponId === effWeaponId
-          ? weaponRigs.get(effWeaponId)
-          : syncActiveViewmodelWeapon(effWeaponId);
-        animateViewmodel(rig, effDef, me, nowMs, dt);
+      if (weaponAnchor.visible && !isStimInjecting) {
+        const rig = hudCache.visibleWeaponId === state.activeWeaponId
+          ? weaponRigs.get(state.activeWeaponId)
+          : syncActiveViewmodelWeapon(state.activeWeaponId);
+        animateViewmodel(rig, wDef, me, nowMs, dt);
       } else {
         updateBladeTrail(null, false, dt);
       }
@@ -11171,19 +11098,18 @@
     }
   }
 
-  function toggleAdsOrSecondaryAction(isPress = true, opts = {}) {
+  function toggleAdsOrSecondaryAction(isPress = true) {
     const me = getSelfPlayer();
-    const sandbox = state.meleeSandboxMode;
-    if (!sandbox && (!state.joined || !me || !me.alive || me.downed || me.operatingTurretId)) return;
+    if (!state.joined || !me || !me.alive || me.downed || me.operatingTurretId) return;
     if (state.buyOpen || state.settingsOpen) return;
-    const wId = sandbox ? (state.meleeDebugKnifeId || state.activeWeaponId) : state.activeWeaponId;
-    const wDef = SHARED?.WEAPONS[wId];
+    const wDef = SHARED?.WEAPONS[state.activeWeaponId];
     if (!wDef) return;
 
     cancelInspect();
     if (wDef.type === "c4") {
-      if (!opts.force && nowMs < state.nextClientShotAt) return;
-      state.nextClientShotAt = nowMs + 280;
+      const now = performance.now();
+      if (now < state.nextClientShotAt) return;
+      state.nextClientShotAt = now + 280;
       if (state.activeMode === "demolition" && state.snapshot?.demolition?.phase === "live") {
         const site = SHARED?.getBombsiteAt?.(state.activeMapId, state.localPos.x, state.localPos.y, state.localPos.z);
         if (site) fpsAudio.playBombCue("c4_plant_tick", 0.34);
@@ -11193,11 +11119,11 @@
     if (wDef.type === "melee" || wDef.type === "grenade") {
       if (!isPress) return;
       const now = performance.now();
-      if (!opts.force && now < state.nextClientShotAt) return;
-      if (!sandbox && wDef.type === "grenade" && me.ammo <= 0) return;
+      if (now < state.nextClientShotAt) return;
+      if (wDef.type === "grenade" && me.ammo <= 0) return;
       state.nextClientShotAt = now + (wDef.heavyIntervalMs || wDef.fireIntervalMs || 900);
       if (wDef.type === "melee") {
-        const isBackstab = Boolean(opts.forceBackstab || isClientLookingAtEnemyBack(me, wDef));
+        const isBackstab = isClientLookingAtEnemyBack(me, wDef);
         triggerKnifeState(wDef.id, isBackstab ? "backstab" : "heavy", { force: true });
       } else {
         state.meleeSwingAt = now;
@@ -11205,11 +11131,9 @@
         state.meleeSwingHeavy = true;
         fpsAudio.playMeleeSlash(true);
       }
-      if (state.joined) {
-        state.input.heavyMelee = true;
-        publishInput();
-        state.input.heavyMelee = false;
-      }
+      state.input.heavyMelee = true;
+      publishInput();
+      state.input.heavyMelee = false;
       return;
     }
 
@@ -11244,30 +11168,25 @@
     updateHUD();
   }
 
-  function triggerClientShotFeedback(nowMs = performance.now(), opts = {}) {
+  function triggerClientShotFeedback(nowMs = performance.now()) {
     const me = getSelfPlayer();
-    const sandbox = state.meleeSandboxMode;
-    const wId = sandbox ? (state.meleeDebugKnifeId || state.activeWeaponId) : state.activeWeaponId;
-    const wDef = SHARED?.WEAPONS[wId];
-    if (!wDef) return;
-    if (!sandbox) {
-      if (!me || !me.alive || me.downed) return;
-      if (me.operatingTurretId) {
-        // Turret mode completely stows player firearm; play only turret audio cadence
-        const ts = state.snapshot?.pve?.turrets?.find((t) => t.id === me.operatingTurretId);
-        if (ts?.kind === "gatling" && !ts.overheated && nowMs >= state.nextClientShotAt) {
-          state.nextClientShotAt = nowMs + 75;
-          fpsAudio.playShot("turret_gatling");
-        }
-        return;
+    const wDef = SHARED?.WEAPONS[state.activeWeaponId];
+    if (!me || !me.alive || !wDef || me.downed) return;
+    if (me.operatingTurretId) {
+      // Turret mode completely stows player firearm; play only turret audio cadence
+      const ts = state.snapshot?.pve?.turrets?.find((t) => t.id === me.operatingTurretId);
+      if (ts?.kind === "gatling" && !ts.overheated && nowMs >= state.nextClientShotAt) {
+        state.nextClientShotAt = nowMs + 75;
+        fpsAudio.playShot("turret_gatling");
       }
-      if (isCurrentlyReloading(me)) return;
-      if (state.activeMode === "pve_boss" && ((me.stimChannelPct || 0) > 0 || nowMs < (state.localStimUntil || 0))) return;
+      return;
     }
+    if (isCurrentlyReloading(me)) return;
+    if (state.activeMode === "pve_boss" && ((me.stimChannelPct || 0) > 0 || nowMs < (state.localStimUntil || 0))) return;
 
     cancelInspect();
     if (wDef.type === "c4") {
-      if (!opts.force && nowMs < state.nextClientShotAt) return;
+      if (nowMs < state.nextClientShotAt) return;
       state.nextClientShotAt = nowMs + 280;
       if (state.activeMode === "demolition" && state.snapshot?.demolition?.phase === "live") {
         const site = SHARED?.getBombsiteAt?.(state.activeMapId, state.localPos.x, state.localPos.y, state.localPos.z);
@@ -11276,8 +11195,8 @@
       return;
     }
     if (wDef.type === "melee" || wDef.type === "grenade") {
-      if (!opts.force && nowMs < state.nextClientShotAt) return;
-      if (!sandbox && wDef.type === "grenade" && me.ammo <= 0) return;
+      if (nowMs < state.nextClientShotAt) return;
+      if (wDef.type === "grenade" && me.ammo <= 0) return;
       state.nextClientShotAt = nowMs + (wDef.fireIntervalMs || 380);
       if (wDef.type === "melee") {
         const clipKey = state.meleeAltStage === 0 ? "light_0" : "light_1";
@@ -12027,75 +11946,6 @@
   if (ui.buyClose) ui.buyClose.addEventListener("click", closeBuyOverlay);
   if (ui.deployConfirmBtn) ui.deployConfirmBtn.addEventListener("click", deployIntoMatch);
 
-  function toggleMeleeDebugPanel(forceState = null) {
-    state.meleeDebugOpen = forceState === null ? !state.meleeDebugOpen : Boolean(forceState);
-    if (ui.meleeDebugPanel) ui.meleeDebugPanel.style.display = state.meleeDebugOpen ? "flex" : "none";
-    if (ui.meleeDebugBtn) ui.meleeDebugBtn.classList.toggle("active", state.meleeDebugOpen);
-    updateMeleeDebugUi();
-  }
-
-  function triggerMeleeDebugAction(act) {
-    const curId = state.meleeDebugKnifeId || (SHARED?.WEAPONS[state.activeWeaponId]?.type === "melee" ? state.activeWeaponId : "butterfly");
-    state.meleeSandboxMode = true;
-    state.meleeDebugKnifeId = curId;
-    state.activeWeaponId = curId;
-    if (act === "draw") triggerKnifeState(curId, "draw", { force: true });
-    else if (act === "inspect") startInspect({ normal: true });
-    else if (act === "inspect_rare") startInspect({ rare: true });
-    else if (act === "light") triggerClientShotFeedback(performance.now(), { force: true });
-    else if (act === "heavy") toggleAdsOrSecondaryAction(true, { force: true });
-    else if (act === "backstab") toggleAdsOrSecondaryAction(true, { force: true, forceBackstab: true });
-    updateMeleeDebugUi();
-  }
-
-  if (ui.meleeDebugBtn) {
-    ui.meleeDebugBtn.addEventListener("click", () => toggleMeleeDebugPanel());
-  }
-  if (ui.meleeDebugPanel) {
-    ui.meleeDebugPanel.addEventListener("mousedown", (e) => e.stopPropagation());
-    ui.meleeDebugPanel.addEventListener("pointerdown", (e) => e.stopPropagation());
-  }
-  if (ui.mdSandboxBtn) {
-    ui.mdSandboxBtn.addEventListener("click", () => {
-      state.meleeSandboxMode = !state.meleeSandboxMode;
-      if (state.meleeSandboxMode) {
-        const curK = SHARED?.WEAPONS[state.activeWeaponId]?.type === "melee"
-          ? state.activeWeaponId
-          : (state.meleeDebugKnifeId || "butterfly");
-        state.meleeDebugKnifeId = curK;
-        state.activeWeaponId = curK;
-        triggerKnifeState(curK, "draw", { force: true });
-      }
-      updateMeleeDebugUi();
-    });
-  }
-  if (ui.mdKnifeRow) {
-    ui.mdKnifeRow.querySelectorAll("[data-knife]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const kId = btn.dataset.knife;
-        if (!KNIFE_ANIM_TRACKS[kId]) return;
-        state.meleeSandboxMode = true;
-        state.meleeDebugKnifeId = kId;
-        state.activeWeaponId = kId;
-        triggerKnifeState(kId, "draw", { force: true });
-        updateMeleeDebugUi();
-      });
-    });
-  }
-  if (ui.mdSpeedRow) {
-    ui.mdSpeedRow.querySelectorAll("[data-speed]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.meleeTimeScale = clamp(Number(btn.dataset.speed) || 1, 0.1, 2);
-        updateMeleeDebugUi();
-      });
-    });
-  }
-  if (ui.mdActionRow) {
-    ui.mdActionRow.querySelectorAll("[data-melee-act]").forEach((btn) => {
-      btn.addEventListener("click", () => triggerMeleeDebugAction(btn.dataset.meleeAct));
-    });
-  }
-
   if (ui.pickRed) {
     ui.pickRed.addEventListener("click", () => {
       state.selectedTeam = "red";
@@ -12235,13 +12085,13 @@
     }
     if (e.button === 2) {
       e.preventDefault();
-      if (state.pointerLocked || state.joined || state.meleeSandboxMode) {
-        toggleAdsOrSecondaryAction(true, { forceBackstab: Boolean(e.shiftKey && state.meleeSandboxMode) });
+      if (state.pointerLocked || state.joined) {
+        toggleAdsOrSecondaryAction(true);
       }
       return;
     }
-    if (e.button === 0 && (state.joined || state.meleeSandboxMode) && !state.buyOpen && !state.settingsOpen) {
-      if (!state.pointerLocked && canvas.requestPointerLock && !state.meleeSandboxMode) {
+    if (e.button === 0 && state.joined && !state.buyOpen && !state.settingsOpen) {
+      if (!state.pointerLocked && canvas.requestPointerLock) {
         try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch (_) {}
       }
       state.draggingLook = true;
@@ -12249,7 +12099,7 @@
       state.lastMouseY = e.clientY;
       state.input.shoot = true;
       triggerClientShotFeedback();
-      if (state.joined) publishInput();
+      publishInput();
     }
   });
 
@@ -12333,31 +12183,8 @@
       else openBuyOverlay(state.joined ? "loadout" : "deploy");
       return;
     }
-    if (e.code === "F8") {
-      e.preventDefault();
-      toggleMeleeDebugPanel();
-      return;
-    }
-    if (!state.joined && !state.meleeSandboxMode) return;
+    if (!state.joined) return;
     if (state.buyOpen) return;
-
-    if (state.meleeSandboxMode && !e.repeat) {
-      if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") {
-        const kMap = { Digit1: "m9", Digit2: "knife", Digit3: "butterfly" };
-        const nextK = kMap[e.code];
-        state.meleeDebugKnifeId = nextK;
-        state.activeWeaponId = nextK;
-        triggerKnifeState(nextK, "draw", { force: true });
-        updateMeleeDebugUi();
-        return;
-      }
-      if (e.code === "Space") {
-        e.preventDefault();
-        state.meleeTimeScale = state.meleeTimeScale > 0.75 ? 0.5 : (state.meleeTimeScale > 0.35 ? 0.25 : 1);
-        updateMeleeDebugUi();
-        return;
-      }
-    }
 
     if (matchesKeyAction(e, "forward")) state.input.forward = true;
     else if (matchesKeyAction(e, "back")) state.input.back = true;
@@ -13491,7 +13318,7 @@
     setViewAngles(yaw, pitch) { state.yaw = yaw; state.pitch = pitch; },
     setInspectProgress(t) {
       startInspect({ normal: true });
-      const wDef = SHARED?.WEAPONS[state.meleeSandboxMode && state.meleeDebugKnifeId ? state.meleeDebugKnifeId : state.activeWeaponId];
+      const wDef = SHARED?.WEAPONS[state.activeWeaponId];
       if (wDef?.type === "melee") {
         state.meleeFsm.elapsed = clamp(t, 0, 0.99) * state.meleeFsm.duration;
       } else {
@@ -13500,8 +13327,7 @@
     },
     setEquipProgress(v) {
       cancelInspect();
-      const curWId = state.meleeSandboxMode && state.meleeDebugKnifeId ? state.meleeDebugKnifeId : state.activeWeaponId;
-      const wDef = SHARED?.WEAPONS[curWId];
+      const wDef = SHARED?.WEAPONS[state.activeWeaponId];
       if (wDef?.type === "melee") {
         triggerKnifeState(wDef.id, "draw", { force: true });
         state.meleeFsm.elapsed = (1 - clamp(v, 0.01, 0.99)) * state.meleeFsm.duration;
@@ -13518,27 +13344,9 @@
         duration: state.meleeFsm.duration,
         trailActive: state.meleeFsm.trailActive,
         trailPoints: bladeTrailHistory.length,
-        timeScale: state.meleeTimeScale,
-        sandboxMode: state.meleeSandboxMode,
         hitstopRemainingMs: Math.max(0, state.meleeHitstopUntil - performance.now()),
         dualPassActive: Boolean(viewmodelScene && viewmodelCamera && viewmodelCamera.near === 0.01)
       };
-    },
-    getMeleeAudioLog() {
-      return state.meleeAudioLog.slice();
-    },
-    setKnifeDebugSpeed(scale) {
-      state.meleeTimeScale = clamp(Number(scale) || 1, 0.1, 2);
-      updateMeleeDebugUi();
-      return state.meleeTimeScale;
-    },
-    toggleMeleeDebugPanel,
-    triggerKnifeDebugAction(act, knifeId) {
-      if (knifeId && KNIFE_ANIM_TRACKS[knifeId]) {
-        state.meleeDebugKnifeId = knifeId;
-        state.activeWeaponId = knifeId;
-      }
-      triggerMeleeDebugAction(act);
     },
     triggerFlash(durationMs = 2400) {
       const now = performance.now();

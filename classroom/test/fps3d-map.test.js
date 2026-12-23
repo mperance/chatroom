@@ -264,3 +264,100 @@ test("Dust2 & Inferno expose valid demolition spawns, A/B bombsites, C4 config, 
   assert.ok(awards.globalAwards.some((a) => a.key === "defuse_expert"));
   assert.ok(awards.globalAwards.some((a) => a.key === "bomb_specialist"));
 });
+
+test("Dust2 & Inferno ramps block tall side/back horizontal entry while preserving smooth slope traversal", () => {
+  const R = SHARED.PLAYER_RADIUS;
+  const H = SHARED.PLAYER_HEIGHT;
+
+  for (const mapId of ["dust2", "inferno"]) {
+    const cfg = SHARED.getMapConfig(mapId);
+    for (const r of cfg.rampBlocks) {
+      const axis = r.rampAxis;
+      const dir = r.rampDir;
+
+      // 1. Uphill traversal reaches r.y2 smoothly without horizontal snagging
+      let upPos = { x: (r.x + r.x2) / 2, z: (r.z + r.z2) / 2 };
+      const upStart = axis === "x" ? (dir === 1 ? r.x - 0.5 : r.x2 + 0.5) : (dir === 1 ? r.z - 0.5 : r.z2 + 0.5);
+      const upEnd = axis === "x" ? (dir === 1 ? r.x2 - 0.2 : r.x + 0.2) : (dir === 1 ? r.z2 - 0.2 : r.z + 0.2);
+      if (axis === "x") upPos.x = upStart;
+      else upPos.z = upStart;
+      let upY = r.y;
+      const steps = 40;
+      const upDelta = (upEnd - upStart) / steps;
+      for (let s = 0; s < steps; s++) {
+        const candX = upPos.x + (axis === "x" ? upDelta : 0);
+        const candZ = upPos.z + (axis === "z" ? upDelta : 0);
+        const supY = SHARED.getSupportingGroundY(candX, upY, candZ, R, mapId);
+        const col = SHARED.resolveHorizontalCollisions(candX, upY, candZ, R, H, mapId);
+        assert.ok(Math.hypot(col.x - candX, col.z - candZ) < 0.02, `${mapId}:${r.id} blocked walking uphill at step ${s}`);
+        upPos = col;
+        upY = SHARED.getSupportingGroundY(upPos.x, Math.max(upY, supY), upPos.z, R, mapId);
+      }
+      assert.ok(Math.abs(upY - r.y2) < 0.08, `${mapId}:${r.id} uphill did not reach y2=${r.y2}, got ${upY}`);
+
+      // 2. Downhill traversal descends cleanly back to r.y
+      let downPos = { x: (r.x + r.x2) / 2, z: (r.z + r.z2) / 2 };
+      const downStart = axis === "x" ? (dir === 1 ? r.x2 - 0.1 : r.x + 0.1) : (dir === 1 ? r.z2 - 0.1 : r.z + 0.1);
+      const downEnd = axis === "x" ? (dir === 1 ? r.x - 0.3 : r.x2 + 0.3) : (dir === 1 ? r.z - 0.3 : r.z2 + 0.3);
+      if (axis === "x") downPos.x = downStart;
+      else downPos.z = downStart;
+      let downY = r.y2;
+      const downDelta = (downEnd - downStart) / steps;
+      for (let s = 0; s < steps; s++) {
+        const candX = downPos.x + (axis === "x" ? downDelta : 0);
+        const candZ = downPos.z + (axis === "z" ? downDelta : 0);
+        const col = SHARED.resolveHorizontalCollisions(candX, downY, candZ, R, H, mapId);
+        assert.ok(Math.hypot(col.x - candX, col.z - candZ) < 0.02, `${mapId}:${r.id} blocked walking downhill at step ${s}`);
+        downPos = col;
+        downY = SHARED.getSupportingGroundY(downPos.x, downY, downPos.z, R, mapId);
+      }
+      assert.ok(Math.abs(downY - r.y) < 0.2, `${mapId}:${r.id} downhill did not return to y=${r.y}, got ${downY}`);
+
+      // 3. Exposed tall side faces and high back wall reject horizontal penetration
+      for (const t of [0.25, 0.5, 0.75, 0.92]) {
+        const sy = r.y + r.h * t;
+        if (sy < r.y + 0.50) continue;
+        const px = axis === "x" ? (dir === 1 ? r.x + r.w * t : r.x2 - r.w * t) : (r.x + r.x2) / 2;
+        const pz = axis === "z" ? (dir === 1 ? r.z + r.d * t : r.z2 - r.d * t) : (r.z + r.z2) / 2;
+        const probes = axis === "x"
+          ? [[px, r.z - 0.8, 0, 0.25], [px, r.z2 + 0.8, 0, -0.25]]
+          : [[r.x - 0.8, pz, 0.25, 0], [r.x2 + 0.8, pz, -0.25, 0]];
+        for (const [sx, sz, dx, dz] of probes) {
+          let p = { x: sx, z: sz };
+          const startCol = SHARED.resolveHorizontalCollisions(p.x, r.y, p.z, R, H, mapId);
+          if (Math.hypot(startCol.x - p.x, startCol.z - p.z) > 0.2) continue;
+          for (let k = 0; k < 6; k++) {
+            p = SHARED.resolveHorizontalCollisions(p.x + dx, r.y, p.z + dz, R, H, mapId);
+          }
+          const clipped = p.x > r.x - R + 0.02 && p.x < r.x2 + R - 0.02 && p.z > r.z - R + 0.02 && p.z < r.z2 + R - 0.02;
+          assert.equal(clipped, false, `${mapId}:${r.id} allowed side penetration at t=${t}: (${p.x}, ${p.z})`);
+        }
+      }
+      if (r.h >= 0.50) {
+        const bx = axis === "x" ? (dir === 1 ? r.x2 + 0.8 : r.x - 0.8) : (r.x + r.x2) / 2;
+        const bz = axis === "z" ? (dir === 1 ? r.z2 + 0.8 : r.z - 0.8) : (r.z + r.z2) / 2;
+        const bdx = axis === "x" ? (dir === 1 ? -0.25 : 0.25) : 0;
+        const bdz = axis === "z" ? (dir === 1 ? -0.25 : 0.25) : 0;
+        const startCol = SHARED.resolveHorizontalCollisions(bx, r.y, bz, R, H, mapId);
+        if (Math.hypot(startCol.x - bx, startCol.z - bz) <= 0.2) {
+          let p = { x: bx, z: bz };
+          for (let k = 0; k < 6; k++) {
+            p = SHARED.resolveHorizontalCollisions(p.x + bdx, r.y, p.z + bdz, R, H, mapId);
+          }
+          const clipped = p.x > r.x - R + 0.02 && p.x < r.x2 + R - 0.02 && p.z > r.z - R + 0.02 && p.z < r.z2 + R - 0.02;
+          assert.equal(clipped, false, `${mapId}:${r.id} allowed back-wall penetration: (${p.x}, ${p.z})`);
+        }
+      }
+    }
+  }
+
+  // Elevated Inferno ramps & 2F Apartments staircase underside must remain solid (no under-ramp voids)
+  let p = { x: 18.8, z: 28.0 };
+  for (let k = 0; k < 8; k++) {
+    p = SHARED.resolveHorizontalCollisions(p.x + 0.25, 0, p.z, R, H, "inferno");
+  }
+  assert.ok(p.x <= 19.5 - R + 0.02, `Second Mid side under inf_apps_stairs_upper must be sealed, got x=${p.x}`);
+
+  const banSub = SHARED.resolveHorizontalCollisions(-12.75, 0, -17.0, R, H, "inferno");
+  assert.ok(Math.hypot(banSub.x - (-12.75), banSub.z - (-17.0)) >= 0.4, "inf_ban_ramp_2 underside must not be hollow");
+});

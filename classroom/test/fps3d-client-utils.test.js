@@ -706,4 +706,8 @@ test("builtin melee audio bank and dual-pass knife FSM tracks wire all 29 cues a
   for (const knifeId of ["m9", "knife", "butterfly"]) {
     assert.match(fps3dSrc, new RegExp(`${knifeId}:\\s*\\{[\\s\\S]*?backstab:`));
   }
+
+  const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
+  assert.doesNotMatch(indexHtml, /fps3d-melee-debug-(btn|panel)/);
+  assert.doesNotMatch(fps3dSrc, /meleeDebug|meleeSandboxMode|toggleMeleeDebugPanel/);
 });
