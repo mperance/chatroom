@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-23-pvz-tri-realm-v1";
+const LOCAL_CLIENT_VERSION = "2026-12-23-pvz-tri-realm-v2";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {

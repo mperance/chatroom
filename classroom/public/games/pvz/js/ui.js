@@ -153,7 +153,7 @@
           this.closeDeckModal();
           return;
         }
-        if (!this.engine.isUnlimited() && this.engine.swapCharges <= 0) {
+        if (this.engine.swapCharges <= 0) {
           AudioMgr.playSFX('buzzer', 120);
           this.showToast('每次昼夜切换（每3波）会解锁 1 次实时换卡机会！');
           return;
@@ -337,7 +337,7 @@
         if (e.code === 'Tab') {
           e.preventDefault();
           if (this.deckMode === 'live') this.closeDeckModal();
-          else if (this.engine.isUnlimited() || this.engine.swapCharges > 0) this.openDeckModal('live');
+          else if (this.engine.swapCharges > 0) this.openDeckModal('live');
           else this.showToast('下次昼夜切换后将解锁实时换卡机会！');
           return;
         }
@@ -433,7 +433,7 @@
         this.showToast(`${def.name} 冷却中`);
         return;
       }
-      if (!this.engine.isUnlimited() && this.engine.sun < def.cost) {
+      if (this.engine.sun < def.cost) {
         AudioMgr.playSFX('buzzer', 120);
         this.showToast(`阳光不足（需要 ${def.cost}）`);
         return;
@@ -555,16 +555,13 @@
         pool: [...(mode === 'live' ? this.engine.decks.pool : this.draftDecks.pool)],
       };
 
-      const unlimited = this.engine.isUnlimited();
       this.deckModalTitle.textContent = mode === 'pregame'
         ? '🌻 选择你的植物！（三界各自独立 8 张卡）'
-        : (unlimited
-          ? '⚡ 昼夜实时换卡（👑 教师无限换卡特权）'
-          : `⚡ 昼夜实时换卡（剩余 ${this.engine.swapCharges} 次机会）`);
+        : `⚡ 昼夜实时换卡（剩余 ${this.engine.swapCharges} 次机会）`;
       this.deckLiveBadge.style.display = mode === 'live' ? 'inline-block' : 'none';
       this.btnDeckConfirm.textContent = mode === 'pregame'
         ? '一起摇滚吧！（进入防线）'
-        : (unlimited ? '确认应用换卡（免消耗）' : '确认应用换卡（消耗1次）');
+        : '确认应用换卡（消耗1次）';
       this.btnDeckCancel.textContent = mode === 'pregame' ? '返回主界面' : '先收起（保留次数）';
 
       this.deckModal.classList.toggle('pregame-mode', mode === 'pregame');
@@ -767,9 +764,9 @@
       if (this.titleCloudBar) {
         if (cloud.authenticated && cloud.user) {
           const roleText = cloud.isSuperAdmin
-            ? `👑 ${cloud.user.username}（超管 · ∞ 无限阳光/无限换卡）`
+            ? `👑 ${cloud.user.username}（超管 · 云端自动同步战绩与卡组）`
             : (cloud.isTeacher
-              ? `👩‍🏫 ${cloud.user.username}（老师 · ∞ 无限阳光/无限换卡）`
+              ? `👩‍🏫 ${cloud.user.username}（老师 · 云端自动同步战绩与卡组）`
               : `🎓 ${cloud.user.username}（学生 · 云端自动同步战绩与卡组）`);
           this.titleCloudBar.textContent = `${roleText} ｜ ${recStr}`;
         } else {
@@ -779,9 +776,9 @@
       if (this.radarIdentityLine) {
         if (cloud.authenticated && cloud.user) {
           this.radarIdentityLine.textContent = cloud.isSuperAdmin
-            ? `👑 ${cloud.user.username} · ∞ 无限阳光`
+            ? `👑 ${cloud.user.username} · 最高 W${prof.bestWave || 0}`
             : (cloud.isTeacher
-              ? `👩‍🏫 ${cloud.user.username} · ∞ 无限阳光`
+              ? `👩‍🏫 ${cloud.user.username} · 最高 W${prof.bestWave || 0}`
               : `🎓 ${cloud.user.username} · 最高 W${prof.bestWave || 0}`);
         } else {
           this.radarIdentityLine.textContent = '本地档案 · 最高 W' + (prof.bestWave || 0);
@@ -885,8 +882,7 @@
       document.body.classList.toggle('is-night', this.engine.isNight);
 
       // Update Top HUD
-      const unlimited = this.engine.isUnlimited();
-      this.sunCountEl.textContent = unlimited ? '∞' : this.engine.sun;
+      this.sunCountEl.textContent = this.engine.sun;
       this.dayNightPill.className = this.engine.isNight ? 'night' : 'day';
       this.dnMain.textContent = this.engine.isNight ? '🌙 黑夜' : '☀️ 白昼';
       const left = this.engine.getWavesUntilSwitch();
@@ -905,10 +901,10 @@
         this.waveNumEl.textContent = `本波剩余 ${this.engine.getRemainingWaveEnemies()} 只`;
       }
 
-      this.swapBtn.classList.toggle('available', unlimited || this.engine.swapCharges > 0);
-      this.swapCountLabel.textContent = unlimited
-        ? '∞ 无限可换'
-        : (this.engine.swapCharges > 0 ? `${this.engine.swapCharges} 次可换` : '昼夜切换解锁');
+      this.swapBtn.classList.toggle('available', this.engine.swapCharges > 0);
+      this.swapCountLabel.textContent = this.engine.swapCharges > 0
+        ? `${this.engine.swapCharges} 次可换`
+        : '昼夜切换解锁';
 
       // Update active map's 8 card slots
       const activeMap = this.engine.maps[this.engine.activeMapId];
@@ -916,13 +912,12 @@
         for (const item of this.seedSlotEls) {
           const def = PLANTS[item.plantId];
           const cd = activeMap.cooldowns[item.plantId] || 0;
-          const canAfford = unlimited || this.engine.sun >= def.cost;
+          const canAfford = this.engine.sun >= def.cost;
           const disabled = cd > 0.05 || !canAfford;
           item.el.classList.toggle('disabled', disabled);
           const sleepNow = (def.activeTime === 'day' && this.engine.isNight) || (def.activeTime === 'night' && !this.engine.isNight);
           item.el.classList.toggle('sleeping-warn', sleepNow);
-          const effMaxCd = unlimited ? Math.min(0.45, def.cooldown) : def.cooldown;
-          item.mask.style.height = cd > 0.05 ? `${Math.min(100, (cd / Math.max(0.1, effMaxCd)) * 100)}%` : '0%';
+          item.mask.style.height = cd > 0.05 ? `${Math.min(100, (cd / def.cooldown) * 100)}%` : '0%';
         }
       }
 

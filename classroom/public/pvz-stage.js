@@ -21,9 +21,9 @@
       const isSuperAdmin = myIdentity.isSuperAdmin || role === "super_admin";
       const isTeacher = isSuperAdmin || myIdentity.isAdmin || role === "teacher";
       if (isSuperAdmin) {
-        statusEl.textContent = `👑 ${myIdentity.username || "超管"} · 超管账号（∞ 无限阳光 · 无限实时换卡）`;
+        statusEl.textContent = `👑 ${myIdentity.username || "超管"} · 超管账号（三界战绩与独立卡组自动云端保存）`;
       } else if (isTeacher) {
-        statusEl.textContent = `👩‍🏫 ${myIdentity.username || "老师"} · 老师账号（∞ 无限阳光 · 无限实时换卡）`;
+        statusEl.textContent = `👩‍🏫 ${myIdentity.username || "老师"} · 老师账号（三界战绩与独立卡组自动云端保存）`;
       } else {
         statusEl.textContent = `🎓 ${myIdentity.username || "同学"} · 三界战绩与独立卡组自动云端保存`;
       }
@@ -56,7 +56,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/pvz/index.html?embed=chatroom&v=pvz1";
+    frame.src = frame.dataset.src || "/games/pvz/index.html?embed=chatroom&v=pvz2";
   }
 
   function openPvzStage() {

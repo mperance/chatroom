@@ -59,7 +59,7 @@
         pool: [...DEFAULT_DECKS.pool],
       };
 
-      // Classroom cloud identity, teacher unlimited privileges, cloud profile & live pause lock
+      // Classroom cloud identity, cloud profile & live pause lock (teachers & students share identical normal rules)
       this.cloud = {
         authenticated: false,
         user: null,
@@ -99,7 +99,7 @@
     }
 
     isUnlimited() {
-      return !!(this.cloud.isTeacher || this.cloud.isSuperAdmin);
+      return false;
     }
 
     isExternallyFrozen() {
@@ -384,14 +384,12 @@
       this.commitRunProgressToProfile({ incrementRun: true });
       this.syncProfileToCloud();
 
-      // Give heavy cooldown cards a brief opening recharge (like PvZ1; skipped for teacher unlimited mode)
-      if (!this.isUnlimited()) {
-        for (const mId of MAP_ORDER) {
-          for (const pId of this.decks[mId]) {
-            const def = PLANTS[pId];
-            if (def && def.cooldown >= 25) {
-              this.maps[mId].cooldowns[pId] = Math.min(12, def.cooldown * 0.4);
-            }
+      // Give heavy cooldown cards a brief opening recharge (like PvZ1)
+      for (const mId of MAP_ORDER) {
+        for (const pId of this.decks[mId]) {
+          const def = PLANTS[pId];
+          if (def && def.cooldown >= 25) {
+            this.maps[mId].cooldowns[pId] = Math.min(12, def.cooldown * 0.4);
           }
         }
       }
@@ -540,14 +538,13 @@
       const def = PLANTS[plantId];
       if (!map || !def) return false;
 
-      const unlimited = this.isUnlimited();
       const cd = map.cooldowns[plantId] || 0;
       if (cd > 0.05) {
         AudioMgr.playSFX('buzzer', 120);
         this.emit('toast', `${def.name} 正在冷却中`);
         return false;
       }
-      if (!unlimited && this.sun < def.cost) {
+      if (this.sun < def.cost) {
         AudioMgr.playSFX('buzzer', 120);
         this.emit('toast', `阳光不足（需要 ${def.cost}）`);
         return false;
@@ -560,8 +557,8 @@
         return false;
       }
 
-      if (!unlimited) this.sun -= def.cost;
-      map.cooldowns[plantId] = unlimited ? Math.min(0.45, def.cooldown) : def.cooldown;
+      this.sun -= def.cost;
+      map.cooldowns[plantId] = def.cooldown;
       const cell = map.grid[row][col];
       const pos = map.cfg.getCellCenter(row, col);
 
@@ -687,10 +684,9 @@
       if (idx >= 0) map.plants.splice(idx, 1);
     }
 
-    // Live non-pausing card deck swap (consumes 1 swap charge earned at Day/Night switches; unlimited for teachers)
+    // Live non-pausing card deck swap (consumes 1 swap charge earned at Day/Night switches)
     applyLiveDeckSwap(newDecks) {
-      const unlimited = this.isUnlimited();
-      if (!unlimited && this.swapCharges <= 0) return false;
+      if (this.swapCharges <= 0) return false;
       let anyChanged = false;
       for (const mId of MAP_ORDER) {
         if (!Array.isArray(newDecks[mId]) || newDecks[mId].length !== 8) continue;
@@ -701,7 +697,7 @@
           if (oldDeck[i] !== nextDeck[i]) {
             anyChanged = true;
             const pid = nextDeck[i];
-            if (!oldDeck.includes(pid) && !unlimited) {
+            if (!oldDeck.includes(pid)) {
               const def = PLANTS[pid];
               // Brief recharge on newly swapped-in card to prevent instant-bomb swap abuse
               map.cooldowns[pid] = Math.max(map.cooldowns[pid] || 0, Math.min(8, (def ? def.cooldown : 7.5) * 0.4));
@@ -711,7 +707,7 @@
         this.decks[mId] = nextDeck;
       }
       if (!anyChanged) return false;
-      if (!unlimited) this.swapCharges = Math.max(0, this.swapCharges - 1);
+      this.swapCharges = Math.max(0, this.swapCharges - 1);
       this.commitRunProgressToProfile();
       this.syncProfileToCloud();
       AudioMgr.playSFX('seedlift', 0, 0.85);
