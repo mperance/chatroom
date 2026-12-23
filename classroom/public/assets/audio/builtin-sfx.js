@@ -462,6 +462,69 @@
     return buffer;
   }
 
+  function buildC4BeepBuffer(ctx) {
+    const len = Math.floor(SR * 0.11);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const env = Math.min(1, t / 0.008) * Math.exp(-t * 28);
+      const tone = Math.sin(2 * Math.PI * 2760 * t) * 0.78 + Math.sin(2 * Math.PI * 5520 * t) * 0.22;
+      out[i] = tone * env * 0.75;
+    }
+    return buffer;
+  }
+
+  function buildC4PlantedBuffer(ctx) {
+    const len = Math.floor(SR * 0.42);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const b1 = t < 0.16 ? Math.sin(2 * Math.PI * 1950 * t) * Math.exp(-t * 18) : 0;
+      const b2 = t >= 0.18 ? Math.sin(2 * Math.PI * 2550 * (t - 0.18)) * Math.exp(-(t - 0.18) * 14) : 0;
+      out[i] = Math.tanh((b1 + b2) * 1.2) * 0.72;
+    }
+    return buffer;
+  }
+
+  function buildC4ExplodeBuffer(ctx) {
+    const len = Math.floor(SR * 1.65);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    let lp = 0;
+    let phase = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const n = Math.random() * 2 - 1;
+      lp += 0.09 * (n - lp);
+      const freq = 24 + 140 * Math.exp(-t * 7.5);
+      phase += (2 * Math.PI * freq) / SR;
+      const sub = Math.sin(phase) * Math.exp(-t * 2.1) * 1.05;
+      const blast = lp * Math.exp(-t * 2.4) * 1.15;
+      out[i] = Math.tanh((sub + blast) * 1.45) * 0.92;
+    }
+    return buffer;
+  }
+
+  function buildDemoChimeBuffer(ctx, kind) {
+    const len = Math.floor(SR * 0.56);
+    const buffer = ctx.createBuffer(1, len, SR);
+    const out = buffer.getChannelData(0);
+    const notes = kind === "win"
+      ? [523.25, 783.99]
+      : (kind === "loss" ? [392.0, 293.66] : [440.0, 587.33]);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const second = t >= 0.16;
+      const f = second ? notes[1] : notes[0];
+      const dt = second ? t - 0.16 : t;
+      const env = Math.min(1, dt / 0.015) * Math.exp(-dt * 6.8);
+      out[i] = (Math.sin(2 * Math.PI * f * dt) * 0.72 + Math.sin(2 * Math.PI * f * 2 * dt) * 0.18) * env * 0.65;
+    }
+    return buffer;
+  }
+
   const MELEE_EVENT_BUILDERS = {
     m9_draw_out: (ctx, s) => buildDoubleClickBuffer(ctx, 460 + s * 22, 820, 0.03, 0.14, 0.48),
     m9_roll_whoosh: (ctx, s) => buildWhooshBuffer(ctx, 520, 190, 0.26, 0.58, s),
@@ -517,7 +580,16 @@
     boss_leap_prep: buildBossLeapPrepBuffer,
     boss_overload: buildBossOverloadBuffer,
     boss_stunned: buildBossStunnedBuffer,
-    boss_death: (ctx) => buildBossRoarBuffer(ctx, true)
+    boss_death: (ctx) => buildBossRoarBuffer(ctx, true),
+    c4_beep: buildC4BeepBuffer,
+    c4_plant_tick: (ctx) => buildMechClickBuffer(ctx, 1380, 1740, 0.055, 0.48),
+    c4_planted: buildC4PlantedBuffer,
+    c4_defuse_start: (ctx) => buildDoubleClickBuffer(ctx, 920, 1480, 0.03, 0.12, 0.52),
+    c4_defused: (ctx) => buildDemoChimeBuffer(ctx, "win"),
+    c4_explode: buildC4ExplodeBuffer,
+    demo_round_start: (ctx) => buildDemoChimeBuffer(ctx, "start"),
+    demo_round_win: (ctx) => buildDemoChimeBuffer(ctx, "win"),
+    demo_round_loss: (ctx) => buildDemoChimeBuffer(ctx, "loss")
   };
 
   const KNOWN_EXTS = {

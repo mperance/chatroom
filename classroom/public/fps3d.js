@@ -17,7 +17,17 @@
 
   const FPS3D_ROOM_ID = "fps3d_lobby";
   const FPS3D_INFERNO_ROOM_ID = "fps3d_inferno";
+  const FPS3D_DUST2_DEMOLITION_ROOM_ID = "fps3d_dust2_demolition";
+  const FPS3D_INFERNO_DEMOLITION_ROOM_ID = "fps3d_inferno_demolition";
   const PVE_ROOM_ID = "fps3d_pve_lobby";
+
+  function resolveClientRoomId(mode, mapId) {
+    if (mode === "pve_boss" || mapId === "reactor_core") return PVE_ROOM_ID;
+    if (mode === "demolition") {
+      return mapId === "inferno" ? FPS3D_INFERNO_DEMOLITION_ROOM_ID : FPS3D_DUST2_DEMOLITION_ROOM_ID;
+    }
+    return mapId === "inferno" ? FPS3D_INFERNO_ROOM_ID : FPS3D_ROOM_ID;
+  }
   const TOKEN_KEY = "chat_fps3d_control_token";
   const SKINS_MAP_KEY = "chat_fps3d_skins_map";
   const LOADOUT_KEY = "chat_fps3d_loadout";
@@ -386,7 +396,31 @@
     pveLowAmmo: document.getElementById("fps3d-pve-low-ammo"),
     pveSupplyArrow: document.getElementById("fps3d-pve-supply-arrow"),
     pveDownedHud: document.getElementById("fps3d-pve-downed-hud"),
-    pveDownedTimer: document.getElementById("fps3d-pve-downed-timer")
+    pveDownedTimer: document.getElementById("fps3d-pve-downed-timer"),
+    openMenuBtn: document.getElementById("fps3d-open-menu-btn"),
+    menuOverlay: document.getElementById("fps3d-menu-overlay"),
+    menuClose: document.getElementById("fps3d-menu-close"),
+    menuSummary: document.getElementById("fps3d-menu-summary"),
+    menuConfirmBtn: document.getElementById("fps3d-menu-confirm-btn"),
+    menuCountDust2: document.getElementById("fps3d-menu-count-dust2"),
+    menuCountInferno: document.getElementById("fps3d-menu-count-inferno"),
+    menuCountPve: document.getElementById("fps3d-menu-count-pve"),
+    deployModeSummary: document.getElementById("fps3d-deploy-mode-summary"),
+    deployModeText: document.getElementById("fps3d-deploy-mode-text"),
+    deployChangeModeBtn: document.getElementById("fps3d-deploy-change-mode-btn"),
+    pickRedLabel: document.getElementById("fps3d-pick-red-label"),
+    pickBlueLabel: document.getElementById("fps3d-pick-blue-label"),
+    demoHud: document.getElementById("fps3d-demo-hud"),
+    demoRedAlive: document.getElementById("fps3d-demo-red-alive"),
+    demoRedScore: document.getElementById("fps3d-demo-red-score"),
+    demoRoundBadge: document.getElementById("fps3d-demo-round-badge"),
+    demoTimer: document.getElementById("fps3d-demo-timer"),
+    demoBombStatus: document.getElementById("fps3d-demo-bomb-status"),
+    demoBlueAlive: document.getElementById("fps3d-demo-blue-alive"),
+    demoBlueScore: document.getElementById("fps3d-demo-blue-score"),
+    demoSpectateBar: document.getElementById("fps3d-demo-spectate-bar"),
+    demoSpectateName: document.getElementById("fps3d-demo-spectate-name"),
+    utilC4: document.getElementById("util-c4")
   };
 
   const state = {
@@ -499,6 +533,15 @@
     lastMouseY: 0,
     buyOpen: false,
     buyMode: "deploy", // "deploy" | "loadout"
+    menuOpen: false,
+    menuDraftMode: "demolition",
+    menuDraftMap: "dust2",
+    lastPvpMode: "demolition",
+    spectateTargetId: "",
+    holdingInteractAction: "",
+    bombBeepLastAt: 0,
+    bombPlantAudioLastAt: 0,
+    lastDemoRoundKey: "",
     settings: loadStoredSettings(),
     settingsOpen: false,
     listeningAction: "",
@@ -680,6 +723,12 @@
       if (!ctx) return;
       const bank = window.FPS3D_AUDIO_BANK;
       if (bank) bank.play(ctx, "draw", 0.24, 0.04);
+    },
+    playBombCue(cueKey, vol = 0.44) {
+      const ctx = this.getCtx();
+      if (!ctx) return;
+      const bank = window.FPS3D_AUDIO_BANK;
+      if (bank) bank.play(ctx, cueKey, vol, 0.015);
     },
     playReloadStage(stageName) {
       const ctx = this.getCtx();
@@ -1163,6 +1212,9 @@
       "M22 14 L64 11 L64 20 L46 20 L42 30 L33 30 L37 20 L22 20 Z",
       "M38 7 L58 7 L58 11 L38 11 Z",
       "M64 13 L94 13 L94 17 L64 17 Z"
+    ],
+    c4: [
+      "M32 8 H88 V28 H32 Z M37 11 V18 H56 V11 Z M61 11 V15 H67 V11 Z M70 11 V15 H76 V11 Z M79 11 V15 H84 V11 Z M61 18 V22 H67 V18 Z M70 18 V22 H76 V18 Z M79 18 V22 H84 V18 Z M37 21 V24 H56 V21 Z"
     ]
   };
 
@@ -1176,7 +1228,7 @@
     paths.forEach((d) => {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", d);
-      if (d.includes(" C")) path.setAttribute("fill-rule", "evenodd");
+      if (d.includes(" C") || (d.match(/M/g) || []).length > 1) path.setAttribute("fill-rule", "evenodd");
       svg.appendChild(path);
     });
     el.textContent = "";
@@ -1209,7 +1261,8 @@
     aa12_pve: { pos: [0.22, -0.21, -0.44], rot: [0.02, -0.04, 0] },
     mgl_pve: { pos: [0.22, -0.22, -0.42], rot: [0.02, -0.04, 0] },
     arc_rifle_pve: { pos: [0.21, -0.20, -0.43], rot: [0.02, -0.04, 0] },
-    medgun_pve: { pos: [0.20, -0.19, -0.38], rot: [0.02, -0.03, 0] }
+    medgun_pve: { pos: [0.20, -0.19, -0.38], rot: [0.02, -0.03, 0] },
+    c4: { pos: [0.16, -0.17, -0.34], rot: [0.12, -0.18, 0.04] }
   };
 
   const ADS_POSE = {
@@ -1246,7 +1299,8 @@
     aa12_pve: { right: [0, 0.014, 0.064], rightRotX: -0.28, left: [0, 0.014, -0.25], leftPose: "foregrip", magGrip: [0, -0.030, -0.11], rackGrip: [0.032, 0.095, -0.02] },
     mgl_pve: { right: [0, 0.012, 0.062], rightRotX: -0.28, left: [0, 0.004, -0.26], leftPose: "foregrip", magGrip: [0, 0.040, -0.09], rackGrip: [0, 0.088, -0.09] },
     arc_rifle_pve: { right: [0, 0.014, 0.065], rightRotX: -0.30, left: [0, 0.018, -0.29], leftPose: "cradle", magGrip: [0, -0.058, -0.085], rackGrip: [-0.028, 0.092, -0.04] },
-    medgun_pve: { right: [0, 0.015, 0.034], rightRotX: -0.22, left: [-0.022, -0.022, 0.036], leftPose: "cup", magGrip: [0, 0.112, -0.025], rackGrip: [0, 0.084, -0.12] }
+    medgun_pve: { right: [0, 0.015, 0.034], rightRotX: -0.22, left: [-0.022, -0.022, 0.036], leftPose: "cup", magGrip: [0, 0.112, -0.025], rackGrip: [0, 0.084, -0.12] },
+    c4: { right: [0.055, -0.015, 0.02], rightRotX: -0.22, left: [-0.055, -0.005, -0.015], leftPose: "cup" }
   };
 
   function makeCanvasTexture(drawFn, repeatX = 1, repeatY = 1, size = 32) {
@@ -4787,6 +4841,34 @@
 
       muzzlePos = [0, 0.078, -0.28];
       ejectPos = [0.024, 0.082, -0.02];
+    } else if (id === "c4") {
+      // Tactical CS-style C4 Explosive Satchel (3mm Micro-Voxel): olive/tan block + black harness straps + LCD readout + glowing LED + 3x4 keypad + wires
+      usesVoxelGrid = true;
+      const g = createVoxelGrid(0.003);
+      const oliveBlock = new THREE.MeshLambertMaterial({ color: 0x4b5338 });
+      const c4LedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const lcdMat = new THREE.MeshBasicMaterial({ color: 0x86efac });
+      const redWireMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+      const yellowWireMat = new THREE.MeshLambertMaterial({ color: 0xeab308 });
+      // Twin stacked C4 compound bricks bound with matte black tactical straps
+      g.fillBox(0, 0.010, -0.01, 0.145, 0.046, 0.096, oliveBlock, "primary");
+      g.fillBox(-0.042, 0.010, -0.01, 0.018, 0.052, 0.102, mattePolymer, "secondary");
+      g.fillBox(0.042, 0.010, -0.01, 0.018, 0.052, 0.102, mattePolymer, "secondary");
+      // Top digital module housing, LCD screen, LED & 3x4 keypad buttons
+      g.fillBox(0, 0.038, -0.01, 0.105, 0.016, 0.074, gunMetal, "secondary");
+      g.fillBox(-0.022, 0.047, -0.024, 0.044, 0.004, 0.022, lcdMat);
+      g.fillBox(0.028, 0.048, -0.026, 0.009, 0.005, 0.009, c4LedMat);
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 4; c++) {
+          g.fillBox(-0.030 + c * 0.018, 0.047, 0.002 + r * 0.011, 0.011, 0.004, 0.008, steelMat);
+        }
+      }
+      // Red & yellow blasting-cap wires
+      g.fillBox(-0.058, 0.038, -0.015, 0.010, 0.006, 0.042, redWireMat);
+      g.fillBox(0.058, 0.038, -0.015, 0.010, 0.006, 0.042, yellowWireMat);
+      g.buildIntoGroup(root);
+      root.userData.c4LedMat = c4LedMat;
+      muzzlePos = [0, 0.04, -0.05];
     }
 
     if (!usesVoxelGrid) {
@@ -5390,6 +5472,138 @@
     }
     state.renderedMapId = targetMapId;
     state.buyBgFrozen = false;
+    rebuildDemoProps(targetMapId);
+  }
+
+  let demoSiteZonesGroup = null;
+  let worldC4Group = null;
+  let worldC4LedMat = null;
+  let worldC4BeaconMat = null;
+
+  function ensureWorldC4Group() {
+    if (worldC4Group || !scene || !THREE) return;
+    worldC4Group = new THREE.Group();
+    const brickMat = new THREE.MeshLambertMaterial({ color: 0x4b5338 });
+    const strapMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    worldC4LedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    worldC4BeaconMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.26), brickMat);
+    body.position.y = 0.07;
+    const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.155, 0.27), strapMat);
+    strapL.position.set(-0.1, 0.072, 0);
+    const strapR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.155, 0.27), strapMat);
+    strapR.position.set(0.1, 0.072, 0);
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.07), worldC4LedMat);
+    led.position.set(0.05, 0.15, -0.04);
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.2, 8), worldC4BeaconMat);
+    beacon.position.y = 1.25;
+    beacon.name = "c4Beacon";
+    worldC4Group.add(body, strapL, strapR, led, beacon);
+    worldC4Group.visible = false;
+    scene.add(worldC4Group);
+  }
+
+  function rebuildDemoProps(targetMapId) {
+    if (!scene || !THREE) return;
+    if (demoSiteZonesGroup) {
+      disposeGroupChildren(demoSiteZonesGroup);
+      scene.remove(demoSiteZonesGroup);
+      demoSiteZonesGroup = null;
+    }
+    const sites = SHARED?.MAPS?.[targetMapId]?.bombsites;
+    if (!Array.isArray(sites) || sites.length === 0) return;
+
+    demoSiteZonesGroup = new THREE.Group();
+    const borderMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false
+    });
+    const postMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const stripH = 0.04;
+    const stripT = 0.16;
+
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      const y = Number(s.center?.y || 0) + 0.03;
+      const w = Math.max(0.5, s.maxX - s.minX);
+      const d = Math.max(0.5, s.maxZ - s.minZ);
+      const cx = (s.minX + s.maxX) * 0.5;
+      const cz = (s.minZ + s.maxZ) * 0.5;
+
+      const north = new THREE.Mesh(new THREE.BoxGeometry(w, stripH, stripT), borderMat);
+      north.position.set(cx, y, s.minZ);
+      const south = new THREE.Mesh(new THREE.BoxGeometry(w, stripH, stripT), borderMat);
+      south.position.set(cx, y, s.maxZ);
+      const west = new THREE.Mesh(new THREE.BoxGeometry(stripT, stripH, d), borderMat);
+      west.position.set(s.minX, y, cz);
+      const east = new THREE.Mesh(new THREE.BoxGeometry(stripT, stripH, d), borderMat);
+      east.position.set(s.maxX, y, cz);
+      demoSiteZonesGroup.add(north, south, west, east);
+
+      const corners = [
+        [s.minX, s.minZ],
+        [s.maxX, s.minZ],
+        [s.minX, s.maxZ],
+        [s.maxX, s.maxZ]
+      ];
+      for (const [px, pz] of corners) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.55, 0.14), postMat);
+        post.position.set(px, y + 0.27, pz);
+        demoSiteZonesGroup.add(post);
+      }
+    }
+
+    demoSiteZonesGroup.visible = state.activeMode === "demolition";
+    scene.add(demoSiteZonesGroup);
+    ensureWorldC4Group();
+  }
+
+  function syncDemoWorldProps(snap, nowMs) {
+    const isDemo = Boolean(snap?.mode === "demolition" || state.activeMode === "demolition");
+    if (demoSiteZonesGroup) {
+      demoSiteZonesGroup.visible = isDemo;
+    }
+    if (!worldC4Group) return;
+    const bomb = snap?.demolition?.bomb;
+    if (!isDemo || !bomb || (bomb.state !== "dropped" && bomb.state !== "planted")) {
+      worldC4Group.visible = false;
+      return;
+    }
+
+    worldC4Group.visible = true;
+    worldC4Group.position.set(bomb.x || 0, bomb.y || 0, bomb.z || 0);
+    const beacon = worldC4Group.getObjectByName("c4Beacon");
+    if (bomb.state === "dropped") {
+      worldC4Group.rotation.y = (nowMs * 0.0016) % (Math.PI * 2);
+      if (beacon) beacon.visible = true;
+      if (worldC4BeaconMat) {
+        worldC4BeaconMat.color.setHex(0xf59e0b);
+        worldC4BeaconMat.opacity = 0.28 + 0.16 * Math.sin(nowMs * 0.006);
+      }
+      if (worldC4LedMat) worldC4LedMat.color.setHex(0xfbbf24);
+      return;
+    }
+
+    // Planted C4: stationary, red pulsing LED + escalating beep audio
+    worldC4Group.rotation.y = 0;
+    if (beacon) beacon.visible = false;
+    const remMs = Math.max(0, Number(bomb.explodeRemainingMs || 0));
+    const intervalMs = remMs > 20000 ? 1000 : (remMs > 10000 ? 520 : (remMs > 5000 ? 260 : 135));
+    if (nowMs - state.bombBeepLastAt >= intervalMs) {
+      state.bombBeepLastAt = nowMs;
+      if (worldC4LedMat) worldC4LedMat.color.setHex(0xffffff);
+      fpsAudio.playBombCue("c4_beep", remMs < 8000 ? 0.48 : 0.36);
+    } else if (worldC4LedMat) {
+      const lit = (nowMs - state.bombBeepLastAt) < Math.min(110, intervalMs * 0.42);
+      worldC4LedMat.color.setHex(lit ? 0xff2222 : 0x450a0a);
+    }
   }
 
   function ensureWeaponRig(wId) {
@@ -6905,8 +7119,12 @@
     const r = SHARED.PLAYER_RADIUS;
     const wDef = SHARED?.WEAPONS[state.activeWeaponId];
 
-    const moveF = (state.input.forward ? 1 : 0) - (state.input.back ? 1 : 0);
-    const moveR = (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
+    const isFrozenDemo = Boolean(
+      state.activeMode === "demolition" &&
+      state.snapshot?.demolition?.phase === "freeze"
+    );
+    const moveF = isFrozenDemo ? 0 : (state.input.forward ? 1 : 0) - (state.input.back ? 1 : 0);
+    const moveR = isFrozenDemo ? 0 : (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
     let speed = downed ? 1.2 : (crouch ? 3.6 : 6.4);
     if (!downed && wDef?.speedMult) speed *= wDef.speedMult;
     if (!downed && state.adsLevel > 0) speed *= 0.72;
@@ -6923,11 +7141,11 @@
     const wl = Math.hypot(wx, wz);
     if (wl > 1e-5) { wx /= wl; wz /= wl; }
 
-    if (!downed && state.input.jump && !state.prevLocalJump && state.localGrounded) {
+    if (!isFrozenDemo && !downed && state.input.jump && !state.prevLocalJump && state.localGrounded) {
       state.localVelY = 7.4;
       state.localGrounded = false;
     }
-    state.prevLocalJump = !!state.input.jump;
+    state.prevLocalJump = isFrozenDemo ? false : !!state.input.jump;
 
     state.localVelY -= 21.0 * dt;
     const rawNx = state.localPos.x + wx * speed * dt;
@@ -7722,6 +7940,11 @@
     rig.root.rotation.set(0, 0, 0);
     inspectGroup.position.set(0, 0, 0);
     inspectGroup.rotation.set(0, 0, 0);
+    if (rig.root.userData?.c4LedMat) {
+      const plantingSelf = Boolean(state.snapshot?.demolition?.bomb?.planting?.userId === me?.userId);
+      const blinkOn = plantingSelf ? Math.sin(nowMs * 0.025) > 0 : Math.sin(nowMs * 0.005) > 0.35;
+      rig.root.userData.c4LedMat.color.setHex(blinkOn ? 0xff2222 : 0x551111);
+    }
 
     // Calibrated Hand Anchors & Weapon-Specific Grip Poses
     const anchorCfg = HAND_ANCHORS[state.activeWeaponId] || HAND_ANCHORS.ak47;
@@ -8829,6 +9052,27 @@
           camera.rotation.x = clamp(state.pitch + state.recoilPitchKick, -1.48, 1.48);
           camera.rotation.z = state.recoilRollKick;
         }
+      } else if (state.joined && me && !me.alive && state.activeMode === "demolition" && !isRoundEnded) {
+        const spec = getSpectateTeammate(state.snapshot, me);
+        if (spec) {
+          const sy = Number(spec.yaw || 0);
+          const sp = Number(spec.pitch || 0);
+          const back = 1.65;
+          const right = 0.38;
+          const camH = (spec.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT) + 0.28;
+          const rawX = spec.x + Math.sin(sy) * back + Math.cos(sy) * right;
+          const rawZ = spec.z + Math.cos(sy) * back - Math.sin(sy) * right;
+          const safeCam = SHARED.resolveHorizontalCollisions(rawX, spec.y, rawZ, 0.25, 1.5, state.activeMapId);
+          camera.position.set(safeCam.x, spec.y + camH, safeCam.z);
+          camera.rotation.y = sy;
+          camera.rotation.x = clamp(sp * 0.85 - 0.08, -1.42, 1.42);
+          camera.rotation.z = 0;
+        } else {
+          const angle = nowMs * 0.00022;
+          camera.position.set(Math.sin(angle) * 24, 15, Math.cos(angle) * 24);
+          camera.lookAt(0, 1.5, -6);
+          camera.rotation.z = 0;
+        }
       } else {
         const angle = nowMs * 0.00018;
         if (state.activeMapId === "inferno") {
@@ -9062,6 +9306,8 @@
         smokeCloudMeshes.delete(sid);
       }
     }
+
+    syncDemoWorldProps(snap, nowMs);
 
     // Voxel Explosion & Flash Shock-Cubes (pooled meshes & materials)
     for (let i = explosionEffects.length - 1; i >= 0; i--) {
@@ -9520,6 +9766,18 @@
         badgeClass: " is-pve"
       };
     }
+    if (modeOverride === "demolition") {
+      const mLabel = mapOverride === "inferno" ? "炼狱小镇" : "炙热沙城 II";
+      const mShort = mapOverride === "inferno" ? "Inferno" : "Dust2";
+      return {
+        id: mapOverride === "inferno" ? "inferno_demo" : "dust2_demo",
+        badge: `${mLabel} · 经典爆破`,
+        shortLabel: `${mShort} 爆破`,
+        sbTitle: `${mLabel} (${mShort}) · 经典爆破 (先胜5局)`,
+        buyTitle: `${mShort} 经典爆破 · 阵营与配装`,
+        badgeClass: " is-demolition"
+      };
+    }
     if (mapOverride === "inferno") {
       return {
         id: "inferno",
@@ -9542,11 +9800,24 @@
 
   function syncBuyPanelSelection() {
     const isPve = state.activeMode === "pve_boss";
+    const isDemo = state.activeMode === "demolition";
     const isInferno = !isPve && state.activeMapId === "inferno";
     const arenaMeta = getActiveArenaMeta();
-    if (ui.deployModePvp) ui.deployModePvp.classList.toggle("active", !isPve && !isInferno);
-    if (ui.deployModeInferno) ui.deployModeInferno.classList.toggle("active", isInferno);
+    if (ui.deployModePvp) ui.deployModePvp.classList.toggle("active", !isPve && !isDemo && !isInferno);
+    if (ui.deployModeInferno) ui.deployModeInferno.classList.toggle("active", !isDemo && isInferno);
     if (ui.deployModePve) ui.deployModePve.classList.toggle("active", isPve);
+    if (ui.deployModeText) {
+      ui.deployModeText.textContent = arenaMeta.badge;
+    }
+    if (ui.deployChangeModeBtn) {
+      ui.deployChangeModeBtn.style.display = state.duelMeta ? "none" : "inline-flex";
+    }
+    if (ui.pickRedLabel) {
+      ui.pickRedLabel.textContent = isDemo ? "T · 潜伏 (C4 下包)" : "T · 红队";
+    }
+    if (ui.pickBlueLabel) {
+      ui.pickBlueLabel.textContent = isDemo ? "CT · 保卫 (拆弹守点)" : "CT · 蓝队";
+    }
     if (ui.deployTeamRow) ui.deployTeamRow.style.display = isPve ? "none" : "grid";
     if (ui.buyTitle) {
       ui.buyTitle.textContent = arenaMeta.buyTitle;
@@ -9700,9 +9971,13 @@
         const bName = dm?.opponentName || "蓝方";
         const kTarget = snap.killTarget || 7;
         setTextCached(ui.scorePill, "scoreText", `${rName} ${snap.teamScores?.red || 0} : ${snap.teamScores?.blue || 0} ${bName} (先到${kTarget})`);
+      } else if (state.activeMode === "demolition") {
+        const kTarget = snap.killTarget || 5;
+        setTextCached(ui.scorePill, "scoreText", `T ${snap.teamScores?.red || 0} : ${snap.teamScores?.blue || 0} CT (先胜${kTarget}局)`);
       } else {
         setTextCached(ui.scorePill, "scoreText", `红 ${snap.teamScores?.red || 0} : ${snap.teamScores?.blue || 0} 蓝`);
       }
+      if (state.menuOpen) syncMenuUi(snap);
       if (Array.isArray(snap.killFeed)) {
         renderKillFeed(snap.killFeed);
       }
@@ -9713,9 +9988,12 @@
     const isPveMode = state.activeMode === "pve_boss";
     const isInfernoMode = !isPveMode && !isDuelMode && state.activeMapId === "inferno";
     const arenaMeta = getActiveArenaMeta();
-    if (ui.modePvpBtn) ui.modePvpBtn.classList.toggle("active", !isPveMode && !isDuelMode && !isInfernoMode);
-    if (ui.modeInfernoBtn) ui.modeInfernoBtn.classList.toggle("active", isInfernoMode);
+    if (ui.modePvpBtn) ui.modePvpBtn.classList.toggle("active", !isPveMode && !isDuelMode && state.activeMode !== "demolition" && !isInfernoMode);
+    if (ui.modeInfernoBtn) ui.modeInfernoBtn.classList.toggle("active", state.activeMode !== "demolition" && isInfernoMode);
     if (ui.modePveBtn) ui.modePveBtn.classList.toggle("active", isPveMode);
+    if (ui.openMenuBtn) {
+      ui.openMenuBtn.style.display = isDuelMode ? "none" : "inline-flex";
+    }
     if (ui.modeBadge) {
       setTextCached(ui.modeBadge, "modeBadgeText", arenaMeta.badge);
       setClassCached(ui.modeBadge, "modeBadgeClass", `game-badge-round${arenaMeta.badgeClass}`);
@@ -9823,6 +10101,10 @@
 
       if (wDef?.type === "melee") {
         setTextCached(ui.ammoVal, "ammoText", "∞");
+        setTextCached(ui.magVal, "magText", "");
+        setDisplayCached(ui.reserveVal, "reserveDisplay", "none");
+      } else if (wDef?.type === "c4") {
+        setTextCached(ui.ammoVal, "ammoText", "C4");
         setTextCached(ui.magVal, "magText", "");
         setDisplayCached(ui.reserveVal, "reserveDisplay", "none");
       } else if (wDef?.type === "grenade") {
@@ -9943,8 +10225,48 @@
         }
       }
 
-      // Contextual [E] interact prompt & channel bar
-      const interactable = isPveMode && snap?.status === "running" ? findNearestPveInteractable(me, snap) : null;
+      // Contextual [E] interact prompt & channel bar (PvE or Demolition plant/defuse)
+      const isDemoMode = Boolean((snap?.mode || state.activeMode) === "demolition");
+      let interactable = isPveMode && snap?.status === "running" ? findNearestPveInteractable(me, snap) : null;
+      if (!interactable && isDemoMode && snap?.status === "running" && me.alive && snap.demolition) {
+        const d = snap.demolition;
+        const bomb = d.bomb || {};
+        if (bomb.planting && bomb.planting.userId === me.userId) {
+          interactable = {
+            action: "c4_plant",
+            label: `正在安放 C4 (${bomb.planting.siteLabel || bomb.planting.siteId || ""}) · ${(Math.max(0, bomb.planting.remainingMs || 0) / 1000).toFixed(1)}s`,
+            channelPct: bomb.planting.progress || 0
+          };
+          if (performance.now() - state.bombPlantAudioLastAt >= 520) {
+            state.bombPlantAudioLastAt = performance.now();
+            fpsAudio.playBombCue("c4_plant_tick", 0.34);
+          }
+        } else if (bomb.defusing && bomb.defusing.userId === me.userId) {
+          interactable = {
+            action: "c4_defuse",
+            label: `正在拆除 C4 · ${(Math.max(0, bomb.defusing.remainingMs || 0) / 1000).toFixed(1)}s`,
+            channelPct: bomb.defusing.progress || 0
+          };
+        } else if (d.phase === "live" && me.team === "red" && bomb.state === "carried" && bomb.carrierId === me.userId) {
+          const site = SHARED?.getBombsiteAt?.(snap.mapId || state.activeMapId, me.x, me.y, me.z);
+          if (site) {
+            interactable = {
+              action: "c4_plant",
+              label: `长按 [E] 或切 [5] 在 ${site.label} 安放 C4`,
+              channelPct: 0
+            };
+          }
+        } else if (d.phase === "planted" && me.team === "blue" && bomb.state === "planted") {
+          const dist = Math.hypot((me.x || 0) - (bomb.x || 0), (me.z || 0) - (bomb.z || 0));
+          if (dist <= 2.4 && Math.abs((me.y || 0) - (bomb.y || 0)) <= 1.8) {
+            interactable = {
+              action: "c4_defuse",
+              label: `长按 [E] 拆除 ${bomb.site || ""} 包点 C4 炸弹`,
+              channelPct: 0
+            };
+          }
+        }
+      }
       setDisplayCached(ui.pveInteractPrompt, "pveInteractDisp", interactable ? "flex" : "none");
       if (interactable) {
         const cleanLabel = String(interactable.label || "").replace(/^\[E\]\s*/, "");
@@ -9971,6 +10293,20 @@
       setClassCached(ui.utilSmoke, "smokeClass", `util-chip${me.weaponId === "smokegrenade" ? " active" : ""}${!gr.smokegrenade ? " empty" : ""}`);
       setTextCached(ui.utilFlash, "flashText", `闪×${gr.flashbang || 0}`);
       setClassCached(ui.utilFlash, "flashClass", `util-chip${me.weaponId === "flashbang" ? " active" : ""}${!gr.flashbang ? " empty" : ""}`);
+      if (ui.utilC4) {
+        const isDemoMode = Boolean((snap?.mode || state.activeMode) === "demolition");
+        const hasC4 = Boolean(
+          isDemoMode &&
+          me.alive &&
+          me.team === "red" &&
+          snap?.demolition?.bomb?.state === "carried" &&
+          snap.demolition.bomb.carrierId === me.userId
+        );
+        setDisplayCached(ui.utilC4, "c4Display", hasC4 ? "inline-flex" : "none");
+        if (hasC4) {
+          setClassCached(ui.utilC4, "c4Class", `util-chip util-c4${me.weaponId === "c4" ? " active" : ""}`);
+        }
+      }
       if (ui.utilStim) {
         setDisplayCached(ui.utilStim, "stimDisplay", isPveMode ? "inline-flex" : "none");
         if (isPveMode) {
@@ -10000,8 +10336,9 @@
       const isScope = wDef?.adsType === "scope";
       const isMelee = wDef?.type === "melee";
       const isGrenade = wDef?.type === "grenade";
+      const isC4 = wDef?.type === "c4";
       if (ui.adsTag) {
-        if (!isMelee && !isGrenade && state.adsLevel > 0) {
+        if (!isMelee && !isGrenade && !isC4 && state.adsLevel > 0) {
           setTextCached(ui.adsTag, "adsText", isScope ? (state.adsLevel === 2 ? "5.0x" : "2.5x") : "ADS");
           setDisplayCached(ui.adsTag, "adsDisplay", "inline-block");
         } else {
@@ -10013,7 +10350,7 @@
       setTextCached(ui.scopeZoom, "scopeZoom", state.adsLevel === 2 ? "5.0x" : "2.5x");
       if (ui.crosshair) {
         setDisplayCached(ui.crosshair, "crosshairDisplay", (me.alive && !activeTurret && (!isScope || state.adsLevel === 0)) ? "block" : "none");
-        const adsClass = !isScope && !isMelee && !isGrenade && state.adsLevel > 0;
+        const adsClass = !isScope && !isMelee && !isGrenade && !isC4 && state.adsLevel > 0;
         if (hudCache.crosshairAds !== adsClass) {
           hudCache.crosshairAds = adsClass;
           ui.crosshair.classList.toggle("is-ads", adsClass);
@@ -10034,7 +10371,7 @@
       }
 
       if (ui.respawnOverlay) {
-        const showRespawn = snap?.status === "running" && !me.alive;
+        const showRespawn = snap?.status === "running" && !me.alive && snap?.mode !== "demolition";
         setDisplayCached(ui.respawnOverlay, "respawnDisplay", showRespawn ? "flex" : "none");
         if (showRespawn && ui.respawnCountdown) {
           setTextCached(ui.respawnCountdown, "respawnText", `${(Math.max(0, me.respawnMs || 0) / 1000).toFixed(1)} 秒后复活`);
@@ -10050,6 +10387,57 @@
       setDisplayCached(ui.pveInteractPrompt, "pveInteractDisp", "none");
       setDisplayCached(ui.pveLowAmmo, "pveLowAmmoDisp", "none");
       setDisplayCached(ui.pveDownedHud, "pveDownedDisp", "none");
+      setDisplayCached(ui.utilC4, "c4Display", "none");
+    }
+
+    // Demolition match HUD & dead spectator banner
+    const isDemoHudActive = Boolean((snap?.mode || state.activeMode) === "demolition" && snap?.status === "running" && snap?.demolition);
+    if (ui.demoHud) {
+      setDisplayCached(ui.demoHud, "demoHudDisp", isDemoHudActive ? "flex" : "none");
+      if (isDemoHudActive) {
+        const d = snap.demolition;
+        const bomb = d.bomb || {};
+        const redAlive = d.aliveCounts?.red ?? 0;
+        const blueAlive = d.aliveCounts?.blue ?? 0;
+        const halfLabel = d.halftimeSwapped ? "下半场" : "上半场";
+        setTextCached(ui.demoRedAlive, "demoRedAlive", redAlive);
+        setTextCached(ui.demoBlueAlive, "demoBlueAlive", blueAlive);
+        setTextCached(ui.demoRedScore, "demoRedScore", snap.teamScores?.red ?? 0);
+        setTextCached(ui.demoBlueScore, "demoBlueScore", snap.teamScores?.blue ?? 0);
+        setTextCached(ui.demoRoundBadge, "demoRoundBadge", `第 ${d.subRound} 回合 · 先胜 ${d.winTarget || 5} 局 · ${halfLabel}`);
+        const remainSec = Math.ceil((d.phase === "planted" ? (bomb.explodeRemainingMs || 0) : (d.phaseRemainingMs || 0)) / 1000);
+        const mm = String(Math.floor(remainSec / 60)).padStart(2, "0");
+        const ss = String(remainSec % 60).padStart(2, "0");
+        setTextCached(ui.demoTimer, "demoTimer", d.phase === "planted" ? `C4 ${remainSec}s` : (d.phase === "freeze" ? `准备 ${remainSec}s` : `${mm}:${ss}`));
+        ui.demoHud.classList.toggle("is-freeze", d.phase === "freeze");
+        ui.demoHud.classList.toggle("is-planted", d.phase === "planted");
+
+        let bombTxt = "等待回合...";
+        if (d.phase === "round_over" && d.lastRoundResult?.message) {
+          bombTxt = d.lastRoundResult.message;
+        } else if (bomb.state === "planted") {
+          bombTxt = `⚠ C4 已安放在 ${bomb.site || ""} 包点！`;
+        } else if (bomb.state === "dropped") {
+          bombTxt = me?.team === "red" ? "C4 已掉落，靠近自动拾取！" : "潜伏者 C4 已掉落";
+        } else if (bomb.state === "carried") {
+          if (me && bomb.carrierId === me.userId) {
+            bombTxt = d.phase === "freeze" ? "你携带 C4 · 冻结倒计时" : "你携带 C4！按 [5]/进包点按 [E] 下包";
+          } else {
+            bombTxt = `${bomb.carrierName || "潜伏者"} 携带 C4`;
+          }
+        } else if (d.phase === "freeze") {
+          bombTxt = "冻结备战期 · 可按 B 更换武器";
+        }
+        setTextCached(ui.demoBombStatus, "demoBombStatus", bombTxt);
+      }
+    }
+    if (ui.demoSpectateBar) {
+      const showSpectate = Boolean(isDemoHudActive && state.joined && me && !me.alive);
+      setDisplayCached(ui.demoSpectateBar, "demoSpectateDisp", showSpectate ? "flex" : "none");
+      if (showSpectate && ui.demoSpectateName) {
+        const target = getSpectateTeammate(snap, me);
+        setTextCached(ui.demoSpectateName, "demoSpecName", target ? `${target.username} (${target.hp} HP)` : "无存活队友");
+      }
     }
 
     if (snap && (ui.cs2EndHud || ui.pveDefeatHud || ui.roundOverlay)) {
@@ -10142,10 +10530,13 @@
 
     const isDuel = state.activeMode === "duel";
     const isPveBtn = state.activeMode === "pve_boss";
+    const isDemoBtn = state.activeMode === "demolition";
     setTextCached(
       ui.joinBtn,
       "joinText",
-      state.joined ? (isDuel ? "退出决斗" : (isPveBtn ? "退出团本" : "退出死斗")) : (isDuel ? "加入决斗" : (isPveBtn ? "加入团本" : "加入死斗"))
+      state.joined
+        ? (isDuel ? "退出决斗" : (isPveBtn ? "退出团本" : (isDemoBtn ? "退出爆破" : "退出死斗")))
+        : (isDuel ? "加入决斗" : (isPveBtn ? "加入团本" : (isDemoBtn ? "加入爆破" : "加入死斗")))
     );
     setDisplayCached(
       ui.lockPrompt,
@@ -10606,7 +10997,7 @@
     let sig = `${redScore}:${blueScore}|${selfId}|`;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      sig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0};`;
+      sig += `${p.userId}:${p.team}:${p.kills}:${p.deaths}:${p.headshots}:${p.damage || 0}:${p.bombsPlanted || 0}:${p.bombsDefused || 0};`;
     }
     if (!force && hudCache.sbSig === sig) return;
     hudCache.sbSig = sig;
@@ -10618,14 +11009,18 @@
     if (ui.sbBlueScore) ui.sbBlueScore.textContent = String(blueScore);
     ui.sbRedList.textContent = "";
     ui.sbBlueList.textContent = "";
+    const isDemoSb = snap.mode === "demolition";
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
       const row = document.createElement("div");
       row.className = `fps3d-sb-row${p.userId === selfId ? " is-self" : ""}`;
       const nm = document.createElement("span");
-      nm.textContent = p.username;
+      nm.textContent = `${!p.alive && isDemoSb ? "[阵亡] " : ""}${p.username}`;
       const kd = document.createElement("span");
-      kd.textContent = `${p.kills}/${p.deaths} · 爆${p.headshots} · ${Math.round(p.damage || 0)}伤`;
+      const bombStat = isDemoSb && ((p.bombsPlanted || 0) > 0 || (p.bombsDefused || 0) > 0)
+        ? ` · 包${p.bombsPlanted || 0}/拆${p.bombsDefused || 0}`
+        : "";
+      kd.textContent = `${p.kills}/${p.deaths} · 爆${p.headshots} · ${Math.round(p.damage || 0)}伤${bombStat}`;
       row.append(nm, kd);
       (p.team === "red" ? ui.sbRedList : ui.sbBlueList).appendChild(row);
     }
@@ -10709,7 +11104,7 @@
 
   function switchToSlot(slot) {
     const num = Math.floor(Number(slot));
-    if (num < 1 || num > 4) return;
+    if (num < 1 || num > 5) return;
     state.pendingSlot = num;
     state.adsLevel = 0;
     state.holdingAds = false;
@@ -10757,6 +11152,14 @@
       me.grenades && ((me.grenades.hegrenade || 0) + (me.grenades.smokegrenade || 0) + (me.grenades.flashbang || 0) > 0)
     );
     if (hasGrenade) slots.push(4);
+    if (
+      state.activeMode === "demolition" &&
+      me.team === "red" &&
+      state.snapshot?.demolition?.bomb?.state === "carried" &&
+      state.snapshot.demolition.bomb.carrierId === me.userId
+    ) {
+      slots.push(5);
+    }
 
     const curSlot = me.activeSlot || SHARED?.WEAPONS?.[state.activeWeaponId]?.slot || 1;
     let idx = slots.indexOf(curSlot);
@@ -10778,6 +11181,15 @@
     if (!wDef) return;
 
     cancelInspect();
+    if (wDef.type === "c4") {
+      if (!opts.force && nowMs < state.nextClientShotAt) return;
+      state.nextClientShotAt = nowMs + 280;
+      if (state.activeMode === "demolition" && state.snapshot?.demolition?.phase === "live") {
+        const site = SHARED?.getBombsiteAt?.(state.activeMapId, state.localPos.x, state.localPos.y, state.localPos.z);
+        if (site) fpsAudio.playBombCue("c4_plant_tick", 0.34);
+      }
+      return;
+    }
     if (wDef.type === "melee" || wDef.type === "grenade") {
       if (!isPress) return;
       const now = performance.now();
@@ -10854,6 +11266,15 @@
     }
 
     cancelInspect();
+    if (wDef.type === "c4") {
+      if (!opts.force && nowMs < state.nextClientShotAt) return;
+      state.nextClientShotAt = nowMs + 280;
+      if (state.activeMode === "demolition" && state.snapshot?.demolition?.phase === "live") {
+        const site = SHARED?.getBombsiteAt?.(state.activeMapId, state.localPos.x, state.localPos.y, state.localPos.z);
+        if (site) fpsAudio.playBombCue("c4_plant_tick", 0.34);
+      }
+      return;
+    }
     if (wDef.type === "melee" || wDef.type === "grenade") {
       if (!opts.force && nowMs < state.nextClientShotAt) return;
       if (!sandbox && wDef.type === "grenade" && me.ammo <= 0) return;
@@ -10911,10 +11332,22 @@
     fpsAudio.playShot(state.activeWeaponId);
   }
 
+  function cancelDemolitionInteract() {
+    if (!state.holdingInteractAction) return;
+    const prevAction = state.holdingInteractAction;
+    state.holdingInteractAction = "";
+    sendWs("fps3d_interact", {
+      roomId: state.activeRoomId || resolveClientRoomId(state.activeMode, state.activeMapId),
+      controlToken: state.controlToken,
+      kind: prevAction === "c4_defuse" ? "c4_defuse_cancel" : "c4_plant_cancel"
+    });
+  }
+
   function resetInputs() {
     Object.keys(state.input).forEach((k) => { state.input[k] = false; });
     state.draggingLook = false;
     state.holdingAds = false;
+    cancelDemolitionInteract();
     if (state.settings.adsMode === "hold" && state.adsLevel > 0) {
       state.adsLevel = 0;
       publishInput();
@@ -11160,6 +11593,72 @@
     clearEndLineup();
   }
 
+  function syncMenuUi(snap = state.snapshot) {
+    const mode = state.menuDraftMode || "demolition";
+    const mapId = mode === "pve_boss" ? "reactor_core" : (state.menuDraftMap === "inferno" ? "inferno" : "dust2");
+    state.menuDraftMap = mapId;
+
+    document.querySelectorAll("[data-menu-mode]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.getAttribute("data-menu-mode") === mode);
+    });
+    document.querySelectorAll("[data-menu-map]").forEach((btn) => {
+      const mId = btn.getAttribute("data-menu-map");
+      const active = mId === mapId;
+      btn.classList.toggle("is-active", active);
+      const disabled = mode === "pve_boss" ? mId !== "reactor_core" : mId === "reactor_core";
+      btn.classList.toggle("is-disabled", disabled);
+    });
+
+    const rc = snap?.roomCounts || {};
+    if (ui.menuCountDust2) {
+      const n = mode === "demolition" ? (rc.dust2_demo || 0) : (rc.dust2_dm || 0);
+      ui.menuCountDust2.textContent = mode === "demolition" ? `爆破 ${n} 人` : `死斗 ${n} 人`;
+    }
+    if (ui.menuCountInferno) {
+      const n = mode === "demolition" ? (rc.inferno_demo || 0) : (rc.inferno_dm || 0);
+      ui.menuCountInferno.textContent = mode === "demolition" ? `爆破 ${n} 人` : `死斗 ${n} 人`;
+    }
+    if (ui.menuCountPve) {
+      ui.menuCountPve.textContent = `团本 ${rc.pve_boss || 0} 人`;
+    }
+    if (ui.menuSummary) {
+      const meta = getActiveArenaMeta(mode, mapId);
+      ui.menuSummary.textContent = `已选择：${meta.badge}`;
+    }
+  }
+
+  function openMenuOverlay() {
+    if (!ui.menuOverlay) return;
+    if (state.buyOpen) closeBuyOverlay();
+    if (state.settingsOpen) closeSettingsOverlay();
+    state.menuDraftMode = state.activeMode === "duel" ? "demolition" : (state.activeMode || "demolition");
+    state.menuDraftMap = state.menuDraftMode === "pve_boss" ? "reactor_core" : (state.activeMapId || "dust2");
+    state.menuOpen = true;
+    resetInputs();
+    if (document.pointerLockElement === canvas && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    ui.menuOverlay.style.display = "flex";
+    syncMenuUi();
+  }
+
+  function closeMenuOverlay() {
+    state.menuOpen = false;
+    if (ui.menuOverlay) ui.menuOverlay.style.display = "none";
+  }
+
+  function confirmMenuSelection() {
+    const mode = state.menuDraftMode || "demolition";
+    const mapId = mode === "pve_boss" ? "reactor_core" : (state.menuDraftMap === "inferno" ? "inferno" : "dust2");
+    const targetRoomId = resolveClientRoomId(mode, mapId);
+    const sameRoom = state.activeRoomId === targetRoomId && state.activeMode === mode && state.activeMapId === mapId;
+    if (!sameRoom) {
+      switchFps3dMode(mode, mapId);
+    }
+    closeMenuOverlay();
+    openBuyOverlay(sameRoom && state.joined ? "loadout" : "deploy");
+  }
+
   function deployIntoMatch() {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       if (typeof showToast === "function") showToast("正在连接服务器，请稍候...", "info");
@@ -11181,8 +11680,11 @@
     state.wantsJoin = true;
     state.joining = true;
     closeBuyOverlay();
+    closeMenuOverlay();
+    const targetRoomId = resolveClientRoomId(isPve ? "pve_boss" : state.activeMode, isPve ? "reactor_core" : state.activeMapId);
+    if (!state.duelMeta) state.activeRoomId = targetRoomId;
     sendWs("fps3d_join", {
-      roomId: state.activeRoomId || (isPve ? PVE_ROOM_ID : FPS3D_ROOM_ID),
+      roomId: state.activeRoomId || targetRoomId,
       mode: isPve ? "pve_boss" : state.activeMode,
       mapId: isPve ? "reactor_core" : state.activeMapId,
       controlToken: state.controlToken,
@@ -11192,12 +11694,13 @@
     });
   }
 
-  function switchFps3dMode(nextMode) {
+  function switchFps3dMode(nextMode, explicitMapId = "") {
     const isPve = nextMode === "pve_boss";
-    const isInferno = !isPve && (nextMode === "inferno" || nextMode === "deathmatch_inferno");
-    const targetMode = isPve ? "pve_boss" : "deathmatch";
-    const targetRoomId = isPve ? PVE_ROOM_ID : (isInferno ? FPS3D_INFERNO_ROOM_ID : FPS3D_ROOM_ID);
+    const isDemo = nextMode === "demolition";
+    const isInferno = !isPve && (explicitMapId === "inferno" || nextMode === "inferno" || nextMode === "deathmatch_inferno");
+    const targetMode = isPve ? "pve_boss" : (isDemo ? "demolition" : "deathmatch");
     const targetMapId = isPve ? "reactor_core" : (isInferno ? "inferno" : "dust2");
+    const targetRoomId = resolveClientRoomId(targetMode, targetMapId);
     const prevRoomId = state.activeRoomId || FPS3D_ROOM_ID;
     if (state.activeMode === targetMode && state.activeMapId === targetMapId && prevRoomId === targetRoomId) {
       syncBuyPanelSelection();
@@ -11205,10 +11708,10 @@
       return;
     }
     if (state.isOpen && prevRoomId) {
+      sendWs("fps3d_unwatch", { roomId: prevRoomId });
       if (state.joined) {
         sendWs("fps3d_leave", { roomId: prevRoomId, controlToken: state.controlToken });
       }
-      sendWs("fps3d_unwatch", { roomId: prevRoomId });
     }
     if (document.pointerLockElement === canvas && document.exitPointerLock) {
       try { document.exitPointerLock(); } catch (_) {}
@@ -11258,6 +11761,9 @@
     const audioCtx = fpsAudio.getCtx();
     if (audioCtx && window.FPS3D_AUDIO_BANK?.preload) {
       window.FPS3D_AUDIO_BANK.preload(audioCtx);
+    }
+    if (!state.joined && !state.duelMeta && !state.buyOpen && !state.settingsOpen) {
+      openMenuOverlay();
     }
     updateHUD();
   }
@@ -11322,8 +11828,12 @@
     }
     state.isOpen = false;
     state.buyOpen = false;
+    closeMenuOverlay();
     resetRoomVisualState();
     if (ui.buyOverlay) ui.buyOverlay.style.display = "none";
+    if (ui.demoHud) ui.demoHud.style.display = "none";
+    if (ui.demoSpectateBar) ui.demoSpectateBar.style.display = "none";
+    if (worldC4Group) worldC4Group.visible = false;
     if (ui.settingsOverlay) ui.settingsOverlay.style.display = "none";
     state.settingsOpen = false;
     state.listeningAction = "";
@@ -11393,6 +11903,35 @@
   if (ui.deployModePvp) ui.deployModePvp.addEventListener("click", () => switchFps3dMode("deathmatch"));
   if (ui.deployModeInferno) ui.deployModeInferno.addEventListener("click", () => switchFps3dMode("inferno"));
   if (ui.deployModePve) ui.deployModePve.addEventListener("click", () => switchFps3dMode("pve_boss"));
+  if (ui.openMenuBtn) ui.openMenuBtn.addEventListener("click", openMenuOverlay);
+  if (ui.deployChangeModeBtn) ui.deployChangeModeBtn.addEventListener("click", openMenuOverlay);
+  if (ui.menuClose) ui.menuClose.addEventListener("click", closeMenuOverlay);
+  if (ui.menuConfirmBtn) ui.menuConfirmBtn.addEventListener("click", confirmMenuSelection);
+  document.querySelectorAll("[data-menu-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = btn.getAttribute("data-menu-mode") || "demolition";
+      state.menuDraftMode = m;
+      if (m === "pve_boss") {
+        state.menuDraftMap = "reactor_core";
+      } else {
+        state.lastPvpMode = m;
+        if (state.menuDraftMap === "reactor_core") state.menuDraftMap = "dust2";
+      }
+      syncMenuUi();
+    });
+  });
+  document.querySelectorAll("[data-menu-map]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mapId = btn.getAttribute("data-menu-map") || "dust2";
+      state.menuDraftMap = mapId;
+      if (mapId === "reactor_core") {
+        state.menuDraftMode = "pve_boss";
+      } else if (state.menuDraftMode === "pve_boss") {
+        state.menuDraftMode = state.lastPvpMode || "demolition";
+      }
+      syncMenuUi();
+    });
+  });
   if (ui.backDmBtn) ui.backDmBtn.addEventListener("click", returnToDeathmatchRoom);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeFps3dStage);
   if (ui.roundLeaveBtn) ui.roundLeaveBtn.addEventListener("click", closeFps3dStage);
@@ -11656,10 +12195,44 @@
     });
   });
 
+  function getSpectateTeammate(snap, me) {
+    if (!snap || !Array.isArray(snap.players) || !me) return null;
+    const aliveAllies = snap.players.filter((pl) => pl.alive && pl.userId !== me.userId && pl.team === me.team);
+    const pool = aliveAllies.length > 0
+      ? aliveAllies
+      : snap.players.filter((pl) => pl.alive && pl.userId !== me.userId);
+    if (pool.length === 0) return null;
+    const found = pool.find((pl) => pl.userId === state.spectateTargetId);
+    if (found) return found;
+    state.spectateTargetId = pool[0].userId;
+    return pool[0];
+  }
+
+  function cycleSpectatorTarget(step = 1) {
+    const snap = state.snapshot;
+    const me = getSelfPlayer();
+    if (!snap || !me || me.alive) return;
+    const aliveAllies = (snap.players || []).filter((pl) => pl.alive && pl.userId !== me.userId && pl.team === me.team);
+    const pool = aliveAllies.length > 0
+      ? aliveAllies
+      : (snap.players || []).filter((pl) => pl.alive && pl.userId !== me.userId);
+    if (pool.length === 0) return;
+    const curIdx = pool.findIndex((pl) => pl.userId === state.spectateTargetId);
+    const nextIdx = curIdx < 0 ? 0 : (curIdx + step + pool.length) % pool.length;
+    state.spectateTargetId = pool[nextIdx].userId;
+    updateHUD();
+  }
+
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("mousedown", (e) => {
     if (!state.isOpen) return;
     canvas.focus();
+    const selfP = getSelfPlayer();
+    if (state.joined && selfP && !selfP.alive && state.activeMode === "demolition" && !state.buyOpen && !state.settingsOpen && !state.menuOpen) {
+      e.preventDefault();
+      cycleSpectatorTarget(e.button === 2 ? -1 : 1);
+      return;
+    }
     if (e.button === 2) {
       e.preventDefault();
       if (state.pointerLocked || state.joined || state.meleeSandboxMode) {
@@ -11817,6 +12390,45 @@
             targetId: inter.targetId
           });
         }
+      } else if (!e.repeat && state.activeMode === "demolition") {
+        const me = getSelfPlayer();
+        const d = state.snapshot?.demolition;
+        const bomb = d?.bomb;
+        if (me && me.alive && d && bomb) {
+          if (d.phase === "live" && me.team === "red" && bomb.state === "carried" && bomb.carrierId === me.userId) {
+            const site = SHARED?.getBombsiteAt?.(state.activeMapId, me.x, me.y, me.z);
+            if (site) {
+              state.holdingInteractAction = "c4_plant";
+              fpsAudio.playBombCue("c4_plant_tick", 0.34);
+              sendWs("fps3d_interact", {
+                roomId: state.activeRoomId || resolveClientRoomId("demolition", state.activeMapId),
+                controlToken: state.controlToken,
+                kind: "c4_plant_start"
+              });
+            }
+          } else if (d.phase === "planted" && me.team === "blue" && bomb.state === "planted") {
+            const dist = Math.hypot((me.x || 0) - (bomb.x || 0), (me.z || 0) - (bomb.z || 0));
+            if (dist <= 2.4 && Math.abs((me.y || 0) - (bomb.y || 0)) <= 1.8) {
+              state.holdingInteractAction = "c4_defuse";
+              fpsAudio.playBombCue("c4_defuse_start", 0.4);
+              sendWs("fps3d_interact", {
+                roomId: state.activeRoomId || resolveClientRoomId("demolition", state.activeMapId),
+                controlToken: state.controlToken,
+                kind: "c4_defuse_start"
+              });
+            }
+          }
+        }
+      }
+    } else if (!e.repeat && e.code === "KeyG" && state.activeMode === "demolition" && !Object.values(state.settings.keybinds).includes("KeyG")) {
+      const me = getSelfPlayer();
+      const bomb = state.snapshot?.demolition?.bomb;
+      if (me && me.alive && me.team === "red" && bomb?.state === "carried" && bomb.carrierId === me.userId) {
+        sendWs("fps3d_interact", {
+          roomId: state.activeRoomId || resolveClientRoomId("demolition", state.activeMapId),
+          controlToken: state.controlToken,
+          kind: "c4_drop"
+        });
       }
     } else if (matchesKeyAction(e, "reload")) {
       triggerReload();
@@ -11828,6 +12440,12 @@
       switchToSlot(3);
     } else if (matchesKeyAction(e, "slot4")) {
       switchToSlot(4);
+    } else if (!e.repeat && state.activeMode === "demolition" && e.code === "Digit5" && !Object.values(state.settings.keybinds).includes("Digit5")) {
+      const me = getSelfPlayer();
+      const bomb = state.snapshot?.demolition?.bomb;
+      if (me && me.alive && me.team === "red" && bomb?.state === "carried" && bomb.carrierId === me.userId) {
+        switchToSlot(5);
+      }
     } else if (!e.repeat && state.activeMode === "pve_boss" && (
       matchesKeyAction(e, "stim") ||
       ((e.code === "Digit5" || e.code === "KeyQ") && !Object.values(state.settings.keybinds).includes(e.code))
@@ -11866,6 +12484,8 @@
           action: state.activeInteractCancel,
           targetId: state.activeInteractTarget || ""
         });
+      } else if (state.activeMode === "demolition") {
+        cancelDemolitionInteract();
       }
       state.activeInteractCancel = "";
       state.activeInteractTarget = "";
@@ -11948,6 +12568,44 @@
     if (data.type === "fps3d_grenade_event") {
       spawnExplosionFx(p.x || 0, p.y || 0, p.z || 0, p.kind);
       fpsAudio.playGrenadeEvent(p.kind);
+      return;
+    }
+
+    if (data.type === "fps3d_bomb_event") {
+      if (p.roomId && state.activeRoomId && p.roomId !== state.activeRoomId) return;
+      const kind = String(p.kind || "");
+      const me = getSelfPlayer();
+      if (kind === "plant_start") {
+        fpsAudio.playBombCue("c4_plant_tick", 0.36);
+      } else if (kind === "planted") {
+        fpsAudio.playBombCue("c4_planted", 0.56);
+        state.bombBeepLastAt = performance.now();
+        if (typeof showToast === "function") showToast(`⚠ C4 已安放在 ${p.site || ""} 包点！35 秒后引爆`, "warn");
+      } else if (kind === "defuse_start") {
+        fpsAudio.playBombCue("c4_defuse_start", 0.44);
+      } else if (kind === "defused") {
+        fpsAudio.playBombCue("c4_defused", 0.52);
+        if (typeof showToast === "function") showToast("C4 已拆除！保卫者赢得本回合", "info");
+      } else if (kind === "exploded") {
+        spawnExplosionFx(p.x || 0, p.y || 0, p.z || 0, "hegrenade");
+        spawnExplosionFx((p.x || 0) + 1.5, (p.y || 0) + 0.8, p.z || 0, "hegrenade");
+        fpsAudio.playBombCue("c4_explode", 0.72);
+        if (typeof showToast === "function") showToast("💥 C4 引爆成功！潜伏者赢得本回合", "warn");
+      } else if (kind === "halftime") {
+        fpsAudio.playBombCue("demo_round_start", 0.46);
+        if (typeof showToast === "function") showToast(p.message || "半场换边！红蓝攻防已互换", "info");
+      } else if (kind === "round_start") {
+        state.holdingInteractAction = "";
+        state.spectateTargetId = "";
+        fpsAudio.playBombCue("demo_round_start", 0.38);
+      } else if (kind === "round_end") {
+        state.holdingInteractAction = "";
+        const won = me && p.winnerTeam === me.team;
+        fpsAudio.playBombCue(won ? "demo_round_win" : "demo_round_loss", 0.46);
+        if (p.message && typeof showToast === "function") {
+          showToast(p.message, won ? "info" : "warn");
+        }
+      }
       return;
     }
 

@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=pvz1">
+  <link rel="stylesheet" href="style.css?v=demo1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -1337,7 +1337,10 @@
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
               Dust2 死斗
             </span>
-            <div class="fps3d-mode-switcher" id="fps3d-mode-switcher" role="tablist" aria-label="3D 战场模式切换">
+            <button type="button" class="game-btn game-btn-secondary fps3d-open-menu-btn" id="fps3d-open-menu-btn" title="切换模式与地图">
+              切换模式/地图
+            </button>
+            <div class="fps3d-mode-switcher" id="fps3d-mode-switcher" role="tablist" aria-label="3D 战场模式切换" style="display:none;">
               <button type="button" class="fps3d-mode-tab active" data-fps3d-mode="deathmatch" id="fps3d-mode-pvp-btn">Dust2 死斗</button>
               <button type="button" class="fps3d-mode-tab" data-fps3d-mode="inferno" id="fps3d-mode-inferno-btn">炼狱小镇</button>
               <button type="button" class="fps3d-mode-tab" data-fps3d-mode="pve_boss" id="fps3d-mode-pve-btn">反应堆核心 · PvE</button>
@@ -1413,6 +1416,103 @@
           </div>
           <div id="fps3d-hitmarker" class="fps3d-hitmarker" aria-hidden="true">
             <span></span><span></span><span></span><span></span>
+          </div>
+
+          <!-- 爆破模式顶部回合与 C4 战局 HUD -->
+          <div class="fps3d-demo-hud" id="fps3d-demo-hud" style="display:none;" aria-live="polite">
+            <div class="demo-team-side demo-team-red">
+              <span class="demo-side-label">T · 潜伏</span>
+              <strong class="demo-alive-pill" id="fps3d-demo-red-alive">0</strong>
+              <span class="demo-score-num" id="fps3d-demo-red-score">0</span>
+            </div>
+            <div class="demo-center-meta">
+              <div class="demo-round-badge" id="fps3d-demo-round-badge">第 1 回合 · 先胜 5 局</div>
+              <div class="demo-clock" id="fps3d-demo-timer">01:30</div>
+              <div class="demo-bomb-status" id="fps3d-demo-bomb-status">等待回合开始</div>
+            </div>
+            <div class="demo-team-side demo-team-blue">
+              <span class="demo-score-num" id="fps3d-demo-blue-score">0</span>
+              <strong class="demo-alive-pill" id="fps3d-demo-blue-alive">0</strong>
+              <span class="demo-side-label">保卫 · CT</span>
+            </div>
+          </div>
+
+          <!-- 爆破模式阵亡观战栏 -->
+          <div class="fps3d-demo-spectate" id="fps3d-demo-spectate-bar" style="display:none;">
+            <span class="spectate-pill">观战视角</span>
+            <strong id="fps3d-demo-spectate-name">等待队友...</strong>
+            <span class="spectate-hint">点击鼠标切换队友 · 等待下回合开始</span>
+          </div>
+
+          <!-- 3D 枪战独立模式与地图选择菜单 -->
+          <div class="fps3d-menu-overlay" id="fps3d-menu-overlay" style="display:none;">
+            <div class="fps3d-menu-card">
+              <div class="fps3d-menu-head">
+                <div>
+                  <div class="fps3d-menu-kicker">TACTICAL LOBBY · 模式与战区选择</div>
+                  <h3 class="fps3d-menu-title">选择作战模式与地图</h3>
+                </div>
+                <button type="button" class="game-btn game-btn-close" id="fps3d-menu-close" title="返回当前视图">返回</button>
+              </div>
+              <div class="fps3d-menu-columns">
+                <div class="fps3d-menu-col">
+                  <div class="fps3d-menu-sec-label">1. 选择游戏模式</div>
+                  <div class="fps3d-menu-mode-list">
+                    <button type="button" class="fps3d-menu-choice is-active" data-menu-mode="demolition">
+                      <div class="menu-choice-top">
+                        <strong>经典爆破 · C4 攻防</strong>
+                        <span class="menu-tag menu-tag-hot">CS 经典</span>
+                      </div>
+                      <p>单命制对抗 · 4秒买枪备战 · T安装35秒C4 / CT保点拆弹 · 4局半场换边先胜5局夺冠</p>
+                    </button>
+                    <button type="button" class="fps3d-menu-choice" data-menu-mode="deathmatch">
+                      <div class="menu-choice-top">
+                        <strong>团队死斗 · 钢枪热身</strong>
+                        <span class="menu-tag">无限复活</span>
+                      </div>
+                      <p>3秒快速复活 · 畅快近中远距对抗 · 任意切换主副近战武器 · 率先30杀获胜</p>
+                    </button>
+                    <button type="button" class="fps3d-menu-choice" data-menu-mode="pve_boss">
+                      <div class="menu-choice-top">
+                        <strong>反应堆核心 · PvE 团本</strong>
+                        <span class="menu-tag menu-tag-pve">合作讨伐</span>
+                      </div>
+                      <p>最多6人协同守卫 · 固定重炮台与倒地救援 · 击败泰坦领主赢取积分奖励</p>
+                    </button>
+                  </div>
+                </div>
+                <div class="fps3d-menu-col">
+                  <div class="fps3d-menu-sec-label">2. 选择作战地图</div>
+                  <div class="fps3d-menu-map-list">
+                    <button type="button" class="fps3d-menu-map-card is-active" data-menu-map="dust2">
+                      <div class="menu-map-top">
+                        <strong>炙热沙城 II · Dust2</strong>
+                        <span class="menu-count-pill" id="fps3d-menu-count-dust2">0 人在线</span>
+                      </div>
+                      <div class="menu-map-meta">A大平台 / 中门 / B洞包点 · 视野通透，狙击与突破并重</div>
+                    </button>
+                    <button type="button" class="fps3d-menu-map-card" data-menu-map="inferno">
+                      <div class="menu-map-top">
+                        <strong>炼狱小镇 · Inferno</strong>
+                        <span class="menu-count-pill" id="fps3d-menu-count-inferno">0 人在线</span>
+                      </div>
+                      <div class="menu-map-meta">香蕉道 / 中路二楼 / 教堂水池 · 立体巷战攻防与道具博弈</div>
+                    </button>
+                    <button type="button" class="fps3d-menu-map-card" data-menu-map="reactor_core">
+                      <div class="menu-map-top">
+                        <strong>反应堆核心 · Reactor Core</strong>
+                        <span class="menu-count-pill" id="fps3d-menu-count-pve">0 人在线</span>
+                      </div>
+                      <div class="menu-map-meta">三层能量核心枢纽 · 仅限《反应堆核心》PvE 合作团本模式</div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="fps3d-menu-footer">
+                <div class="fps3d-menu-summary" id="fps3d-menu-summary">已选择：经典爆破 · 炙热沙城 II (Dust2)</div>
+                <button type="button" class="fps3d-deploy-btn fps3d-menu-go-btn" id="fps3d-menu-confirm-btn">进入阵营与配装部署 →</button>
+              </div>
+            </div>
           </div>
 
           <!-- 左上角阵营与状态条 -->
@@ -1556,6 +1656,7 @@
           <!-- 右下角武器剪影、弹药与投掷物 -->
           <div class="fps3d-weapon-hud" id="fps3d-weapon-hud">
             <div class="fps3d-utility-strip" id="fps3d-utility-strip">
+              <span class="util-chip util-c4" id="util-c4" style="display:none;">[5] C4 · [G]丢包</span>
               <span class="util-chip util-stim" id="util-stim" style="display:none;">5/H针×1</span>
               <span class="util-chip" id="util-he">4×1</span>
               <span class="util-chip" id="util-smoke">烟×1</span>
@@ -1589,18 +1690,22 @@
               <div class="fps3d-deploy-split">
                 <!-- 左栏：阵营切换 + 3D 像素人物模型实时预览 + 部署按钮 -->
                 <div class="fps3d-deploy-left">
-                  <div class="fps3d-deploy-mode-row" id="fps3d-deploy-mode-row">
+                  <div class="fps3d-deploy-mode-summary" id="fps3d-deploy-mode-summary">
+                    <span id="fps3d-deploy-mode-text">经典爆破 · 炙热沙城 II (Dust2)</span>
+                    <button type="button" class="fps3d-deploy-change-btn" id="fps3d-deploy-change-mode-btn">更换模式/地图</button>
+                  </div>
+                  <div class="fps3d-deploy-mode-row" id="fps3d-deploy-mode-row" style="display:none;">
                     <button type="button" class="fps3d-deploy-mode-btn active" data-deploy-mode="deathmatch" id="fps3d-deploy-mode-pvp">Dust2</button>
                     <button type="button" class="fps3d-deploy-mode-btn" data-deploy-mode="inferno" id="fps3d-deploy-mode-inferno">炼狱小镇</button>
                     <button type="button" class="fps3d-deploy-mode-btn" data-deploy-mode="pve_boss" id="fps3d-deploy-mode-pve">反应堆 PvE</button>
                   </div>
                   <div class="fps3d-deploy-team-row" id="fps3d-deploy-team-row">
                     <button type="button" class="fps3d-team-pick red active" data-team="red" id="fps3d-pick-red">
-                      <strong>T · 红队</strong>
+                      <strong id="fps3d-pick-red-label">T · 红队</strong>
                       <span class="team-count-pill" id="fps3d-red-count-tip">0</span>
                     </button>
                     <button type="button" class="fps3d-team-pick blue" data-team="blue" id="fps3d-pick-blue">
-                      <strong>CT · 蓝队</strong>
+                      <strong id="fps3d-pick-blue-label">CT · 蓝队</strong>
                       <span class="team-count-pill" id="fps3d-blue-count-tip">0</span>
                     </button>
                   </div>
@@ -2687,8 +2792,8 @@
   </div>
 
   <script src="vendor/three.min.js"></script>
-  <script src="assets/audio/builtin-sfx.js?v=knife1"></script>
-  <script src="fps3d-map.js?v=knife1"></script>
+  <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
+  <script src="fps3d-map.js?v=demo1"></script>
   <script src="game-fullscreen.js?v=pvz1"></script>
   <script src="app.js?v=pvz2"></script>
   <script src="vibe.js?v=vibe2"></script>
@@ -3020,7 +3125,7 @@
   </div>
 
   <script src="fps3d-boss-model.js"></script>
-  <script src="fps3d.js?v=knife1"></script>
+  <script src="fps3d.js?v=demo1"></script>
   <script src="cases.js?v=cases_preview1"></script>
 </body>
 </html>

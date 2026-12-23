@@ -3,6 +3,11 @@
 const crypto = require("crypto");
 const SHARED = require("./public/fps3d-map.js");
 const { createPveEngine, PVE_ROOM_ID, PVE_MAX_PLAYERS, PVE_ROUND_MS } = require("./fps3d_pve");
+const {
+  createDemolitionEngine,
+  FPS3D_DUST2_DEMOLITION_ROOM_ID,
+  FPS3D_INFERNO_DEMOLITION_ROOM_ID
+} = require("./fps3d_demolition");
 
 const FPS3D_ROOM_ID = "fps3d_lobby";
 const FPS3D_INFERNO_ROOM_ID = "fps3d_inferno";
@@ -49,6 +54,7 @@ function getWeaponDef(id) {
 }
 
 function getActiveWeapon(player) {
+  if (player.activeSlot === 5) return SHARED.WEAPONS.c4;
   if (player.activeSlot === 4) return getWeaponDef(player.activeGrenade || "hegrenade");
   if (player.activeSlot === 3) return getWeaponDef(player.loadout.melee);
   if (player.activeSlot === 2) return getWeaponDef(player.loadout.secondary);
@@ -218,7 +224,8 @@ function createFps3dEngine(deps) {
     resolveAuthorizedLoadout,
     onWeaponKill,
     economyStore,
-    onPveEconomySync
+    onPveEconomySync,
+    demolitionConfig
   } = deps;
 
   const pveEngine = createPveEngine({
@@ -232,25 +239,52 @@ function createFps3dEngine(deps) {
     onPveEconomySync
   });
 
+  const demolitionEngine = createDemolitionEngine({
+    safeSend,
+    isBufferedAmountHigh,
+    spawnPlayer: (room, player, resetScore, now) => spawnPlayer(room, player, resetScore, now),
+    endRound: (room, winnerTeam, now) => endRound(room, winnerTeam, now),
+    getSupportingGroundY,
+    demolitionConfig
+  });
+
   const rooms = new Map();
   const socketToPlayer = new Map();
   const socketToRoom = new Map();
 
+  function buildLobbyRoomCounts() {
+    return {
+      dust2_dm: rooms.get(FPS3D_ROOM_ID)?.players?.size || 0,
+      inferno_dm: rooms.get(FPS3D_INFERNO_ROOM_ID)?.players?.size || 0,
+      dust2_demo: rooms.get(FPS3D_DUST2_DEMOLITION_ROOM_ID)?.players?.size || 0,
+      inferno_demo: rooms.get(FPS3D_INFERNO_DEMOLITION_ROOM_ID)?.players?.size || 0,
+      pve_boss: rooms.get(PVE_ROOM_ID)?.players?.size || 0
+    };
+  }
+
   function getOrCreateRoom(roomId = FPS3D_ROOM_ID, options = {}) {
     if (!rooms.has(roomId)) {
+      const isExplicitDemoRoom =
+        roomId === FPS3D_DUST2_DEMOLITION_ROOM_ID || roomId === FPS3D_INFERNO_DEMOLITION_ROOM_ID;
       const mode = options.mode === "duel"
         ? "duel"
-        : (options.mode === "pve_boss" || roomId === PVE_ROOM_ID ? "pve_boss" : "deathmatch");
+        : (options.mode === "pve_boss" || roomId === PVE_ROOM_ID
+          ? "pve_boss"
+          : (options.mode === "demolition" || isExplicitDemoRoom ? "demolition" : "deathmatch"));
       const mapId = mode === "duel" || options.mapId === "duel"
         ? "duel"
         : (mode === "pve_boss" || options.mapId === "reactor_core"
           ? "reactor_core"
-          : (options.mapId === "inferno" || roomId === FPS3D_INFERNO_ROOM_ID ? "inferno" : "dust2"));
+          : (options.mapId === "inferno" || roomId === FPS3D_INFERNO_ROOM_ID || roomId === FPS3D_INFERNO_DEMOLITION_ROOM_ID
+            ? "inferno"
+            : "dust2"));
       rooms.set(roomId, {
         roomId,
         mode,
         mapId,
-        killTarget: mode === "duel" ? FPS3D_DUEL_KILL_TARGET : (mode === "pve_boss" ? 1 : FPS3D_KILL_TARGET),
+        killTarget: mode === "duel"
+          ? FPS3D_DUEL_KILL_TARGET
+          : (mode === "pve_boss" ? 1 : (mode === "demolition" ? demolitionEngine.config.winRounds : FPS3D_KILL_TARGET)),
         roundMs: mode === "duel" ? FPS3D_DUEL_ROUND_MS : (mode === "pve_boss" ? PVE_ROUND_MS : FPS3D_ROUND_MS),
         respawnMs: mode === "duel" ? FPS3D_DUEL_RESPAWN_MS : FPS3D_RESPAWN_MS,
         maxPlayers: mode === "duel" ? 2 : (mode === "pve_boss" ? PVE_MAX_PLAYERS : FPS3D_MAX_PLAYERS),
@@ -258,6 +292,7 @@ function createFps3dEngine(deps) {
         allowedUsers: Array.isArray(options.allowedUsers) ? new Set(options.allowedUsers) : null,
         duelMeta: options.duelMeta || null,
         duelStarted: false,
+        demolition: null,
         status: "waiting",
         round: 0,
         roundStartedAt: 0,
@@ -335,7 +370,10 @@ function createFps3dEngine(deps) {
   }
 
   function pickSpawnPoint(room, team) {
-    const spawns = SHARED.getMapConfig(room.mapId).spawns;
+    const mapCfg = SHARED.getMapConfig(room.mapId);
+    const spawns = (room.mode === "demolition" && mapCfg.demolitionSpawns)
+      ? mapCfg.demolitionSpawns
+      : mapCfg.spawns;
     const list = spawns[team] || spawns.red;
     let bestSpawn = list[0];
     let bestScore = -Infinity;
@@ -365,6 +403,10 @@ function createFps3dEngine(deps) {
   }
 
   function spawnPlayer(room, player, resetScore = false, now = room.logicalNowMs) {
+    if (player.pendingLoadout && !resetScore) {
+      player.loadout = player.pendingLoadout;
+      player.pendingLoadout = null;
+    }
     const sp = pickSpawnPoint(room, player.team);
     player.x = sp.x;
     player.y = sp.y;
@@ -375,7 +417,7 @@ function createFps3dEngine(deps) {
     player.yaw = sp.yaw;
     player.pitch = 0;
     player.hp = 100;
-    player.armor = 50;
+    player.armor = room.mode === "demolition" ? 100 : 50;
     player.alive = true;
     player.crouch = false;
     player.grounded = true;
@@ -388,7 +430,7 @@ function createFps3dEngine(deps) {
     player.streak = 0;
     player.grenades = { hegrenade: 1, smokegrenade: 1, flashbang: 1 };
     if (!player.activeGrenade) player.activeGrenade = "hegrenade";
-    if (player.activeSlot === 4) player.activeSlot = 1;
+    if (player.activeSlot === 4 || player.activeSlot === 5) player.activeSlot = 1;
 
     const pDef = getWeaponDef(player.loadout.primary);
     const sDef = getWeaponDef(player.loadout.secondary);
@@ -398,6 +440,7 @@ function createFps3dEngine(deps) {
       pveEngine.initPlayerPveState(room, player, resetScore);
     }
     if (resetScore) {
+      player.pendingLoadout = null;
       player.kills = 0;
       player.deaths = 0;
       player.headshots = 0;
@@ -408,6 +451,8 @@ function createFps3dEngine(deps) {
       player.heDamage = 0;
       player.meleeKills = 0;
       player.backstabKills = 0;
+      player.bombsPlanted = 0;
+      player.bombsDefused = 0;
       player.weaponKills = {};
     }
   }
@@ -457,13 +502,14 @@ function createFps3dEngine(deps) {
       yaw: 0,
       pitch: 0,
       hp: 100,
-      armor: 50,
+      armor: options.demolition ? 100 : 50,
       alive: false,
       crouch: false,
       grounded: true,
       respawnAt: 0,
       spawnShieldUntil: 0,
       loadout,
+      pendingLoadout: null,
       skins,
       skinMeta,
       activeGrenade: "hegrenade",
@@ -485,6 +531,9 @@ function createFps3dEngine(deps) {
       heDamage: 0,
       meleeKills: 0,
       backstabKills: 0,
+      bombsPlanted: 0,
+      bombsDefused: 0,
+      c4PickupCooldownUntil: 0,
       weaponKills: {},
       input: {
         forward: false,
@@ -525,9 +574,17 @@ function createFps3dEngine(deps) {
     if (room.mode === "pve_boss") {
       pveEngine.initPveRoomState(room, { prepMs: room.pvePrepMs });
     }
-    room.players.forEach((player) => {
-      spawnPlayer(room, player, true, room.logicalNowMs);
-    });
+    if (room.mode === "demolition") {
+      room.players.forEach((player) => {
+        spawnPlayer(room, player, true, room.logicalNowMs);
+      });
+      demolitionEngine.initDemolitionRoom(room, room.logicalNowMs);
+      demolitionEngine.startSubRound(room, room.logicalNowMs, { skipHalftime: true });
+    } else {
+      room.players.forEach((player) => {
+        spawnPlayer(room, player, true, room.logicalNowMs);
+      });
+    }
     startLoop(room);
   }
 
@@ -601,7 +658,7 @@ function createFps3dEngine(deps) {
     victim.deaths += 1;
     victim.streak = 0;
     victim.adsLevel = 0;
-    victim.respawnAt = now + (room.respawnMs || FPS3D_RESPAWN_MS);
+    victim.respawnAt = room.mode === "demolition" ? 0 : now + (room.respawnMs || FPS3D_RESPAWN_MS);
 
     if (killer && killer.userId !== victim.userId) {
       killer.kills += 1;
@@ -621,7 +678,9 @@ function createFps3dEngine(deps) {
       }
       if (!killer.weaponKills) killer.weaponKills = {};
       killer.weaponKills[weaponId] = (killer.weaponKills[weaponId] || 0) + 1;
-      room.teamScores[killer.team] += 1;
+      if (room.mode !== "demolition") {
+        room.teamScores[killer.team] += 1;
+      }
       const wSlot = SHARED.WEAPONS[weaponId]?.slot || 0;
       const wMeta = wSlot >= 1 && wSlot <= 3 ? killer.skinMeta?.[weaponId] : null;
       if (room.mode !== "pve_boss" && wMeta && wMeta.statTrak && wMeta.itemId) {
@@ -659,7 +718,9 @@ function createFps3dEngine(deps) {
       }
     });
 
-    if (killer && room.teamScores[killer.team] >= (room.killTarget || FPS3D_KILL_TARGET)) {
+    if (room.mode === "demolition") {
+      demolitionEngine.handlePlayerDeath(room, victim, now);
+    } else if (killer && room.teamScores[killer.team] >= (room.killTarget || FPS3D_KILL_TARGET)) {
       endRound(room, killer.team, now);
     }
   }
@@ -728,6 +789,7 @@ function createFps3dEngine(deps) {
   }
 
   function processMeleeAttack(room, shooter, weapon, now, isHeavy) {
+    if (demolitionEngine.isFreezePhase(room) || demolitionEngine.isPlayerChanneling(room, shooter)) return;
     if (shooter.fireCooldownUntil > now) return;
     if (!isHeavy && shooter.prevShoot) return;
     if (isHeavy && shooter.prevHeavyMelee) return;
@@ -827,6 +889,7 @@ function createFps3dEngine(deps) {
   }
 
   function processGrenadeThrow(room, shooter, weapon, now, isLob) {
+    if (demolitionEngine.isFreezePhase(room) || demolitionEngine.isPlayerChanneling(room, shooter)) return;
     if (shooter.fireCooldownUntil > now) return;
     if (!isLob && shooter.prevShoot) return;
     if (isLob && shooter.prevHeavyMelee) return;
@@ -1040,7 +1103,15 @@ function createFps3dEngine(deps) {
   }
 
   function processPlayerShot(room, shooter, now, isHeavy = false) {
+    if (demolitionEngine.isFreezePhase(room)) return;
     const weapon = getActiveWeapon(shooter);
+    if (weapon.type === "c4") {
+      if (room.mode === "demolition" && !isHeavy && !shooter.prevShoot) {
+        demolitionEngine.startPlant(room, shooter, now, "shoot");
+      }
+      return;
+    }
+    if (demolitionEngine.isPlayerChanneling(room, shooter)) return;
     if (room.mode === "pve_boss") {
       const handled = pveEngine.processPveShot(room, shooter, weapon, now, isHeavy);
       if (handled) return;
@@ -1216,7 +1287,7 @@ function createFps3dEngine(deps) {
 
     if (room.status !== "running") return;
 
-    if (now >= room.roundEndsAt) {
+    if (room.mode !== "demolition" && now >= room.roundEndsAt) {
       endRound(room, null, now);
       return;
     }
@@ -1237,9 +1308,11 @@ function createFps3dEngine(deps) {
     }
     room.poseHistory.push(poseSlot);
 
+    const isFrozenDemo = demolitionEngine.isFreezePhase(room);
+
     for (const p of room.players.values()) {
       if (!p.alive) {
-        if (p.connected && p.respawnAt > 0 && now >= p.respawnAt) {
+        if (room.mode !== "demolition" && p.connected && p.respawnAt > 0 && now >= p.respawnAt) {
           spawnPlayer(room, p, false, now);
         }
         continue;
@@ -1280,8 +1353,8 @@ function createFps3dEngine(deps) {
 
       p.crouch = !!p.downed || !!p.input.crouch;
       const pHeight = p.crouch ? SHARED.PLAYER_CROUCH_HEIGHT : SHARED.PLAYER_HEIGHT;
-      const moveForward = (p.input.forward ? 1 : 0) - (p.input.back ? 1 : 0);
-      const moveRight = (p.input.right ? 1 : 0) - (p.input.left ? 1 : 0);
+      const moveForward = isFrozenDemo ? 0 : (p.input.forward ? 1 : 0) - (p.input.back ? 1 : 0);
+      const moveRight = isFrozenDemo ? 0 : (p.input.right ? 1 : 0) - (p.input.left ? 1 : 0);
 
       let speed = p.downed ? 1.2 : (p.crouch ? CROUCH_SPEED : MOVE_SPEED);
       const activeWeapon = getActiveWeapon(p);
@@ -1299,14 +1372,14 @@ function createFps3dEngine(deps) {
         wishZ /= wishLen;
       }
 
-      p.vx = wishX * speed;
-      p.vz = wishZ * speed;
+      p.vx = isFrozenDemo ? 0 : wishX * speed;
+      p.vz = isFrozenDemo ? 0 : wishZ * speed;
 
-      if (!p.downed && p.input.jump && !p.prevJump && p.grounded) {
+      if (!isFrozenDemo && !p.downed && p.input.jump && !p.prevJump && p.grounded) {
         p.vy = JUMP_SPEED;
         p.grounded = false;
       }
-      p.prevJump = !!p.input.jump;
+      p.prevJump = isFrozenDemo ? false : !!p.input.jump;
 
       p.vy -= GRAVITY * dtSec;
       const nextY = p.y + p.vy * dtSec;
@@ -1335,14 +1408,17 @@ function createFps3dEngine(deps) {
         p.grounded = Math.abs(p.y - groundY) < 0.03 && p.vy <= 0;
       }
 
-      if (!p.downed && p.input.shoot) processPlayerShot(room, p, now, false);
-      if (!p.downed && p.input.heavyMelee) processPlayerShot(room, p, now, true);
-      p.prevShoot = !!p.input.shoot;
-      p.prevHeavyMelee = !!p.input.heavyMelee;
+      if (!isFrozenDemo && !p.downed && p.input.shoot) processPlayerShot(room, p, now, false);
+      if (!isFrozenDemo && !p.downed && p.input.heavyMelee) processPlayerShot(room, p, now, true);
+      p.prevShoot = isFrozenDemo ? false : !!p.input.shoot;
+      p.prevHeavyMelee = isFrozenDemo ? false : !!p.input.heavyMelee;
     }
 
     if (room.mode === "pve_boss") {
       pveEngine.stepPve(room, dtSec, now);
+    }
+    if (room.mode === "demolition") {
+      demolitionEngine.stepDemolition(room, now);
     }
   }
 
@@ -1413,7 +1489,9 @@ function createFps3dEngine(deps) {
           : 0,
         adsLevel: p.adsLevel,
         shield: p.spawnShieldUntil > now,
-        respawnMs: !p.alive && p.respawnAt > now ? p.respawnAt - now : 0
+        respawnMs: !p.alive && p.respawnAt > now ? p.respawnAt - now : 0,
+        bombsPlanted: p.bombsPlanted || 0,
+        bombsDefused: p.bombsDefused || 0
       };
       if (isPve) {
         entry.reserveAmmo = p.activeSlot === 1 || p.activeSlot === 2
@@ -1466,12 +1544,17 @@ function createFps3dEngine(deps) {
       status: room.status,
       round: room.round,
       serverNowMs: now,
-      roundTimeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
+      roundTimeLeftMs: room.status === "running"
+        ? (room.mode === "demolition" && room.demolition?.phaseEndsAt > 0
+          ? Math.max(0, Math.round(room.demolition.phaseEndsAt - now))
+          : Math.max(0, room.roundEndsAt - now))
+        : 0,
       roundDurationMs: room.status === "ended" ? (room.endedDurationMs || 0) : 0,
       restartInMs: room.status === "ended" ? Math.max(0, room.restartAt - now) : 0,
       killTarget: room.killTarget || FPS3D_KILL_TARGET,
       teamScores: { ...room.teamScores },
       teamCounts: getTeamCounts(room),
+      roomCounts: buildLobbyRoomCounts(),
       winnerTeam: room.winnerTeam,
       players,
       tracers: room.tracers.map((tr) => ({
@@ -1509,6 +1592,9 @@ function createFps3dEngine(deps) {
     if (isPve) {
       const viewerPlayer = viewerUserId ? room.players.get(viewerUserId) : null;
       payload.pve = pveEngine.buildPveSnapshot(room, viewerPlayer);
+    }
+    if (room.mode === "demolition") {
+      payload.demolition = demolitionEngine.buildDemolitionSnapshot(room);
     }
 
     return {
@@ -1633,6 +1719,9 @@ function createFps3dEngine(deps) {
       player.controllerSocket = null;
     }
     room.players.delete(userId);
+    if (room.mode === "demolition") {
+      demolitionEngine.handlePlayerRemoved(room, player, room.logicalNowMs);
+    }
     if (room.roomId === FPS3D_ROOM_ID) {
       const grp = groups.get(FPS3D_ROOM_ID);
       if (grp) grp.members.delete(userId);
@@ -1661,14 +1750,25 @@ function createFps3dEngine(deps) {
 
   function resolveTargetRoomId(payload = {}) {
     if (payload.mode === "pve_boss" || payload.roomId === PVE_ROOM_ID) return PVE_ROOM_ID;
+    if (payload.roomId === FPS3D_DUST2_DEMOLITION_ROOM_ID) return FPS3D_DUST2_DEMOLITION_ROOM_ID;
+    if (payload.roomId === FPS3D_INFERNO_DEMOLITION_ROOM_ID) return FPS3D_INFERNO_DEMOLITION_ROOM_ID;
+    if (!payload.roomId && payload.mode === "demolition") {
+      return payload.mapId === "inferno" ? FPS3D_INFERNO_DEMOLITION_ROOM_ID : FPS3D_DUST2_DEMOLITION_ROOM_ID;
+    }
     if (payload.roomId === FPS3D_INFERNO_ROOM_ID || (!payload.roomId && payload.mapId === "inferno")) {
       return FPS3D_INFERNO_ROOM_ID;
     }
     return String(payload.roomId || FPS3D_ROOM_ID);
   }
 
-  function getOrResolveRoomForClient(roomId, requestedMapId = "") {
+  function getOrResolveRoomForClient(roomId, requestedMapId = "", requestedMode = "") {
     if (roomId === FPS3D_ROOM_ID) return getOrCreateRoom(FPS3D_ROOM_ID, { mode: "deathmatch", mapId: "dust2" });
+    if (roomId === FPS3D_DUST2_DEMOLITION_ROOM_ID || (requestedMode === "demolition" && requestedMapId !== "inferno" && !roomId)) {
+      return getOrCreateRoom(FPS3D_DUST2_DEMOLITION_ROOM_ID, { mode: "demolition", mapId: "dust2" });
+    }
+    if (roomId === FPS3D_INFERNO_DEMOLITION_ROOM_ID || (requestedMode === "demolition" && requestedMapId === "inferno" && !roomId)) {
+      return getOrCreateRoom(FPS3D_INFERNO_DEMOLITION_ROOM_ID, { mode: "demolition", mapId: "inferno" });
+    }
     if (roomId === FPS3D_INFERNO_ROOM_ID || requestedMapId === "inferno") {
       return getOrCreateRoom(FPS3D_INFERNO_ROOM_ID, { mode: "deathmatch", mapId: "inferno" });
     }
@@ -1686,7 +1786,7 @@ function createFps3dEngine(deps) {
 
     if (msg.type === "fps3d_sync") {
       const roomId = resolveTargetRoomId(p);
-      const room = getOrResolveRoomForClient(roomId, p.mapId);
+      const room = getOrResolveRoomForClient(roomId, p.mapId, p.mode);
       if (!room) {
         safeSend(ws, { type: "warning", content: "单挑房间不存在或已结束。", timestamp: Date.now() });
         return true;
@@ -1714,7 +1814,7 @@ function createFps3dEngine(deps) {
         unsubscribeViewer(ws);
       }
 
-      const room = getOrResolveRoomForClient(targetRoomId, p.mapId);
+      const room = getOrResolveRoomForClient(targetRoomId, p.mapId, p.mode);
       if (!room) {
         rejectJoin(ws, "单挑决斗房间不存在或已结束，请返回死斗大厅或重新发起邀请。", "duel_not_found");
         return true;
@@ -1731,11 +1831,18 @@ function createFps3dEngine(deps) {
           rejectJoin(ws, "当前账号已在其他标签页占用 3D 枪战座位。", "seat_in_use");
           return true;
         }
-        if (room.mode === "deathmatch" && (p.team === "red" || p.team === "blue")) {
+        if ((room.mode === "deathmatch" || (room.mode === "demolition" && room.demolition?.phase === "freeze")) && (p.team === "red" || p.team === "blue")) {
           const nextTeam = pickTeam(room, p.team, currentProfile.userId);
           if (nextTeam !== player.team) {
             player.team = nextTeam;
             spawnPlayer(room, player, false);
+            if (room.mode === "demolition") {
+              if (room.demolition?.bomb?.carrierId === player.userId) {
+                demolitionEngine.assignBombCarrier(room);
+              } else if (room.demolition?.bomb?.state === "none" && player.team === "red") {
+                demolitionEngine.assignBombCarrier(room);
+              }
+            }
           }
         }
         if (p.loadout || p.skins) {
@@ -1780,7 +1887,8 @@ function createFps3dEngine(deps) {
         player = createPlayer(currentProfile, team, admissionIp, {
           loadout: p.loadout,
           skins: p.skins,
-          allowPve: room.mode === "pve_boss"
+          allowPve: room.mode === "pve_boss",
+          demolition: room.mode === "demolition"
         });
         room.players.set(player.userId, player);
         if (room.mode === "duel") {
@@ -1795,7 +1903,11 @@ function createFps3dEngine(deps) {
         } else if (room.status === "waiting") {
           startRound(room);
         } else if (room.status === "running") {
-          spawnPlayer(room, player, false);
+          if (room.mode === "demolition") {
+            demolitionEngine.handlePlayerJoin(room, player, room.logicalNowMs);
+          } else {
+            spawnPlayer(room, player, false);
+          }
         }
       }
 
@@ -1847,14 +1959,17 @@ function createFps3dEngine(deps) {
         return true;
       }
 
-      player.input.forward = !!p.forward;
-      player.input.back = !!p.back;
-      player.input.left = !!p.left;
-      player.input.right = !!p.right;
-      player.input.jump = !!p.jump;
+      const freezeLocked = demolitionEngine.isFreezePhase(room);
+      const demoChanneling = demolitionEngine.isPlayerChanneling(room, player);
+
+      player.input.forward = freezeLocked ? false : !!p.forward;
+      player.input.back = freezeLocked ? false : !!p.back;
+      player.input.left = freezeLocked ? false : !!p.left;
+      player.input.right = freezeLocked ? false : !!p.right;
+      player.input.jump = freezeLocked ? false : !!p.jump;
       player.input.crouch = !!p.crouch;
-      player.input.shoot = !!p.shoot;
-      player.input.heavyMelee = !!p.heavyMelee;
+      player.input.shoot = freezeLocked ? false : !!p.shoot;
+      player.input.heavyMelee = (freezeLocked || demoChanneling) ? false : !!p.heavyMelee;
       player.inputExpiresAt = Date.now() + FPS3D_INPUT_TTL_MS;
       const inputSeq = Number(p.inputSeq);
       if (Number.isFinite(inputSeq) && inputSeq > player.lastInputSeq) {
@@ -1866,12 +1981,12 @@ function createFps3dEngine(deps) {
       if (Number.isFinite(yaw)) player.yaw = yaw;
       if (Number.isFinite(pitch)) player.pitch = clamp(pitch, -1.48, 1.48);
 
-      if (p.adsLevel !== undefined && !player.operatingTurretId && !player.downed) {
+      if (p.adsLevel !== undefined && !player.operatingTurretId && !player.downed && !demoChanneling) {
         const w = getActiveWeapon(player);
         const maxAds = w.adsType === "scope" ? 2 : (w.adsType === "iron" ? 1 : 0);
         player.adsLevel = clamp(Math.floor(Number(p.adsLevel) || 0), 0, maxAds);
       }
-      if (p.reload && player.reloadingUntil <= room.logicalNowMs && !player.downed && !player.operatingTurretId) {
+      if (!freezeLocked && !demoChanneling && p.reload && player.reloadingUntil <= room.logicalNowMs && !player.downed && !player.operatingTurretId) {
         const w = getActiveWeapon(player);
         if (room.mode === "pve_boss") {
           pveEngine.handleReload(room, player, w, room.logicalNowMs);
@@ -1880,9 +1995,21 @@ function createFps3dEngine(deps) {
           player.adsLevel = 0;
         }
       }
-      if (!player.downed && !player.operatingTurretId && (p.slot === 1 || p.slot === 2 || p.slot === 3 || p.slot === 4)) {
+      if (!player.downed && !player.operatingTurretId && !demoChanneling && (p.slot === 1 || p.slot === 2 || p.slot === 3 || p.slot === 4 || p.slot === 5)) {
         if (player.stimChannel) player.stimChannel = null;
-        if (p.slot === 4) {
+        if (p.slot === 5) {
+          const b = room.demolition?.bomb;
+          if (
+            room.mode === "demolition" &&
+            player.team === "red" &&
+            b?.state === "carried" &&
+            b.carrierId === player.userId
+          ) {
+            player.activeSlot = 5;
+            player.reloadingUntil = 0;
+            player.adsLevel = 0;
+          }
+        } else if (p.slot === 4) {
           if (player.activeSlot === 4) {
             const idx = SHARED.GRENADE_ORDER.indexOf(player.activeGrenade);
             for (let step = 1; step <= SHARED.GRENADE_ORDER.length; step++) {
@@ -1907,14 +2034,14 @@ function createFps3dEngine(deps) {
           player.adsLevel = 0;
         }
       }
-      if (p.shoot && player.alive && !player.downed) {
+      if (p.shoot && player.alive && !player.downed && !freezeLocked) {
         processPlayerShot(room, player, room.logicalNowMs, false);
         player.prevShoot = true;
       } else if (!p.shoot) {
         player.prevShoot = false;
         player.continuousShots = 0;
       }
-      if (p.heavyMelee && player.alive && !player.downed && !player.operatingTurretId) {
+      if (p.heavyMelee && player.alive && !player.downed && !player.operatingTurretId && !freezeLocked && !demoChanneling) {
         processPlayerShot(room, player, room.logicalNowMs, true);
         player.prevHeavyMelee = true;
       } else if (!p.heavyMelee) {
@@ -1927,15 +2054,24 @@ function createFps3dEngine(deps) {
       const room = resolveControlledRoom(ws, p.roomId);
       const player = room?.players.get(currentProfile.userId);
       if (
-        !room || room.mode !== "pve_boss" || !player || room.status !== "running" ||
-        !player.alive || !player.connected ||
+        !room || !player || room.status !== "running" ||
+        !player.connected ||
         player.controllerSocket !== ws ||
         !tokenMatches(p.controlToken, player.controlToken)
       ) {
         return true;
       }
-      pveEngine.handleInteract(room, player, String(p.action || ""), p.targetId, room.logicalNowMs);
-      safeSend(ws, buildSnapshot(room, true, player.userId));
+      if (room.mode === "pve_boss") {
+        if (!player.alive) return true;
+        pveEngine.handleInteract(room, player, String(p.action || ""), p.targetId, room.logicalNowMs);
+        safeSend(ws, buildSnapshot(room, true, player.userId));
+        return true;
+      }
+      if (room.mode === "demolition") {
+        demolitionEngine.handleInteract(room, player, p, room.logicalNowMs);
+        safeSend(ws, buildSnapshot(room, true, player.userId));
+        return true;
+      }
       return true;
     }
 
@@ -1948,6 +2084,9 @@ function createFps3dEngine(deps) {
       const wId = String(p.weaponId || "");
       const def = SHARED.WEAPONS[wId];
       if (def) {
+        if (def.demolitionOnly) {
+          return true;
+        }
         if (def.pveOnly && room.mode !== "pve_boss") {
           safeSend(ws, { type: "warning", content: "该专属武器仅限《反应堆核心》PvE 团本模式使用。", timestamp: Date.now() });
           return true;
@@ -1966,6 +2105,20 @@ function createFps3dEngine(deps) {
           nextSkins,
           { allowPve: room.mode === "pve_boss" }
         );
+        const isLiveMidRoundDemo =
+          room.mode === "demolition" &&
+          room.status === "running" &&
+          player.alive &&
+          (room.demolition?.phase === "live" || room.demolition?.phase === "planted");
+
+        if (isLiveMidRoundDemo) {
+          player.pendingLoadout = { ...(player.pendingLoadout || player.loadout), ...resolved.loadout };
+          player.skins = { ...player.skins, ...resolved.skins };
+          player.skinMeta = { ...(player.skinMeta || {}), ...(resolved.itemMetaByWeapon || {}) };
+          safeSend(ws, buildSnapshot(room, true, player.userId));
+          return true;
+        }
+
         if (def.slot === 1) {
           player.loadout.primary = resolved.loadout.primary;
           const wDef = getWeaponDef(player.loadout.primary);
@@ -2137,6 +2290,8 @@ function createFps3dEngine(deps) {
   return {
     FPS3D_ROOM_ID,
     FPS3D_INFERNO_ROOM_ID,
+    FPS3D_DUST2_DEMOLITION_ROOM_ID,
+    FPS3D_INFERNO_DEMOLITION_ROOM_ID,
     PVE_ROOM_ID,
     createDuelRoom,
     handleMessage,
@@ -2146,6 +2301,7 @@ function createFps3dEngine(deps) {
     shutdownPve,
     buildArchive,
     pveEngine,
+    demolitionEngine,
     _getRooms: () => rooms
   };
 }
@@ -2154,6 +2310,8 @@ module.exports = {
   createFps3dEngine,
   FPS3D_ROOM_ID,
   FPS3D_INFERNO_ROOM_ID,
+  FPS3D_DUST2_DEMOLITION_ROOM_ID,
+  FPS3D_INFERNO_DEMOLITION_ROOM_ID,
   PVE_ROOM_ID,
   getSupportingGroundY,
   resolveHorizontalCollisions,

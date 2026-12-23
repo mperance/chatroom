@@ -431,6 +431,32 @@
       adsFovs: [62],
       speedMult: 1.0,
       range: 14
+    },
+    c4: {
+      id: "c4",
+      slot: 5,
+      name: "C4 高爆炸药包",
+      shortName: "C4",
+      type: "c4",
+      demolitionOnly: true,
+      auto: false,
+      fireIntervalMs: 300,
+      reloadMs: 0,
+      magSize: 1,
+      bodyDamage: 0,
+      headDamage: 0,
+      hipSpread: 0,
+      adsSpread: 0,
+      moveSpreadPenalty: 0,
+      adsType: "none",
+      adsFovs: [72],
+      speedMult: 1.0,
+      range: 2.0,
+      plantDurationMs: 3200,
+      defuseDurationMs: 5000,
+      fuseMs: 35000,
+      blastRadius: 34,
+      maxBlastDamage: 240
     }
   };
 
@@ -801,7 +827,7 @@
 
   function isWeaponFreeToUse(weaponId) {
     const def = FPS3D_WEAPONS[weaponId];
-    return Boolean(def) && !def.pveOnly && weaponId !== "butterfly" && weaponId !== "m9";
+    return Boolean(def) && !def.pveOnly && !def.demolitionOnly && weaponId !== "butterfly" && weaponId !== "m9";
   }
 
   function getRecycleValue(rarityId, wearId, statTrak = false) {
@@ -1440,6 +1466,89 @@
     ]
   };
 
+  const DUST2_DEMOLITION_SPAWNS = {
+    red: [
+      { x: -10, y: 1.25, z: 31, yaw: 0 },
+      { x: -3.5, y: 1.25, z: 32, yaw: 0 },
+      { x: 0, y: 1.25, z: 30, yaw: 0 },
+      { x: 3.5, y: 1.25, z: 32, yaw: 0 },
+      { x: 10, y: 1.25, z: 31, yaw: 0 }
+    ],
+    blue: [
+      { x: -6, y: 0.05, z: -31.5, yaw: Math.PI },
+      { x: -2, y: 0.05, z: -31.5, yaw: Math.PI },
+      { x: 0, y: 0.05, z: -29.5, yaw: Math.PI },
+      { x: 2, y: 0.05, z: -31.5, yaw: Math.PI },
+      { x: 6, y: 0.05, z: -31.5, yaw: Math.PI }
+    ]
+  };
+
+  const DUST2_BOMBSITES = [
+    {
+      id: "A",
+      label: "A 包点",
+      minX: 20.5,
+      maxX: 34.5,
+      minY: 1.0,
+      maxY: 4.5,
+      minZ: -33.5,
+      maxZ: -17.5,
+      center: { x: 26.8, y: 1.5, z: -28.0 }
+    },
+    {
+      id: "B",
+      label: "B 包点",
+      minX: -34.5,
+      maxX: -19.5,
+      minY: -0.2,
+      maxY: 3.5,
+      minZ: -34.0,
+      maxZ: -15.5,
+      center: { x: -25.0, y: 0.0, z: -25.5 }
+    }
+  ];
+
+  const INFERNO_BOMBSITES = [
+    {
+      id: "A",
+      label: "A 包点",
+      minX: 24.8,
+      maxX: 35.6,
+      minY: 0.5,
+      maxY: 3.6,
+      minZ: 10.2,
+      maxZ: 20.6,
+      center: { x: 28.5, y: 0.84, z: 17.5 }
+    },
+    {
+      id: "B",
+      label: "B 包点",
+      minX: -16.0,
+      maxX: -4.2,
+      minY: 1.1,
+      maxY: 3.4,
+      minZ: -37.0,
+      maxZ: -25.2,
+      center: { x: -6.2, y: 1.44, z: -30.0 }
+    }
+  ];
+
+  function getBombsiteAt(mapId = "dust2", x = 0, y = 0, z = 0) {
+    const cfg = MAPS[String(mapId || "dust2").toLowerCase()] || MAPS.dust2;
+    const sites = Array.isArray(cfg?.bombsites) ? cfg.bombsites : [];
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      if (
+        x >= s.minX && x <= s.maxX &&
+        z >= s.minZ && z <= s.maxZ &&
+        y >= s.minY && y <= s.maxY
+      ) {
+        return s;
+      }
+    }
+    return null;
+  }
+
   const MAPS = {
     dust2: {
       id: "dust2",
@@ -1449,6 +1558,8 @@
       solidBlocks: SOLID_BLOCKS,
       rampBlocks: RAMP_BLOCKS,
       spawns: DUST2_SPAWNS,
+      demolitionSpawns: DUST2_DEMOLITION_SPAWNS,
+      bombsites: DUST2_BOMBSITES,
       floorSize: 80,
       podiumZ: 14.0
     },
@@ -1460,6 +1571,8 @@
       solidBlocks: INFERNO_SOLID_BLOCKS,
       rampBlocks: INFERNO_RAMP_BLOCKS,
       spawns: INFERNO_SPAWNS,
+      demolitionSpawns: INFERNO_SPAWNS,
+      bombsites: INFERNO_BOMBSITES,
       floorSize: 104,
       podiumZ: 29.0
     },
@@ -1903,6 +2016,28 @@
         (p) => `手雷 ${Math.round(p.heDamage || 0)} 伤`
       );
 
+      pickAward(
+        "defuse_expert",
+        "拆弹专家",
+        "成功拆除 C4 炸弹最多",
+        "倒计时读秒下冷静剪断红线",
+        "cyan",
+        sorted.filter((p) => (p.bombsDefused || 0) > 0),
+        (p) => (p.bombsDefused || 0) * 1000 + (p.damage || 0),
+        (p) => `拆弹 ${p.bombsDefused || 0} 次`
+      );
+
+      pickAward(
+        "bomb_specialist",
+        "爆破核心",
+        "成功安装 C4 炸弹最多",
+        "雷包落地的瞬间就是翻盘号角",
+        "amber",
+        sorted.filter((p) => (p.bombsPlanted || 0) > 0),
+        (p) => (p.bombsPlanted || 0) * 1000 + (p.damage || 0),
+        (p) => `下包 ${p.bombsPlanted || 0} 次`
+      );
+
       const shooters = sorted.filter((p) => (p.shotsFired || 0) >= 5);
       const missPool = shooters.length > 0
         ? shooters
@@ -2109,6 +2244,10 @@
     isWeaponFreeToUse,
     getRecycleValue,
     PODIUM_POSES,
-    computeMatchAwardsAndPodium
+    computeMatchAwardsAndPodium,
+    DUST2_DEMOLITION_SPAWNS,
+    DUST2_BOMBSITES,
+    INFERNO_BOMBSITES,
+    getBombsiteAt
   };
 });

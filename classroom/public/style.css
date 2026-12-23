@@ -15803,3 +15803,378 @@ body[data-app-route="chat"] .feishu-input::placeholder {
   white-space: pre-line;
   color: #a5f3fc;
 }
+
+/* ===== FPS3D Mode/Map Selection Lobby & Demolition HUD ===== */
+.fps3d-open-menu-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid #d97706;
+  background: #fef3c7;
+  color: #78350f;
+}
+
+.fps3d-open-menu-btn:hover {
+  background: #fde68a;
+  color: #451a03;
+}
+
+.game-badge-round.is-demolition {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+  font-weight: 800;
+}
+
+.fps3d-utility-strip .util-chip.util-c4 {
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  color: #fef3c7;
+  background: rgba(180, 83, 9, 0.55);
+}
+
+.fps3d-utility-strip .util-chip.util-c4.active {
+  border-color: #fbbf24;
+  background: rgba(217, 119, 6, 0.85);
+  color: #ffffff;
+}
+
+.fps3d-menu-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: radial-gradient(circle at 22% 18%, rgba(245, 158, 11, 0.14), rgba(7, 11, 19, 0.94));
+  backdrop-filter: blur(6px);
+}
+
+.fps3d-menu-card {
+  width: min(820px, 96%);
+  margin: auto;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(248, 250, 252, 0.14);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+  color: #f8fafc;
+}
+
+.fps3d-menu-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.fps3d-menu-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #fbbf24;
+}
+
+.fps3d-menu-title {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.fps3d-menu-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.fps3d-menu-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fps3d-menu-sec-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
+.fps3d-menu-mode-list,
+.fps3d-menu-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fps3d-menu-choice,
+.fps3d-menu-map-card {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.68);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.fps3d-menu-choice:hover,
+.fps3d-menu-map-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(30, 41, 59, 0.92);
+}
+
+.fps3d-menu-choice.is-active,
+.fps3d-menu-map-card.is-active {
+  border-color: #f59e0b;
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.34), rgba(30, 41, 59, 0.94));
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.35);
+}
+
+.fps3d-menu-map-card.is-disabled {
+  opacity: 0.48;
+}
+
+.menu-choice-top,
+.menu-map-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.menu-choice-top strong,
+.menu-map-top strong {
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.fps3d-menu-choice p,
+.menu-map-meta {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+.menu-tag,
+.menu-count-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+.menu-tag-hot {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fcd34d;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.menu-tag-pve {
+  background: rgba(6, 182, 212, 0.24);
+  color: #67e8f9;
+  border: 1px solid rgba(34, 211, 238, 0.45);
+}
+
+.fps3d-menu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.fps3d-menu-summary {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.fps3d-menu-go-btn {
+  width: auto !important;
+  padding: 9px 18px !important;
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+}
+
+.fps3d-deploy-mode-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.fps3d-deploy-change-btn {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(30, 41, 59, 0.9);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.fps3d-deploy-change-btn:hover {
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.fps3d-demo-hud {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(10, 15, 26, 0.84);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+  min-width: min(460px, 86vw);
+  justify-content: space-between;
+}
+
+.fps3d-demo-hud.is-planted {
+  border-color: rgba(239, 68, 68, 0.82);
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.36);
+}
+
+.fps3d-demo-hud .demo-team-side {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.fps3d-demo-hud .demo-side-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.fps3d-demo-hud .demo-team-red .demo-side-label { color: #fca5a5; }
+.fps3d-demo-hud .demo-team-blue .demo-side-label { color: #93c5fd; }
+
+.fps3d-demo-hud .demo-alive-pill {
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+}
+
+.fps3d-demo-hud .demo-score-num {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.fps3d-demo-hud .demo-team-red .demo-score-num { color: #f87171; }
+.fps3d-demo-hud .demo-team-blue .demo-score-num { color: #60a5fa; }
+
+.fps3d-demo-hud .demo-center-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 170px;
+}
+
+.fps3d-demo-hud .demo-round-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.fps3d-demo-hud .demo-clock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #f8fafc;
+}
+
+.fps3d-demo-hud.is-freeze .demo-clock { color: #38bdf8; }
+.fps3d-demo-hud.is-planted .demo-clock { color: #f87171; animation: fps3dBombPulse 0.8s ease-in-out infinite; }
+
+.fps3d-demo-hud .demo-bomb-status {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fcd34d;
+  white-space: nowrap;
+}
+
+.fps3d-demo-hud.is-planted .demo-bomb-status {
+  color: #fecaca;
+}
+
+@keyframes fps3dBombPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+.fps3d-demo-spectate {
+  position: absolute;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.fps3d-demo-spectate .spectate-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+  font-weight: 800;
+  font-size: 11px;
+}
+
+.fps3d-demo-spectate .spectate-hint {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+@media (max-width: 720px) {
+  .fps3d-menu-columns {
+    grid-template-columns: 1fr;
+  }
+}

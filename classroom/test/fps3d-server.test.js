@@ -2,7 +2,13 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createFps3dEngine, FPS3D_ROOM_ID, FPS3D_INFERNO_ROOM_ID } = require("../fps3d_server.js");
+const {
+  createFps3dEngine,
+  FPS3D_ROOM_ID,
+  FPS3D_INFERNO_ROOM_ID,
+  FPS3D_DUST2_DEMOLITION_ROOM_ID,
+  FPS3D_INFERNO_DEMOLITION_ROOM_ID
+} = require("../fps3d_server.js");
 
 function advanceMs(t, totalMs, stepMs = 50) {
   for (let elapsed = 0; elapsed < totalMs; elapsed += stepMs) {
@@ -26,7 +32,8 @@ function makeHarness(overrides = {}) {
     groups,
     gameConfig,
     isBufferedAmountHigh: () => false,
-    normalizeAddress: (ip) => String(ip || "").replace(/^::ffff:/, "")
+    normalizeAddress: (ip) => String(ip || "").replace(/^::ffff:/, ""),
+    demolitionConfig: overrides.demolitionConfig
   });
 
   function makeSocket(ip = "192.168.10.2") {
@@ -745,6 +752,244 @@ test("melee backstab checks true behind-angle damage, frontal exclusion, and wal
   const wallHit = h.lastMsg(wsA, "fps3d_hit").payload;
   assert.equal(wallHit.melee, true);
   assert.equal(wallHit.surface, "wall");
+
+  h.engine.shutdown();
+});
+
+test("demolition rooms isolate maps, lock movement/fire during freeze, and support C4 drop & pickup", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsT1 = h.makeSocket("10.1.0.1");
+  const wsT2 = h.makeSocket("10.1.0.2");
+  const wsCT = h.makeSocket("10.1.0.3");
+  const wsInfCT = h.makeSocket("10.1.0.4");
+  const profT1 = { userId: "dt1", username: "DemoT1" };
+  const profT2 = { userId: "dt2", username: "DemoT2" };
+  const profCT = { userId: "dc1", username: "DemoCT1" };
+  const profInfCT = { userId: "ic1", username: "InfDemoCT" };
+
+  h.engine.handleMessage(wsT1, { type: "fps3d_join", payload: { mode: "demolition", mapId: "dust2", team: "red" } }, profT1);
+  h.engine.handleMessage(wsT2, { type: "fps3d_join", payload: { mode: "demolition", mapId: "dust2", team: "red" } }, profT2);
+  h.engine.handleMessage(wsCT, { type: "fps3d_join", payload: { mode: "demolition", mapId: "dust2", team: "blue" } }, profCT);
+  h.engine.handleMessage(wsInfCT, { type: "fps3d_join", payload: { mode: "demolition", mapId: "inferno", team: "blue" } }, profInfCT);
+
+  const ackT1 = h.lastMsg(wsT1, "fps3d_joined_ack").payload;
+  const ackT2 = h.lastMsg(wsT2, "fps3d_joined_ack").payload;
+  assert.equal(ackT1.roomId, FPS3D_DUST2_DEMOLITION_ROOM_ID);
+  assert.equal(ackT1.mode, "demolition");
+  assert.equal(h.lastMsg(wsInfCT, "fps3d_joined_ack").payload.roomId, FPS3D_INFERNO_DEMOLITION_ROOM_ID);
+
+  const room = h.engine._getRooms().get(FPS3D_DUST2_DEMOLITION_ROOM_ID);
+  const infRoom = h.engine._getRooms().get(FPS3D_INFERNO_DEMOLITION_ROOM_ID);
+  assert.equal(room.players.size, 3);
+  assert.equal(infRoom.players.size, 1);
+
+  const pT1 = room.players.get("dt1");
+  const pT2 = room.players.get("dt2");
+  const pCT = room.players.get("dc1");
+  assert.equal(pT1.armor, 100);
+  assert.equal(pCT.armor, 100);
+  assert.equal(room.demolition.phase, "freeze");
+  assert.equal(room.demolition.bomb.state, "carried");
+  const carrierId = room.demolition.bomb.carrierId;
+  assert.ok(carrierId === "dt1" || carrierId === "dt2");
+
+  // During 4s freeze: movement and shots are locked, slot 5 switches to C4 for carrier
+  const startX = pT1.x;
+  const startZ = pT1.z;
+  const ammoBefore = pT1.ammo[1];
+  const carrierWs = carrierId === "dt1" ? wsT1 : wsT2;
+  const carrierProf = carrierId === "dt1" ? profT1 : profT2;
+  const carrierTok = carrierId === "dt1" ? ackT1.controlToken : ackT2.controlToken;
+
+  h.engine.handleMessage(wsT1, {
+    type: "fps3d_input",
+    payload: { roomId: FPS3D_DUST2_DEMOLITION_ROOM_ID, controlToken: ackT1.controlToken, forward: true, shoot: true, yaw: 0.4, pitch: 0.1 }
+  }, profT1);
+  advanceMs(t, 200);
+  assert.equal(pT1.x, startX);
+  assert.equal(pT1.z, startZ);
+  assert.equal(pT1.ammo[1], ammoBefore);
+
+  // Advance past 4000ms freeze -> live phase
+  advanceMs(t, 4000);
+  assert.equal(room.demolition.phase, "live");
+  assert.equal(room.demolition.hadOpposingTeams, true);
+
+  // Carrier equips slot 5 (C4), drops C4 via G (c4_drop), teammate walks over to pick up
+  h.engine.handleMessage(carrierWs, {
+    type: "fps3d_input",
+    payload: { roomId: FPS3D_DUST2_DEMOLITION_ROOM_ID, controlToken: carrierTok, slot: 5, yaw: 0, pitch: 0 }
+  }, carrierProf);
+  const carrierP = room.players.get(carrierId);
+  assert.equal(carrierP.activeSlot, 5);
+
+  h.engine.handleMessage(carrierWs, {
+    type: "fps3d_interact",
+    payload: { roomId: FPS3D_DUST2_DEMOLITION_ROOM_ID, controlToken: carrierTok, kind: "c4_drop" }
+  }, carrierProf);
+  assert.equal(room.demolition.bomb.state, "dropped");
+  assert.equal(carrierP.activeSlot, 1);
+
+  const otherT = carrierId === "dt1" ? pT2 : pT1;
+  otherT.x = room.demolition.bomb.x + 0.5;
+  otherT.y = room.demolition.bomb.y;
+  otherT.z = room.demolition.bomb.z;
+  advanceMs(t, 100);
+  assert.equal(room.demolition.bomb.state, "carried");
+  assert.equal(room.demolition.bomb.carrierId, otherT.userId);
+
+  h.engine.shutdown();
+});
+
+test("demolition supports C4 plant/cancel/defuse, post-plant T wipe continuation, and solo-tester plant", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const fps3dMap = require("../public/fps3d-map.js");
+  const h = makeHarness({
+    demolitionConfig: { freezeMs: 500, liveMs: 40000, fuseMs: 8000, plantMs: 1200, defuseMs: 1500, roundOverMs: 600, winRounds: 5, halftimeAfter: 4 }
+  });
+  const wsT = h.makeSocket("10.2.0.1");
+  const wsCT = h.makeSocket("10.2.0.2");
+  const profT = { userId: "pt1", username: "Planter" };
+  const profCT = { userId: "pc1", username: "Defuser" };
+
+  // Solo T tester can plant & detonate without immediate auto-win when CT hasn't joined
+  h.engine.handleMessage(wsT, { type: "fps3d_join", payload: { mode: "demolition", mapId: "inferno", team: "red" } }, profT);
+  const tokT = h.lastMsg(wsT, "fps3d_joined_ack").payload.controlToken;
+  const infRoom = h.engine._getRooms().get(FPS3D_INFERNO_DEMOLITION_ROOM_ID);
+  advanceMs(t, 600);
+  assert.equal(infRoom.demolition.phase, "live");
+  assert.equal(infRoom.demolition.hadOpposingTeams, false);
+
+  const pT = infRoom.players.get("pt1");
+  const infSiteB = fps3dMap.getMapConfig("inferno").bombsites.find((s) => s.id === "B");
+  pT.x = infSiteB.center.x; pT.y = infSiteB.center.y; pT.z = infSiteB.center.z;
+
+  // Now join CT -> cleanly resets subRound 1 with opposing teams once opposing side arrives!
+  h.engine.handleMessage(wsCT, { type: "fps3d_join", payload: { mode: "demolition", mapId: "inferno", team: "blue" } }, profCT);
+  const tokCT = h.lastMsg(wsCT, "fps3d_joined_ack").payload.controlToken;
+  advanceMs(t, 600);
+  assert.equal(infRoom.demolition.phase, "live");
+  assert.equal(infRoom.demolition.hadOpposingTeams, true);
+
+  // Move T to B site & start plant, then move > 1.5m to verify movement cancellation
+  pT.x = infSiteB.center.x; pT.y = infSiteB.center.y; pT.z = infSiteB.center.z;
+  h.engine.handleMessage(wsT, {
+    type: "fps3d_interact",
+    payload: { roomId: FPS3D_INFERNO_DEMOLITION_ROOM_ID, controlToken: tokT, kind: "c4_plant_start" }
+  }, profT);
+  assert.ok(infRoom.demolition.bomb.planting);
+  pT.x += 2.2;
+  advanceMs(t, 100);
+  assert.equal(infRoom.demolition.bomb.planting, null);
+
+  // Stand still inside site B and plant via slot 5 left-click hold for 1.2s (keepalive every 200ms < 350ms TTL)
+  pT.x = infSiteB.center.x; pT.y = infSiteB.center.y; pT.z = infSiteB.center.z;
+  for (let ms = 0; ms < 1300; ms += 200) {
+    h.engine.handleMessage(wsT, {
+      type: "fps3d_input",
+      payload: { roomId: FPS3D_INFERNO_DEMOLITION_ROOM_ID, controlToken: tokT, slot: 5, shoot: true, yaw: 0, pitch: 0 }
+    }, profT);
+    advanceMs(t, 200);
+  }
+  assert.equal(infRoom.demolition.phase, "planted");
+  assert.equal(infRoom.demolition.bomb.state, "planted");
+  assert.equal(infRoom.demolition.bomb.site, "B");
+  assert.equal(pT.bombsPlanted, 1);
+
+  // Release shoot input on T, then CT kills T post-plant -> round MUST CONTINUE (CTs still must defuse!)
+  h.engine.handleMessage(wsT, {
+    type: "fps3d_input",
+    payload: { roomId: FPS3D_INFERNO_DEMOLITION_ROOM_ID, controlToken: tokT, shoot: false, yaw: 0, pitch: 0 }
+  }, profT);
+  const pCT = infRoom.players.get("pc1");
+  pCT.x = infSiteB.center.x + 2.0; pCT.y = infSiteB.center.y; pCT.z = infSiteB.center.z;
+  h.engine.demolitionEngine.handlePlayerDeath(infRoom, pT, infRoom.logicalNowMs);
+  pT.alive = false;
+  assert.equal(infRoom.demolition.phase, "planted");
+
+  // CT walks to bomb and holds E (c4_defuse_start) for 1.5s -> blue wins round 1!
+  pCT.x = infRoom.demolition.bomb.x + 0.5;
+  pCT.y = infRoom.demolition.bomb.y;
+  pCT.z = infRoom.demolition.bomb.z;
+  h.engine.handleMessage(wsCT, {
+    type: "fps3d_interact",
+    payload: { roomId: FPS3D_INFERNO_DEMOLITION_ROOM_ID, controlToken: tokCT, kind: "c4_defuse_start" }
+  }, profCT);
+  advanceMs(t, 1600);
+  assert.equal(infRoom.demolition.bomb.state, "defused");
+  assert.equal(infRoom.demolition.phase, "round_over");
+  assert.equal(infRoom.teamScores.blue, 1);
+  assert.equal(pCT.bombsDefused, 1);
+
+  h.engine.shutdown();
+});
+
+test("demolition swaps sides after 4 rounds and ends match on first to 5 wins", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const fps3dMap = require("../public/fps3d-map.js");
+  const h = makeHarness({
+    demolitionConfig: { freezeMs: 200, liveMs: 2000, fuseMs: 1200, plantMs: 400, defuseMs: 800, roundOverMs: 400, winRounds: 5, halftimeAfter: 4 }
+  });
+  const wsR = h.makeSocket("10.3.0.1");
+  const wsB = h.makeSocket("10.3.0.2");
+  const profR = { userId: "hr", username: "HalfRed" };
+  const profB = { userId: "hb", username: "HalfBlue" };
+
+  h.engine.handleMessage(wsR, { type: "fps3d_join", payload: { mode: "demolition", mapId: "dust2", team: "red" } }, profR);
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { mode: "demolition", mapId: "dust2", team: "blue" } }, profB);
+  const tokR = h.lastMsg(wsR, "fps3d_joined_ack").payload.controlToken;
+  const tokB = h.lastMsg(wsB, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_DUST2_DEMOLITION_ROOM_ID);
+  const pR = room.players.get("hr");
+  const pB = room.players.get("hb");
+
+  const advanceUntil = (pred, maxMs = 5000) => {
+    for (let ms = 0; ms < maxMs && !pred(); ms += 50) {
+      advanceMs(t, 50);
+    }
+  };
+
+  // Rounds 1-4: Red (now T) wins R1 by C4 detonation, Blue wins R2-R4 by live time expiry
+  advanceUntil(() => room.demolition.phase === "live");
+  const siteA = fps3dMap.getMapConfig("dust2").bombsites.find((s) => s.id === "A");
+  pR.x = siteA.center.x; pR.y = siteA.center.y; pR.z = siteA.center.z;
+  pB.x = siteA.center.x + 1.0; pB.y = siteA.center.y; pB.z = siteA.center.z;
+  h.engine.handleMessage(wsR, {
+    type: "fps3d_interact",
+    payload: { roomId: FPS3D_DUST2_DEMOLITION_ROOM_ID, controlToken: tokR, kind: "c4_plant_start" }
+  }, profR);
+  advanceUntil(() => room.demolition.phase === "planted");
+  assert.equal(room.demolition.phase, "planted");
+  advanceUntil(() => room.demolition.phase === "round_over");
+  assert.equal(room.teamScores.red, 1);
+
+  for (let r = 2; r <= 4; r++) {
+    advanceUntil(() => room.demolition.phase === "live");
+    assert.equal(room.demolition.subRound, r);
+    advanceUntil(() => room.demolition.phase === "round_over");
+  }
+
+  // Halftime swapped after 4 rounds: HalfRed (1 pt) moved to blue, HalfBlue (3 pts) moved to red
+  advanceUntil(() => room.demolition.subRound === 5 && room.demolition.phase !== "round_over");
+  assert.equal(room.demolition.halftimeSwapped, true);
+  assert.equal(pR.team, "blue");
+  assert.equal(pB.team, "red");
+  assert.equal(room.teamScores.blue, 1);
+  assert.equal(room.teamScores.red, 3);
+
+  // New red (HalfBlue) wins rounds 5 and 6 by eliminating blue -> reaches 5 -> match ends!
+  for (let winR = 4; winR <= 5; winR++) {
+    advanceUntil(() => room.demolition.phase === "live");
+    pR.spawnShieldUntil = 0;
+    h.engine.demolitionEngine.handlePlayerDeath(room, pR, room.logicalNowMs);
+    pR.alive = false;
+    advanceUntil(() => room.demolition.phase === "round_over");
+    assert.equal(room.teamScores.red, winR);
+  }
+  advanceUntil(() => room.status === "ended");
+  assert.equal(room.status, "ended");
+  assert.equal(room.winnerTeam, "red");
 
   h.engine.shutdown();
 });

@@ -17,11 +17,13 @@ test("fps3d-map exposes valid bounds, player dimensions, weapons, and skins", ()
   for (const id of weaponIds) {
     const w = SHARED.WEAPONS[id];
     assert.equal(w.id, id);
-    assert.ok([1, 2, 3, 4].includes(w.slot), `weapon ${id} slot invalid`);
+    assert.ok([1, 2, 3, 4, 5].includes(w.slot), `weapon ${id} slot invalid`);
     assert.ok(w.fireIntervalMs > 0);
     assert.ok(w.range > 0);
     if (w.type === "grenade") {
       assert.ok(w.fuseMs > 0);
+    } else if (w.type === "c4") {
+      assert.ok(w.plantDurationMs > 0 && w.defuseDurationMs > 0 && w.fuseMs > 0);
     } else if (w.type !== "melee") {
       assert.ok(w.bodyDamage > 0 && w.headDamage >= w.bodyDamage);
       assert.ok(w.magSize > 0 && w.reloadMs > 0);
@@ -221,4 +223,44 @@ test("Inferno map has valid Tuscan geometry, clear spawns, Underpass, Banana hil
   }
   const camCol = SHARED.resolveHorizontalCollisions(0, 0, pz + 11.0, SHARED.PLAYER_RADIUS, SHARED.PLAYER_HEIGHT, "inferno");
   assert.ok(Math.hypot(camCol.x, camCol.z - (pz + 11.0)) < 0.01);
+});
+
+test("Dust2 & Inferno expose valid demolition spawns, A/B bombsites, C4 config, and bomb awards", () => {
+  assert.equal(SHARED.isWeaponFreeToUse("c4"), false);
+  assert.equal(SHARED.WEAPONS.c4.slot, 5);
+  assert.equal(SHARED.WEAPONS.c4.demolitionOnly, true);
+
+  for (const mapId of ["dust2", "inferno"]) {
+    const cfg = SHARED.getMapConfig(mapId);
+    assert.ok(Array.isArray(cfg.bombsites) && cfg.bombsites.length === 2);
+    assert.ok(cfg.demolitionSpawns?.red?.length >= 5);
+    assert.ok(cfg.demolitionSpawns?.blue?.length >= 5);
+
+    for (const team of ["red", "blue"]) {
+      for (const sp of cfg.demolitionSpawns[team]) {
+        assert.ok(sp.x > cfg.bounds.minX + SHARED.PLAYER_RADIUS);
+        assert.ok(sp.x < cfg.bounds.maxX - SHARED.PLAYER_RADIUS);
+        assert.ok(sp.z > cfg.bounds.minZ + SHARED.PLAYER_RADIUS);
+        assert.ok(sp.z < cfg.bounds.maxZ - SHARED.PLAYER_RADIUS);
+        const supY = SHARED.getSupportingGroundY(sp.x, sp.y + 0.1, sp.z, SHARED.PLAYER_RADIUS, mapId);
+        assert.ok(sp.y >= supY - 0.05 && Math.abs(sp.y - supY) < 0.25);
+        const col = SHARED.resolveHorizontalCollisions(sp.x, sp.y, sp.z, SHARED.PLAYER_RADIUS, SHARED.PLAYER_HEIGHT, mapId);
+        assert.ok(Math.hypot(col.x - sp.x, col.z - sp.z) < 0.01);
+      }
+    }
+
+    const siteA = cfg.bombsites.find((s) => s.id === "A");
+    const siteB = cfg.bombsites.find((s) => s.id === "B");
+    assert.ok(siteA && siteB);
+    assert.equal(SHARED.getBombsiteAt(mapId, siteA.center.x, siteA.center.y, siteA.center.z)?.id, "A");
+    assert.equal(SHARED.getBombsiteAt(mapId, siteB.center.x, siteB.center.y, siteB.center.z)?.id, "B");
+    assert.equal(SHARED.getBombsiteAt(mapId, 0, 0, 0), null);
+  }
+
+  const awards = SHARED.computeMatchAwardsAndPodium([
+    { userId: "p1", username: "Planter", team: "red", kills: 5, deaths: 1, damage: 500, bombsPlanted: 2, bombsDefused: 0 },
+    { userId: "p2", username: "Defuser", team: "blue", kills: 4, deaths: 2, damage: 420, bombsPlanted: 0, bombsDefused: 3 }
+  ]);
+  assert.ok(awards.globalAwards.some((a) => a.key === "defuse_expert"));
+  assert.ok(awards.globalAwards.some((a) => a.key === "bomb_specialist"));
 });
