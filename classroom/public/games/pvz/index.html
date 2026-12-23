@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>三界昼夜防线 · Tri-Realm Day-Night Siege</title>
+  <link rel="stylesheet" href="css/style.css?v=pvz1" />
+</head>
+<body>
+  <div id="app-root">
+    <div id="game-cabinet">
+      <!-- ==================== TITLE SCREEN (SINGLE EXCLUSIVE MODE) ==================== -->
+      <div id="title-screen">
+        <div class="title-card">
+          <img class="title-logo" src="assets/ui/Logo.png" alt="Plants vs. Zombies" />
+          <div class="mode-badge">唯一专属模式 · 云课堂联机存档版</div>
+          <h1 class="mode-title">三界昼夜防线</h1>
+          <p class="mode-subtitle">Tri-Realm Day-Night Siege — 草地 · 水池 · 屋顶 三线同步昼夜轮回保卫战</p>
+          <div id="title-cloud-bar" class="title-cloud-bar">☁️ 正在同步云课堂账号与历史战绩...</div>
+
+          <div class="rules-grid">
+            <div class="rule-item">
+              <strong>① 三图并行 · 滚轮切图：</strong>屋顶（上）、草地（中）、水池（下）同时实时演算，鼠标滚轮上下无缝切换，右侧实时雷达监控各线告警。
+            </div>
+            <div class="rule-item">
+              <strong>② 共享阳光 · 手动点收：</strong>三张地图共享阳光池，但所有阳光均需切至对应地图手动点击拾取，花盆/睡莲全天候常驻。
+            </div>
+            <div class="rule-item">
+              <strong>③ 三波昼夜 · 双向休眠：</strong>每 3 波切换昼夜！黑夜白天植物休眠、蘑菇苏醒；白天蘑菇休眠、白天植物苏醒。<strong>咖啡豆可唤醒任意睡眠植物</strong>（本周期有效）。
+            </div>
+            <div class="rule-item">
+              <strong>④ 实时换卡 · 绝不暂停：</strong>三张地图各有独立 8 格卡槽。每次昼夜切换解锁 1 次实时换卡，换卡期间局内<strong>绝不暂停</strong>，仅按暂停键才会停止！按原版 1-1→5-10 节奏分摊出怪。
+            </div>
+          </div>
+
+          <div class="title-actions">
+            <button id="btn-start-direct" class="btn-pvz">开始三界防线（选择植物）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TOP HUD BAR ==================== -->
+      <header id="top-bar">
+        <div id="sun-bank" title="三界共享阳光池（需切至各图手动点收阳光）">
+          <img src="assets/ui/Sun.gif" alt="Sun" />
+          <div id="sun-count">150</div>
+        </div>
+
+        <div id="seed-bank">
+          <div id="active-map-deck-tag" class="map-deck-tag">草地</div>
+          <div id="seed-slots-wrap" style="display:flex;gap:4px;"></div>
+        </div>
+
+        <div id="shovel-btn" title="铲子 (快捷键 Q / 右键取消)">
+          <img src="assets/ui/Shovel.png" alt="Shovel" />
+        </div>
+
+        <div id="hud-right">
+          <div id="day-night-pill" class="day">
+            <div id="dn-main">☀️ 白昼</div>
+            <div id="dn-sub">3波后切夜</div>
+          </div>
+
+          <div id="wave-pill">
+            <div id="wave-stage">关卡 1-1</div>
+            <div id="wave-num">准备中...</div>
+          </div>
+
+          <button id="swap-btn" class="hud-btn" title="昼夜切换时解锁，点击或按 Tab 实时换卡（不暂停）">
+            <span>🃏 实时换卡</span>
+            <small id="swap-count-label">0 次可用</small>
+          </button>
+
+          <button id="mute-btn" class="hud-btn" title="静音 / 开启声音">🔊</button>
+          <button id="pause-btn" class="hud-btn" title="暂停游戏 (Space / Esc)">⏸ 暂停</button>
+        </div>
+      </header>
+
+      <!-- ==================== MAIN STAGE + RIGHT RADAR ==================== -->
+      <div id="main-body">
+        <div id="stage-viewport">
+          <div id="maps-slider">
+            <!-- Map 0 (Top): ROOF -->
+            <section id="scene-roof" class="map-scene" data-map="roof">
+              <img class="map-bg day-bg" src="assets/ui/background5.png" alt="Roof Day" />
+              <img class="map-bg night-bg" src="assets/ui/background6boss.png" alt="Roof Night" />
+              <div class="hover-tile"></div>
+              <img class="hover-ghost" alt="" />
+              <div class="entity-layer"></div>
+              <div class="sun-layer"></div>
+              <div class="map-ice-overlay"></div>
+              <div class="map-blover-overlay"></div>
+            </section>
+
+            <!-- Map 1 (Middle, default): LAWN -->
+            <section id="scene-lawn" class="map-scene" data-map="lawn">
+              <img class="map-bg day-bg" src="assets/ui/background1.png" alt="Lawn Day" />
+              <img class="map-bg night-bg" src="assets/ui/background2.png" alt="Lawn Night" />
+              <div class="hover-tile"></div>
+              <img class="hover-ghost" alt="" />
+              <div class="entity-layer"></div>
+              <div class="sun-layer"></div>
+              <div class="map-ice-overlay"></div>
+              <div class="map-blover-overlay"></div>
+            </section>
+
+            <!-- Map 2 (Bottom): POOL -->
+            <section id="scene-pool" class="map-scene" data-map="pool">
+              <img class="map-bg day-bg" src="assets/ui/background3.png" alt="Pool Day" />
+              <img class="map-bg night-bg" src="assets/ui/background4.png" alt="Pool Night" />
+              <div class="hover-tile"></div>
+              <img class="hover-ghost" alt="" />
+              <div class="entity-layer"></div>
+              <div class="sun-layer"></div>
+              <div class="map-ice-overlay"></div>
+              <div class="map-blover-overlay"></div>
+            </section>
+          </div>
+
+          <div id="stage-banner"></div>
+          <div id="ready-set-plant"></div>
+          <div id="stage-toast"></div>
+        </div>
+
+        <!-- RIGHT LIVE TRI-REALM TACTICAL RADAR -->
+        <aside id="tri-radar">
+          <div class="radar-header">
+            <h3>三界实时战况</h3>
+            <p>滚轮上下 / W·S 切换地图</p>
+          </div>
+
+          <div class="radar-card" data-map="roof">
+            <div class="radar-thumb" style="background-image:url('assets/ui/background5.png')">
+              <span class="radar-thumb-label">▲ 别墅屋顶</span>
+              <span class="radar-active-pill">当前视角</span>
+            </div>
+            <div class="radar-stats">
+              <span class="r-zombies">🧟 0</span>
+              <span class="r-sleep">💤 0</span>
+              <span class="r-mowers">🚜 5</span>
+            </div>
+            <div class="radar-sun-alert">☀️ 待收阳光 ×0</div>
+            <div class="radar-bar-wrap"><div class="radar-bar-fill"></div></div>
+          </div>
+
+          <div class="radar-card active" data-map="lawn">
+            <div class="radar-thumb" style="background-image:url('assets/ui/background1.png')">
+              <span class="radar-thumb-label">● 前院草地</span>
+              <span class="radar-active-pill">当前视角</span>
+            </div>
+            <div class="radar-stats">
+              <span class="r-zombies">🧟 0</span>
+              <span class="r-sleep">💤 0</span>
+              <span class="r-mowers">🚜 5</span>
+            </div>
+            <div class="radar-sun-alert">☀️ 待收阳光 ×0</div>
+            <div class="radar-bar-wrap"><div class="radar-bar-fill"></div></div>
+          </div>
+
+          <div class="radar-card" data-map="pool">
+            <div class="radar-thumb" style="background-image:url('assets/ui/background3.png')">
+              <span class="radar-thumb-label">▼ 后院水池</span>
+              <span class="radar-active-pill">当前视角</span>
+            </div>
+            <div class="radar-stats">
+              <span class="r-zombies">🧟 0</span>
+              <span class="r-sleep">💤 0</span>
+              <span class="r-mowers">🚜 6</span>
+            </div>
+            <div class="radar-sun-alert">☀️ 待收阳光 ×0</div>
+            <div class="radar-bar-wrap"><div class="radar-bar-fill"></div></div>
+          </div>
+
+          <div class="radar-footer">
+            <div id="radar-identity-line" class="radar-identity-line">☁️ 云课堂模式</div>
+            数字 1~8 选卡 · Q 铲子<br />
+            Tab 实时换卡 · Space 暂停
+          </div>
+        </aside>
+      </div>
+
+      <!-- ==================== PRE-GAME CLASSIC ZOMBIE PREVIEW BACKDROP ==================== -->
+      <div id="pregame-backdrop">
+        <img id="pregame-bg-img" src="assets/ui/background1.png" alt="Map Preview" />
+        <div id="pregame-zombie-parade">
+          <div class="parade-title" id="parade-title">🌿 前院草地 · 即将来袭僵尸预览</div>
+          <div id="parade-zombies-stage"></div>
+        </div>
+      </div>
+
+      <!-- ==================== LIVE NON-PAUSING CARD-SWAP / PRE-GAME DECK MODAL ==================== -->
+      <div id="deck-modal">
+        <div class="deck-modal-head">
+          <div id="deck-modal-title" class="deck-modal-title">🃏 选择你的植物！</div>
+          <div id="deck-live-badge" class="deck-live-warning">⚡ 局内实时运行中（未暂停！留意右侧战况雷达）</div>
+        </div>
+
+        <div class="deck-tabs">
+          <button class="deck-tab" data-tab="roof">🏠 屋顶卡槽 (<span id="tab-cnt-roof">8</span>/8)</button>
+          <button class="deck-tab active" data-tab="lawn">🌿 草地卡槽 (<span id="tab-cnt-lawn">8</span>/8)</button>
+          <button class="deck-tab" data-tab="pool">🏊 水池卡槽 (<span id="tab-cnt-pool">8</span>/8)</button>
+          <span style="margin-left:auto;font-size:12px;color:#d6cba8;">点击上方卡槽卸下，点击下方植物装入（每个地图独立8张）</span>
+        </div>
+
+        <div id="deck-preview-row" class="deck-preview-row"></div>
+
+        <div class="deck-filter-row">
+          <div class="filter-pills">
+            <button class="filter-pill active" data-filter="all">全部植物</button>
+            <button class="filter-pill" data-filter="day">☀️ 白天活跃</button>
+            <button class="filter-pill" data-filter="night">🌙 黑夜蘑菇</button>
+            <button class="filter-pill" data-filter="always">⭐ 全天候载体/咖啡豆</button>
+          </div>
+          <div id="deck-tooltip">悬停植物卡片查看详细属性与昼夜机制</div>
+        </div>
+
+        <div id="plant-pool-grid"></div>
+
+        <div class="deck-modal-foot">
+          <div style="display:flex;gap:8px;">
+            <button id="btn-deck-clear" class="hud-btn" style="height:38px;padding:0 12px;">清空本图卡槽</button>
+            <button id="btn-deck-reset" class="hud-btn" style="height:38px;padding:0 12px;">恢复推荐配卡</button>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button id="btn-deck-cancel" class="btn-pvz secondary" style="font-size:15px;padding:8px 20px;">暂不修改 / 收起</button>
+            <button id="btn-deck-confirm" class="btn-pvz" style="font-size:15px;padding:8px 24px;">一起摇滚吧！</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== PAUSE OVERLAY (ONLY PLACE SIMULATION STOPS) ==================== -->
+      <div id="pause-overlay" class="center-overlay">
+        <div class="overlay-box">
+          <h2>⏸ 游戏已暂停</h2>
+          <p>
+            三界（屋顶、草地、水池）的波次、阳光、僵尸与冷却均已冻结。<br />
+            提示：局内昼夜切换时换卡不会暂停，只有点击暂停才会真正停下来。
+          </p>
+          <div class="overlay-actions">
+            <button id="btn-resume" class="btn-pvz">继续守卫</button>
+            <button id="btn-restart-pause" class="btn-pvz secondary">重新开始</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== GAME OVER OVERLAY ==================== -->
+      <div id="gameover-overlay" class="center-overlay">
+        <div class="overlay-box">
+          <img id="zombies-won-img" src="assets/ui/ZombiesWon.png" alt="The Zombies Ate Your Brains" />
+          <p id="gameover-breach-text"></p>
+          <p id="gameover-record-line" class="gameover-record-line"></p>
+          <div class="stats-box">
+            <div class="stat-cell">抵达关卡<span id="stat-stage">1-1</span></div>
+            <div class="stat-cell">坚持波数<span id="stat-waves">0</span></div>
+            <div class="stat-cell">消灭僵尸<span id="stat-kills">0</span></div>
+            <div class="stat-cell">昼夜轮回 / 咖啡豆<span id="stat-cycles">0 / 0</span></div>
+          </div>
+          <div class="overlay-actions">
+            <button id="btn-retry-same" class="btn-pvz">再来一局</button>
+            <button id="btn-retry-deck" class="btn-pvz secondary">重新配卡</button>
+          </div>
+        </div>
+      </div>
+      <!-- ==================== TEACHER LIVE LOCK OVERLAY ==================== -->
+      <div id="teacher-lock-overlay" class="center-overlay teacher-lock-overlay">
+        <div class="overlay-box">
+          <h2>🔒 老师已暂停本游戏</h2>
+          <p>
+            当前《三界昼夜防线》已由教师端一键暂停，三线战局与音频已立即冻结，你的历史战绩与卡组已自动同步云端。<br />
+            请先专心听讲，待老师重新开放后即可继续挑战！
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/audio.js?v=pvz1"></script>
+  <script src="js/catalog.js?v=pvz1"></script>
+  <script src="js/maps.js?v=pvz1"></script>
+  <script src="js/waves.js?v=pvz1"></script>
+  <script src="js/engine.js?v=pvz1"></script>
+  <script src="js/ui.js?v=pvz1"></script>
+  <script src="js/main.js?v=pvz1"></script>
+</body>
+</html>

@@ -20,6 +20,7 @@ const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const { createKdProfileStore } = require("./kd_profile_store");
 const { createSquireProfileStore } = require("./squire_profile_store");
+const { createPvzProfileStore } = require("./pvz_profile_store");
 const { createVibeStore } = require("./vibe_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
@@ -54,6 +55,9 @@ const kdProfileStore = createKdProfileStore({
 const squireProfileStore = createSquireProfileStore({
   dataDir: CHAT_DATA_DIR
 });
+const pvzProfileStore = createPvzProfileStore({
+  dataDir: CHAT_DATA_DIR
+});
 const vibeStore = createVibeStore({
   dataDir: CHAT_DATA_DIR
 });
@@ -67,7 +71,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-23-inferno-map-v3";
+const CLIENT_BUILD_VERSION = "2026-12-23-pvz-tri-realm-v1";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -83,6 +87,7 @@ const gameConfig = {
   spireEnabled: true,
   knowledgeDuelEnabled: true,
   squireEnabled: true,
+  pvzEnabled: true,
   vibeEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
@@ -97,6 +102,7 @@ const gameGraceTimers = {
   spire: null,
   knowledgeDuel: null,
   squire: null,
+  pvz: null,
   vibe: null
 };
 const gameShutdownGenerations = {
@@ -108,6 +114,7 @@ const gameShutdownGenerations = {
   spire: 0,
   knowledgeDuel: 0,
   squire: 0,
+  pvz: 0,
   vibe: 0
 };
 const gameShutdownEndsAt = {
@@ -119,6 +126,7 @@ const gameShutdownEndsAt = {
   spire: 0,
   knowledgeDuel: 0,
   squire: 0,
+  pvz: 0,
   vibe: 0
 };
 const gameArchives = {
@@ -130,6 +138,7 @@ const gameArchives = {
   spire: null,
   knowledgeDuel: null,
   squire: null,
+  pvz: null,
   vibe: null
 };
 const GAME_CONFIG_KEYS = {
@@ -141,6 +150,7 @@ const GAME_CONFIG_KEYS = {
   spire: "spireEnabled",
   knowledgeDuel: "knowledgeDuelEnabled",
   squire: "squireEnabled",
+  pvz: "pvzEnabled",
   vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
@@ -152,6 +162,7 @@ const GAME_DISPLAY_NAMES = {
   spire: "深渊尖塔",
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
+  pvz: "三界昼夜防线",
   vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
@@ -673,6 +684,10 @@ function getGameShutdownSnapshot() {
     squire: {
       active: !!gameGraceTimers.squire,
       endsAt: gameShutdownEndsAt.squire || 0
+    },
+    pvz: {
+      active: !!gameGraceTimers.pvz,
+      endsAt: gameShutdownEndsAt.pvz || 0
     }
   };
 }
@@ -3494,6 +3509,12 @@ app.use(
     maxAge: "7d"
   })
 );
+app.use(
+  "/games/pvz/assets",
+  express.static(path.join(PUBLIC_DIR, "games", "pvz", "assets"), {
+    maxAge: "7d"
+  })
+);
 const KNOWLEDGE_DUEL_DIR = path.resolve(__dirname, "..", "knowledge-duel");
 if (fs.existsSync(KNOWLEDGE_DUEL_DIR)) {
   app.use("/knowledge-duel", express.static(KNOWLEDGE_DUEL_DIR));
@@ -4220,6 +4241,72 @@ function handleSaveSquireProfile(req, res) {
 app.put("/api/squire/profile", handleSaveSquireProfile);
 app.post("/api/squire/profile", handleSaveSquireProfile);
 
+// ============================================================================
+// 《三界昼夜防线》(PvZ Tri-Realm) 云端档案 API（战绩与三界卡组自动同步，不发 CS 积分）
+// ============================================================================
+app.get("/api/pvz/profile", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const token = extractSessionTokenAllowCookie(req);
+  const auth = authStore.verifySessionToken(token);
+  if (!auth) {
+    if (req.query && String(req.query.optional || "") === "1") {
+      return res.json({
+        status: "guest",
+        authenticated: false,
+        self: null,
+        profile: null,
+        gameEnabled: !!gameConfig.pvzEnabled
+      });
+    }
+    return res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
+  }
+  setChatSessionCookie(res, auth.session.token, req);
+  syncUserCache(auth.account);
+  const isTeacher = isAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
+  const self = serializeUser(auth.account, {
+    isAdmin: isTeacher,
+    isSuperAdmin
+  });
+  return res.json({
+    status: "ok",
+    authenticated: true,
+    self: { ...self, isTeacher, isSuperAdmin },
+    profile: pvzProfileStore.getProfile(auth.account.userId),
+    gameEnabled: !!gameConfig.pvzEnabled
+  });
+});
+
+function handleSavePvzProfile(req, res) {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSessionAllowCookie(req, res);
+  if (!auth) return;
+  if (req.body && req.body.reset === true) {
+    const fresh = pvzProfileStore.resetProfile(auth.account.userId);
+    return res.json({
+      status: "ok",
+      reset: true,
+      profile: fresh,
+      updatedAt: fresh.updatedAt
+    });
+  }
+  const payload = (req.body && req.body.profile && typeof req.body.profile === "object")
+    ? req.body.profile
+    : req.body;
+  const saved = pvzProfileStore.saveProfile(auth.account.userId, payload);
+  if (!saved) {
+    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "三界防线存档格式无效" });
+  }
+  return res.json({
+    status: "ok",
+    profile: saved,
+    updatedAt: saved.updatedAt
+  });
+}
+
+app.put("/api/pvz/profile", handleSavePvzProfile);
+app.post("/api/pvz/profile", handleSavePvzProfile);
+
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
@@ -4453,6 +4540,7 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
   economyStore.deleteUserEconomy(targetUserId);
   kdProfileStore.deleteProfile(targetUserId);
   squireProfileStore.deleteProfile(targetUserId);
+  pvzProfileStore.deleteProfile(targetUserId);
   mutedUsers.delete(targetUserId);
   if (muteCoolingTimers.has(targetUserId)) {
     clearTimeout(muteCoolingTimers.get(targetUserId));
@@ -6374,6 +6462,22 @@ function finalizeSquireShutdown(wss, generation) {
   });
 }
 
+function finalizePvzShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.pvz || gameConfig.pvzEnabled) return;
+  gameGraceTimers.pvz = null;
+  gameShutdownEndsAt.pvz = 0;
+  gameArchives.pvz = { game: "pvz", archivedAt: Date.now() };
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "pvz",
+      phase: "locked",
+      archive: gameArchives.pvz
+    }
+  });
+}
+
 function finalizeVibeShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.vibe || gameConfig.vibeEnabled) return;
   gameGraceTimers.vibe = null;
@@ -6400,6 +6504,7 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     spire: finalizeSpireShutdown,
     knowledgeDuel: finalizeKnowledgeDuelShutdown,
     squire: finalizeSquireShutdown,
+    pvz: finalizePvzShutdown,
     vibe: finalizeVibeShutdown
   };
   const handler = finalizers[gameType];
@@ -8250,6 +8355,7 @@ function gracefulFlush() {
     taskStore.flushSync();
     kdProfileStore.flushSync();
     squireProfileStore.flushSync();
+    pvzProfileStore.flushSync();
     vibeStore.flushSync();
   } catch (_) {}
 }
@@ -8278,6 +8384,8 @@ module.exports = {
   economyStore,
   taskStore,
   kdProfileStore,
+  squireProfileStore,
+  pvzProfileStore,
   vibeStore,
   fps3dEngine,
   spireRelay
