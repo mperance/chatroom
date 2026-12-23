@@ -2419,7 +2419,7 @@
             g.fillRect(x, y + 15, 32, 1);
           }
         }
-      }, 28, 22, 64) }),
+      }, 34, 28, 64) }),
       inferno_stucco: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
         g.fillStyle = "#ead9bc";
         g.fillRect(0, 0, s, s);
@@ -2427,6 +2427,38 @@
         for (let i = 0; i < 84; i++) g.fillRect((i * 19 + 5) % s, (i * 29 + 7) % s, 3, 2);
         g.fillStyle = "rgba(255, 248, 235, 0.18)";
         for (let i = 0; i < 40; i++) g.fillRect((i * 31 + 11) % s, (i * 17 + 3) % s, 4, 2);
+      }, 1, 1, 64) }),
+      inferno_ochre: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#ddb15e";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "rgba(161, 98, 27, 0.20)";
+        for (let i = 0; i < 72; i++) g.fillRect((i * 17 + 7) % s, (i * 23 + 11) % s, 4, 2);
+        g.fillStyle = "rgba(254, 243, 199, 0.18)";
+        for (let i = 0; i < 36; i++) g.fillRect((i * 29 + 3) % s, (i * 13 + 5) % s, 5, 2);
+      }, 1, 1, 64) }),
+      inferno_red_wall: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#b94a39";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "rgba(127, 29, 29, 0.22)";
+        for (let i = 0; i < 64; i++) g.fillRect((i * 21 + 3) % s, (i * 19 + 9) % s, 4, 2);
+        g.fillStyle = "rgba(254, 226, 226, 0.14)";
+        for (let i = 0; i < 32; i++) g.fillRect((i * 13 + 5) % s, (i * 31 + 7) % s, 3, 2);
+      }, 1, 1, 64) }),
+      inferno_terracotta_tile: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#b9563b";
+        g.fillRect(0, 0, s, s);
+        const tiles = ["#c96447", "#aa4c33", "#be5b3f", "#d27051"];
+        for (let row = 0; row < 4; row++) {
+          for (let col = 0; col < 4; col++) {
+            g.fillStyle = tiles[(row * 3 + col) % tiles.length];
+            g.fillRect(col * 16 + 1, row * 16 + 1, 14, 14);
+          }
+        }
+        g.fillStyle = "rgba(67, 20, 7, 0.25)";
+        for (let i = 0; i < s; i += 16) {
+          g.fillRect(0, i, s, 1);
+          g.fillRect(i, 0, 1, s);
+        }
       }, 1, 1, 64) }),
       inferno_paving: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
         g.fillStyle = "#c7b194";
@@ -2478,6 +2510,36 @@
         }
       }, 1, 1, 64) }),
       inferno_foliage: new THREE.MeshLambertMaterial({ color: 0x2d5a27 }),
+      inferno_flower: new THREE.MeshLambertMaterial({ color: 0xdc2626 }),
+      inferno_blue_tarp: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#2563eb";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#1d4ed8";
+        for (let y = 0; y < s; y += 16) g.fillRect(0, y, s, 3);
+        g.fillStyle = "rgba(147, 197, 253, 0.26)";
+        for (let i = 0; i < 8; i++) g.fillRect(2, i * 8 + 2, s - 4, 2);
+      }, 1, 1, 64) }),
+      inferno_green_shutter: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#2e7d47";
+        g.fillRect(0, 0, s, s);
+        g.fillStyle = "#1e5630";
+        g.fillRect(0, 0, s, 2);
+        g.fillRect(0, s - 2, s, 2);
+        g.fillRect(0, 0, 2, s);
+        g.fillRect(s - 2, 0, 2, s);
+        for (let y = 4; y < s - 3; y += 4) g.fillRect(3, y, s - 6, 1);
+      }, 1, 1, 32) }),
+      inferno_stained_glass: new THREE.MeshBasicMaterial({ map: makeCanvasTexture((g, s) => {
+        g.fillStyle = "#1e293b";
+        g.fillRect(0, 0, s, s);
+        const panes = ["#38bdf8", "#facc15", "#ef4444", "#a855f7", "#34d399", "#fb923c"];
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 4; c++) {
+            g.fillStyle = panes[(r * 3 + c) % panes.length];
+            g.fillRect(c * 16 + 2, r * 16 + 2, 12, 12);
+          }
+        }
+      }, 1, 1, 64) }),
       inferno_slate: new THREE.MeshLambertMaterial({ map: makeCanvasTexture((g, s) => {
         g.fillStyle = "#3b4252";
         g.fillRect(0, 0, s, s);
@@ -5036,23 +5098,64 @@
   function buildInfernoDecorativeProps(targetGroup, mats) {
     if (!targetGroup || !mats || !SHARED?.buildMergedBoxGeometryData) return;
     const beamBoxes = [];
-    for (let bz = -6.5; bz <= 1.0; bz += 2.5) {
-      beamBoxes.push({ x: -23.0, y: 4.6, z: bz, w: 8.0, h: 0.24, d: 0.28 });
+    // Mid Avenue overhead timber pergola beams (running along Mid x: -12..+12, z: 2..10)
+    for (let mx = -10.5; mx <= 10.5; mx += 3.5) {
+      beamBoxes.push({ x: mx, y: 5.0, z: 2.0, w: 0.28, h: 0.24, d: 8.0 });
     }
-    beamBoxes.push({ x: -23.0, y: 4.45, z: -7.0, w: 0.26, h: 0.2, d: 9.0 });
-    beamBoxes.push({ x: -15.26, y: 4.45, z: -7.0, w: 0.26, h: 0.2, d: 9.0 });
-    for (let mz = 4.8; mz <= 11.8; mz += 3.5) {
-      beamBoxes.push({ x: -6.5, y: 4.8, z: mz, w: 13.0, h: 0.22, d: 0.24 });
+    beamBoxes.push({ x: -11.0, y: 4.85, z: 2.0, w: 22.0, h: 0.2, d: 0.24 });
+    beamBoxes.push({ x: -11.0, y: 4.85, z: 9.76, w: 22.0, h: 0.2, d: 0.24 });
+    // Banana mid pergola beam + balcony shuttered beams
+    beamBoxes.push({ x: -18.0, y: 4.6, z: -6.0, w: 10.0, h: 0.26, d: 0.28 });
+    beamBoxes.push({ x: -18.0, y: 4.6, z: -3.2, w: 10.0, h: 0.26, d: 0.28 });
+    // Church interior timber ceiling ribs & nave pews
+    for (let cx = 3.5; cx <= 16.5; cx += 4.2) {
+      beamBoxes.push({ x: cx, y: 6.55, z: -40.5, w: 0.45, h: 0.35, d: 8.0 });
+    }
+    beamBoxes.push({ x: 5.2, y: 1.4, z: -39.6, w: 5.0, h: 0.52, d: 0.55 });
+    beamBoxes.push({ x: 5.2, y: 1.4, z: -34.0, w: 5.0, h: 0.52, d: 0.55 });
+
+    // Metal lattice gate grille bars on Banana East wall (x ~ -8.8, z: -11.2..-8.6) + Church chandeliers
+    const slateBoxes = [];
+    for (let gz = -11.0; gz <= -8.8; gz += 0.55) {
+      slateBoxes.push({ x: -8.8, y: 2.05, z: gz, w: 0.08, h: 2.1, d: 0.08 });
+    }
+    slateBoxes.push({ x: -8.85, y: 4.1, z: -11.2, w: 0.14, h: 0.12, d: 2.6 });
+    for (const cx of [4.8, 10.0, 15.2]) {
+      slateBoxes.push({ x: cx - 0.06, y: 4.85, z: -36.86, w: 0.12, h: 1.75, d: 0.12 });
+      slateBoxes.push({ x: cx - 0.48, y: 4.75, z: -36.86, w: 0.96, h: 0.12, d: 0.12 });
+      slateBoxes.push({ x: cx - 0.06, y: 4.75, z: -37.28, w: 0.12, h: 0.12, d: 0.96 });
     }
 
+    // Church high stained-glass clerestory windows along North & South interior nave walls
+    const stainedGlassBoxes = [];
+    for (const wx of [3.0, 7.5, 12.0, 15.5]) {
+      stainedGlassBoxes.push({ x: wx, y: 4.8, z: -40.6, w: 1.8, h: 1.5, d: 0.18 });
+      stainedGlassBoxes.push({ x: wx, y: 4.8, z: -32.65, w: 1.8, h: 1.5, d: 0.18 });
+    }
+
+    // Tuscan Green Window Shutters (Banana bridge, A Ochre house, Vino Arcade, Moto, Mid)
+    const shutterBoxes = [
+      { x: -13.6, y: 5.0, z: -13.18, w: 1.6, h: 1.4, d: 0.16 },
+      { x: -13.6, y: 5.0, z: -10.38, w: 1.6, h: 1.4, d: 0.16 },
+      { x: 39.2, y: 3.8, z: 6.82, w: 1.8, h: 1.45, d: 0.16 },
+      { x: 26.2, y: 5.1, z: 8.42, w: 1.5, h: 1.25, d: 0.16 },
+      { x: 31.2, y: 5.1, z: 8.42, w: 1.5, h: 1.25, d: 0.16 },
+      { x: 19.52, y: 4.1, z: 16.5, w: 0.16, h: 1.5, d: 1.6 },
+      { x: 26.8, y: 3.6, z: -1.98, w: 1.7, h: 1.45, d: 0.16 },
+      { x: -1.5, y: 3.4, z: 1.98, w: 1.8, h: 1.4, d: 0.16 },
+      { x: 7.5, y: 3.4, z: 9.82, w: 1.8, h: 1.4, d: 0.16 }
+    ];
+
+    // Potted Cypress Trees + A Balcony Terracotta Flowerpots & Red Geranium Blooms
     const foliageBoxes = [];
     const planterBoxes = [];
+    const flowerBoxes = [];
     const cypressSpots = [
-      { x: -39.5, y: 0, z: 22.0 },
-      { x: -4.8, y: 0.8, z: -34.6 },
-      { x: -39.8, y: 1.4, z: -34.2 },
-      { x: 40.0, y: 1.8, z: -14.2 },
-      { x: 24.5, y: 0.8, z: -34.5 }
+      { x: -45.5, y: 0, z: 22.0 },
+      { x: 21.0, y: 0.8, z: -31.5 },
+      { x: -19.2, y: 1.4, z: -26.2 },
+      { x: 46.2, y: 1.8, z: 10.5 },
+      { x: 34.0, y: 0.8, z: -31.2 }
     ];
     cypressSpots.forEach((pt) => {
       planterBoxes.push({ x: pt.x - 0.75, y: pt.y, z: pt.z - 0.75, w: 1.5, h: 0.65, d: 1.5 });
@@ -5060,10 +5163,16 @@
       foliageBoxes.push({ x: pt.x - 0.4, y: pt.y + 2.85, z: pt.z - 0.4, w: 0.8, h: 1.7, d: 0.8 });
       foliageBoxes.push({ x: pt.x - 0.22, y: pt.y + 4.55, z: pt.z - 0.22, w: 0.44, h: 1.1, d: 0.44 });
     });
+    // Balcony flowerpots overlooking A Site & Pit (Image 2 top-left foreground)
+    [30.3, 32.2, 34.1].forEach((fx) => {
+      planterBoxes.push({ x: fx - 0.28, y: 4.05, z: 21.02, w: 0.56, h: 0.36, d: 0.42 });
+      foliageBoxes.push({ x: fx - 0.24, y: 4.41, z: 21.04, w: 0.48, h: 0.22, d: 0.38 });
+      flowerBoxes.push({ x: fx - 0.2, y: 4.63, z: 21.06, w: 0.4, h: 0.16, d: 0.34 });
+    });
 
-    const addBatched = (boxes, mat) => {
-      if (!boxes.length) return;
-      const raw = SHARED.buildMergedBoxGeometryData(boxes, { tileMeters: 2.4 });
+    const addBatched = (boxes, mat, tileMeters = 2.4) => {
+      if (!boxes.length || !mat) return;
+      const raw = SHARED.buildMergedBoxGeometryData(boxes, { tileMeters });
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(raw.positions, 3));
       geo.setAttribute("normal", new THREE.BufferAttribute(raw.normals, 3));
@@ -5072,8 +5181,12 @@
       targetGroup.add(new THREE.Mesh(geo, mat));
     };
     addBatched(beamBoxes, mats.inferno_wood);
+    addBatched(slateBoxes, mats.inferno_slate);
+    addBatched(stainedGlassBoxes, mats.inferno_stained_glass, 1.8);
+    addBatched(shutterBoxes, mats.inferno_green_shutter, 1.6);
     addBatched(planterBoxes, mats.inferno_brick);
     addBatched(foliageBoxes, mats.inferno_foliage);
+    addBatched(flowerBoxes, mats.inferno_flower);
   }
 
   function rebuildMapWorld(mapId = "dust2") {
@@ -5114,8 +5227,8 @@
 
     if (bTunnelLamp) {
       if (isInferno) {
-        bTunnelLamp.position.set(-19, 3.8, -4);
-        bTunnelLamp.intensity = 0.9;
+        bTunnelLamp.position.set(9.5, 5.2, -36.8);
+        bTunnelLamp.intensity = 1.05;
       } else if (targetMapId === "dust2") {
         bTunnelLamp.position.set(-24, 3.7, 2);
         bTunnelLamp.intensity = 0.85;
@@ -5125,8 +5238,8 @@
     }
     if (aDoorsLamp) {
       if (isInferno) {
-        aDoorsLamp.position.set(31, 5.4, 11);
-        aDoorsLamp.intensity = 0.9;
+        aDoorsLamp.position.set(-8.0, 2.5, 16.0);
+        aDoorsLamp.intensity = 0.95;
       } else if (targetMapId === "dust2") {
         aDoorsLamp.position.set(24, 3.4, 13);
         aDoorsLamp.intensity = 0.5;
@@ -5165,10 +5278,10 @@
       if (pveDynamicGroup) pveDynamicGroup.visible = false;
     } else if (isInferno) {
       buildInfernoDecorativeProps(mapGeometryGroup, mats);
-      addSiteDecal(mapGeometryGroup, "A", 41.8, 4.2, -8.0, -Math.PI / 2);
-      addSiteDecal(mapGeometryGroup, "A", 35.5, 3.4, -26.8, 0);
-      addSiteDecal(mapGeometryGroup, "B", -41.8, 3.8, -24.5, Math.PI / 2);
-      addSiteDecal(mapGeometryGroup, "B", -15.2, 3.8, -24.5, -Math.PI / 2);
+      addSiteDecal(mapGeometryGroup, "A", 36.8, 3.2, 8.45, 0);
+      addSiteDecal(mapGeometryGroup, "A", 26.7, 4.6, 23.95, Math.PI);
+      addSiteDecal(mapGeometryGroup, "B", -14.2, 4.0, -41.95, 0);
+      addSiteDecal(mapGeometryGroup, "B", -20.95, 4.0, -31.0, Math.PI / 2);
       if (pveWorldGroup) pveWorldGroup.visible = false;
       if (pveDynamicGroup) pveDynamicGroup.visible = false;
     } else if (isReactor) {
@@ -7953,8 +8066,13 @@
         }
       } else {
         const angle = nowMs * 0.00018;
-        camera.position.set(Math.sin(angle) * 26, 15, Math.cos(angle) * 26);
-        camera.lookAt(0, 1.5, -5);
+        if (state.activeMapId === "inferno") {
+          camera.position.set(8 + Math.sin(angle) * 34, 22, -2 + Math.cos(angle) * 34);
+          camera.lookAt(6, 2.0, -4);
+        } else {
+          camera.position.set(Math.sin(angle) * 26, 15, Math.cos(angle) * 26);
+          camera.lookAt(0, 1.5, -5);
+        }
         camera.rotation.z = 0;
       }
 

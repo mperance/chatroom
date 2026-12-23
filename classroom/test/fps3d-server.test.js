@@ -665,15 +665,15 @@ test("Inferno deathmatch room routes cleanly, isolates from Dust2, and simulates
   assert.equal(dustRoom.players.size, 1);
   assert.equal(infRoom.players.size, 2);
 
-  // Move player in Mid / Second Mid plaza of Inferno (x=0, y=0, z=27, yaw=0 -> forward decreases z)
+  // Move player in Mid / Second Mid plaza of Inferno (x=0, y=0, z=29, yaw=0 -> forward decreases z)
   const pRed = infRoom.players.get("i1");
-  pRed.x = 0; pRed.y = 0; pRed.z = 27; pRed.vx = 0; pRed.vy = 0; pRed.vz = 0; pRed.grounded = true;
+  pRed.x = 0; pRed.y = 0; pRed.z = 29; pRed.vx = 0; pRed.vy = 0; pRed.vz = 0; pRed.grounded = true;
   h.engine.handleMessage(wsInfRed, {
     type: "fps3d_input",
     payload: { roomId: FPS3D_INFERNO_ROOM_ID, controlToken: infAck.controlToken, forward: true, yaw: 0, pitch: 0 }
   }, profRed);
   t.mock.timers.tick(100);
-  assert.ok(pRed.z < 27, `expected Inferno player forward z < 27, got ${pRed.z}`);
+  assert.ok(pRed.z < 29, `expected Inferno player forward z < 29, got ${pRed.z}`);
 
   h.engine.shutdown();
 });

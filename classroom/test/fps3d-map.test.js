@@ -147,11 +147,11 @@ test("1v1 duel map is one-quarter the area of Dust2 with valid geometry and clea
   }
 });
 
-test("Inferno map has valid Tuscan geometry, clear spawns, Underpass, Banana hill, 2F Apartments, sunken Pit, and clear podium", () => {
+test("Inferno map has valid Tuscan geometry, clear spawns, Underpass, Banana hill, Church interior, 2F Apartments, sunken Pit, and clear podium", () => {
   const infCfg = SHARED.getMapConfig("inferno");
   assert.equal(infCfg.id, "inferno");
-  assert.equal(infCfg.floorSize, 90);
-  assert.ok(SHARED.INFERNO_BLOCKS.length >= 60);
+  assert.equal(infCfg.floorSize, 104);
+  assert.ok(SHARED.INFERNO_BLOCKS.length >= 80);
   assert.equal(SHARED.INFERNO_SOLID_BLOCKS.length + SHARED.INFERNO_RAMP_BLOCKS.length, SHARED.INFERNO_BLOCKS.length);
 
   for (const b of SHARED.INFERNO_BLOCKS) {
@@ -180,26 +180,38 @@ test("Inferno map has valid Tuscan geometry, clear spawns, Underpass, Banana hil
     }
   }
 
-  // Verify Mid Underpass (Mexico) tunnel connecting Mid (z=8) to Second Mid (z=24) at y=0
-  const underpassCol = SHARED.resolveHorizontalCollisions(0, 0, 17, SHARED.PLAYER_RADIUS, SHARED.PLAYER_HEIGHT, "inferno");
-  assert.ok(Math.hypot(underpassCol.x, underpassCol.z - 17) < 0.01);
-  assert.equal(SHARED.getSupportingGroundY(0, 0.5, 17, SHARED.PLAYER_RADIUS, "inferno"), 0);
+  // Verify Mid Underpass (Mexico) tunnel connecting Mid (z=6) to Second Mid (z=24) at y=0
+  const underpassCol = SHARED.resolveHorizontalCollisions(-8, 0, 16, SHARED.PLAYER_RADIUS, SHARED.PLAYER_HEIGHT, "inferno");
+  assert.ok(Math.hypot(underpassCol.x - (-8), underpassCol.z - 16) < 0.01);
+  assert.equal(SHARED.getSupportingGroundY(-8, 0.5, 16, SHARED.PLAYER_RADIUS, "inferno"), 0);
 
-  // Verify Banana Hill climbing smoothly 0 -> 1.4m up to Top Banana Car & B Fountain (y=1.4 + 0.69 = 2.09)
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(-19, 0.8, -4, SHARED.PLAYER_RADIUS, "inferno") - 0.7) < 0.05);
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(-22, 1.6, -12, SHARED.PLAYER_RADIUS, "inferno") - 1.4) < 0.02);
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(-30.4, 2.3, -26.9, SHARED.PLAYER_RADIUS, "inferno") - 2.09) < 0.02);
+  // Verify Banana Hill two-stage curve climbing 0 -> 0.7 -> 1.4m up to Top Banana & B Fountain water rim (2.10m)
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(-13, 0.6, -5, SHARED.PLAYER_RADIUS, "inferno") - 0.35) < 0.05);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(-13, 0.9, -11, SHARED.PLAYER_RADIUS, "inferno") - 0.7) < 0.02);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(-12, 1.3, -17, SHARED.PLAYER_RADIUS, "inferno") - 1.05) < 0.05);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(-12, 1.6, -22, SHARED.PLAYER_RADIUS, "inferno") - 1.4) < 0.02);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(-11.4, 2.3, -31.0, SHARED.PLAYER_RADIUS, "inferno") - 2.10) < 0.02);
 
-  // Verify Apartments 2F stairs -> Hall -> Balcony (y=3.2m) -> Haystack (1.45m) -> Sunken Pit (0m) -> A Site (0.8m) -> Graveyard (1.8m)
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(35, 1.8, 25, SHARED.PLAYER_RADIUS, "inferno") - 1.6) < 0.02);
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(30, 3.4, 11, SHARED.PLAYER_RADIUS, "inferno") - 3.2) < 0.02);
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(30, 3.4, 5.5, SHARED.PLAYER_RADIUS, "inferno") - 3.2) < 0.02);
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(37.5, 1.6, 5.0, SHARED.PLAYER_RADIUS, "inferno") - 1.45) < 0.02);
-  assert.equal(SHARED.getSupportingGroundY(33, 0.5, 4, SHARED.PLAYER_RADIUS, "inferno"), 0);
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(29, 1.0, -8, SHARED.PLAYER_RADIUS, "inferno") - 0.8) < 0.02);
-  assert.ok(Math.abs(SHARED.getSupportingGroundY(39, 2.0, -8, SHARED.PLAYER_RADIUS, "inferno") - 1.8) < 0.02);
+  // Verify Church interior walkthrough hall (B Coffins y=1.4m -> Church ramp -> East portal -> CT Garden y=0.8m)
+  const churchW = SHARED.resolveHorizontalCollisions(5, 1.4, -36.8, SHARED.PLAYER_RADIUS, SHARED.PLAYER_HEIGHT, "inferno");
+  assert.ok(Math.hypot(churchW.x - 5, churchW.z - (-36.8)) < 0.01);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(5, 1.6, -36.8, SHARED.PLAYER_RADIUS, "inferno") - 1.4) < 0.02);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(11, 1.3, -36.8, SHARED.PLAYER_RADIUS, "inferno") - 1.1) < 0.05);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(16, 1.0, -36.8, SHARED.PLAYER_RADIUS, "inferno") - 0.8) < 0.02);
+  const churchEastExit = SHARED.resolveHorizontalCollisions(22, 0.8, -36.8, SHARED.PLAYER_RADIUS, SHARED.PLAYER_HEIGHT, "inferno");
+  assert.ok(Math.hypot(churchEastExit.x - 22, churchEastExit.z - (-36.8)) < 0.01);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(22, 1.0, -36.8, SHARED.PLAYER_RADIUS, "inferno") - 0.8) < 0.02);
 
-  // Verify CS2 End Lineup Podium plaza at podiumZ (24.0) and camera zone (up to z=35.4) are unobstructed
+  // Verify 2F Apartments stairs -> Boiler ramp -> Balcony (y=3.2m) -> Sunken Pit (0m) -> A Site (0.84m) -> Graveyard (1.8m)
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(25, 1.8, 35, SHARED.PLAYER_RADIUS, "inferno") - 1.6) < 0.02);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(25, 3.4, 24.8, SHARED.PLAYER_RADIUS, "inferno") - 3.2) < 0.02);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(21.75, 2.3, 19.0, SHARED.PLAYER_RADIUS, "inferno") - 2.0) < 0.05);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(32, 3.4, 22.5, SHARED.PLAYER_RADIUS, "inferno") - 3.2) < 0.02);
+  assert.equal(SHARED.getSupportingGroundY(41, 0.5, 31, SHARED.PLAYER_RADIUS, "inferno"), 0);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(28, 1.0, 14, SHARED.PLAYER_RADIUS, "inferno") - 0.84) < 0.02);
+  assert.ok(Math.abs(SHARED.getSupportingGroundY(45, 2.0, 16, SHARED.PLAYER_RADIUS, "inferno") - 1.8) < 0.02);
+
+  // Verify CS2 End Lineup Podium plaza at podiumZ (29.0) and camera zone (up to z=40.0) are unobstructed
   const pz = infCfg.podiumZ;
   for (const px of [-8, -4, 0, 4, 8]) {
     const py = SHARED.getSupportingGroundY(px, 0.5, pz, SHARED.PLAYER_RADIUS, "inferno");
