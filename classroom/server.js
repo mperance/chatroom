@@ -22,9 +22,6 @@ const { createKdProfileStore } = require("./kd_profile_store");
 const { createSquireProfileStore } = require("./squire_profile_store");
 const { createPvzProfileStore } = require("./pvz_profile_store");
 const { createVibeStore } = require("./vibe_store");
-const { createCardArenaStore } = require("./card_arena_store");
-const { createCardArenaBattleManager } = require("./card_arena_battle");
-const { validateDeckPackage } = require("./card_arena_rules");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
   createAuthStore,
@@ -64,9 +61,6 @@ const pvzProfileStore = createPvzProfileStore({
 const vibeStore = createVibeStore({
   dataDir: CHAT_DATA_DIR
 });
-const cardArenaStore = createCardArenaStore({
-  dataDir: CHAT_DATA_DIR
-});
 
 let currentPort = 3000;
 
@@ -77,7 +71,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-24-card-arena-v1";
+const CLIENT_BUILD_VERSION = "2026-12-24-remove-card-arena";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -94,8 +88,7 @@ const gameConfig = {
   knowledgeDuelEnabled: true,
   squireEnabled: true,
   pvzEnabled: true,
-  vibeEnabled: true,
-  cardArenaEnabled: true
+  vibeEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
   ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
@@ -110,8 +103,7 @@ const gameGraceTimers = {
   knowledgeDuel: null,
   squire: null,
   pvz: null,
-  vibe: null,
-  cardArena: null
+  vibe: null
 };
 const gameShutdownGenerations = {
   snake: 0,
@@ -123,8 +115,7 @@ const gameShutdownGenerations = {
   knowledgeDuel: 0,
   squire: 0,
   pvz: 0,
-  vibe: 0,
-  cardArena: 0
+  vibe: 0
 };
 const gameShutdownEndsAt = {
   snake: 0,
@@ -136,8 +127,7 @@ const gameShutdownEndsAt = {
   knowledgeDuel: 0,
   squire: 0,
   pvz: 0,
-  vibe: 0,
-  cardArena: 0
+  vibe: 0
 };
 const gameArchives = {
   snake: null,
@@ -149,8 +139,7 @@ const gameArchives = {
   knowledgeDuel: null,
   squire: null,
   pvz: null,
-  vibe: null,
-  cardArena: null
+  vibe: null
 };
 const GAME_CONFIG_KEYS = {
   snake: "snakeEnabled",
@@ -162,8 +151,7 @@ const GAME_CONFIG_KEYS = {
   knowledgeDuel: "knowledgeDuelEnabled",
   squire: "squireEnabled",
   pvz: "pvzEnabled",
-  vibe: "vibeEnabled",
-  cardArena: "cardArenaEnabled"
+  vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
   snake: "多人贪吃蛇大作战",
@@ -175,22 +163,11 @@ const GAME_DISPLAY_NAMES = {
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
   pvz: "三界昼夜防线",
-  vibe: "VibeCoding 实验室",
-  cardArena: "自创卡牌擂台"
+  vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
 const spireRelay = createSpireRelay({ safeSend });
-const cardArenaBattle = createCardArenaBattleManager({
-  store: cardArenaStore,
-  safeSend,
-  sendToUser: (uid, payload) => {
-    const socks = userSockets.get(String(uid));
-    if (!socks) return;
-    for (const s of socks) safeSend(s, payload);
-  },
-  broadcastAll: (payload) => safeBroadcastAll(activeWss, payload)
-});
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -711,10 +688,6 @@ function getGameShutdownSnapshot() {
     pvz: {
       active: !!gameGraceTimers.pvz,
       endsAt: gameShutdownEndsAt.pvz || 0
-    },
-    cardArena: {
-      active: !!gameGraceTimers.cardArena,
-      endsAt: gameShutdownEndsAt.cardArena || 0
     }
   };
 }
@@ -4334,254 +4307,6 @@ function handleSavePvzProfile(req, res) {
 app.put("/api/pvz/profile", handleSavePvzProfile);
 app.post("/api/pvz/profile", handleSavePvzProfile);
 
-// ============================================================================
-// 《自创卡牌擂台》(AI 课程知识驱动卡组共创 + 老师 AI 审核 + 实时/异步擂台)
-// ============================================================================
-function getCardArenaUser(req, res) {
-  const auth = requireAuthSessionAllowCookie(req, res);
-  if (!auth) return null;
-  setChatSessionCookie(res, auth.session.token, req);
-  syncUserCache(auth.account);
-  const isTeacher = isAdminRole(auth.account.role);
-  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
-  return {
-    userId: String(auth.account.userId),
-    account: String(auth.account.account || ""),
-    username: String(auth.account.username || "同学"),
-    role: String(auth.account.role || "student"),
-    isAdmin: isTeacher,
-    isTeacher,
-    isSuperAdmin
-  };
-}
-
-function getCardArenaAdmin(req, res) {
-  const user = getCardArenaUser(req, res);
-  if (!user) return null;
-  if (!user.isAdmin) {
-    res.status(403).json({ status: "error", code: "FORBIDDEN", message: "仅教师管理员可执行审核与配置操作" });
-    return null;
-  }
-  return user;
-}
-
-app.get("/api/card-arena/bootstrap", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  const activeMatch = cardArenaBattle.getMatchForUser(user.userId);
-  return res.json({
-    status: "ok",
-    self: user,
-    gameEnabled: !!gameConfig.cardArenaEnabled,
-    ...cardArenaStore.getBootstrap(user),
-    pvpRooms: cardArenaBattle.listRooms(),
-    activeMatch: activeMatch && activeMatch.status === "playing"
-      ? cardArenaBattle.serializeMatchForUser(activeMatch, user.userId)
-      : null
-  });
-});
-
-app.post("/api/card-arena/validate", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  const rawDeck = req.body?.deck && typeof req.body.deck === "object" ? req.body.deck : req.body;
-  const result = validateDeckPackage(rawDeck);
-  return res.json({
-    status: result.ok ? "ok" : "invalid",
-    ok: result.ok,
-    errors: result.errors,
-    warnings: result.warnings,
-    summary: result.summary,
-    cardReports: result.cardReports,
-    deck: result.deck
-  });
-});
-
-app.post("/api/card-arena/decks", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  if (!gameConfig.cardArenaEnabled && !user.isAdmin) {
-    return res.status(403).json({ status: "error", code: "GAME_DISABLED", message: "老师已暂停【自创卡牌擂台】。" });
-  }
-  const rawDeck = req.body?.deck && typeof req.body.deck === "object" ? req.body.deck : req.body;
-  const deckId = String(req.body?.deckId || "").trim();
-  const result = cardArenaStore.submitDeck(user, rawDeck, deckId);
-  if (!result.ok) {
-    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({
-      status: "error",
-      code: result.code,
-      message: result.message,
-      errors: result.errors || [],
-      warnings: result.warnings || [],
-      cardReports: result.cardReports || [],
-      summary: result.summary || null
-    });
-  }
-  return res.json({
-    status: "ok",
-    deck: result.deck,
-    warnings: result.warnings || []
-  });
-});
-
-app.put("/api/card-arena/decks/:deckId/avatar", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  const result = cardArenaStore.updateDeckAvatar(user, req.params.deckId, req.body?.avatarUrl || "");
-  if (!result.ok) {
-    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({ status: "error", code: result.code, message: result.message });
-  }
-  return res.json({ status: "ok", deck: result.deck });
-});
-
-app.delete("/api/card-arena/decks/:deckId", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  const result = cardArenaStore.deleteDeck(user, req.params.deckId);
-  if (!result.ok) {
-    return res.status(result.code === "NOT_FOUND" ? 404 : 403).json({ status: "error", code: result.code, message: result.message });
-  }
-  return res.json({ status: "ok", deckId: result.deckId });
-});
-
-app.get("/api/card-arena/decks/:deckId/sample", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  const rec = cardArenaStore.getDeckRecord(req.params.deckId);
-  if (!rec || (!rec.isOfficial && rec.ownerId !== user.userId && !user.isAdmin)) {
-    return res.status(404).json({ status: "error", message: "无权查看或卡组不存在" });
-  }
-  return res.json({ status: "ok", deck: rec.deck });
-});
-
-// 教师审核队列 & 审核 AI 配置 / 初审接口
-app.get("/api/card-arena/admin/queue", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const admin = getCardArenaAdmin(req, res);
-  if (!admin) return;
-  return res.json({
-    status: "ok",
-    decks: cardArenaStore.listAdminQueue(),
-    pendingCount: cardArenaStore.getPendingCount(),
-    aiConfig: cardArenaStore.getAiConfigPublic()
-  });
-});
-
-app.get("/api/card-arena/admin/decks/:deckId/audit-prompt", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const admin = getCardArenaAdmin(req, res);
-  if (!admin) return;
-  const result = cardArenaStore.getAuditPromptForDeck(req.params.deckId);
-  if (!result.ok) return res.status(404).json({ status: "error", message: result.message });
-  return res.json({ status: "ok", deckId: result.deckId, prompt: result.prompt });
-});
-
-app.post("/api/card-arena/admin/decks/:deckId/review", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const admin = getCardArenaAdmin(req, res);
-  if (!admin) return;
-  const action = String(req.body?.action || "").trim();
-  const feedback = String(req.body?.feedback || "");
-  const result = cardArenaStore.reviewDeck(admin, req.params.deckId, action, feedback);
-  if (!result.ok) {
-    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({ status: "error", code: result.code, message: result.message });
-  }
-  return res.json({
-    status: "ok",
-    deck: result.deck,
-    pendingCount: cardArenaStore.getPendingCount()
-  });
-});
-
-app.post("/api/card-arena/admin/decks/:deckId/ai-review", async (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const admin = getCardArenaAdmin(req, res);
-  if (!admin) return;
-  const result = await cardArenaStore.runAiAutoReview(req.params.deckId);
-  if (!result.ok) {
-    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({ status: "error", code: result.code, message: result.message });
-  }
-  return res.json({ status: "ok", aiReview: result.aiReview, deck: result.deck });
-});
-
-app.post("/api/card-arena/admin/ai-config", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const admin = getCardArenaAdmin(req, res);
-  if (!admin) return;
-  const result = cardArenaStore.saveAiConfig(req.body || {});
-  if (!result.ok) {
-    return res.status(400).json({ status: "error", code: result.code, message: result.message });
-  }
-  return res.json({ status: "ok", aiConfig: result.config });
-});
-
-// 异步打擂 REST 接口（与实时 1v1 共用同一套服务端权威战斗引擎）
-app.post("/api/card-arena/async/start", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  if (!gameConfig.cardArenaEnabled) {
-    return res.status(403).json({ status: "error", code: "GAME_DISABLED", message: "老师已暂停【自创卡牌擂台】。" });
-  }
-  const result = cardArenaBattle.startAsyncMatch(user, {
-    myDeckId: req.body?.myDeckId || "",
-    targetDeckId: req.body?.targetDeckId || ""
-  });
-  if (!result.ok) return res.status(400).json({ status: "error", message: result.message });
-  return res.json({ status: "ok", state: result.state });
-});
-
-app.post("/api/card-arena/battle/play", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  if (!gameConfig.cardArenaEnabled) {
-    return res.status(403).json({ status: "error", code: "GAME_DISABLED", message: "老师已暂停【自创卡牌擂台】。" });
-  }
-  const result = cardArenaBattle.playCard(user, req.body || {});
-  if (!result.ok) return res.status(400).json({ status: "error", message: result.message });
-  return res.json({ status: "ok", state: result.state });
-});
-
-app.post("/api/card-arena/battle/answer", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  if (!gameConfig.cardArenaEnabled) {
-    return res.status(403).json({ status: "error", code: "GAME_DISABLED", message: "老师已暂停【自创卡牌擂台】。" });
-  }
-  const result = cardArenaBattle.submitAnswer(user, req.body || {});
-  if (!result.ok) return res.status(400).json({ status: "error", message: result.message });
-  return res.json({ status: "ok", state: result.state });
-});
-
-app.post("/api/card-arena/battle/end-turn", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  if (!gameConfig.cardArenaEnabled) {
-    return res.status(403).json({ status: "error", code: "GAME_DISABLED", message: "老师已暂停【自创卡牌擂台】。" });
-  }
-  const result = cardArenaBattle.endTurn(user, req.body || {});
-  if (!result.ok) return res.status(400).json({ status: "error", message: result.message });
-  return res.json({ status: "ok", state: result.state });
-});
-
-app.post("/api/card-arena/battle/surrender", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const user = getCardArenaUser(req, res);
-  if (!user) return;
-  const result = cardArenaBattle.surrender(user, req.body || {});
-  if (!result.ok) return res.status(400).json({ status: "error", message: result.message });
-  return res.json({ status: "ok", state: result.state });
-});
-
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
@@ -4816,7 +4541,6 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
   kdProfileStore.deleteProfile(targetUserId);
   squireProfileStore.deleteProfile(targetUserId);
   pvzProfileStore.deleteProfile(targetUserId);
-  cardArenaStore.deleteUser(targetUserId);
   mutedUsers.delete(targetUserId);
   if (muteCoolingTimers.has(targetUserId)) {
     clearTimeout(muteCoolingTimers.get(targetUserId));
@@ -6770,23 +6494,6 @@ function finalizeVibeShutdown(wss, generation) {
   });
 }
 
-function finalizeCardArenaShutdown(wss, generation) {
-  if (generation !== gameShutdownGenerations.cardArena || gameConfig.cardArenaEnabled) return;
-  gameGraceTimers.cardArena = null;
-  gameShutdownEndsAt.cardArena = 0;
-  cardArenaBattle.shutdownAll();
-  gameArchives.cardArena = { game: "cardArena", archivedAt: Date.now() };
-  safeBroadcastAll(wss, {
-    type: "admin_game_config_update",
-    payload: {
-      gameConfig: { ...gameConfig },
-      game: "cardArena",
-      phase: "locked",
-      archive: gameArchives.cardArena
-    }
-  });
-}
-
 function finalizeGameShutdownByType(wss, gameType, generation) {
   const finalizers = {
     snake: finalizeSnakeShutdown,
@@ -6798,8 +6505,7 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     knowledgeDuel: finalizeKnowledgeDuelShutdown,
     squire: finalizeSquireShutdown,
     pvz: finalizePvzShutdown,
-    vibe: finalizeVibeShutdown,
-    cardArena: finalizeCardArenaShutdown
+    vibe: finalizeVibeShutdown
   };
   const handler = finalizers[gameType];
   if (handler) handler(wss, generation);
@@ -6913,9 +6619,8 @@ function startServer(port, remainingAttempts) {
       const isLargeSpireState = messageType === "spire_net" && msg?.payload?.channel === "state" && rawBytes <= 128 * 1024;
       if (rawBytes > 16 * 1024 && !isLargeSpireState) return;
       const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
-      const isCardArenaTraffic = messageType.startsWith("card_arena_");
       const rateChannel =
-        (isSpireGameTraffic || isCardArenaTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
+        (isSpireGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
           ? "game"
           : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction" || messageType === "spire_invite" || messageType === "spire_match_result")
             ? "chat"
@@ -7221,17 +6926,6 @@ function startServer(port, remainingAttempts) {
         }
 
         if (spireRelay.handleMessage(ws, currentProfile, msg)) return;
-      }
-
-      // 自创卡牌擂台：实时 1v1 约战房间与对战同步
-      if (String(msg.type || "").startsWith("card_arena_")) {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
-        if (!gameConfig.cardArenaEnabled) {
-          safeSend(ws, { type: "card_arena_error", payload: { message: "老师已暂停【自创卡牌擂台】。" } });
-          return;
-        }
-        if (cardArenaBattle.handleWsMessage(ws, currentProfile, msg)) return;
       }
 
       // 指令 3: chat 或 send_msg (含你画我猜自动答对识别 + 离线私聊支持)
@@ -8556,7 +8250,6 @@ function startServer(port, remainingAttempts) {
             current.isAdmin = hasAdminSocket;
             current.isOnline = false;
             current.lastSeen = Date.now();
-            cardArenaBattle.handleUserDisconnect(current.userId);
 
             snakeRooms.forEach((room) => {
               if (room.snakes.has(current.userId)) {
@@ -8664,7 +8357,6 @@ function gracefulFlush() {
     squireProfileStore.flushSync();
     pvzProfileStore.flushSync();
     vibeStore.flushSync();
-    cardArenaStore.flushSync();
   } catch (_) {}
 }
 
@@ -8695,8 +8387,6 @@ module.exports = {
   squireProfileStore,
   pvzProfileStore,
   vibeStore,
-  cardArenaStore,
-  cardArenaBattle,
   fps3dEngine,
   spireRelay
 };
