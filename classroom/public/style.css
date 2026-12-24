@@ -10647,7 +10647,11 @@ body[data-app-route="games"][data-active-game="squire"] #emoji-sticker-popover,
 body[data-app-route="games"][data-active-game="pvz"] .messages-container,
 body[data-app-route="games"][data-active-game="pvz"] .composer-shell,
 body[data-app-route="games"][data-active-game="pvz"] .input-panel,
-body[data-app-route="games"][data-active-game="pvz"] #emoji-sticker-popover {
+body[data-app-route="games"][data-active-game="pvz"] #emoji-sticker-popover,
+body[data-app-route="games"][data-active-game="card-arena"] .messages-container,
+body[data-app-route="games"][data-active-game="card-arena"] .composer-shell,
+body[data-app-route="games"][data-active-game="card-arena"] .input-panel,
+body[data-app-route="games"][data-active-game="card-arena"] #emoji-sticker-popover {
   display: none !important;
 }
 
@@ -13772,12 +13776,13 @@ body[data-app-route="chat"] .feishu-input::placeholder {
 #spire-game-frame,
 #kd-game-frame,
 #squire-game-frame,
-#pvz-game-frame {
+#pvz-game-frame,
+#card-arena-game-frame {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
-  background: #100d17;
+  background: #0d1117;
 }
 
 .spire-game-stage:fullscreen,

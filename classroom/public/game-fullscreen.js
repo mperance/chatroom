@@ -54,6 +54,12 @@
       button: document.getElementById("pvz-fullscreen-btn"),
       content: () => document.querySelector("#pvz-game-stage .spire-playfield"),
       canvas: () => null
+    },
+    {
+      stage: document.getElementById("card-arena-game-stage"),
+      button: document.getElementById("card-arena-fullscreen-btn"),
+      content: () => document.querySelector("#card-arena-game-stage .spire-playfield"),
+      canvas: () => null
     }
   ].filter((config) => config.stage && config.button);
 
