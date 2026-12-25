@@ -209,6 +209,7 @@ function createDemolitionEngine(deps = {}) {
     room.grenades = [];
     room.smokes = [];
     room.tracers = [];
+    room.poseHistory = [];
 
     const totalRoundsPlayed = (room.teamScores.red || 0) + (room.teamScores.blue || 0);
     if (!d.halftimeSwapped && !options.skipHalftime && totalRoundsPlayed >= cfg.halftimeAfter) {
@@ -239,11 +240,24 @@ function createDemolitionEngine(deps = {}) {
       return;
     }
 
-    for (const p of room.players.values()) {
-      spawnPlayer(room, p, false, now);
-      p.spawnShieldUntil = 0;
-      p.c4PickupCooldownUntil = 0;
-      if (p.activeSlot === 5) p.activeSlot = 1;
+    // Assign deterministic non-overlapping team spawn pads BEFORE moving anyone so old-round positions
+    // never bias teammate spacing or push survivors off their home spawn.
+    const mapCfg = SHARED.getMapConfig(room.mapId);
+    const demoSpawns = mapCfg.demolitionSpawns || mapCfg.spawns;
+    for (const team of ["red", "blue"]) {
+      const padList = (demoSpawns[team] && demoSpawns[team].length > 0) ? demoSpawns[team] : demoSpawns.red;
+      const members = Array.from(room.players.values())
+        .filter((p) => (p.team === "blue" ? "blue" : "red") === team)
+        .sort((a, b) => String(a.userId).localeCompare(String(b.userId)));
+      const offset = Math.max(0, (d.subRound || 1) - 1);
+      for (let i = 0; i < members.length; i++) {
+        const p = members[i];
+        const sp = padList[(i + offset) % padList.length];
+        spawnPlayer(room, p, false, now, sp);
+        p.spawnShieldUntil = 0;
+        p.c4PickupCooldownUntil = 0;
+        if (p.activeSlot === 5) p.activeSlot = 1;
+      }
     }
 
     const aliveCounts = countAliveByTeam(room);

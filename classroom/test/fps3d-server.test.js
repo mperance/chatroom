@@ -993,3 +993,87 @@ test("demolition swaps sides after 4 rounds and ends match on first to 5 wins", 
 
   h.engine.shutdown();
 });
+
+test("demolition returns all survivors and dead players to distinct team spawn pads after round end and halftime swap", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const fps3dMap = require("../public/fps3d-map.js");
+  for (const mapId of ["dust2", "inferno"]) {
+    const h = makeHarness({
+      demolitionConfig: { freezeMs: 150, liveMs: 800, fuseMs: 800, plantMs: 300, defuseMs: 500, roundOverMs: 250, winRounds: 5, halftimeAfter: 1 }
+    });
+    const roomId = mapId === "inferno" ? FPS3D_INFERNO_DEMOLITION_ROOM_ID : FPS3D_DUST2_DEMOLITION_ROOM_ID;
+    const mapSpawns = fps3dMap.getMapConfig(mapId).demolitionSpawns;
+    const isNearPad = (p, team) => mapSpawns[team].some((sp) => Math.hypot(p.x - sp.x, p.z - sp.z) < 0.05 && Math.abs(p.y - sp.y) < 0.05);
+
+    const sockets = [0, 1, 2, 3].map((i) => h.makeSocket(`10.9.${mapId === "inferno" ? 2 : 1}.${i + 1}`));
+    const profs = [
+      { userId: `${mapId}_r1`, username: "R1", team: "red" },
+      { userId: `${mapId}_r2`, username: "R2", team: "red" },
+      { userId: `${mapId}_b1`, username: "B1", team: "blue" },
+      { userId: `${mapId}_b2`, username: "B2", team: "blue" }
+    ];
+    profs.forEach((pr, idx) => {
+      h.engine.handleMessage(sockets[idx], { type: "fps3d_join", payload: { mode: "demolition", mapId, team: pr.team } }, { userId: pr.userId, username: pr.username });
+    });
+
+    const room = h.engine._getRooms().get(roomId);
+    const pR1 = room.players.get(`${mapId}_r1`);
+    const pR2 = room.players.get(`${mapId}_r2`);
+    const pB1 = room.players.get(`${mapId}_b1`);
+    const pB2 = room.players.get(`${mapId}_b2`);
+
+    const advanceUntil = (pred, maxMs = 4000) => {
+      for (let ms = 0; ms < maxMs && !pred(); ms += 50) advanceMs(t, 50);
+    };
+
+    // Move survivors far off spawn (and park blue player right inside red's spawn to simulate end-of-round rush!)
+    advanceUntil(() => room.demolition.phase === "live");
+    pR1.x = mapSpawns.red[0].x + 0.2; pR1.z = mapSpawns.red[0].z - 12;
+    pR2.x = mapSpawns.blue[0].x; pR2.z = mapSpawns.blue[0].z + 5;
+    pB1.x = mapSpawns.red[0].x; pB1.z = mapSpawns.red[0].z; // camping enemy spawn!
+    pB2.x = 0; pB2.z = 0;
+    pR1.input.forward = true; pR1.input.shoot = true; pR1.adsLevel = 1; pR1.reloadingUntil = room.logicalNowMs + 5000;
+    pR2.alive = false; pR2.hp = 0; // dead player must revive at team spawn next round!
+    room.grenades.push({ id: "stale_nade" });
+    room.smokes.push({ id: "stale_smoke" });
+    room.poseHistory.push({ t: room.logicalNowMs, poses: new Map() });
+
+    // Round 1 ends via time expiry -> halftimeAfter=1 swaps sides and starts Round 2 freeze
+    advanceUntil(() => room.demolition.phase === "round_over");
+    advanceUntil(() => room.demolition.subRound === 2 && room.demolition.phase === "freeze");
+
+    assert.equal(room.demolition.halftimeSwapped, true, `${mapId}: halftime should swap`);
+    assert.equal(pR1.team, "blue");
+    assert.equal(pR2.team, "blue");
+    assert.equal(pB1.team, "red");
+    assert.equal(pB2.team, "red");
+
+    for (const p of [pR1, pR2, pB1, pB2]) {
+      assert.equal(p.alive, true, `${mapId}: ${p.userId} must be alive at round 2 start`);
+      assert.equal(p.hp, 100);
+      assert.equal(p.armor, 100);
+      assert.equal(isNearPad(p, p.team), true, `${mapId}: ${p.userId} (${p.team}) must return to own team spawn, got (${p.x},${p.y},${p.z})`);
+      assert.equal(p.input.forward, false);
+      assert.equal(p.input.shoot, false);
+      assert.equal(p.adsLevel, 0);
+      assert.equal(p.reloadingUntil, 0);
+    }
+    // Same-team players must occupy distinct non-overlapping spawn pads
+    assert.ok(Math.hypot(pR1.x - pR2.x, pR1.z - pR2.z) > 1.5, `${mapId}: blue spawns must not overlap`);
+    assert.ok(Math.hypot(pB1.x - pB2.x, pB1.z - pB2.z) > 1.5, `${mapId}: red spawns must not overlap`);
+    assert.equal(room.grenades.length, 0);
+    assert.equal(room.smokes.length, 0);
+    assert.equal(room.poseHistory.length, 0);
+
+    // Round 2 ends (no halftime swap on round 3) -> survivors MUST still snap back to spawn pads!
+    advanceUntil(() => room.demolition.phase === "live");
+    pR1.x = 5; pR1.z = 5; pB1.x = -5; pB1.z = -5;
+    advanceUntil(() => room.demolition.phase === "round_over");
+    advanceUntil(() => room.demolition.subRound === 3 && room.demolition.phase === "freeze");
+    for (const p of [pR1, pR2, pB1, pB2]) {
+      assert.equal(isNearPad(p, p.team), true, `${mapId} R3: ${p.userId} (${p.team}) must return to own spawn`);
+    }
+
+    h.engine.shutdown();
+  }
+});

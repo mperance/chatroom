@@ -5215,10 +5215,49 @@ function openAuthGate(errorMsg = "") {
   }, 60);
 }
 
+let changelogShownThisLoad = false;
+
+function getChangelogModalEl() {
+  return document.getElementById("changelog-modal");
+}
+
+function openChangelogModal() {
+  const modal = getChangelogModalEl();
+  if (!modal) return;
+  modal.classList.add("active");
+}
+
+function closeChangelogModal() {
+  const modal = getChangelogModalEl();
+  if (!modal) return;
+  modal.classList.remove("active");
+}
+
+function maybeAutoShowChangelog() {
+  if (changelogShownThisLoad) return;
+  if (document.body.getAttribute("data-auth-locked") === "true") return;
+  const route = document.body.getAttribute("data-app-route") || "hub";
+  if (route !== "hub" && route !== "chat") return;
+  changelogShownThisLoad = true;
+  setTimeout(() => {
+    if (document.body.getAttribute("data-auth-locked") === "true") {
+      changelogShownThisLoad = false;
+      return;
+    }
+    const nowRoute = document.body.getAttribute("data-app-route") || "hub";
+    if (nowRoute !== "hub" && nowRoute !== "chat") {
+      changelogShownThisLoad = false;
+      return;
+    }
+    openChangelogModal();
+  }, 180);
+}
+
 function closeAuthGate() {
   document.body.setAttribute("data-auth-locked", "false");
   setAuthGateError("");
   if (authGateModal) authGateModal.classList.remove("active");
+  maybeAutoShowChangelog();
 }
 
 if (authHostQuickBtn) {
@@ -7901,6 +7940,18 @@ window.AppRouter = (() => {
       });
     });
     document.getElementById("hub-drops-banner")?.addEventListener("click", () => navigateTo("/cases"));
+    document.getElementById("hub-changelog-btn")?.addEventListener("click", () => openChangelogModal());
+    document.addEventListener("click", (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      if (target.closest("#changelog-modal-close") || target.closest("#changelog-modal-ok")) {
+        closeChangelogModal();
+        return;
+      }
+      if (target.id === "changelog-modal") {
+        closeChangelogModal();
+      }
+    });
     document.getElementById("hub-loadout-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
     document.getElementById("hub-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
     document.getElementById("hub-profile-btn")?.addEventListener("click", () => openProfileModal());
@@ -8048,9 +8099,16 @@ window.AppRouter = (() => {
     });
 
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && dockEl?.classList.contains("is-expanded")) {
-        setDockExpanded(false);
-        return;
+      if (e.key === "Escape") {
+        const cm = getChangelogModalEl();
+        if (cm?.classList.contains("active")) {
+          closeChangelogModal();
+          return;
+        }
+        if (dockEl?.classList.contains("is-expanded")) {
+          setDockExpanded(false);
+          return;
+        }
       }
       if (e.altKey && (e.key === "d" || e.key === "D")) {
         e.preventDefault();

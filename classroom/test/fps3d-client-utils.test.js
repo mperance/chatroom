@@ -751,3 +751,45 @@ test("AWP bolt preserves rest offset during viewmodel updates and fingers expose
   assert.match(fps3dSrc, /bladeFold:\s*178/);
   assert.match(fps3dSrc, /skelPoseGroup:/);
 });
+
+test("demolition client snaps survivors on sub-round/team/freeze transitions and changelog modal assets exist", () => {
+  const fps3dSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  const appSrc = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8");
+
+  assert.match(fps3dSrc, /pendingDemoSpawnSnap:/);
+  assert.match(fps3dSrc, /subRoundChanged/);
+  assert.match(fps3dSrc, /teamChanged/);
+  assert.match(fps3dSrc, /demoFreezeEntered/);
+  assert.match(fps3dSrc, /frozenDrift/);
+  assert.match(fps3dSrc, /roundChanged \|\| subRoundChanged \|\| teamChanged/);
+
+  assert.match(indexHtml, /id="changelog-modal"/);
+  assert.match(indexHtml, /id="hub-changelog-btn"/);
+  assert.match(appSrc, /let changelogShownThisLoad = false;/);
+  assert.match(appSrc, /maybeAutoShowChangelog\(\);/);
+  // Must NOT suppress reopening via persistent localStorage key
+  assert.doesNotMatch(appSrc, /localStorage\.(get|set)Item\([^)]*changelog/i);
+
+  // Announcement focuses on new content only (no bug-fix notes)
+  const modalStart = indexHtml.indexOf('id="changelog-modal"');
+  const modalEnd = indexHtml.indexOf('id="changelog-modal-ok"', modalStart);
+  assert.ok(modalStart >= 0 && modalEnd > modalStart);
+  const modalHtml = indexHtml.slice(modalStart, modalEnd);
+  assert.doesNotMatch(modalHtml, /修复|穿模|漏洞|错位|扭腕/);
+
+  const changelogDir = path.join(__dirname, "../public/assets/changelog");
+  for (const file of [
+    "magepk.webp",
+    "pvz.webp",
+    "demolition.webp",
+    "inferno.webp",
+    "skeleton_hole.webp",
+    "cases_skins.webp"
+  ]) {
+    const full = path.join(changelogDir, file);
+    assert.ok(fs.existsSync(full), `missing changelog image ${file}`);
+    const size = fs.statSync(full).size;
+    assert.ok(size > 1000 && size <= 256 * 1024, `unexpected size for ${file}: ${size}`);
+  }
+});

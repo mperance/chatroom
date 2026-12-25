@@ -402,12 +402,12 @@ function createFps3dEngine(deps) {
     return bestSpawn;
   }
 
-  function spawnPlayer(room, player, resetScore = false, now = room.logicalNowMs) {
+  function spawnPlayer(room, player, resetScore = false, now = room.logicalNowMs, spawnOverride = null) {
     if (player.pendingLoadout && !resetScore) {
       player.loadout = player.pendingLoadout;
       player.pendingLoadout = null;
     }
-    const sp = pickSpawnPoint(room, player.team);
+    const sp = spawnOverride || pickSpawnPoint(room, player.team);
     player.x = sp.x;
     player.y = sp.y;
     player.z = sp.z;
@@ -421,6 +421,8 @@ function createFps3dEngine(deps) {
     player.alive = true;
     player.crouch = false;
     player.grounded = true;
+    player.downed = false;
+    player.stimChannel = null;
     player.respawnAt = 0;
     player.spawnShieldUntil = now + FPS3D_SPAWN_SHIELD_MS;
     player.adsLevel = 0;
@@ -429,6 +431,20 @@ function createFps3dEngine(deps) {
     player.recoilHeat = 0;
     player.streak = 0;
     player.grenades = { hegrenade: 1, smokegrenade: 1, flashbang: 1 };
+    if (room.mode === "demolition") {
+      player.c4PickupCooldownUntil = 0;
+      player.input.forward = false;
+      player.input.back = false;
+      player.input.left = false;
+      player.input.right = false;
+      player.input.jump = false;
+      player.input.crouch = false;
+      player.input.shoot = false;
+      player.input.heavyMelee = false;
+      player.prevShoot = false;
+      player.prevHeavyMelee = false;
+      player.continuousShots = 0;
+    }
     if (!player.activeGrenade) player.activeGrenade = "hegrenade";
     if (player.activeSlot === 4 || player.activeSlot === 5) player.activeSlot = 1;
 
@@ -576,7 +592,19 @@ function createFps3dEngine(deps) {
     }
     if (room.mode === "demolition") {
       room.players.forEach((player) => {
-        spawnPlayer(room, player, true, room.logicalNowMs);
+        player.pendingLoadout = null;
+        player.kills = 0;
+        player.deaths = 0;
+        player.headshots = 0;
+        player.damageDealt = 0;
+        player.bestStreak = 0;
+        player.shotsFired = 0;
+        player.shotsHit = 0;
+        player.heDamage = 0;
+        player.meleeKills = 0;
+        player.backstabKills = 0;
+        player.bombsPlanted = 0;
+        player.bombsDefused = 0;
       });
       demolitionEngine.initDemolitionRoom(room, room.logicalNowMs);
       demolitionEngine.startSubRound(room, room.logicalNowMs, { skipHalftime: true });

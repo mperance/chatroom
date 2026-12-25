@@ -514,6 +514,7 @@
     flashUntil: 0,
     flashIntensity: 0,
     lastSpawnedTracerId: 0,
+    pendingDemoSpawnSnap: false,
     pointerLocked: false,
     draggingLook: false,
     lastMouseX: 0,
@@ -7345,14 +7346,24 @@
 
   function reconcileLocalPrediction(me, forceSnap) {
     if (!me || !me.alive) return;
-    if (forceSnap) {
+    const isFrozenDemo = Boolean(
+      state.activeMode === "demolition" &&
+      state.snapshot?.demolition?.phase === "freeze"
+    );
+    const frozenDrift = isFrozenDemo && (
+      Math.hypot(state.localPos.x - me.x, state.localPos.z - me.z) > 0.08 ||
+      Math.abs(state.localPos.y - me.y) > 0.2
+    );
+    if (forceSnap || frozenDrift) {
       state.localPos.x = me.x;
       state.localPos.y = me.y;
       state.localPos.z = me.z;
       state.localVelY = 0;
       state.localGrounded = true;
-      state.yaw = me.yaw;
-      state.pitch = me.pitch;
+      if (forceSnap) {
+        state.yaw = me.yaw;
+        state.pitch = me.pitch;
+      }
       state.predHistory.length = 0;
       return;
     }
@@ -13454,11 +13465,21 @@
         fpsAudio.playBombCue("c4_explode", 0.72);
         if (typeof showToast === "function") showToast("💥 C4 引爆成功！潜伏者赢得本回合", "warn");
       } else if (kind === "halftime") {
+        state.pendingDemoSpawnSnap = true;
         fpsAudio.playBombCue("demo_round_start", 0.46);
         if (typeof showToast === "function") showToast(p.message || "半场换边！红蓝攻防已互换", "info");
       } else if (kind === "round_start") {
+        state.pendingDemoSpawnSnap = true;
         state.holdingInteractAction = "";
         state.spectateTargetId = "";
+        state.localReloadUntil = 0;
+        state.flashUntil = 0;
+        state.flashIntensity = 0;
+        state.adsLevel = 0;
+        state.localVelY = 0;
+        state.predHistory.length = 0;
+        clearDamageIndicators();
+        cancelInspect();
         fpsAudio.playBombCue("demo_round_start", 0.38);
       } else if (kind === "round_end") {
         state.holdingInteractAction = "";
@@ -13514,10 +13535,18 @@
         }
       }
 
+      const prevDemoSub = Number(prev?.demolition?.subRound || 0);
+      const nextDemoSub = Number(p.demolition?.subRound || 0);
+      const subRoundChanged = Boolean(p.mode === "demolition" && prev?.demolition && p.demolition && prevDemoSub !== nextDemoSub);
+      const prevMe = state.prevSnapshot?._playersById?.get(state.selfUserId) || null;
+      const me = byId.get(state.selfUserId) || null;
+      const teamChanged = Boolean(prevMe && me && prevMe.team !== me.team);
+      const demoFreezeEntered = Boolean(p.mode === "demolition" && prev?.demolition?.phase !== "freeze" && p.demolition?.phase === "freeze");
+
       state.prevSnapshot = prev;
       state.snapshot = p;
       state.snapshotAt = receivedAt;
-      if (roundChanged || !prev || seqGap > 3) {
+      if (roundChanged || subRoundChanged || teamChanged || !prev || seqGap > 3) {
         state.snapshotHistory = [];
       }
       state.snapshotHistory.push(p);
@@ -13534,11 +13563,20 @@
         }
       }
 
-      const me = byId.get(state.selfUserId) || null;
-      const prevMe = state.prevSnapshot?._playersById?.get(state.selfUserId) || null;
-      const justSpawned = Boolean(me && me.alive && (!prevMe || !prevMe.alive || roundChanged));
+      const justSpawned = Boolean(
+        me && me.alive && (
+          !prevMe || !prevMe.alive || roundChanged ||
+          subRoundChanged || teamChanged || demoFreezeEntered || state.pendingDemoSpawnSnap
+        )
+      );
       if (justSpawned) {
+        state.pendingDemoSpawnSnap = false;
         state.localReloadUntil = 0;
+        state.flashUntil = 0;
+        state.flashIntensity = 0;
+        state.adsLevel = 0;
+        state.holdingInteractAction = "";
+        state.spectateTargetId = "";
         clearDamageIndicators();
         cancelInspect();
       } else if (

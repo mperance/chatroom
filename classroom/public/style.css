@@ -16100,3 +16100,299 @@ body[data-app-route="chat"] .feishu-input::placeholder {
     grid-template-columns: 1fr;
   }
 }
+
+/* ======================================================================
+ * Weekly Illustrated Changelog Modal (聊天室大厅本周图文更新公告)
+ * ====================================================================== */
+.hub-changelog-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  background: rgba(16, 185, 129, 0.14);
+  color: #d1fae5;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+  white-space: nowrap;
+}
+
+.hub-changelog-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(110, 231, 183, 0.65);
+}
+
+.hub-changelog-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.9);
+  animation: hubChangelogPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes hubChangelogPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.85); }
+}
+
+.changelog-overlay {
+  z-index: 10050;
+  backdrop-filter: blur(8px);
+}
+
+.changelog-modal-card {
+  width: min(920px, calc(100vw - 28px));
+  max-height: min(88vh, 840px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: linear-gradient(165deg, rgba(11, 20, 24, 0.97), rgba(15, 23, 42, 0.97));
+  border: 1px solid rgba(52, 211, 153, 0.26);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
+
+.changelog-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background: radial-gradient(circle at top left, rgba(16, 185, 129, 0.16), transparent 62%);
+}
+
+.changelog-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #6ee7b7;
+  margin-bottom: 4px;
+}
+
+.changelog-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.changelog-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.changelog-close-btn {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.changelog-close-btn:hover {
+  color: #ffffff;
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.changelog-modal-body {
+  padding: 18px 24px 20px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.changelog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.changelog-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(30, 41, 59, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.changelog-card:hover {
+  border-color: rgba(52, 211, 153, 0.45);
+  transform: translateY(-2px);
+}
+
+.changelog-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0f172a;
+  overflow: hidden;
+}
+
+.changelog-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.changelog-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(6px);
+}
+
+.changelog-tag.is-new {
+  background: rgba(16, 185, 129, 0.90);
+  color: #022c22;
+}
+
+.changelog-tag.is-game {
+  background: rgba(139, 92, 246, 0.92);
+  color: #f5f3ff;
+}
+
+.changelog-tag.is-mode {
+  background: rgba(245, 158, 11, 0.92);
+  color: #451a03;
+}
+
+.changelog-tag.is-skin {
+  background: rgba(236, 72, 153, 0.90);
+  color: #fdf2f8;
+}
+
+.changelog-tag.is-fix {
+  background: rgba(245, 158, 11, 0.92);
+  color: #451a03;
+}
+
+.changelog-tag.is-rework {
+  background: rgba(56, 189, 248, 0.90);
+  color: #082f49;
+}
+
+.changelog-card-content {
+  padding: 12px 14px 13px;
+}
+
+.changelog-card-content h4 {
+  margin: 0 0 7px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.changelog-card-content ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.2px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.changelog-card-content code {
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #6ee7b7;
+}
+
+.changelog-extra-section {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.changelog-extra-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6ee7b7;
+  margin-bottom: 10px;
+}
+
+.changelog-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+
+.changelog-mini-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.changelog-mini-item strong {
+  color: #f1f5f9;
+  font-size: 12.5px;
+}
+
+.changelog-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 24px 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(9, 15, 23, 0.85);
+}
+
+.changelog-footer-tip {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.changelog-confirm-btn {
+  padding: 9px 20px;
+  border-radius: 10px;
+  border: 0;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.changelog-confirm-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+@media (max-width: 720px) {
+  .changelog-grid,
+  .changelog-mini-grid {
+    grid-template-columns: 1fr;
+  }
+  .changelog-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+}

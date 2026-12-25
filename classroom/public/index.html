@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=ca_rm1">
+  <link rel="stylesheet" href="style.css?v=changelog3">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -161,6 +161,11 @@
             <span class="spatial-kpi-num accent" id="hub-kpi-points">0</span>
             <span class="spatial-kpi-unit">CREDITS · 武器积分</span>
           </div>
+          <div class="spatial-kpi-sep" aria-hidden="true"></div>
+          <button type="button" class="hub-changelog-btn" id="hub-changelog-btn" title="查看本周图文更新公告">
+            <span class="hub-changelog-dot" aria-hidden="true"></span>
+            <span>本周更新公告</span>
+          </button>
         </div>
       </header>
 
@@ -2830,7 +2835,7 @@
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=knives3"></script>
   <script src="game-fullscreen.js?v=magepk1"></script>
-  <script src="app.js?v=magepk1"></script>
+  <script src="app.js?v=changelog3"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
@@ -3160,8 +3165,142 @@
     </div>
   </div>
 
+  <!-- 📢 本周更新公告图文弹窗（每次重新打开聊天室自动弹出） -->
+  <div id="changelog-modal" class="im-modal-overlay changelog-overlay" role="dialog" aria-modal="true" aria-labelledby="changelog-modal-title">
+    <div class="im-modal-card changelog-modal-card">
+      <div class="changelog-modal-header">
+        <div class="changelog-header-copy">
+          <span class="changelog-eyebrow">WEEKLY UPDATE · 2026.12.19 – 12.25</span>
+          <h3 class="changelog-title" id="changelog-modal-title">云课堂本周新内容公告</h3>
+          <p class="changelog-subtitle">两款新游戏、CS 爆破模式与炼狱小镇、2 把全新刀型、5 大专属武器箱及 10 款新皮肤正式上线！</p>
+        </div>
+        <button type="button" class="im-modal-close changelog-close-btn" id="changelog-modal-close" aria-label="关闭更新公告">
+          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+        </button>
+      </div>
+
+      <div class="changelog-modal-body">
+        <div class="changelog-grid">
+          <article class="changelog-card">
+            <div class="changelog-card-media">
+              <img src="assets/changelog/magepk.webp" alt="贵族魔法 PK 场星穹大露台画面" loading="lazy">
+              <span class="changelog-tag is-game">全新游戏</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>贵族魔法 PK 场 · 像素即时格斗</h4>
+              <ul>
+                <li>支持演武场、1v1 擂台与最多 8 人同屏「皇家星穹大战场」，自由瞄准即时施法。</li>
+                <li>炽焰、寒霜、紫雷、磐岩、翠风、沧澜、圣光、暗影 8 大元素，各配 1/2/3 阶法术与超位禁咒。</li>
+                <li>内置星门传送及魔导蓝晶、圣愈金珠、狂暴星核等地图拾取道具。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-card">
+            <div class="changelog-card-media">
+              <img src="assets/changelog/pvz.webp" alt="三界昼夜防线草地水池屋顶概念图" loading="lazy">
+              <span class="changelog-tag is-game">全新游戏</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>三界昼夜防线 · 植物大战僵尸</h4>
+              <ul>
+                <li>屋顶、草地、水池三线同步实时演算，滚轮上下无缝切图，右侧雷达实时监控战况。</li>
+                <li>每 3 波切换昼夜并解锁 1 次实时不暂停换卡，共享阳光池与咖啡豆唤醒机制。</li>
+                <li>接入云课堂账号，历史战绩与卡组自动云端同步。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-card">
+            <div class="changelog-card-media">
+              <img src="assets/changelog/demolition.webp" alt="爆破模式 C4 攻防实机画面" loading="lazy">
+              <span class="changelog-tag is-mode">全新模式</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>CS 爆破模式 (Demolition)</h4>
+              <ul>
+                <li>Dust2 与炼狱小镇同步上线单命制 C4 攻防，支持安包、拆包与掉包拾取。</li>
+                <li>4 局半场换边、先胜 5 局夺冠，配套全新模式与地图双选开房菜单。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-card">
+            <div class="changelog-card-media">
+              <img src="assets/changelog/inferno.webp" alt="炼狱小镇 B 包点实机画面" loading="lazy">
+              <span class="changelog-tag is-new">全新地图</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>炼狱小镇 (Inferno)</h4>
+              <ul>
+                <li>全新可游玩地图「炼狱小镇」上线，还原香蕉道、中路二楼、A/B 包点与教堂经典结构。</li>
+                <li>同时支持团队死斗与爆破模式，配套独立房间路由与地中海小镇场景氛围。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-card">
+            <div class="changelog-card-media">
+              <img src="assets/changelog/skeleton_hole.webp" alt="骷髅匕首中央圆孔穿指旋转画面" loading="lazy">
+              <span class="changelog-tag is-new">全新刀型</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>骷髅匕首 · 影骨 &amp; 短剑 · 锋翎</h4>
+              <ul>
+                <li>新增两把全新近战刀型，全库扩充至 5 把刀具（爪子刀 / 蝴蝶刀 / M9 刺刀 / 骷髅匕首 / 短剑）。</li>
+                <li>升级 4 骨骼人体手指与双手警戒姿，定制骷髅刀穿孔旋、折叠短剑弹刃、蝴蝶刀 V 字展开等专属动作。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="changelog-card">
+            <div class="changelog-card-media">
+              <img src="assets/changelog/cases_skins.webp" alt="3D 武器箱与金刀预览弹窗" loading="lazy">
+              <span class="changelog-tag is-skin">新箱 · 新皮</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>5 大专属主题箱 &amp; 10 款全新皮肤</h4>
+              <ul>
+                <li>新增 5 大主题箱（每箱独出 1 款金刀）：Dust2 经典、沙城传奇、赛博反应堆、赤焰深渊、皇室秘境。</li>
+                <li>上线 10 款新皮肤：锈蚀铁衣、沙暴马赛克、法老鎏金、脉冲电路、熔岩黑曜、翠玉雕纹、极昼冰棱、星穹幻雾、大马士革钢、紫晶棱光。</li>
+                <li>商店统一箱价 80 / 钥匙 50 积分；开箱底栏支持点击进入 3D 磨损与金刀检视预览。</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+
+        <div class="changelog-extra-section">
+          <div class="changelog-extra-title">本周同步上线的其他新内容</div>
+          <div class="changelog-mini-grid">
+            <div class="changelog-mini-item">
+              <strong>平台枪战像素特效</strong>
+              <span>引入 pixelfx 粒子精灵表，新增枪口火光、命中火花、火箭爆炸与打击震感</span>
+            </div>
+            <div class="changelog-mini-item">
+              <strong>再派见习骑士来 v6</strong>
+              <span>升级 3D 巢穴与怪物视觉，新增包抄 AI、群聚阵型与波次补员机制</span>
+            </div>
+            <div class="changelog-mini-item">
+              <strong>蝴蝶刀专属检视动作</strong>
+              <span>掌心 V 字剪刀舞展开与直立 720° 平衡旋，5 大刀型均配专属切刀与检视</span>
+            </div>
+            <div class="changelog-mini-item">
+              <strong>开箱 3D 检视预览</strong>
+              <span>点击开箱底栏任意产物即可 3D 旋转查看，自由切换磨损度与同箱金刀</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="changelog-modal-footer">
+        <span class="changelog-footer-tip">每次重新打开聊天室都会弹出 · 也可随时点击大厅右上角「本周更新公告」查看</span>
+        <button type="button" class="changelog-confirm-btn" id="changelog-modal-ok">我知道了，进入大厅</button>
+      </div>
+    </div>
+  </div>
+
   <script src="fps3d-boss-model.js"></script>
-  <script src="fps3d.js?v=knives_human_rig8"></script>
+  <script src="fps3d.js?v=demo_spawn1"></script>
   <script src="cases.js?v=cases_preview1"></script>
 </body>
 </html>
