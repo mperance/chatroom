@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>贵族魔法PK场 · 即时格斗</title>
+<link rel="stylesheet" href="./style.css?v=4" />
+</head>
+<body>
+<div class="app">
+  <!-- 顶部双人血条与模式栏 -->
+  <header class="hud-top">
+    <div class="fighter-hud p1">
+      <div class="fighter-title">
+        <span class="el-badge" id="p1-el-badge">火 · 烈焰公爵</span>
+        <span id="p1-name">贵族法师</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill bar-hp" id="p1-hp-bar"></div>
+        <span class="bar-text" id="p1-hp-text">200 / 200</span>
+      </div>
+      <div class="sub-bars">
+        <div class="bar-track sm">
+          <div class="bar-fill bar-mp" id="p1-mp-bar"></div>
+          <span class="bar-text" id="p1-mp-text">MP 100</span>
+        </div>
+        <div class="bar-track sm">
+          <div class="bar-fill bar-ult" id="p1-ult-bar" style="width:0%"></div>
+          <span class="bar-text" id="p1-ult-text">奥义 0%</span>
+        </div>
+      </div>
+      <div class="status-tags" id="p1-status-tags"></div>
+    </div>
+
+    <div class="hud-center">
+      <div class="timer-box" id="timer-text">星穹大露台</div>
+      <div class="mode-pills">
+        <button type="button" class="pill-btn active" id="btn-mode-practice">演武场</button>
+        <button type="button" class="pill-btn" id="btn-join-bf" title="进入最多8人同屏随进随打的皇家星穹大战场！">⚔️ 多人大战场</button>
+        <button type="button" class="pill-btn" id="btn-open-lobby">1v1 擂台</button>
+      </div>
+    </div>
+
+    <div class="fighter-hud p2">
+      <div class="fighter-title">
+        <span class="el-badge" id="p2-el-badge">冰 · 霜月伯爵</span>
+        <span id="p2-name">宫廷陪练</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill bar-hp" id="p2-hp-bar"></div>
+        <span class="bar-text" id="p2-hp-text">200 / 200</span>
+      </div>
+      <div class="sub-bars">
+        <div class="bar-track sm">
+          <div class="bar-fill bar-mp" id="p2-mp-bar"></div>
+          <span class="bar-text" id="p2-mp-text">MP 100</span>
+        </div>
+        <div class="bar-track sm">
+          <div class="bar-fill bar-ult" id="p2-ult-bar" style="width:0%"></div>
+          <span class="bar-text" id="p2-ult-text">奥义 0%</span>
+        </div>
+      </div>
+      <div class="status-tags" id="p2-status-tags"></div>
+    </div>
+  </header>
+
+  <!-- 像素即时格斗舞台 -->
+  <main class="stage-wrap">
+    <canvas id="arena-canvas" width="720" height="380"></canvas>
+    <div class="banner-toast" id="banner-toast"></div>
+
+    <!-- 联机房间准备/结算浮条 -->
+    <div class="room-banner" id="room-banner">
+      <span id="room-banner-text" style="font-size:13px;font-weight:700;color:#ffe8a3;">等待对手加入...</span>
+      <button type="button" class="pill-btn active" id="btn-room-ready">准备决斗</button>
+      <button type="button" class="pill-btn" id="btn-room-leave">离开房间</button>
+    </div>
+  </main>
+
+  <!-- 底部主属性选择与技能快捷栏 -->
+  <footer class="hud-bottom">
+    <div class="element-bar" id="element-bar" title="选择主属性（自带 1/2/3 阶 + 超位禁咒）"></div>
+
+    <div class="move-pad">
+      <button type="button" class="pad-btn" id="pad-left">◀</button>
+      <button type="button" class="pad-btn" id="pad-jump">▲</button>
+      <button type="button" class="pad-btn" id="pad-down">▼</button>
+      <button type="button" class="pad-btn" id="pad-right">▶</button>
+    </div>
+
+    <div class="skill-bar" id="skill-bar">
+      <button type="button" class="skill-btn" data-tier="1" id="sk-1">
+        <div class="skill-head"><span>1阶 · 杖尖蓄力</span><span class="kbd">J / 1</span></div>
+        <div class="skill-name" id="sk-1-name">小火球术</div>
+        <div class="skill-cd" id="sk-1-cd"></div>
+      </button>
+      <button type="button" class="skill-btn" data-tier="2" id="sk-2" title="按住 K / 2 可持续蓄力，蓄力越久伤害越高、射程越远！">
+        <div class="skill-head"><span>2阶 · 长按蓄力</span><span class="kbd">按住 K/2</span></div>
+        <div class="skill-name" id="sk-2-name">大火球术</div>
+        <div class="skill-cd" id="sk-2-cd"></div>
+      </button>
+      <button type="button" class="skill-btn" data-tier="3" id="sk-3">
+        <div class="skill-head"><span>3阶 · 贵族法阵</span><span class="kbd">L / 3</span></div>
+        <div class="skill-name" id="sk-3-name">炎爆术</div>
+        <div class="skill-cd" id="sk-3-cd"></div>
+      </button>
+      <button type="button" class="skill-btn ult" data-tier="4" id="sk-4">
+        <div class="skill-head"><span>超位 · 100%奥义</span><span class="kbd">U / 4</span></div>
+        <div class="skill-name">苍穹星陨断罪</div>
+        <div class="skill-cd" id="sk-4-cd"></div>
+      </button>
+      <button type="button" class="skill-btn" id="sk-dash" style="min-width:74px;">
+        <div class="skill-head"><span>无敌闪避</span><span class="kbd">Shift</span></div>
+        <div class="skill-name">魔导瞬步</div>
+        <div class="skill-cd" id="sk-dash-cd"></div>
+      </button>
+      <button type="button" class="skill-btn" id="sk-portal" style="min-width:68px;" title="站在星门传送阵上按 E 瞬间闪现到对角高台！">
+        <div class="skill-head"><span>星门闪现</span><span class="kbd">E</span></div>
+        <div class="skill-name">传送阵</div>
+        <div class="skill-cd" id="sk-portal-cd"></div>
+      </button>
+    </div>
+
+    <div class="practice-tools" id="practice-tools">
+      <span class="trait-chip" id="my-trait-chip">🔥 灼烧叠加（持续掉血）</span>
+      <button type="button" class="pill-btn" id="btn-toggle-ai" title="切换陪练木桩 / AI 自动对打">木桩靶</button>
+      <button type="button" class="pill-btn" id="btn-fill-ult" title="演武场快捷充满奥义试放超位魔法">满奥义</button>
+    </div>
+  </footer>
+</div>
+
+<!-- 联机 PK 房间大厅浮层 -->
+<div class="modal-mask" id="lobby-modal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>⚔️ 贵族魔法 PK 场 · 1v1 联机擂台大厅</h2>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="pill-btn active" id="btn-create-room">+ 创建 1v1 擂台</button>
+        <button type="button" class="pill-btn" id="btn-close-lobby">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div class="room-row" style="border-color:rgba(242,203,97,0.55);background:linear-gradient(135deg,#1d2342,#281e40);margin-bottom:12px;">
+          <div class="room-info">
+            <div class="r-title" style="color:#ffe8a3;">🏰 皇家星穹大战场（多人混战 · 随进随打）</div>
+            <div class="r-meta" id="bf-lobby-meta">最多 8 人同场格斗 · 3秒自动复活 · 击杀计分 · 随时切换8大主属性</div>
+          </div>
+          <button type="button" class="pill-btn active" id="btn-modal-join-bf">立刻参战</button>
+        </div>
+        <div style="font-size:12px;color:#93a2c2;margin-bottom:8px;">1v1 私人单挑擂台（支持加入对战或观战）</div>
+        <div class="room-list" id="room-list">
+          <div style="font-size:13px;color:#7d8cad;padding:12px 0;">暂无进行中的 1v1 擂台，可先加入上方多人大战场，或点右上角创建单挑！</div>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:#93a2c2;margin-bottom:8px;">本堂课决斗荣耀榜</div>
+        <div class="rank-list" id="rank-list">
+          <div style="font-size:12px;color:#7d8cad;padding:8px 0;">等待首场真人对决诞生胜者...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 老师热暂停锁屏遮罩 -->
+<div class="lock-overlay" id="lock-overlay">
+  <h2>🔒 贵族魔法 PK 场已暂停</h2>
+  <p id="lock-msg">老师已暂时关闭该活动，请专心听讲。</p>
+</div>
+
+<script src="./battle-sim.js?v=4"></script>
+<script type="module" src="./main.js?v=4"></script>
+</body>
+</html>

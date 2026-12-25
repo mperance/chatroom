@@ -91,6 +91,9 @@
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-pvz-btn" title="点击开关三界昼夜防线服务">
             <span class="pill-label" id="hub-admin-pvz-text">三界运行中</span>
           </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-magepk-btn" title="点击开关贵族魔法PK场服务">
+            <span class="pill-label" id="hub-admin-magepk-text">魔法PK运行中</span>
+          </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-vibe-btn" title="点击开关 VibeCoding 实验室">
             <span class="pill-label" id="hub-admin-vibe-text">实验室开放中</span>
           </button>
@@ -551,6 +554,24 @@
             </div>
           </div>
         </button>
+
+        <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-magepk" data-game-route="magepk" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true" style="background:radial-gradient(circle at 72% 30%, rgba(140,82,255,0.45), rgba(16,22,42,0.95) 68%);">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon" style="font-size:24px;display:inline-flex;align-items:center;justify-content:center;">🪄</span>
+              <span class="game-hub-state is-running" id="game-hub-state-magepk">运行中</span>
+            </div>
+            <h3>贵族魔法 PK 场 · 像素即时格斗</h3>
+            <p>8大主属性 · 25套纯代码像素魔法 · 星穹大地图多平台机关 · 2阶长按蓄力 · 最多8人多人大战场 &amp; 1v1单挑</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-magepk">免登录直进 · 多人大战场 &amp; 1v1 擂台</span>
+              <span class="game-hub-play">进入擂台 →</span>
+            </div>
+          </div>
+        </button>
       </div>
     </div>
   </section>
@@ -758,6 +779,10 @@
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-pvz-btn" title="点击开关三界昼夜防线服务">
                 <svg class="ui-icon pill-icon" id="admin-pvz-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
                 <span class="pill-label" id="admin-pvz-text">三界运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-magepk-btn" title="点击开关贵族魔法PK场服务">
+                <svg class="ui-icon pill-icon" id="admin-magepk-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+                <span class="pill-label" id="admin-magepk-text">魔法PK运行中</span>
               </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-vibe-btn" title="点击开关 VibeCoding 实验室">
                 <svg class="ui-icon pill-icon" id="admin-vibe-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
@@ -1325,6 +1350,35 @@
             title="三界昼夜防线 · Tri-Realm Day-Night Siege"
             allow="autoplay; clipboard-write"
             data-src="/games/pvz/index.html?embed=chatroom&v=pvz2"
+          ></iframe>
+        </div>
+      </section>
+
+      <!-- 🪄 贵族魔法 PK 场 iframe 舞台（8大主属性 25套像素魔法即时格斗 + 1v1 联机 + 教师热暂停） -->
+      <section id="magepk-game-stage" class="spire-game-stage" style="display:none;" aria-label="贵族魔法PK场">
+        <div class="game-stage-header spire-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round">🪄 贵族魔法 PK 场</span>
+            <span class="game-category-tag" id="magepk-stage-status">贵族魔法师即时格斗 · 8大主属性 多人大战场 / 1v1 擂台与演武场</span>
+          </div>
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary" id="magepk-back-games-btn">返回游戏中心</button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="magepk-fullscreen-btn" title="全屏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="magepk-close-btn" title="收起">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+        <div class="spire-playfield" id="magepk-playfield">
+          <iframe
+            id="magepk-game-frame"
+            title="贵族魔法 PK 场 · 像素即时格斗"
+            allow="autoplay"
+            data-src="/games/magepk/index.html?embed=chatroom&v=4"
           ></iframe>
         </div>
       </section>
@@ -2762,13 +2816,14 @@
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=rampfix1"></script>
-  <script src="game-fullscreen.js?v=ca_rm1"></script>
-  <script src="app.js?v=ca_rm1"></script>
+  <script src="game-fullscreen.js?v=magepk1"></script>
+  <script src="app.js?v=magepk1"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=2d5_6"></script>
   <script src="pvz-stage.js?v=pvz2"></script>
+  <script src="magepk-stage.js?v=4"></script>
   <script src="arena.js?v=vfx1"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">

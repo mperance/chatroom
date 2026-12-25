@@ -16,6 +16,7 @@ const express = require("express");
 const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
 const { createSpireRelay } = require("./spire_server");
+const { createMagePkEngine } = require("./magepk_server");
 const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const { createKdProfileStore } = require("./kd_profile_store");
@@ -71,7 +72,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-24-remove-card-arena";
+const CLIENT_BUILD_VERSION = "2026-12-25-magepk-v1";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -88,6 +89,7 @@ const gameConfig = {
   knowledgeDuelEnabled: true,
   squireEnabled: true,
   pvzEnabled: true,
+  magepkEnabled: true,
   vibeEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
@@ -103,6 +105,7 @@ const gameGraceTimers = {
   knowledgeDuel: null,
   squire: null,
   pvz: null,
+  magepk: null,
   vibe: null
 };
 const gameShutdownGenerations = {
@@ -115,6 +118,7 @@ const gameShutdownGenerations = {
   knowledgeDuel: 0,
   squire: 0,
   pvz: 0,
+  magepk: 0,
   vibe: 0
 };
 const gameShutdownEndsAt = {
@@ -127,6 +131,7 @@ const gameShutdownEndsAt = {
   knowledgeDuel: 0,
   squire: 0,
   pvz: 0,
+  magepk: 0,
   vibe: 0
 };
 const gameArchives = {
@@ -139,6 +144,7 @@ const gameArchives = {
   knowledgeDuel: null,
   squire: null,
   pvz: null,
+  magepk: null,
   vibe: null
 };
 const GAME_CONFIG_KEYS = {
@@ -151,6 +157,7 @@ const GAME_CONFIG_KEYS = {
   knowledgeDuel: "knowledgeDuelEnabled",
   squire: "squireEnabled",
   pvz: "pvzEnabled",
+  magepk: "magepkEnabled",
   vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
@@ -163,11 +170,13 @@ const GAME_DISPLAY_NAMES = {
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
   pvz: "三界昼夜防线",
+  magepk: "贵族魔法PK场",
   vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
 const spireRelay = createSpireRelay({ safeSend });
+const magepkEngine = createMagePkEngine({ safeSend, isEnabled: () => !!gameConfig.magepkEnabled });
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -688,6 +697,10 @@ function getGameShutdownSnapshot() {
     pvz: {
       active: !!gameGraceTimers.pvz,
       endsAt: gameShutdownEndsAt.pvz || 0
+    },
+    magepk: {
+      active: !!gameGraceTimers.magepk,
+      endsAt: gameShutdownEndsAt.magepk || 0
     }
   };
 }
@@ -6478,6 +6491,23 @@ function finalizePvzShutdown(wss, generation) {
   });
 }
 
+function finalizeMagepkShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.magepk || gameConfig.magepkEnabled) return;
+  gameGraceTimers.magepk = null;
+  gameShutdownEndsAt.magepk = 0;
+  magepkEngine.pauseAll("老师已暂停【贵族魔法PK场】，所有进行中的对决已冻结。");
+  gameArchives.magepk = { game: "magepk", archivedAt: Date.now() };
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "magepk",
+      phase: "locked",
+      archive: gameArchives.magepk
+    }
+  });
+}
+
 function finalizeVibeShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.vibe || gameConfig.vibeEnabled) return;
   gameGraceTimers.vibe = null;
@@ -6505,6 +6535,7 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     knowledgeDuel: finalizeKnowledgeDuelShutdown,
     squire: finalizeSquireShutdown,
     pvz: finalizePvzShutdown,
+    magepk: finalizeMagepkShutdown,
     vibe: finalizeVibeShutdown
   };
   const handler = finalizers[gameType];
@@ -6561,6 +6592,9 @@ function resumeGame(wss, gameType, operatorName) {
   if (gameType === "knowledgeDuel") {
     notifyKnowledgeDuelServerLock(false);
   }
+  if (gameType === "magepk") {
+    magepkEngine.resumeAll();
+  }
 
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",
@@ -6600,6 +6634,8 @@ function startServer(port, remainingAttempts) {
       detachArenaController(ws);
       fps3dEngine.detachController(ws);
       spireRelay.disconnect(ws);
+      const closingProfile = socketUser.get(ws);
+      if (closingProfile) magepkEngine.handleDisconnect(ws, closingProfile.userId);
       releaseIpAccount(clientIP, ws);
       console.warn(`[Client Warn] 来自 IP(${clientIP}) 的专线提示: ${err.message}`);
     });
@@ -7454,6 +7490,12 @@ function startServer(port, remainingAttempts) {
         return;
       }
 
+      if (typeof msg.type === "string" && msg.type.startsWith("magepk_")) {
+        const currentProfile = socketUser.get(ws);
+        if (currentProfile) magepkEngine.handleMessage(ws, currentProfile, msg);
+        return;
+      }
+
       if (msg.type === "arena_join") {
         const currentProfile = socketUser.get(ws);
         if (!currentProfile) return;
@@ -8228,6 +8270,8 @@ function startServer(port, remainingAttempts) {
       detachArenaController(ws);
       fps3dEngine.detachController(ws);
       spireRelay.disconnect(ws);
+      const closingProfile = socketUser.get(ws);
+      if (closingProfile) magepkEngine.handleDisconnect(ws, closingProfile.userId);
       unsubscribeSnakeViewer(ws);
       unsubscribeArenaViewer(ws);
       fps3dEngine.unsubscribeViewer(ws);
@@ -8388,5 +8432,6 @@ module.exports = {
   pvzProfileStore,
   vibeStore,
   fps3dEngine,
-  spireRelay
+  spireRelay,
+  magepkEngine
 };
