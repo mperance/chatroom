@@ -853,6 +853,7 @@
   let camera = null;
   let viewmodelScene = null;
   let viewmodelCamera = null;
+  let debugVmCam = null;
   let vmHemiLight = null;
   let vmSunLight = null;
   let bladeTrailMesh = null;
@@ -872,7 +873,7 @@
   const weaponRigs = new Map();
   const remoteWeaponCache = new Map();
   const skinMaterialCache = new Map();
-  const SKIN_ASSET_VERSION = "skin6";
+  const SKIN_ASSET_VERSION = "skin8";
   const SKIN_TEXTURE_ASSETS = {
     fade: "/assets/skins/fade.webp",
     emerald: "/assets/skins/emerald.webp",
@@ -922,7 +923,17 @@
     graphite_slate: "/assets/skins/graphite_slate.webp",
     copper_oxide: "/assets/skins/copper_oxide.webp",
     night_ops: "/assets/skins/night_ops.webp",
-    citrus_strike: "/assets/skins/citrus_strike.webp"
+    citrus_strike: "/assets/skins/citrus_strike.webp",
+    rust_coat: "/assets/skins/rust_coat.webp",
+    sandstorm_mosaic: "/assets/skins/sandstorm_mosaic.webp",
+    pharaoh_gilded: "/assets/skins/pharaoh_gilded.webp",
+    cyber_circuit: "/assets/skins/cyber_circuit.webp",
+    obsidian_magma: "/assets/skins/obsidian_magma.webp",
+    jade_emperor: "/assets/skins/jade_emperor.webp",
+    whiteout_arctic: "/assets/skins/whiteout_arctic.webp",
+    astral_nebula: "/assets/skins/astral_nebula.webp",
+    damascus_steel: "/assets/skins/damascus_steel.webp",
+    ultraviolet_prism: "/assets/skins/ultraviolet_prism.webp"
   };
   const SKIN_TEXTURE_OPTIONS = {
     fade: { clampU: true, clampV: true },
@@ -967,7 +978,17 @@
     graphite_slate: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
     copper_oxide: { repeatX: 2.00, repeatY: 1.40, clampU: false, clampV: false },
     night_ops: { repeatX: 2.40, repeatY: 1.60, clampU: false, clampV: false },
-    citrus_strike: { repeatX: 1.65, repeatY: 1.35, clampU: false, clampV: false }
+    citrus_strike: { repeatX: 1.65, repeatY: 1.35, clampU: false, clampV: false },
+    rust_coat: { repeatX: 1.85, repeatY: 1.45, clampU: false, clampV: false },
+    sandstorm_mosaic: { repeatX: 2.00, repeatY: 1.50, clampU: false, clampV: false },
+    pharaoh_gilded: { repeatX: 1.65, repeatY: 1.35, clampU: false, clampV: false },
+    cyber_circuit: { repeatX: 1.50, repeatY: 1.35, clampU: false, clampV: false },
+    obsidian_magma: { repeatX: 1.80, repeatY: 1.45, clampU: false, clampV: false },
+    jade_emperor: { repeatX: 1.65, repeatY: 1.35, clampU: false, clampV: false },
+    whiteout_arctic: { repeatX: 1.60, repeatY: 1.40, clampU: false, clampV: false },
+    astral_nebula: { repeatX: 1.40, repeatY: 1.25, clampU: false, clampV: false },
+    damascus_steel: { repeatX: 1.90, repeatY: 1.50, clampU: false, clampV: false },
+    ultraviolet_prism: { clampU: true, clampV: true }
   };
   const decodedSkinImageCache = new Map();
   const remotePlayerMeshes = new Map();
@@ -1155,6 +1176,16 @@
       "M44 10 L49 10 L49 26 L44 26 Z",
       "M49 14 L54 12 L58 14 L62 12 L66 14 L70 12 L74 14 L78 12 L84 14 L103 18 L94 23 L49 23 Z"
     ],
+    skeleton: [
+      "M18 14 L34 14 L34 22 L18 22 Z",
+      "M34 13 L50 13 L50 23 L34 23 Z M38 15 V21 H46 V15 Z",
+      "M50 12 L82 12 L102 18 L82 24 L50 24 Z M57 16 V20 H73 V16 Z"
+    ],
+    stiletto: [
+      "M18 16 L48 15 L48 21 L18 20 Z",
+      "M48 10 L52 10 L52 26 L48 26 Z",
+      "M52 15 L96 17 L108 18 L96 19 L52 21 Z"
+    ],
     hegrenade: [
       "M50 11 L70 11 L74 16 L74 26 L69 31 L51 31 L46 26 L46 16 Z",
       "M55 6 L65 6 L65 11 L55 11 Z",
@@ -1238,9 +1269,11 @@
     nova: { pos: [0.22, -0.21, -0.44], rot: [0.02, -0.04, 0] },
     deagle: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
     usp: { pos: [0.20, -0.20, -0.38], rot: [0.02, -0.03, 0] },
-    knife: { pos: [0.175, -0.075, -0.355], rot: [0.165, 0.11, 0.02] },
+    knife: { pos: [0.118, -0.095, -0.335], rot: [0.14, 0.04, 0.02] },
     butterfly: { pos: [0.165, -0.114, -0.310], rot: [0.04, 0.56, 0.58] },
-    m9: { pos: [0.168, -0.108, -0.315], rot: [0.06, 0.54, 0.52] },
+    m9: { pos: [0.195, -0.146, -0.325], rot: [-0.04, 0.44, 0.36] },
+    skeleton: { pos: [0.172, -0.122, -0.328], rot: [0.04, 0.34, 0.32] },
+    stiletto: { pos: [0.186, -0.128, -0.312], rot: [0.12, 0.50, 0.40] },
     hegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     smokegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     flashbang: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
@@ -1278,7 +1311,9 @@
     usp: { right: [0, 0.016, 0.025], rightRotX: -0.22, left: [-0.022, -0.022, 0.032], leftPose: "cup", magGrip: [0, -0.03, 0.025], rackGrip: [0, 0.11, -0.04] },
     knife: { right: [0.006, -0.011, 0.026], rightRotX: 0, rightRotY: 0, rightRotZ: 1.28, rightShoulder: [0.27, -0.205, 0.295], rightPole: [0.46, -0.58, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     butterfly: { right: [-0.016, -0.020, 0.036], rightRotX: -0.14, rightRotZ: 0.24, rightShoulder: [0.27, -0.215, 0.21], rightPole: [0.56, -0.56, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
-    m9: { right: [-0.016, -0.018, 0.030], rightRotX: -0.14, rightRotZ: 0.22, rightShoulder: [0.275, -0.22, 0.22], rightPole: [0.57, -0.57, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    m9: { right: [-0.014, -0.016, 0.024], rightRotX: -0.18, rightRotZ: 0.14, rightShoulder: [0.28, -0.23, 0.23], rightPole: [0.58, -0.58, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    skeleton: { right: [-0.012, -0.010, 0.040], rightRotX: -0.10, rightRotZ: 0.34, rightShoulder: [0.27, -0.21, 0.22], rightPole: [0.54, -0.55, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
+    stiletto: { right: [-0.016, -0.012, 0.042], rightRotX: -0.08, rightRotZ: 0.08, rightShoulder: [0.265, -0.21, 0.20], rightPole: [0.52, -0.54, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     hegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
     smokegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
     flashbang: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
@@ -1822,7 +1857,18 @@
         doppler_sapphire: { bg: "#172554", p1: "#2563eb", p2: "#38bdf8", p3: "#1e3a8a", sec: 0x0f172a, acc: 0x60a5fa, shiny: 98, spec: 0xffffff, pattern: "doppler_gem", bump: "metal" },
         doppler_black_pearl: { bg: "#09090b", p1: "#581c87", p2: "#0f766e", p3: "#312e81", sec: 0x09090b, acc: 0xa855f7, shiny: 96, spec: 0xe9d5ff, pattern: "doppler_gem", bump: "metal" },
         lore: { bg: "#b45309", p1: "#facc15", p2: "#fef08a", sec: 0x163d2b, acc: 0xd4af37, shiny: 88, spec: 0xfef3c7, pattern: "celtic_lore", bump: "metal" },
-        gamma_doppler: { bg: "#022c22", p1: "#10b981", p2: "#22d3ee", p3: "#064e3b", sec: 0x0f172a, acc: 0x34d399, shiny: 98, spec: 0xa7f3d0, pattern: "doppler_gem", bump: "metal" }
+        gamma_doppler: { bg: "#022c22", p1: "#10b981", p2: "#22d3ee", p3: "#064e3b", sec: 0x0f172a, acc: 0x34d399, shiny: 98, spec: 0xa7f3d0, pattern: "doppler_gem", bump: "metal" },
+        // --- AI-Generated Skin Fallbacks ---
+        rust_coat: { bg: "#6c3015", p1: "#9a3412", p2: "#b45309", p3: "#44403c", sec: 0x292524, acc: 0xc2410c, shiny: 26, spec: 0x78716c, pattern: "patina", bump: "metal" },
+        sandstorm_mosaic: { bg: "#c8a978", p1: "#9a5d3d", p2: "#334155", sec: 0x334155, acc: 0xd6b681, shiny: 20, spec: 0x64748b, pattern: "ddpat", bump: "polymer" },
+        pharaoh_gilded: { bg: "#172554", p1: "#eab308", p2: "#14b8a6", sec: 0x1e3a8a, acc: 0xfacc15, shiny: 80, spec: 0xfef08a, pattern: "imperial_filigree", bump: "metal" },
+        cyber_circuit: { bg: "#09090b", p1: "#06b6d4", p2: "#ec4899", sec: 0x0f172a, acc: 0x22d3ee, shiny: 70, spec: 0x67e8f9, pattern: "hex_matrix", bump: "metal" },
+        obsidian_magma: { bg: "#111827", p1: "#dc2626", p2: "#fb923c", p3: "#7f1d1d", sec: 0x09090b, acc: 0xf97316, shiny: 66, spec: 0xfdba74, pattern: "howl_flame", bump: "metal" },
+        jade_emperor: { bg: "#064e3b", p1: "#34d399", p2: "#eab308", sec: 0x022c22, acc: 0xd4af37, shiny: 78, spec: 0xfef08a, pattern: "imperial_filigree", bump: "metal" },
+        whiteout_arctic: { bg: "#f8fafc", p1: "#bae6fd", p2: "#0284c7", sec: 0xcbd5e1, acc: 0x38bdf8, shiny: 58, spec: 0xe0f2fe, pattern: "waves", bump: "metal" },
+        astral_nebula: { bg: "#1e1b4b", p1: "#7c3aed", p2: "#f472b6", p3: "#38bdf8", sec: 0x0f172a, acc: 0xc084fc, shiny: 74, spec: 0xf5d0fe, pattern: "waves", bump: "metal" },
+        damascus_steel: { bg: "#374151", p1: "#9ca3af", p2: "#111827", sec: 0x1f2937, acc: 0xd1d5db, shiny: 88, spec: 0xf9fafb, pattern: "patina", bump: "metal" },
+        ultraviolet_prism: { bg: "#3b0764", p1: "#8b5cf6", p2: "#ec4899", p3: "#38bdf8", sec: 0x1e1b4b, acc: 0xe879f9, shiny: 96, spec: 0xffffff, pattern: "doppler_gem", bump: "metal" }
       };
       const sp = specs[skinId];
       if (sp) {
@@ -2779,6 +2825,24 @@
   const _armVecD = new THREE.Vector3();
   const _armVecE = new THREE.Vector3();
   const _armUp = new THREE.Vector3(0, 1, 0);
+  const _armBasisMat = new THREE.Matrix4();
+  const _armBaseQuat = new THREE.Quaternion();
+  const _armTargetQuat = new THREE.Quaternion();
+  const _armHandBack = new THREE.Vector3();
+  const _armHandUp = new THREE.Vector3();
+  const _armXAxis = new THREE.Vector3();
+  const _armZAxis = new THREE.Vector3();
+  const _tmpHandMat = new THREE.Matrix4();
+  const _tmpHandQuat = new THREE.Quaternion();
+  const _tmpVmPos = new THREE.Vector3();
+  const _tmpVmQuat = new THREE.Quaternion();
+  const _tmpLeftPos = new THREE.Vector3();
+  const _tmpLeftQuat = new THREE.Quaternion();
+  const _tmpLeftScale = new THREE.Vector3(1, 1, 1);
+  const _tmpLeftEuler = new THREE.Euler(0, 0, 0, "XYZ");
+  const _tmpLeftCamMat = new THREE.Matrix4();
+  const _tmpLeftParentMat = new THREE.Matrix4();
+  const _tmpLeftLocalMat = new THREE.Matrix4();
   const _armInvMat = new THREE.Matrix4();
   const _mergePos = new THREE.Vector3();
   const _mergeNorm = new THREE.Vector3();
@@ -3430,29 +3494,75 @@
     };
   }
 
-  function buildArticulatedVoxelFinger(size, len1, len2, bend1, bend2, mat, tipMat) {
+  function buildArticulatedVoxelFinger(size, len1, len2, bend1, bend2, mat, tipMat, len3 = null, bend3 = null, isThumb = false) {
+    // Full human anatomical 4-bone skeletal chain:
+    // root -> cmc (3-DOF palm arch / opposable thumb saddle) -> mcp (2-DOF flex + splay + twist) -> pip (flex + micro-z) -> dip (flex) -> tip
+    const segLen1 = len1 * 0.72;
+    const segLen2 = len2 * 0.68;
+    const segLen3 = len3 !== null ? len3 : Math.max(0.011, len2 * 0.56);
+    const b3 = bend3 !== null ? bend3 : bend2 * 0.75;
+
     const root = new THREE.Group();
-    const k1 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.15, size * 1.15, size * 1.15), mat);
-    root.add(k1);
+    const cmc = new THREE.Group();
+    if (isThumb) {
+      const meta = new THREE.Mesh(new THREE.BoxGeometry(size * 1.15, size * 1.05, size * 1.15), mat);
+      meta.position.set(0, 0, size * 0.25);
+      cmc.add(meta);
+    }
 
-    const j1 = new THREE.Group();
-    j1.rotation.x = bend1;
-    const seg1 = new THREE.Mesh(new THREE.BoxGeometry(size, size, len1), mat);
-    seg1.position.set(0, 0, -len1 / 2);
-    j1.add(seg1);
+    const mcp = new THREE.Group();
+    mcp.rotation.x = bend1;
+    const k1 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.12, size * 1.12, size * 1.12), mat);
+    mcp.add(k1);
+    const seg1 = new THREE.Mesh(new THREE.BoxGeometry(size, size, segLen1), mat);
+    seg1.position.set(0, 0, -segLen1 / 2);
+    mcp.add(seg1);
 
-    const j2 = new THREE.Group();
-    j2.position.set(0, 0, -len1);
-    j2.rotation.x = bend2;
-    const k2 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.05, size * 1.05, size * 1.05), tipMat || mat);
-    j2.add(k2);
-    const seg2 = new THREE.Mesh(new THREE.BoxGeometry(size * 0.92, size * 0.92, len2), tipMat || mat);
-    seg2.position.set(0, 0, -len2 / 2);
-    j2.add(seg2);
+    const pip = new THREE.Group();
+    pip.position.set(0, 0, -segLen1);
+    pip.rotation.x = bend2;
+    const k2 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.02, size * 1.02, size * 1.02), mat);
+    pip.add(k2);
+    const seg2 = new THREE.Mesh(new THREE.BoxGeometry(size * 0.94, size * 0.94, segLen2), mat);
+    seg2.position.set(0, 0, -segLen2 / 2);
+    pip.add(seg2);
 
-    j1.add(j2);
-    root.add(j1);
-    return root;
+    const dip = new THREE.Group();
+    dip.position.set(0, 0, -segLen2);
+    dip.rotation.x = b3;
+    const k3 = new THREE.Mesh(new THREE.BoxGeometry(size * 0.92, size * 0.92, size * 0.92), tipMat || mat);
+    dip.add(k3);
+    const seg3 = new THREE.Mesh(new THREE.BoxGeometry(size * 0.84, size * 0.84, segLen3), tipMat || mat);
+    seg3.position.set(0, 0, -segLen3 / 2);
+    dip.add(seg3);
+
+    const tip = new THREE.Group();
+    tip.position.set(0, 0, -segLen3);
+    dip.add(tip);
+
+    pip.add(dip);
+    mcp.add(pip);
+    cmc.add(mcp);
+    root.add(cmc);
+
+    return {
+      root,
+      cmc,
+      mcp,
+      pip,
+      dip,
+      tip,
+      isThumb,
+      restPos: [0, 0, 0],
+      restRot: [0, 0, 0],
+      restBends: [bend1, bend2, b3]
+    };
+  }
+
+  function snapshotFingerRest(finger) {
+    finger.restPos = [finger.root.position.x, finger.root.position.y, finger.root.position.z];
+    finger.restRot = [finger.root.rotation.x, finger.root.rotation.y, finger.root.rotation.z];
+    return finger;
   }
 
   function buildFirstPersonHands() {
@@ -3491,79 +3601,94 @@
     const watchFaceMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
     // ------------------------------------------------------------------
-    // RIGHT HAND (Multi-Step Voxel Palm + Stepped Knuckle Armor + Pixel Fingers)
+    // RIGHT HAND (Static merged palm + 5 live 3-joint skeletal fingers)
     // ------------------------------------------------------------------
     const rightHand = new THREE.Group();
-    addVox(rightHand, 0.026, 0.052, 0.068, 0.018, 0.001, 0.004, gloveMat); // Main palm
-    addVox(rightHand, 0.018, 0.044, 0.048, 0.027, 0.002, 0.0, armorMat); // Hard dorsal knuckle armor plate
-    addVox(rightHand, 0.016, 0.032, 0.044, 0.023, -0.012, 0.012, cuffMat); // Heel pad step
-    addVox(rightHand, 0.066, 0.066, 0.044, 0.016, -0.009, 0.050, cuffMat, -0.14); // Chunky boxy wrist cuff
+    const rightPalmGroup = new THREE.Group();
+    addVox(rightPalmGroup, 0.026, 0.052, 0.068, 0.018, 0.001, 0.004, gloveMat); // Main palm
+    addVox(rightPalmGroup, 0.018, 0.044, 0.048, 0.027, 0.002, 0.0, armorMat); // Hard dorsal knuckle armor plate
+    addVox(rightPalmGroup, 0.022, 0.040, 0.036, 0.018, -0.006, 0.022, gloveMat); // Sleek wrist heel cap (cuff now lives on rolling forearm collar!)
+    mergeGroupChildrenByMaterial(rightPalmGroup);
+    rightHand.add(rightPalmGroup);
 
-    const rIdx = buildArticulatedVoxelFinger(0.015, 0.029, 0.023, -0.06, -0.34, gloveMat, skinMat);
-    rIdx.position.set(0.016, 0.015, -0.024);
-    rIdx.rotation.y = 0.28;
-    rightHand.add(rIdx);
+    const rIdx = buildArticulatedVoxelFinger(0.015, 0.032, 0.024, -0.06, -0.34, gloveMat, skinMat, 0.018, -0.24, false);
+    rIdx.root.position.set(0.016, 0.015, -0.024);
+    rIdx.root.rotation.y = 0.28;
+    rightHand.add(snapshotFingerRest(rIdx).root);
 
+    const rGripNames = ["middle", "ring", "pinky"];
+    const rightFingers = { index: rIdx };
     [0, 1, 2].forEach((i) => {
-      const lenScale = 1 - i * 0.07;
-      const f = buildArticulatedVoxelFinger(0.0145 - i * 0.0005, 0.029 * lenScale, 0.023 * lenScale, 0.05, 0.24, gloveMat, skinMat);
-      f.position.set(0.017, 0.002 - i * 0.013, -0.022 + i * 0.004);
-      f.rotation.y = Math.PI * 0.42;
-      f.rotation.z = -0.15;
-      rightHand.add(f);
+      const lenScale = 1 - i * 0.08;
+      const f = buildArticulatedVoxelFinger(0.0145 - i * 0.0006, 0.031 * lenScale, 0.024 * lenScale, 0.05, 0.24, gloveMat, skinMat, 0.016 * lenScale, 0.18, false);
+      f.root.position.set(0.017, 0.002 - i * 0.013, -0.022 + i * 0.004);
+      f.root.rotation.y = Math.PI * 0.42;
+      f.root.rotation.z = -0.15;
+      rightHand.add(snapshotFingerRest(f).root);
+      rightFingers[rGripNames[i]] = f;
     });
 
-    const rThumb = buildArticulatedVoxelFinger(0.016, 0.026, 0.022, -0.25, -0.45, gloveMat, skinMat);
-    rThumb.position.set(0.013, 0.022, 0.01);
-    rThumb.rotation.y = 0.72;
-    rThumb.rotation.z = 0.25;
-    rightHand.add(rThumb);
+    const rThumb = buildArticulatedVoxelFinger(0.016, 0.028, 0.022, -0.25, -0.45, gloveMat, skinMat, 0.016, -0.22, true);
+    rThumb.root.position.set(0.013, 0.022, 0.01);
+    rThumb.root.rotation.y = 0.72;
+    rThumb.root.rotation.z = 0.25;
+    rightHand.add(snapshotFingerRest(rThumb).root);
+    rightFingers.thumb = rThumb;
 
     // ------------------------------------------------------------------
-    // LEFT HAND (Crisp Voxel Support Palm + Fingers + Tactical Watch Cuff)
+    // LEFT HAND (Static merged palm + 5 live 3-joint skeletal fingers + Watch Cuff)
     // ------------------------------------------------------------------
     const leftHand = new THREE.Group();
     const leftSupportGroup = new THREE.Group();
     leftHand.add(leftSupportGroup);
 
-    addVox(leftSupportGroup, 0.058, 0.026, 0.066, 0, -0.018, 0.004, gloveMat);
-    addVox(leftSupportGroup, 0.048, 0.014, 0.046, 0, -0.031, 0.005, armorMat);
-    addVox(leftSupportGroup, 0.068, 0.066, 0.044, -0.015, -0.020, 0.048, cuffMat, -0.12, 0, 0.18);
-    addVox(leftSupportGroup, 0.012, 0.028, 0.024, -0.050, -0.018, 0.046, armorMat, -0.12, 0, 0.18);
-    addVox(leftSupportGroup, 0.005, 0.016, 0.016, -0.056, -0.018, 0.046, watchFaceMat, -0.12, 0, 0.18);
+    const leftPalmGroup = new THREE.Group();
+    addVox(leftPalmGroup, 0.058, 0.026, 0.066, 0, -0.018, 0.004, gloveMat);
+    addVox(leftPalmGroup, 0.048, 0.014, 0.046, 0, -0.031, 0.005, armorMat);
+    addVox(leftPalmGroup, 0.046, 0.022, 0.036, 0, -0.018, 0.024, gloveMat); // Sleek wrist heel cap (cuff lives on rolling forearm collar!)
+    mergeGroupChildrenByMaterial(leftPalmGroup);
+    leftSupportGroup.add(leftPalmGroup);
 
+    const lNames = ["index", "middle", "ring", "pinky"];
+    const leftFingers = {};
     for (let i = 0; i < 4; i++) {
-      const f = buildArticulatedVoxelFinger(0.014, 0.030, 0.022, 0.35, 0.55, gloveMat, skinMat);
-      f.position.set(-0.026, -0.012, -0.024 + i * 0.014);
-      f.rotation.y = -Math.PI * 0.45;
-      f.rotation.x = 0.9;
-      leftSupportGroup.add(f);
+      const lenScale = i === 0 ? 0.96 : (i === 1 ? 1.04 : (i === 2 ? 0.95 : 0.80));
+      const f = buildArticulatedVoxelFinger(0.014 - i * 0.0004, 0.032 * lenScale, 0.024 * lenScale, 0.35, 0.55, gloveMat, skinMat, 0.016 * lenScale, 0.35);
+      f.root.position.set(-0.026, -0.012, -0.024 + i * 0.014);
+      f.root.rotation.y = -Math.PI * 0.45;
+      f.root.rotation.x = 0.9;
+      leftSupportGroup.add(snapshotFingerRest(f).root);
+      leftFingers[lNames[i]] = f;
     }
-    const lThumb = buildArticulatedVoxelFinger(0.0155, 0.026, 0.022, 0.25, 0.45, gloveMat, skinMat);
-    lThumb.position.set(0.024, -0.010, 0.012);
-    lThumb.rotation.y = -0.75;
-    lThumb.rotation.x = 0.65;
-    leftSupportGroup.add(lThumb);
-
-    mergeGroupChildrenByMaterial(rightHand);
-    mergeGroupChildrenByMaterial(leftSupportGroup);
+    const lThumb = buildArticulatedVoxelFinger(0.0155, 0.028, 0.022, 0.25, 0.45, gloveMat, skinMat, 0.016, 0.28, true);
+    lThumb.root.position.set(0.024, -0.010, 0.012);
+    lThumb.root.rotation.y = -0.75;
+    lThumb.root.rotation.x = 0.65;
+    leftSupportGroup.add(snapshotFingerRest(lThumb).root);
+    leftFingers.thumb = lThumb;
 
     // ------------------------------------------------------------------
     // Continuous Two-Bone Voxel Arm Chains (Chunky Pixel Forearm + Elbow + Sleeve)
     // ------------------------------------------------------------------
     const armLimbsGroup = new THREE.Group();
-    const foreGeo = new THREE.BoxGeometry(0.078, 1.0, 0.078);
+    const foreGeo = new THREE.BoxGeometry(0.072, 1.0, 0.072);
     foreGeo.translate(0, 0.5, 0);
-    const upGeo = new THREE.BoxGeometry(0.094, 1.0, 0.094);
+    const wristCollarGeo = new THREE.BoxGeometry(0.075, 0.018, 0.075);
+    wristCollarGeo.translate(0, 0.009, 0);
+    const wristCapGeo = new THREE.BoxGeometry(0.052, 0.022, 0.056);
+    wristCapGeo.translate(0, -0.002, 0);
+    const upGeo = new THREE.BoxGeometry(0.090, 1.0, 0.090);
     upGeo.translate(0, 0.5, 0);
-    const jointGeo = new THREE.BoxGeometry(0.074, 0.074, 0.074);
+    const jointGeo = new THREE.BoxGeometry(0.064, 0.064, 0.064);
 
     const makeArmChain = () => {
+      const wristCollar = new THREE.Mesh(wristCollarGeo, cuffMat);
+      const wristCap = new THREE.Mesh(wristCapGeo, gloveMat);
       const forearm = new THREE.Mesh(foreGeo, sleeveMat);
       const elbow = new THREE.Mesh(jointGeo, sleeveMat);
       const upperArm = new THREE.Mesh(upGeo, sleeveMat);
-      armLimbsGroup.add(forearm, elbow, upperArm);
-      return { forearm, elbow, upperArm };
+      armLimbsGroup.add(wristCollar, wristCap, forearm, elbow, upperArm);
+      return { wristCollar, wristCap, forearm, elbow, upperArm };
     };
 
     const rightChain = makeArmChain();
@@ -3573,11 +3698,13 @@
       rightHand,
       leftHand,
       leftSupportGroup,
+      rightFingers,
+      leftFingers,
       armLimbsGroup,
       rightChain,
       leftChain,
-      rightWristSocket: new THREE.Vector3(0.015, -0.012, 0.058),
-      leftWristSocket: new THREE.Vector3(-0.015, -0.022, 0.056),
+      rightWristSocket: new THREE.Vector3(0.017, -0.005, 0.038),
+      leftWristSocket: new THREE.Vector3(0, -0.018, 0.038),
       sleeveMat,
       gloveMat,
       armorMat
@@ -3585,7 +3712,7 @@
     return root;
   }
 
-  function solveTwoBoneArm(chain, wristPos, shoulderPos, poleHint) {
+  function solveTwoBoneArm(chain, wristPos, shoulderPos, poleHint, handWorldQuat = null) {
     const L1 = 0.275;
     const L2 = 0.305;
     _armVecA.subVectors(shoulderPos, wristPos);
@@ -3612,11 +3739,49 @@
     _armVecE.subVectors(elbowPos, wristPos);
     const foreLen = Math.max(0.02, _armVecE.length());
     _armVecE.multiplyScalar(1 / foreLen);
+    _armBaseQuat.setFromUnitVectors(_armUp, _armVecE);
+
+    // Swing-twist pronation/supination roll alignment: forearm twists smoothly 72% along bone axis toward hand,
+    // wrist collar matches 92% — eliminating broken/twisted cuff seams completely.
+    if (handWorldQuat) {
+      _armHandBack.set(1, 0, 0).applyQuaternion(handWorldQuat);
+      _armXAxis.copy(_armHandBack).addScaledVector(_armVecE, -_armHandBack.dot(_armVecE));
+      if (_armXAxis.lengthSq() < 1e-4) {
+        _armHandUp.set(0, 1, 0).applyQuaternion(handWorldQuat);
+        _armXAxis.copy(_armHandUp).addScaledVector(_armVecE, -_armHandUp.dot(_armVecE));
+      }
+      if (_armXAxis.lengthSq() >= 1e-4) {
+        _armXAxis.normalize();
+        _armZAxis.crossVectors(_armXAxis, _armVecE).normalize();
+        _armBasisMat.makeBasis(_armXAxis, _armVecE, _armZAxis);
+        _armTargetQuat.setFromRotationMatrix(_armBasisMat);
+        chain.forearm.quaternion.slerpQuaternions(_armBaseQuat, _armTargetQuat, 0.72);
+        if (chain.wristCollar) chain.wristCollar.quaternion.copy(chain.forearm.quaternion);
+        if (chain.wristCap) chain.wristCap.quaternion.copy(chain.forearm.quaternion);
+      } else {
+        chain.forearm.quaternion.copy(_armBaseQuat);
+        if (chain.wristCollar) chain.wristCollar.quaternion.copy(_armBaseQuat);
+        if (chain.wristCap) chain.wristCap.quaternion.copy(_armBaseQuat);
+      }
+    } else {
+      chain.forearm.quaternion.copy(_armBaseQuat);
+      if (chain.wristCollar) chain.wristCollar.quaternion.copy(_armBaseQuat);
+      if (chain.wristCap) chain.wristCap.quaternion.copy(_armBaseQuat);
+    }
+
     chain.forearm.position.copy(wristPos);
-    chain.forearm.quaternion.setFromUnitVectors(_armUp, _armVecE);
     chain.forearm.scale.set(1, foreLen, 1);
+    if (chain.wristCollar) {
+      chain.wristCollar.position.copy(wristPos);
+      chain.wristCollar.visible = chain.forearm.visible;
+    }
+    if (chain.wristCap) {
+      chain.wristCap.position.copy(wristPos);
+      chain.wristCap.visible = chain.forearm.visible;
+    }
 
     chain.elbow.position.copy(elbowPos);
+    chain.elbow.quaternion.copy(chain.forearm.quaternion);
 
     _armVecE.subVectors(shoulderPos, elbowPos);
     const upLen = Math.max(0.02, _armVecE.length()) * stretchUpper;
@@ -3986,9 +4151,9 @@
       g.fillCylinder("x", 0.148, -0.10, 0.016, 0.030, 0.009, steelMat);
       g.buildIntoGroup(root);
 
-      // Cylindrical Bolt Action Handle & Spherical Knob
+      // Cylindrical Bolt Action Handle & Spherical Knob (aligned dead-center with receiver channel cutout)
       boltPart = new THREE.Group();
-      boltPart.position.set(0.022, 0.106, -0.01);
+      boltPart.position.set(0.020, 0.098, -0.015);
       const boltGrid = createVoxelGrid(0.0025);
       boltGrid.fillCylinder("z", 0, 0, -0.065, 0.045, 0.009, chromeMat);
       boltGrid.fillCylinder("x", -0.003, 0.030, 0.006, 0.038, 0.0055, chromeMat);
@@ -4321,6 +4486,10 @@
       root.add(m9GripGroup);
       extraStaticGroups.push(m9GripGroup);
 
+      // Handle-axis flip pivot so M9 rolls cleanly 180° inside palm (Face A <-> Face B) without twisting the human wrist!
+      spinPivot = new THREE.Group();
+      m9GripGroup.add(spinPivot);
+
       const m9Grid = createVoxelGrid(0.002);
       // Continuous internal full-tang bar + ribbed cylindrical handle + steel pommel cap + crossguard + muzzle ring
       m9Grid.fillBox(0, 0, 0.032, 0.010, 0.018, 0.130, gunMetal, "secondary");
@@ -4354,7 +4523,7 @@
       for (let i = 0; i < 10; i++) {
         m9Grid.fillRotatedBox(0, 0.025, -0.042 - i * 0.0165, 0.006, 0.009, 0.009, 0.78, 0, 0, knifeBladeMat, "blade");
       }
-      m9Grid.buildIntoGroup(m9GripGroup, {
+      m9Grid.buildIntoGroup(spinPivot, {
         mode: "knife_linear",
         zMin: -0.284,
         zMax: -0.024,
@@ -4363,7 +4532,7 @@
       });
       const m9TipAnchor = new THREE.Group();
       m9TipAnchor.position.set(0, -0.008, -0.284);
-      m9GripGroup.add(m9TipAnchor);
+      spinPivot.add(m9TipAnchor);
       root.userData = root.userData || {};
       root.userData.bladeTipAnchor = m9TipAnchor;
       muzzlePos = [0, 0.19, -0.20];
@@ -4371,15 +4540,15 @@
       // High-Density 2mm Micro-Voxel Karambit (seamless ring-to-tang bridge, contoured polymer handle, crescent fuller blade)
       usesVoxelGrid = true;
       const karambitYawGroup = new THREE.Group();
-      karambitYawGroup.position.set(0, 0.005, 0.006);
-      karambitYawGroup.rotation.y = 1.05;
+      karambitYawGroup.position.set(0.004, 0.012, -0.014);
+      karambitYawGroup.rotation.y = -1.16;
       const karambitRollGroup = new THREE.Group();
-      karambitRollGroup.rotation.z = 0.55;
+      karambitRollGroup.rotation.z = 1.40;
       karambitYawGroup.add(karambitRollGroup);
       spinPivot = new THREE.Group();
       karambitRollGroup.add(spinPivot);
       const bladeTiltGroup = new THREE.Group();
-      bladeTiltGroup.rotation.x = -0.65;
+      bladeTiltGroup.rotation.x = 0.04;
       const bladeGroup = new THREE.Group();
       bladeGroup.position.set(0, -0.005, -0.006);
       bladeTiltGroup.add(bladeGroup);
@@ -4458,6 +4627,160 @@
       root.userData = root.userData || {};
       root.userData.bladeTipAnchor = kTipAnchor;
       muzzlePos = [0, 0.02, -0.20];
+    } else if (id === "skeleton") {
+      // High-Density 2mm Micro-Voxel Skeleton Knife (paracord rear grip, widened central open finger ring for clean index-axle spin, full-tang bridges, slotted spear-point blade)
+      usesVoxelGrid = true;
+      const skelPoseGroup = new THREE.Group();
+      skelPoseGroup.rotation.set(0.76, 0, -0.18);
+      root.add(skelPoseGroup);
+      extraStaticGroups.push(skelPoseGroup);
+
+      spinPivot = new THREE.Group();
+      spinPivot.position.set(0, 0, 0.034);
+      const skelSpinInner = new THREE.Group();
+      skelSpinInner.position.set(0, 0, -0.034);
+      spinPivot.add(skelSpinInner);
+      skelPoseGroup.add(spinPivot);
+
+      const sg = createVoxelGrid(0.002);
+      // Rear paracord grip + wraps + pommel tab (solidly bridges into ring & tang rails)
+      sg.fillBox(0, 0, 0.094, 0.012, 0.034, 0.076, mattePolymer, "secondary");
+      for (let i = 0; i < 3; i++) {
+        sg.fillBox(0, 0, 0.076 + i * 0.020, 0.014, 0.038, 0.008, gunMetal, "secondary");
+      }
+      sg.fillBox(0, 0, 0.135, 0.008, 0.022, 0.014, steelMat, "secondary");
+      // Widened central open finger ring (~35mm inner diameter) + full-tang rail bridges
+      sg.fillTorus("x", 0, 0, 0.034, 0.023, 0.0052, gunMetal, "secondary");
+      sg.carveBox(-0.013, 0, 0.034, 0.012, 0.068, 0.068);
+      sg.carveBox(0.013, 0, 0.034, 0.012, 0.068, 0.068);
+      sg.fillBox(0, 0.021, 0.034, 0.007, 0.009, 0.074, steelMat, "blade");
+      sg.fillBox(0, -0.021, 0.034, 0.007, 0.009, 0.074, steelMat, "blade");
+      sg.carveCylinder("x", 0, 0.034, -0.020, 0.020, 0.0165);
+      // Front choil/ricasso + symmetrical leaf spear-point blade with elongated central cutout slot
+      sg.fillBox(0, 0, -0.008, 0.008, 0.036, 0.028, steelMat, "blade");
+      const skelSpine = [
+        [0.019, -0.020],
+        [0.022, -0.068],
+        [0.021, -0.134],
+        [0.014, -0.188],
+        [0.000, -0.236]
+      ];
+      const skelEdge = [
+        [-0.019, -0.020],
+        [-0.022, -0.068],
+        [-0.021, -0.134],
+        [-0.014, -0.188],
+        [0.000, -0.236]
+      ];
+      sg.fillBladeArc(skelSpine, skelEdge, knifeBladeMat, "blade", knifeEdgeMat, "edge", {
+        maxThickness: 0.0075,
+        tipThickness: 0.0025,
+        fuller: true,
+        edgeBand: 0.88
+      });
+      sg.carveBox(0, 0, -0.072, 0.024, 0.010, 0.056);
+      sg.buildIntoGroup(skelSpinInner, {
+        mode: "knife_linear",
+        zMin: -0.236,
+        zMax: -0.020,
+        yMin: -0.022,
+        yMax: 0.022
+      });
+      const skTipAnchor = new THREE.Group();
+      skTipAnchor.position.set(0, 0, -0.236);
+      skelSpinInner.add(skTipAnchor);
+      root.userData = root.userData || {};
+      root.userData.bladeTipAnchor = skTipAnchor;
+      root.userData.skelPoseGroup = skelPoseGroup;
+      muzzlePos = [0, 0.12, -0.22];
+    } else if (id === "stiletto") {
+      // High-Density 2mm Micro-Voxel Folding Italian Stiletto (hollow U-channel scales, backspacer, side firing button, bolster hinge bladePivot)
+      usesVoxelGrid = true;
+      const stilPoseGroup = new THREE.Group();
+      stilPoseGroup.rotation.set(0.82, 0, -0.16);
+      root.add(stilPoseGroup);
+      extraStaticGroups.push(stilPoseGroup);
+
+      spinPivot = new THREE.Group();
+      spinPivot.position.set(0, 0, 0.010);
+      const stilSpinInner = new THREE.Group();
+      stilSpinInner.position.set(0, 0, -0.010);
+      spinPivot.add(stilSpinInner);
+      stilPoseGroup.add(spinPivot);
+
+      // Part 1: Hollow U-channel handle (inner channel x in [-0.0055, +0.0055], y >= -0.0095, z in [-0.006, +0.146])
+      const tg = createVoxelGrid(0.002);
+      // Left & right contoured scales (open spine +Y slot for folding blade)
+      tg.fillBox(-0.0075, 0.000, 0.070, 0.004, 0.022, 0.152, mattePolymer, "secondary");
+      tg.fillBox(0.0075, 0.000, 0.070, 0.004, 0.022, 0.152, mattePolymer, "secondary");
+      // Outer metallic liner trims
+      tg.fillBox(-0.0085, -0.003, 0.070, 0.002, 0.012, 0.148, gunMetal, "secondary");
+      tg.fillBox(0.0085, -0.003, 0.070, 0.002, 0.012, 0.148, gunMetal, "secondary");
+      // Solid bottom backspacer spine uniting left & right scales (single 6-connected island)
+      tg.fillBox(0, -0.0115, 0.070, 0.018, 0.005, 0.152, gunMetal, "secondary");
+      // Enclosed pommel cap sealing the rear tip slot when blade is folded inside
+      tg.fillBox(0, -0.001, 0.143, 0.018, 0.024, 0.008, steelMat, "accent");
+      // Front slotted twin bolsters & crossguard ears (center slot x in [-0.005, +0.005] stays open!)
+      tg.fillBox(-0.0075, 0.000, -0.005, 0.005, 0.026, 0.018, steelMat, "secondary");
+      tg.fillBox(0.0075, 0.000, -0.005, 0.005, 0.026, 0.018, steelMat, "secondary");
+      tg.fillBox(-0.0075, 0.000, -0.011, 0.005, 0.044, 0.007, steelMat, "secondary");
+      tg.fillBox(0.0075, 0.000, -0.011, 0.005, 0.044, 0.007, steelMat, "secondary");
+      tg.fillCylinder("x", 0.022, -0.011, -0.010, -0.005, 0.0046, chromeMat, "accent");
+      tg.fillCylinder("x", 0.022, -0.011, 0.005, 0.010, 0.0046, chromeMat, "accent");
+      tg.fillCylinder("x", -0.022, -0.011, -0.010, -0.005, 0.0046, chromeMat, "accent");
+      tg.fillCylinder("x", -0.022, -0.011, 0.005, 0.010, 0.0046, chromeMat, "accent");
+      // Chrome side firing button (+X scale face where right thumb presses!) & rivets
+      tg.fillCylinder("x", 0.002, 0.026, 0.009, 0.0125, 0.0045, chromeMat, "accent");
+      for (let i = 0; i < 3; i++) {
+        tg.fillCylinder("x", -0.002, 0.056 + i * 0.026, -0.010, -0.008, 0.0024, chromeMat, "accent");
+        tg.fillCylinder("x", -0.002, 0.056 + i * 0.026, 0.008, 0.010, 0.0024, chromeMat, "accent");
+      }
+      // Guarantee open inner blade channel (carved cleanly along x in [-0.0045, +0.0045])
+      tg.carveBox(0, 0.003, 0.064, 0.009, 0.025, 0.146);
+      // Bolster pivot pin uniting blade hinge visually (sits at z=-0.006, y=0)
+      tg.fillCylinder("x", 0, -0.006, -0.0105, 0.0105, 0.0032, chromeMat, "accent");
+      tg.buildIntoGroup(stilSpinInner);
+
+      // Part 2: Folding needle-point stiletto blade hinged at bolster pivot (0, 0, -0.006), X-only rotation: 0° open -> +178° folded in channel
+      bladePivot = new THREE.Group();
+      bladePivot.position.set(0, 0, -0.006);
+      const tbg = createVoxelGrid(0.002);
+      tbg.fillCylinder("x", 0, 0, -0.0025, 0.0025, 0.005, steelMat, "blade");
+      tbg.fillBox(0, 0, -0.006, 0.005, 0.016, 0.012, steelMat, "blade");
+      const stilSpine = [
+        [0.0085, -0.010],
+        [0.0080, -0.056],
+        [0.0068, -0.100],
+        [0.0040, -0.126],
+        [0.0000, -0.142]
+      ];
+      const stilEdge = [
+        [-0.0085, -0.010],
+        [-0.0080, -0.056],
+        [-0.0068, -0.100],
+        [-0.0040, -0.126],
+        [0.0000, -0.142]
+      ];
+      tbg.fillBladeArc(stilSpine, stilEdge, knifeBladeMat, "blade", knifeEdgeMat, "edge", {
+        maxThickness: 0.0050,
+        tipThickness: 0.0020,
+        fuller: true,
+        edgeBand: 0.85
+      });
+      tbg.buildIntoGroup(bladePivot, {
+        mode: "knife_linear",
+        zMin: -0.142,
+        zMax: -0.010,
+        yMin: -0.0085,
+        yMax: 0.0085
+      });
+      const stTipAnchor = new THREE.Group();
+      stTipAnchor.position.set(0, 0, -0.142);
+      bladePivot.add(stTipAnchor);
+      stilSpinInner.add(bladePivot);
+      root.userData = root.userData || {};
+      root.userData.bladeTipAnchor = stTipAnchor;
+      muzzlePos = [0, 0.12, -0.16];
     } else if (id === "hegrenade") {
       // High-Density 2.5mm Micro-Voxel M67 Pineapple Grenade (sculpted ovoid shell, waffle grooves, fuse neck, spoon & pull ring)
       usesVoxelGrid = true;
@@ -4873,7 +5196,9 @@
       }
     }
 
-    return { root, magGroup, boltPart, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, drumPivot, arcSpinPart, muzzlePos, ejectPos, bladeTipAnchor: root.userData?.bladeTipAnchor || null, baliPoseGroup: root.userData?.baliPoseGroup || null, baliSpinInner: root.userData?.baliSpinInner || null };
+    const boltRestPos = boltPart ? [boltPart.position.x, boltPart.position.y, boltPart.position.z] : [0, 0, 0];
+    const boltRestRot = boltPart ? [boltPart.rotation.x, boltPart.rotation.y, boltPart.rotation.z] : [0, 0, 0];
+    return { root, magGroup, boltPart, boltRestPos, boltRestRot, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, drumPivot, arcSpinPart, muzzlePos, ejectPos, bladeTipAnchor: root.userData?.bladeTipAnchor || null, baliPoseGroup: root.userData?.baliPoseGroup || null, baliSpinInner: root.userData?.baliSpinInner || null, skelPoseGroup: root.userData?.skelPoseGroup || null };
   }
 
   function getRemoteWeaponTemplate(wId) {
@@ -7204,34 +7529,41 @@
     m9: {
       draw: {
         state: "DRAW",
-        duration: 0.68,
-        trailWindows: [[0.14, 0.58]],
+        duration: 0.78,
+        trailWindows: [[0.14, 0.62]],
         events: [
           { at: 0.02, event: "m9_draw_out", pitchJitter: 0.04, opts: { tag: "knife_draw" } },
-          { at: 0.16, event: "m9_roll_whoosh", pitchJitter: 0.06, opts: { tag: "knife_draw" } },
-          { at: 0.64, event: "m9_grip_snap", pitchJitter: 0.05, opts: { tag: "knife_draw" } }
+          { at: 0.22, event: "m9_roll_whoosh", pitchJitter: 0.06, opts: { tag: "knife_draw" } },
+          { at: 0.68, event: "m9_grip_snap", pitchJitter: 0.05, opts: { tag: "knife_draw" } }
         ],
+        // CS:GO ref BV1Wi4y1874S (t=87.6->89.0s): cross-body heavy sweep from far bottom-left rolling cleanly into right-hand idle
         keys: [
-          { t: 0.00, anchor: [0.09, -0.18, 0.06, -0.48, -0.84, -0.58], root: [0, -0.02, 0, -0.55, 0, 0], ease: "quadOut" },
-          { t: 0.28, anchor: [0.03, -0.04, 0.01, -0.16, -0.32, -0.18], root: [0, 0.01, 0, -Math.PI * 1.15, 0.12, 0.08], ease: "cubicInOut" },
-          { t: 0.68, anchor: [-0.01, 0.012, -0.01, 0.06, 0.05, 0.04], root: [0, 0, 0, -Math.PI * 2.04, 0, 0], ease: "backOut" },
+          { t: 0.00, anchor: [-0.28, -0.14, 0.04, -0.12, -0.84, -0.42], root: [0, -0.02, 0, -Math.PI * 0.65, 0, 0], ease: "quadOut" },
+          { t: 0.30, anchor: [-0.14, 0.02, -0.02, 0.08, -0.22, -0.18], root: [0, 0.01, 0, -Math.PI * 1.45, 0.14, 0.08], ease: "cubicInOut" },
+          { t: 0.68, anchor: [-0.01, 0.014, -0.006, 0.04, 0.06, 0.04], root: [0, 0, 0, -Math.PI * 2.04, 0, 0], ease: "backOut" },
           { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], root: [0, 0, 0, -Math.PI * 2, 0, 0], ease: "smooth" }
         ]
       },
       inspect: {
         state: "INSPECT",
-        duration: 2.50,
+        duration: 3.20,
         trailWindows: [],
         events: [
           { at: 0.04, event: "m9_inspect_lift", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
-          { at: 0.52, event: "m9_inspect_turn", pitchJitter: 0.05, opts: { tag: "knife_inspect" } }
+          { at: 0.42, event: "m9_inspect_turn", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.72, event: "m9_inspect_turn", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.88, event: "m9_grip_snap", pitchJitter: 0.03, opts: { tag: "knife_inspect" } }
         ],
+        // CS:GO ref BV1Wi4y1874S (t=90.4->91.8->93.2->94.6s) with natural human wrist roll (|inspect.y| <= 0.92):
+        // Beat 1: upright fist Face A -> Beat 2: forearm pronates back while handle rolls 180° inside palm (spin.z = PI -> Face B) -> return Face A
         keys: [
-          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], ease: "smooth" },
-          { t: 0.26, anchor: [-0.11, 0.062, 0.016, 0, 0, 0], inspect: [0.05, 0.94, -0.26], spin: [0, 0, 0], ease: "cubicOut" },
-          { t: 0.52, anchor: [-0.12, 0.066, 0.016, 0, 0, 0], inspect: [0.06, 0.92, -0.25], spin: [0.02, 0.04, 0], ease: "smooth" },
-          { t: 0.80, anchor: [-0.11, 0.058, 0.015, 0, 0, 0], inspect: [0.07, -0.90, 0.36], spin: [0, -0.05, 0.04], ease: "cubicInOut" },
-          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], ease: "smooth" }
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], hand: [0, 0, 0, 0, 0, 0], ease: "smooth" },
+          { t: 0.22, anchor: [-0.098, 0.062, -0.026, 0.06, 0.20, -0.14], inspect: [0.06, 0.86, -0.26], spin: [0, 0, 0], hand: [0, 0.004, 0, 0.04, 0.06, 0], ease: "cubicOut" },
+          { t: 0.38, anchor: [-0.098, 0.064, -0.026, 0.06, 0.18, -0.14], inspect: [0.06, 0.84, -0.26], spin: [0, 0, 0], hand: [0, 0.005, 0, 0.06, 0.06, 0], ease: "smooth" },
+          { t: 0.56, anchor: [-0.098, 0.060, -0.028, 0.04, -0.04, -0.12], inspect: [0.04, -0.22, -0.12], spin: [0, 0, Math.PI], hand: [0, 0.002, 0, -0.04, -0.04, 0], ease: "cubicInOut" },
+          { t: 0.72, anchor: [-0.096, 0.058, -0.026, 0.04, -0.02, -0.10], inspect: [0.04, -0.18, -0.10], spin: [0, 0, Math.PI], hand: [0, 0.002, 0, -0.04, -0.04, 0], ease: "smooth" },
+          { t: 0.86, anchor: [-0.086, 0.052, -0.020, 0.04, 0.16, -0.10], inspect: [0.06, 0.76, -0.22], spin: [0, 0, Math.PI * 2], hand: [0, 0.003, 0, 0.04, 0.04, 0], ease: "cubicInOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, Math.PI * 2], hand: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
         ]
       },
       light_0: {
@@ -7292,34 +7624,40 @@
     knife: {
       draw: {
         state: "DRAW",
-        duration: 0.64,
-        trailWindows: [[0.14, 0.64]],
+        duration: 0.68,
+        trailWindows: [[0.12, 0.62]],
         events: [
           { at: 0.03, event: "karambit_draw_ring", pitchJitter: 0.05, opts: { tag: "knife_draw" } },
           { at: 0.18, event: "karambit_whip_whoosh", pitchJitter: 0.06, opts: { tag: "knife_draw" } },
           { at: 0.66, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_draw" } }
         ],
+        // CS:GO ref BV1Wi4y1874S (t=63.2->64.0s): whips around finger ring into upright-right tiger-fang reverse grip
         keys: [
-          { t: 0.00, anchor: [0.09, -0.16, 0.04, -0.22, 0.10, 0.14], spin: [0, 0, 0], ease: "quadOut" },
-          { t: 0.54, anchor: [0.02, -0.02, 0, -0.06, 0.02, 0.24], spin: [-Math.PI * 1.92, 0, 0], ease: "cubicOut" },
-          { t: 0.78, anchor: [-0.01, 0.01, 0, 0.03, 0, 0.06], spin: [-Math.PI * 2.12, 0, 0], ease: "backOut" },
+          { t: 0.00, anchor: [0.08, -0.15, 0.04, -0.18, -0.14, 0.12], spin: [0, 0, 0], ease: "quadOut" },
+          { t: 0.52, anchor: [0.015, -0.015, 0, -0.04, -0.04, 0.16], spin: [-Math.PI * 1.92, 0, 0], ease: "cubicOut" },
+          { t: 0.78, anchor: [-0.008, 0.008, 0, 0.02, 0, 0.04], spin: [-Math.PI * 2.10, 0, 0], ease: "backOut" },
           { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [-Math.PI * 2, 0, 0], ease: "smooth" }
         ]
       },
       inspect: {
         state: "INSPECT",
-        duration: 2.30,
-        trailWindows: [[0.10, 0.44], [0.72, 0.94]],
+        duration: 2.95,
+        trailWindows: [[0.22, 0.68], [0.72, 0.90]],
         events: [
           { at: 0.04, event: "karambit_spin_start", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.28, event: "karambit_whip_whoosh", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
           { at: 0.44, event: "karambit_spin_loop", pitchJitter: 0.02, opts: { tag: "knife_inspect", volume: 0.22 } },
-          { at: 0.74, event: "karambit_whip_whoosh", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
-          { at: 0.90, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
+          { at: 0.74, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
         ],
+        // CS:GO ref BV1Wi4y1874S (t=66.8->69.6->71.0->72.4->75.2s) matched to floor-horizontal idle:
+        // Beat 1: hand rolls vertical palm-to-camera, crescent hangs DOWN-LEFT below ring (t=66.8s)
+        // Beat 2: mid-right ring spin (hold-F loopable) -> Beat 3: palm-to-camera catch (t=75.2s) -> horizontal idle
         keys: [
           { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], hand: [0, 0, 0, 0, 0, 0], ease: "smooth" },
-          { t: 0.38, anchor: [-0.105, 0.055, 0.02, 0, 0, 0], inspect: [-0.06, 0.24, -0.42], spin: [-Math.PI * 2, 0, 0], hand: [0.005, -0.004, 0, -0.08, 0, 0], ease: "cubicInOut" },
-          { t: 0.72, anchor: [-0.108, 0.058, 0.022, 0, 0, 0], inspect: [-0.05, 0.26, -0.40], spin: [-Math.PI * 2 - 0.36, 0, 0], hand: [0.005, -0.004, 0, -0.08, 0, 0], ease: "smooth" },
+          { t: 0.20, anchor: [-0.056, 0.056, 0.014, 0, 0, 0], inspect: [0.40, 0.85, -1.48], spin: [-0.45, 0, 0], hand: [0.006, 0.004, -0.004, 0, 0, 0], ease: "cubicOut" },
+          { t: 0.40, anchor: [-0.062, 0.060, 0.016, 0, 0, 0], inspect: [0.40, 0.85, -1.48], spin: [-Math.PI * 2, 0, 0], hand: [0.006, 0.004, -0.004, 0, 0, 0], ease: "cubicInOut" },
+          { t: 0.68, anchor: [-0.064, 0.062, 0.018, 0, 0, 0], inspect: [0.40, 0.85, -1.48], spin: [-Math.PI * 2 - 0.42, 0, 0], hand: [0.006, 0.004, -0.004, 0, 0, 0], ease: "smooth" },
+          { t: 0.84, anchor: [-0.056, 0.056, 0.014, 0, 0, 0], inspect: [0.40, 0.85, -1.48], spin: [-Math.PI * 4, 0, 0], hand: [0.006, 0.004, -0.004, 0, 0, 0], ease: "backOut" },
           { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [-Math.PI * 4, 0, 0], hand: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
         ]
       },
@@ -7381,42 +7719,51 @@
     butterfly: {
       draw: {
         state: "DRAW",
-        duration: 0.76,
-        trailWindows: [[0.18, 0.74]],
+        duration: 0.88,
+        trailWindows: [[0.14, 0.76]],
         events: [
           { at: 0.02, event: "bfly_draw_start", pitchJitter: 0.04, opts: { tag: "knife_draw" } },
-          { at: 0.28, event: "bfly_open_clack", pitchJitter: 0.05, opts: { tag: "knife_draw" } },
-          { at: 0.76, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_draw" } }
+          { at: 0.24, event: "bfly_open_clack", pitchJitter: 0.05, opts: { tag: "knife_draw" } },
+          { at: 0.56, event: "bfly_palm_spin", pitchJitter: 0.04, opts: { tag: "knife_draw" } },
+          { at: 0.80, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_draw" } }
         ],
+        // CS:GO ref BV1Wi4y1874S (t=127.0->130.5s): closed twin handles throw wide open, double scissor roll, snap locked shut!
         keys: [
-          { t: 0.00, anchor: [0.07, -0.15, 0.05, 0, 0, 0], spin: [0, 0, -0.15], hinges: [0, 0], ease: "quadOut" },
-          { t: 0.28, anchor: [0.02, -0.05, 0.01, 0.12, 0, 0], spin: [0, 0, 0.42], hinges: [132, -96], ease: "cubicOut" },
-          { t: 0.56, anchor: [0, -0.01, 0, 0.14, 0, 0], spin: [0, 0, -0.28], hinges: [148, -128], ease: "cubicInOut" },
-          { t: 0.80, anchor: [0, 0.006, 0, 0.02, 0, 0], spin: [0, 0, 0.06], hinges: [180, -180], ease: "backOut" },
-          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], hinges: [180, -180], ease: "smooth" }
+          { t: 0.00, anchor: [0.06, -0.15, 0.04, 0, -0.14, -0.10], inspect: [0.04, 0.18, 0], spin: [0, 0, -0.18], hinges: [0, 0], ease: "quadOut" },
+          { t: 0.24, anchor: [-0.04, -0.02, 0.01, 0.08, 0.22, -0.08], inspect: [0.06, 0.56, -0.08], spin: [0, 0, 0.72], hinges: [130, -90], ease: "cubicOut" },
+          { t: 0.52, anchor: [-0.06, 0.025, 0.004, 0.10, 0.16, -0.06], inspect: [0.04, 0.42, -0.06], spin: [0, 0, Math.PI * 1.45], hinges: [164, -128], ease: "cubicInOut" },
+          { t: 0.78, anchor: [-0.008, 0.010, 0, 0.02, 0.02, 0], inspect: [0, 0.06, 0], spin: [0, 0, Math.PI * 2.04], hinges: [180, -180], ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, Math.PI * 2], hinges: [180, -180], ease: "smooth" }
         ]
       },
       inspect: {
         state: "INSPECT",
-        duration: 2.60,
-        trailWindows: [[0.24, 0.80]],
+        duration: 3.15,
+        trailWindows: [[0.14, 0.80]],
         events: [
-          { at: 0.06, event: "bfly_inspect_rub", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
-          { at: 0.26, event: "bfly_open_clack", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
-          { at: 0.52, event: "bfly_palm_spin", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
-          { at: 0.84, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
+          { at: 0.04, event: "bfly_inspect_rub", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.22, event: "bfly_open_clack", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.46, event: "bfly_palm_spin", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.72, event: "bfly_open_clack", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.88, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
         ],
+        // CS:GO ref BV1Wi4y1874S (t=131.4->149.0s): Signature Open-Palm V-Split Scissor Dance!
+        // Inner palm faces camera with natural wrist/forearm line down-right -> handleB fans dead LEFT across open fingers
+        // while blade shoots diagonally UP-RIGHT & handleA points DOWN-LEFT -> parallel tuck flip -> broadside pinwheel -> V-split catch -> idle!
         keys: [
-          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], hinges: [180, -180], ease: "smooth" },
-          { t: 0.26, anchor: [-0.115, 0.055, 0, 0, 0, 0], inspect: [-0.04, 0.44, 0.16], spin: [0, 0, 0.36], hinges: [125, -88], ease: "cubicOut" },
-          { t: 0.52, anchor: [-0.118, 0.058, 0, 0, 0, 0], inspect: [-0.04, 0.48, 0.18], spin: [0, 0, Math.PI * 1.15], hinges: [152, -126], ease: "smooth" },
-          { t: 0.78, anchor: [-0.115, 0.052, 0, 0, 0, 0], inspect: [-0.03, 0.36, 0.14], spin: [0, 0, Math.PI * 2], hinges: [128, -94], ease: "cubicInOut" },
-          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, Math.PI * 2], hinges: [180, -180], ease: "smooth" }
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], root: [0, 0, 0, 0, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], ease: "smooth" },
+          { t: 0.20, anchor: [-0.072, 0.042, 0.016, 0, 0, 0], inspect: [0.788, -0.381, -1.146], spin: [0, 0, -0.20], root: [-0.014, 0.006, -0.010, 0, 0, 0], hinges: [180, -110], hand: [0.008, 0.004, -0.006, 0, 0, 0], ease: "cubicOut" },
+          { t: 0.34, anchor: [-0.074, 0.045, 0.016, 0, 0, 0], inspect: [0.788, -0.381, -1.146], spin: [0, 0, -0.20], root: [-0.014, 0.006, -0.010, 0, 0, 0], hinges: [180, -104], hand: [0.008, 0.004, -0.006, 0, 0, 0], ease: "smooth" },
+          { t: 0.46, anchor: [-0.072, 0.040, 0.014, 0, 0, 0], inspect: [0.738, -0.333, -1.035], spin: [0.42, 0, -0.10], root: [-0.016, 0.010, -0.010, 0, 0, 0], hinges: [22, -22], hand: [0.010, 0.004, -0.006, 0, 0, 0], ease: "cubicInOut" },
+          { t: 0.62, anchor: [-0.072, 0.044, 0.014, 0, 0, 0], inspect: [0.680, -0.380, -1.060], spin: [Math.PI * 0.52, 0, -0.30], root: [-0.018, 0.012, -0.012, 0, 0, 0], hinges: [118, -108], hand: [0.010, 0.004, -0.006, 0, 0, 0], ease: "cubicInOut" },
+          { t: 0.78, anchor: [-0.072, 0.042, 0.016, 0, 0, 0], inspect: [0.788, -0.381, -1.146], spin: [0, 0, -0.20], root: [-0.014, 0.006, -0.010, 0, 0, 0], hinges: [180, -108], hand: [0.008, 0.004, -0.006, 0, 0, 0], ease: "backOut" },
+          { t: 0.90, anchor: [-0.032, 0.018, 0.006, 0, 0, 0], inspect: [0.28, -0.14, -0.40], spin: [0, 0, 0], root: [-0.004, 0, 0, 0, 0, 0], hinges: [180, -176], hand: [0.002, 0, 0, 0, 0, 0], ease: "cubicInOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], root: [0, 0, 0, 0, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], ease: "smooth" }
         ]
       },
       inspect_rare: {
         state: "INSPECT",
-        duration: 3.10,
+        duration: 3.25,
         trailWindows: [[0.18, 0.72]],
         events: [
           { at: 0.04, event: "bfly_inspect_rub", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
@@ -7425,13 +7772,16 @@
           { at: 0.73, event: "bfly_toss_rattle", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
           { at: 0.85, event: "bfly_close_snap", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
         ],
+        // CS:GO ref BV1Wi4y1874S (t=159.2->164.3s): Rare Upright Open-Palm Balance Spin!
+        // Inner palm faces camera while blade stands tall straight UP & handles drop straight DOWN, spinning 720° cleanly above open fingers!
         keys: [
           { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], root: [0, 0, 0, 0, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "smooth" },
-          { t: 0.16, anchor: [-0.125, 0.028, -0.045, -0.04, -0.56, -0.58], inspect: [0.14, 0, 0], spin: [0, 0, 0], root: [0, 0.045, 0, 0, 0, 0], hinges: [180, -180], hand: [0.032, -0.018, -0.016, 0.22, 0.48, -1.78], flatten: 1, ease: "cubicInOut" },
-          { t: 0.72, anchor: [-0.125, 0.036, -0.045, -0.04, -0.56, -0.58], inspect: [0.14, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0.068, 0, 0, 0, 0], hinges: [180, -180], hand: [0.032, -0.018, -0.016, 0.22, 0.48, -1.78], flatten: 1, ease: "cubicInOut" },
-          { t: 0.81, anchor: [-0.105, 0.042, -0.035, -0.04, -0.45, -0.46], inspect: [0.08, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0.115, 0, -Math.PI, 0, 0], hinges: [180, -180], hand: [0.022, -0.012, -0.010, 0.14, 0.30, -1.12], flatten: 0.75, ease: "quadOut" },
-          { t: 0.89, anchor: [-0.045, 0.012, -0.015, -0.02, -0.18, -0.18], inspect: [0.02, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0.012, 0, -Math.PI * 2, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0.2, ease: "backOut" },
-          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, Math.PI * 4, 0], root: [0, 0, 0, -Math.PI * 2, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "smooth" }
+          { t: 0.16, anchor: [-0.072, 0.024, 0.014, 0, 0, 0], inspect: [0.944, -0.162, -1.408], spin: [0, 0, 0], root: [-0.024, 0.012, -0.010, 0, 0, 0], hinges: [180, -180], hand: [0.012, 0.004, -0.006, 0, 0, 0], flatten: 0, ease: "cubicInOut" },
+          { t: 0.42, anchor: [-0.072, 0.026, 0.014, 0, 0, 0], inspect: [0.944, -0.162, -1.408], spin: [0, 0, Math.PI * 2.22], root: [-0.024, 0.016, -0.010, 0, 0, 0], hinges: [180, -180], hand: [0.012, 0.004, -0.006, 0, 0, 0], flatten: 0, ease: "linear" },
+          { t: 0.72, anchor: [-0.072, 0.028, 0.014, 0, 0, 0], inspect: [0.944, -0.162, -1.408], spin: [0, 0, Math.PI * 4], root: [-0.024, 0.020, -0.010, 0, 0, 0], hinges: [180, -180], hand: [0.012, 0.004, -0.006, 0, 0, 0], flatten: 0, ease: "cubicOut" },
+          { t: 0.81, anchor: [-0.060, 0.036, 0.012, 0, 0, 0], inspect: [0.76, -0.12, -1.12], spin: [0, 0, Math.PI * 4], root: [-0.022, 0.088, -0.012, -Math.PI, 0, 0], hinges: [180, -180], hand: [0.008, 0.002, -0.004, 0, 0, 0], flatten: 0, ease: "quadOut" },
+          { t: 0.90, anchor: [-0.026, 0.012, 0.004, 0, 0, 0], inspect: [0.24, -0.05, -0.34], spin: [0, 0, Math.PI * 4], root: [-0.006, 0.010, -0.002, -Math.PI * 2, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, Math.PI * 4], root: [0, 0, 0, -Math.PI * 2, 0, 0], hinges: [180, -180], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "smooth" }
         ]
       },
       light_0: {
@@ -7488,6 +7838,219 @@
           { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [0, 0, 0], hinges: [180, -180], ease: "cubicInOut" }
         ]
       }
+    },
+    skeleton: {
+      draw: {
+        state: "DRAW",
+        duration: 0.68,
+        trailWindows: [[0.14, 0.56]],
+        events: [
+          { at: 0.03, event: "karambit_draw_ring", pitchJitter: 0.05, opts: { tag: "knife_draw" } },
+          { at: 0.18, event: "karambit_whip_whoosh", pitchJitter: 0.06, opts: { tag: "knife_draw" } },
+          { at: 0.62, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_draw" } }
+        ],
+        // CS:GO ref BV1Wi4y1874S (t=408.6->410.1s): lifts high showing cutout ring, quick catch spin, drops straight diagonally down-right into idle
+        keys: [
+          { t: 0.00, anchor: [-0.04, -0.10, 0.04, -0.22, 0.08, 0.14], spin: [0, 0, 0], ease: "quadOut" },
+          { t: 0.28, anchor: [-0.055, 0.055, 0.012, 0.04, 0.06, -0.06], spin: [Math.PI * 1.15, 0, 0], ease: "cubicOut" },
+          { t: 0.64, anchor: [-0.018, 0.018, 0.004, 0.02, 0.02, 0], spin: [Math.PI * 2.08, 0, 0], ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], spin: [Math.PI * 2, 0, 0], ease: "smooth" }
+        ]
+      },
+      inspect: {
+        state: "INSPECT",
+        duration: 3.05,
+        trailWindows: [[0.08, 0.24], [0.76, 0.94]],
+        events: [
+          { at: 0.04, event: "karambit_spin_start", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.30, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.56, event: "karambit_whip_whoosh", pitchJitter: 0.05, opts: { tag: "knife_inspect" } },
+          { at: 0.88, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
+        ],
+        // CS:GO ref BV1Wi4y1874S (t=400.5->403.0->405.5s) with natural wrist range (|inspect.y| <= 0.88):
+        // Handle spins 180° inside the grip (spin.z = PI -> Face B) while forearm smoothly pronates back!
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], ease: "smooth" },
+          { t: 0.22, anchor: [-0.112, 0.062, -0.014, 0.04, 0.14, -0.08], inspect: [0.06, 0.84, -0.26], spin: [Math.PI * 2, 0, 0], ease: "cubicOut" },
+          { t: 0.44, anchor: [-0.114, 0.064, -0.014, 0.06, 0.12, -0.08], inspect: [0.08, 0.86, -0.24], spin: [Math.PI * 2, 0, 0], ease: "smooth" },
+          { t: 0.62, anchor: [-0.106, 0.056, -0.018, 0.04, -0.04, -0.06], inspect: [0.04, -0.20, -0.10], spin: [Math.PI * 2, 0, Math.PI], ease: "cubicInOut" },
+          { t: 0.78, anchor: [-0.102, 0.052, -0.016, 0.04, -0.02, -0.06], inspect: [0.04, -0.16, -0.08], spin: [Math.PI * 2, 0, Math.PI], ease: "smooth" },
+          { t: 0.92, anchor: [-0.02, 0.010, 0.004, 0, 0, 0], inspect: [0, 0.08, 0], spin: [0, 0, Math.PI * 2], ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, Math.PI * 2], ease: "smooth" }
+        ]
+      },
+      inspect_rare: {
+        state: "INSPECT",
+        duration: 3.15,
+        trailWindows: [[0.18, 0.78]],
+        events: [
+          { at: 0.06, event: "karambit_spin_start", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.28, event: "karambit_whip_whoosh", pitchJitter: 0.06, opts: { tag: "knife_inspect" } },
+          { at: 0.56, event: "karambit_whip_whoosh", pitchJitter: 0.04, opts: { tag: "knife_inspect" } },
+          { at: 0.84, event: "karambit_palm_catch", pitchJitter: 0.04, opts: { tag: "knife_inspect" } }
+        ],
+        // CS2 Skeleton Rare Inspect: right index finger passes dead-center through the central cutout hole (x=0, y=-0.0042, z=0.0281 when flatten=1);
+        // palm/cuff/other 4 fingers clear cleanly to +X >= +0.012 while the knife spins 720° around the index axle in the YZ plane.
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], root: [0, 0, 0, 0, 0, 0], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "smooth" },
+          { t: 0.16, anchor: [-0.118, 0.046, 0.022, 0, 0, 0], inspect: [0.06, 0.92, -0.14], spin: [0, 0, 0], root: [0, 0.015, 0, 0, 0, 0], hand: [0.041, -0.0092, 0.0121, 0.10, 0, -0.34], flatten: 1, ease: "cubicOut" },
+          { t: 0.78, anchor: [-0.118, 0.048, 0.022, 0, 0, 0], inspect: [0.06, 0.92, -0.14], spin: [Math.PI * 4, 0, 0], root: [0, 0.015, 0, 0, 0, 0], hand: [0.041, -0.0092, 0.0121, 0.10, 0, -0.34], flatten: 1, ease: "cubicInOut" },
+          { t: 0.90, anchor: [-0.032, 0.016, 0.006, 0, 0, 0], inspect: [0.02, 0.18, -0.04], spin: [Math.PI * 4, 0, 0], root: [0, 0.004, 0, 0, 0, 0], hand: [0.008, -0.002, 0.002, 0.02, 0, -0.06], flatten: 0.2, ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [Math.PI * 4, 0, 0], root: [0, 0, 0, 0, 0, 0], hand: [0, 0, 0, 0, 0, 0], flatten: 0, ease: "smooth" }
+        ]
+      },
+      light_0: {
+        state: "LIGHT_ATTACK",
+        duration: 0.36,
+        trailWindows: [[0.12, 0.56]],
+        events: [{ at: 0.12, event: "karambit_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.15, anchor: [0.03, 0.03, 0.03, 0.16, -0.22, -0.16], ease: "quadOut" },
+          { t: 0.40, anchor: [-0.24, -0.04, -0.15, -0.44, 0.88, 0.68], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      light_1: {
+        state: "LIGHT_ATTACK",
+        duration: 0.36,
+        trailWindows: [[0.12, 0.56]],
+        events: [{ at: 0.12, event: "karambit_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.15, anchor: [-0.15, -0.05, 0.02, -0.24, 0.60, 0.46], ease: "quadOut" },
+          { t: 0.42, anchor: [0.05, 0.04, -0.14, 0.22, -0.58, -0.66], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      heavy: {
+        state: "HEAVY_ATTACK",
+        duration: 0.78,
+        trailWindows: [[0.20, 0.56]],
+        events: [
+          { at: 0.02, event: "karambit_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.20, event: "karambit_heavy_slash", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.22, anchor: [0.05, 0.05, 0.07, 0.32, -0.24, -0.16], ease: "quadIn" },
+          { t: 0.42, anchor: [-0.19, -0.02, -0.26, -0.78, 0.34, 0.38], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      backstab: {
+        state: "HEAVY_BACKSTAB",
+        duration: 0.84,
+        trailWindows: [[0.20, 0.56]],
+        events: [
+          { at: 0.02, event: "karambit_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.20, event: "karambit_heavy_slash", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.22, anchor: [0.05, 0.08, 0.06, 0.48, -0.16, 0.28], ease: "quadIn" },
+          { t: 0.44, anchor: [-0.14, -0.07, -0.26, -1.08, 0.20, 0.52], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      }
+    },
+    stiletto: {
+      draw: {
+        state: "DRAW",
+        duration: 0.78,
+        trailWindows: [[0.22, 0.46]],
+        events: [
+          { at: 0.02, event: "bfly_draw_start", pitchJitter: 0.04, opts: { tag: "knife_draw" } },
+          { at: 0.22, event: "bfly_open_clack", pitchJitter: 0.04, opts: { tag: "knife_draw" } },
+          { at: 0.42, event: "m9_grip_snap", pitchJitter: 0.05, opts: { tag: "knife_draw" } }
+        ],
+        // Folding Italian Switchblade draw: starts closed inside hollow handle U-channel (bladeFold: 178°),
+        // thumb presses chrome side firing button (+X side, clear of blade plane x=0), blade snaps open over +Y spine slot to 0°!
+        keys: [
+          { t: 0.00, anchor: [0.06, -0.16, 0.04, -0.28, -0.16, -0.12], inspect: [0, 0.14, 0], spin: [0, 0, 0], hand: [0.022, -0.004, 0.004, 0, 0, -0.06], bladeFold: 178, ease: "quadOut" },
+          { t: 0.14, anchor: [-0.04, 0.005, 0.015, 0.06, 0.16, -0.04], inspect: [0.04, 0.34, -0.08], spin: [0, 0, 0], hand: [0.024, -0.004, 0.004, 0, 0, -0.06], bladeFold: 178, ease: "cubicOut" },
+          { t: 0.22, anchor: [-0.044, 0.008, 0.016, 0.04, 0.18, -0.04], inspect: [0.05, 0.36, -0.08], spin: [0, 0, 0], hand: [0.024, -0.004, 0.004, 0, 0, -0.06], bladeFold: 178, ease: "smooth" },
+          { t: 0.38, anchor: [-0.036, 0.022, 0.010, 0.12, 0.10, -0.02], inspect: [0.02, 0.28, -0.06], spin: [0, 0, 0], hand: [0.022, -0.004, 0.004, 0, 0, -0.06], bladeFold: -3, ease: "expoOut" },
+          { t: 0.54, anchor: [-0.018, 0.012, 0.002, 0.05, 0.04, 0], inspect: [0, 0.08, 0], spin: [0, 0, 0], hand: [0.010, -0.002, 0.002, 0, 0, -0.02], bladeFold: 0, ease: "backOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], hand: [0, 0, 0, 0, 0, 0], bladeFold: 0, ease: "smooth" }
+        ]
+      },
+      inspect: {
+        state: "INSPECT",
+        duration: 3.35,
+        trailWindows: [[0.14, 0.30]],
+        events: [
+          { at: 0.04, event: "m9_inspect_lift", pitchJitter: 0.06, opts: { tag: "knife_inspect" } },
+          { at: 0.24, event: "bfly_light_whoosh", pitchJitter: 0.08, opts: { tag: "knife_inspect" } },
+          { at: 0.56, event: "m9_inspect_turn", pitchJitter: 0.06, opts: { tag: "knife_inspect" } },
+          { at: 0.86, event: "m9_grip_snap", pitchJitter: 0.06, opts: { tag: "knife_inspect" } }
+        ],
+        // CS:GO ref BV1Wi4y1874S (t=277.0->282.8s) with natural wrist range (|inspect.y| <= 0.34):
+        // Beat 1: palm-in up-right showcase Face A -> Beat 2: handle rolls 180° inside grip (spin.z = PI -> Face B) -> idle
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, 0], ease: "smooth" },
+          { t: 0.22, anchor: [-0.095, 0.056, 0.022, 0.06, -0.10, 0], inspect: [0.10, 0.28, -0.82], spin: [0, 0, 0], ease: "cubicOut" },
+          { t: 0.36, anchor: [-0.098, 0.060, 0.020, 0.06, -0.08, 0], inspect: [0.10, 0.32, -0.78], spin: [0, 0, 0], ease: "smooth" },
+          { t: 0.54, anchor: [-0.098, 0.058, 0.014, 0.04, 0.02, -0.04], inspect: [0.06, -0.18, -0.22], spin: [0, 0, Math.PI], ease: "cubicInOut" },
+          { t: 0.70, anchor: [-0.094, 0.054, 0.012, 0.04, 0.02, -0.04], inspect: [0.04, -0.14, -0.20], spin: [0, 0, Math.PI], ease: "smooth" },
+          { t: 0.86, anchor: [-0.046, 0.026, 0.008, 0.02, -0.02, 0], inspect: [0.04, 0.14, -0.22], spin: [0, 0, Math.PI * 2], ease: "cubicInOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], inspect: [0, 0, 0], spin: [0, 0, Math.PI * 2], ease: "smooth" }
+        ]
+      },
+      light_0: {
+        state: "LIGHT_ATTACK",
+        duration: 0.34,
+        trailWindows: [[0.12, 0.52]],
+        events: [{ at: 0.12, event: "bfly_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.14, anchor: [0.03, 0.03, 0.02, 0.14, -0.18, -0.14], ease: "quadOut" },
+          { t: 0.38, anchor: [-0.22, -0.04, -0.17, -0.46, 0.76, 0.58], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      light_1: {
+        state: "LIGHT_ATTACK",
+        duration: 0.34,
+        trailWindows: [[0.12, 0.52]],
+        events: [{ at: 0.12, event: "bfly_light_whoosh", pitchJitter: 0.08 }],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.14, anchor: [-0.14, -0.04, 0.02, -0.20, 0.54, 0.40], ease: "quadOut" },
+          { t: 0.40, anchor: [0.05, 0.04, -0.16, 0.22, -0.56, -0.60], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      heavy: {
+        state: "HEAVY_ATTACK",
+        duration: 0.76,
+        trailWindows: [[0.18, 0.52]],
+        events: [
+          { at: 0.02, event: "bfly_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.18, event: "bfly_heavy_stab", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.22, anchor: [0.05, 0.03, 0.08, 0.24, -0.18, -0.10], ease: "quadIn" },
+          { t: 0.40, anchor: [-0.16, -0.02, -0.30, -0.68, 0.16, 0.18], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      },
+      backstab: {
+        state: "HEAVY_BACKSTAB",
+        duration: 0.80,
+        trailWindows: [[0.18, 0.54]],
+        events: [
+          { at: 0.02, event: "bfly_heavy_windup", pitchJitter: 0.04 },
+          { at: 0.18, event: "bfly_heavy_stab", pitchJitter: 0.05 }
+        ],
+        keys: [
+          { t: 0.00, anchor: [0, 0, 0, 0, 0, 0], ease: "quadOut" },
+          { t: 0.22, anchor: [0.04, 0.08, 0.06, 0.44, -0.14, 0.24], ease: "quadIn" },
+          { t: 0.42, anchor: [-0.13, -0.06, -0.29, -1.04, 0.14, 0.34], ease: "expoOut" },
+          { t: 1.00, anchor: [0, 0, 0, 0, 0, 0], ease: "cubicInOut" }
+        ]
+      }
     }
   };
 
@@ -7516,6 +8079,8 @@
     const w = easeFn(localT);
     const f0 = k0.flatten || 0;
     const f1 = k1.flatten || 0;
+    const bf0 = k0.bladeFold || 0;
+    const bf1 = k1.bladeFold || 0;
     return {
       anchor: lerpArr(k0.anchor || ZERO_POSE.anchor, k1.anchor || ZERO_POSE.anchor, w),
       inspect: lerpArr(k0.inspect || ZERO_POSE.inspect, k1.inspect || ZERO_POSE.inspect, w),
@@ -7523,7 +8088,8 @@
       root: lerpArr(k0.root || ZERO_POSE.root, k1.root || ZERO_POSE.root, w),
       hinges: lerpArr(k0.hinges || ZERO_POSE.hinges, k1.hinges || ZERO_POSE.hinges, w),
       hand: lerpArr(k0.hand || ZERO_POSE.hand, k1.hand || ZERO_POSE.hand, w),
-      flatten: f0 + (f1 - f0) * w
+      flatten: f0 + (f1 - f0) * w,
+      bladeFold: bf0 + (bf1 - bf0) * w
     };
   }
 
@@ -7533,6 +8099,11 @@
     const radB = (Math.abs(degB) * Math.PI) / 180;
     if (rig.bladePivot) rig.bladePivot.rotation.x = -(Math.PI - radA);
     if (rig.handleB) rig.handleB.rotation.x = Math.PI - radB;
+  }
+
+  function setStilettoFold(rig, degFold) {
+    if (!rig || !rig.bladePivot) return;
+    rig.bladePivot.rotation.x = (degFold * Math.PI) / 180;
   }
 
   function onWeaponAudioEvent(weaponId, eventName, pitchJitter = 0.05, opts = {}) {
@@ -7719,17 +8290,21 @@
       if (fsm.blendElapsed >= fsm.blendDuration) fsm.blendFrom = null;
     }
 
-    // Karambit hold-F continuous finger-ring loop between 40%..72%
-    if (weaponId === "knife" && fsm.state === "INSPECT" && fsm.holdInspect && prevPct >= 0.40) {
+    // Karambit & Skeleton rare hold-F continuous finger-ring loop
+    if (
+      (weaponId === "knife" || (weaponId === "skeleton" && fsm.clipKey === "inspect_rare")) &&
+      fsm.state === "INSPECT" && fsm.holdInspect && prevPct >= 0.40
+    ) {
+      const spinSign = weaponId === "skeleton" ? 1 : -1;
       if (!fsm.karambitLoopActive) {
         fsm.karambitLoopActive = true;
-        fsm.karambitLoopSpin = -Math.PI * 2;
-        onWeaponAudioEvent("knife", "karambit_spin_loop", 0.02, { loop: true, tag: "knife_loop", replaceTag: "knife_loop", volume: 0.24 });
+        fsm.karambitLoopSpin = spinSign * Math.PI * 2;
+        onWeaponAudioEvent(weaponId, "karambit_spin_loop", 0.02, { loop: true, tag: "knife_loop", replaceTag: "knife_loop", volume: 0.24 });
       }
-      fsm.elapsed = fsm.duration * 0.40;
-      fsm.karambitLoopSpin -= effDt * 13.4;
+      fsm.elapsed = fsm.duration * (weaponId === "skeleton" ? 0.46 : 0.40);
+      fsm.karambitLoopSpin += spinSign * effDt * 13.4;
       fsm.trailActive = true;
-      const basePose = evalKnifeClipPose(clip, 0.40);
+      const basePose = evalKnifeClipPose(clip, weaponId === "skeleton" ? 0.46 : 0.40);
       basePose.spin = [fsm.karambitLoopSpin, basePose.spin[1], basePose.spin[2]];
       return basePose;
     }
@@ -7737,13 +8312,14 @@
     if (fsm.karambitLoopActive && !fsm.holdInspect) {
       fsm.karambitLoopActive = false;
       fpsAudio.fadeOutKnifeAudio(0.05);
-      const curPose = evalKnifeClipPose(clip, 0.40);
-      const modSpin = -Math.PI * 2 + (fsm.karambitLoopSpin % (-Math.PI * 2));
+      const spinSign = weaponId === "skeleton" ? 1 : -1;
+      const curPose = evalKnifeClipPose(clip, weaponId === "skeleton" ? 0.46 : 0.40);
+      const modSpin = spinSign * Math.PI * 2 + (fsm.karambitLoopSpin % (spinSign * Math.PI * 2));
       curPose.spin = [modSpin, curPose.spin[1], curPose.spin[2]];
       fsm.blendFrom = curPose;
       fsm.blendElapsed = 0;
       fsm.blendDuration = 0.07;
-      fsm.elapsed = fsm.duration * 0.72;
+      fsm.elapsed = fsm.duration * (weaponId === "skeleton" ? 0.78 : 0.72);
       fsm.firedEvents.add(1);
     }
 
@@ -7817,9 +8393,11 @@
       let clipKey = "inspect";
       if (wDef.id === "butterfly") {
         clipKey = (opts.rare || (!opts.normal && Math.random() < 0.2)) ? "inspect_rare" : "inspect";
+      } else if (wDef.id === "skeleton") {
+        clipKey = (opts.rare || (!opts.normal && Math.random() < 0.25)) ? "inspect_rare" : "inspect";
       }
       triggerKnifeState(wDef.id, clipKey, {
-        holdInspect: Boolean(opts.holdInspect && wDef.id === "knife")
+        holdInspect: Boolean(opts.holdInspect && (wDef.id === "knife" || (wDef.id === "skeleton" && clipKey === "inspect_rare")))
       });
       return;
     }
@@ -7855,6 +8433,396 @@
   const _tmpShoulder = new THREE.Vector3();
   const _tmpPole = new THREE.Vector3();
 
+  function resetFingerBoneToRest(f) {
+    if (!f) return;
+    f.root.position.set(f.restPos[0], f.restPos[1], f.restPos[2]);
+    f.root.rotation.set(f.restRot[0], f.restRot[1], f.restRot[2]);
+    if (f.cmc) f.cmc.rotation.set(0, 0, 0);
+    f.mcp.rotation.set(f.restBends[0], 0, 0);
+    f.pip.rotation.set(f.restBends[1], 0, 0);
+    f.dip.rotation.set(f.restBends[2], 0, 0);
+  }
+
+  function addFingerJointDelta(f, dCmc = null, dMcp = null, dPip = 0, dDip = 0, dPos = null) {
+    if (!f) return;
+    if (dCmc && f.cmc) {
+      f.cmc.rotation.x += dCmc[0] || 0;
+      f.cmc.rotation.y += dCmc[1] || 0;
+      f.cmc.rotation.z += dCmc[2] || 0;
+    }
+    if (dMcp) {
+      f.mcp.rotation.x += dMcp[0] || 0;
+      f.mcp.rotation.y += dMcp[1] || 0;
+      f.mcp.rotation.z += dMcp[2] || 0;
+    }
+    f.pip.rotation.x += dPip || 0;
+    f.dip.rotation.x += dDip || 0;
+    if (dPos) {
+      f.root.position.x += dPos[0] || 0;
+      f.root.position.y += dPos[1] || 0;
+      f.root.position.z += dPos[2] || 0;
+    }
+  }
+
+  function poseFingerDelta(f, dMcp, dPip, dDip, dSpreadY = 0, dRollZ = 0, dpx = 0, dpy = 0, dpz = 0) {
+    if (!f) return;
+    f.root.position.set(f.restPos[0] + dpx, f.restPos[1] + dpy, f.restPos[2] + dpz);
+    f.root.rotation.set(f.restRot[0], f.restRot[1] + dSpreadY, f.restRot[2] + dRollZ);
+    f.mcp.rotation.x = f.restBends[0] + dMcp;
+    f.pip.rotation.x = f.restBends[1] + dPip;
+    f.dip.rotation.x = f.restBends[2] + dDip;
+  }
+
+  function addFingerDelta(f, dMcp, dPip, dDip, dSpreadY = 0, dRollZ = 0, dpx = 0, dpy = 0, dpz = 0) {
+    if (!f) return;
+    f.root.position.x += dpx;
+    f.root.position.y += dpy;
+    f.root.position.z += dpz;
+    f.root.rotation.y += dSpreadY;
+    f.root.rotation.z += dRollZ;
+    f.mcp.rotation.x += dMcp;
+    f.pip.rotation.x += dPip;
+    f.dip.rotation.x += dDip;
+  }
+
+  // Distinct CS2-inspired idle finger grips per knife: [dMcp, dPip, dDip, dSpreadY, dRollZ, dpx, dpy, dpz]
+  const KNIFE_IDLE_FINGERS = {
+    knife: {
+      // Reverse ice-pick Karambit grip: index hooked inside ring, middle/ring tight on handle grooves, pinky tucked
+      index: [-0.28, -0.44, -0.28, -0.08, 0, -0.003, 0.002, -0.004],
+      middle: [-0.22, -0.34, -0.22, 0, 0],
+      ring: [-0.28, -0.40, -0.24, 0, 0],
+      pinky: [-0.34, -0.46, -0.28, 0.04, 0],
+      thumb: [-0.24, -0.28, -0.16, -0.12, 0]
+    },
+    butterfly: {
+      // Compact forward pinch-hold: thumb high along safe spine, index & middle pinch bolsters, pinky poised at latch
+      index: [-0.14, -0.22, -0.14, -0.06, 0],
+      middle: [-0.08, -0.12, -0.08, 0, 0],
+      ring: [-0.14, -0.18, -0.12, 0, 0],
+      pinky: [0.16, -0.14, -0.08, -0.10, 0.10],
+      thumb: [0.10, -0.12, -0.06, -0.14, 0, 0, 0.004, -0.004]
+    },
+    m9: {
+      // Heavy full-fist military saber grip: all 4 fingers clenched evenly, thumb upright bracing crossguard flat
+      index: [-0.32, -0.42, -0.28, 0, 0],
+      middle: [-0.34, -0.44, -0.30, 0, 0],
+      ring: [-0.36, -0.46, -0.32, 0, 0],
+      pinky: [-0.38, -0.48, -0.32, 0.04, 0],
+      thumb: [-0.46, -0.18, -0.10, -0.22, 0, 0, 0.006, -0.006]
+    },
+    skeleton: {
+      // Diagonal ring-pinch grip: index poised in central open hole, middle/ring hug paracord, pinky lightly flared
+      index: [-0.22, -0.34, -0.22, -0.10, 0, -0.003, 0.002, -0.006],
+      middle: [-0.16, -0.26, -0.18, 0, 0],
+      ring: [-0.18, -0.28, -0.20, 0, 0],
+      pinky: [0.22, -0.12, -0.08, -0.16, 0.16],
+      thumb: [-0.10, -0.16, -0.10, -0.10, 0]
+    },
+    stiletto: {
+      // Refined light-touch Italian grip: thumb poised over firing button, index behind oval guard wing, ring/pinky relaxed
+      index: [-0.10, -0.28, -0.16, -0.06, 0],
+      middle: [-0.04, -0.12, -0.08, 0, 0],
+      ring: [0.18, -0.10, -0.06, -0.12, 0.12],
+      pinky: [0.34, -0.16, -0.10, -0.22, 0.22],
+      thumb: [-0.36, -0.28, -0.18, -0.20, 0, 0, -0.002, -0.005]
+    }
+  };
+
+  function applyFingerPoseTable(fingerMap, table, weight = 1) {
+    if (!fingerMap || !table) return;
+    for (const [k, d] of Object.entries(table)) {
+      const f = fingerMap[k];
+      if (!f || !d) continue;
+      poseFingerDelta(
+        f,
+        (d[0] || 0) * weight,
+        (d[1] || 0) * weight,
+        (d[2] || 0) * weight,
+        (d[3] || 0) * weight,
+        (d[4] || 0) * weight,
+        (d[5] || 0) * weight,
+        (d[6] || 0) * weight,
+        (d[7] || 0) * weight
+      );
+    }
+  }
+
+  // CS:GO ref BV1Wi4y1874S: independent camera-space left guard hand per knife (visible at idle, tucked down during inspect!)
+  // Remember viewmodelCamera fov=75°, aspect=16/9: at z=-0.34, halfH=0.261, halfW=0.464.
+  const MELEE_LEFT_HAND = {
+    knife: {
+      // t=64.0s: open relaxed guard hand lower-left, 4 fingers straight reaching right toward karambit
+      pos: [-0.205, -0.172, -0.34],
+      rot: [0.06, -0.34, Math.PI - 0.18],
+      curl: [0.16, 0.22, 0.16],
+      splay: 0.08,
+      thumb: [0.18, 0.16, 0.10]
+    },
+    butterfly: {
+      // t=134.6s / 152.4s: slightly lower cupped ready hand
+      pos: [-0.192, -0.184, -0.34],
+      rot: [0.10, -0.38, Math.PI - 0.26],
+      curl: [0.42, 0.56, 0.38],
+      splay: 0.05,
+      thumb: [0.34, 0.38, 0.22]
+    },
+    m9: {
+      // t=89.0s / 94.6s: closer inward heavy half-fist guard curl mirroring M9 stance
+      pos: [-0.165, -0.176, -0.33],
+      rot: [0.12, -0.42, Math.PI - 0.22],
+      curl: [0.68, 0.86, 0.58],
+      splay: 0.02,
+      thumb: [0.48, 0.54, 0.32]
+    },
+    skeleton: {
+      // t=425.5s: relaxed half-open guard hand
+      pos: [-0.182, -0.180, -0.34],
+      rot: [0.08, -0.38, Math.PI - 0.24],
+      curl: [0.48, 0.62, 0.42],
+      splay: 0.06,
+      thumb: [0.38, 0.40, 0.24]
+    },
+    stiletto: {
+      // t=274.8s: refined loosely-curled Italian guard hand
+      pos: [-0.190, -0.178, -0.34],
+      rot: [0.08, -0.36, Math.PI - 0.20],
+      curl: [0.36, 0.48, 0.34],
+      splay: 0.06,
+      thumb: [0.30, 0.34, 0.20]
+    }
+  };
+
+  function computeMeleeLeftHandDip(weaponId, fsm) {
+    if (!fsm || fsm.state === "IDLE" || fsm.state === "HIDDEN") return 0;
+    const pct = fsm.duration > 0 ? clamp(fsm.elapsed / fsm.duration, 0, 1) : 0;
+    if (fsm.state === "INSPECT") {
+      if (pct < 0.14) return smoothStep(pct / 0.14);
+      if (pct > 0.84) return 1 - smoothStep((pct - 0.84) / 0.16);
+      return 1;
+    }
+    if (fsm.state === "DRAW") {
+      if (weaponId === "m9") {
+        // Keep left hand clear while M9 sweeps cross-body from far bottom-left (t=87.6s -> 89.0s)
+        if (pct < 0.50) return 1;
+        return 1 - smoothStep(clamp((pct - 0.50) / 0.42, 0, 1));
+      }
+      return 1 - smoothStep(clamp(pct / 0.58, 0, 1));
+    }
+    if (fsm.state === "LIGHT_ATTACK" || fsm.state === "HEAVY_ATTACK" || fsm.state === "HEAVY_BACKSTAB") {
+      return 0.52 * smoothStep(Math.sin(pct * Math.PI));
+    }
+    return 0;
+  }
+
+  function applySkeletalFingerAnimations(ud, wDef, nowMs, isMelee) {
+    const rf = ud.rightFingers;
+    const lf = ud.leftFingers;
+    for (const k of Object.keys(rf)) resetFingerBoneToRest(rf[k]);
+    for (const k of Object.keys(lf)) resetFingerBoneToRest(lf[k]);
+
+    // Apply per-knife authentic CS2 idle grip posture first
+    const idleTable = isMelee && wDef?.id ? KNIFE_IDLE_FINGERS[wDef.id] : null;
+    if (idleTable) applyFingerPoseTable(rf, idleTable, 1);
+
+    // CS:GO Left Guard Hand fingers (anatomical dorsal-UP layout when leftHand.rotation.z ≈ PI):
+    // local -X flips to +X (right/knife side: index & thumb!), local +X flips to -X (left/outer side: pinky!)
+    const leftGuard = isMelee && wDef?.id ? MELEE_LEFT_HAND[wDef.id] : null;
+    if (leftGuard && lf) {
+      const lNames = ["index", "middle", "ring", "pinky"];
+      const lX = [-0.019, -0.006, 0.007, 0.020];
+      const lBreath = Math.sin(nowMs * 0.0024 + 0.8) * 0.022;
+      for (let i = 0; i < 4; i++) {
+        const f = lf[lNames[i]];
+        if (!f) continue;
+        f.root.position.set(lX[i], -0.014, -0.028);
+        f.root.rotation.set(0, (1.5 - i) * leftGuard.splay, 0);
+        f.cmc.rotation.set(0, 0, 0);
+        // Positive X rotates -Z toward local +Y (palm inner face = DOWN toward ground under rz≈PI!)
+        f.mcp.rotation.set(leftGuard.curl[0] + i * 0.03 + lBreath, 0, 0);
+        f.pip.rotation.set(leftGuard.curl[1] + i * 0.03, 0, 0);
+        f.dip.rotation.set(leftGuard.curl[2] + i * 0.02, 0, 0);
+      }
+      if (lf.thumb) {
+        lf.thumb.root.position.set(-0.025, -0.015, 0.004);
+        lf.thumb.root.rotation.set(0, 0.56, 0);
+        lf.thumb.cmc.rotation.set(0, 0.14, 0);
+        lf.thumb.mcp.rotation.set(leftGuard.thumb[0], 0, 0);
+        lf.thumb.pip.rotation.set(leftGuard.thumb[1], 0, 0);
+        lf.thumb.dip.rotation.set(leftGuard.thumb[2], 0, 0);
+      }
+    }
+
+    // Subtle idle breathing micro-motion so skeletal fingers never look frozen
+    const breath = Math.sin(nowMs * 0.0028) * 0.024;
+    if (rf.index) rf.index.mcp.rotation.x += breath * 0.6;
+    if (rf.pinky) rf.pinky.mcp.rotation.x += breath;
+
+    if (isMelee && wDef?.id) {
+      const fsm = state.meleeFsm;
+      const pct = fsm.duration > 0 ? clamp(fsm.elapsed / fsm.duration, 0, 1) : 0;
+      const clip = fsm.clipKey || "";
+
+      if (wDef.id === "knife" && (fsm.state === "DRAW" || fsm.state === "INSPECT")) {
+        // Karambit finger-ring spin: index locks tightly as ring axle; middle/ring/pinky fan clear & ripple-catch pinky->ring->middle
+        const spinAmt = fsm.karambitLoopActive
+          ? 1
+          : (fsm.state === "DRAW"
+            ? smoothStep(clamp(pct < 0.14 ? pct / 0.14 : (pct < 0.66 ? 1 : 1 - (pct - 0.66) / 0.24), 0, 1))
+            : smoothStep(clamp(pct < 0.12 ? pct / 0.12 : (pct < 0.78 ? 1 : 1 - (pct - 0.78) / 0.20), 0, 1)));
+        addFingerDelta(rf.index, -0.18 * spinAmt, -0.14 * spinAmt, -0.10 * spinAmt, -0.06 * spinAmt, 0, -0.002 * spinAmt, 0.002 * spinAmt, -0.002 * spinAmt);
+        const catchWave = (delay) => smoothStep(clamp((pct - (0.74 + delay)) / 0.16, 0, 1));
+        const pOpen = fsm.karambitLoopActive ? 1 : (fsm.state === "DRAW" ? spinAmt : spinAmt * (1 - catchWave(0)));
+        const rOpen = fsm.karambitLoopActive ? 1 : (fsm.state === "DRAW" ? spinAmt : spinAmt * (1 - catchWave(0.05)));
+        const mOpen = fsm.karambitLoopActive ? 1 : (fsm.state === "DRAW" ? spinAmt : spinAmt * (1 - catchWave(0.10)));
+        addFingerDelta(rf.middle, 0.72 * mOpen, 0.22 * mOpen, 0.14 * mOpen, -0.22 * mOpen, 0.22 * mOpen);
+        addFingerDelta(rf.ring, 0.86 * rOpen, 0.26 * rOpen, 0.14 * rOpen, -0.30 * rOpen, 0.30 * rOpen);
+        addFingerDelta(rf.pinky, 1.00 * pOpen, 0.30 * pOpen, 0.16 * pOpen, -0.42 * pOpen, 0.38 * pOpen);
+        addFingerJointDelta(rf.thumb, [0.18 * spinAmt, 0.24 * spinAmt, 0], [0.54 * spinAmt, 0.32 * spinAmt, -0.22 * spinAmt], 0.60 * spinAmt, 0.34 * spinAmt);
+      } else if (wDef.id === "skeleton" && (fsm.state === "DRAW" || fsm.state === "INSPECT")) {
+        if (clip === "inspect_rare") {
+          // Exact CS2 hole-axle rare inspect (ref BV1Wi4y1874S t=415..423s):
+          // index straightens horizontally (-X) dead-center through the central cutout hole; thumb stands proud straight UP on +X side;
+          // middle/ring/pinky peel cleanly back to +X (minX > +0.039) so the spinning blade plane (x in [-0.008,+0.008]) never clips the hand.
+          const axleEnv = fsm.karambitLoopActive
+            ? 1
+            : smoothStep(clamp(pct < 0.16 ? pct / 0.16 : (pct < 0.78 ? 1 : 1 - (pct - 0.78) / 0.14), 0, 1));
+          const catchPulse = (!fsm.karambitLoopActive && pct > 0.78) ? Math.sin(clamp((pct - 0.78) / 0.16, 0, 1) * Math.PI) : 0;
+          addFingerDelta(
+            rf.index,
+            0.28 * axleEnv,
+            0.68 * axleEnv,
+            0.46 * axleEnv,
+            (Math.PI * 0.5 - 0.18) * axleEnv,
+            0,
+            0.003 * axleEnv,
+            -0.002 * axleEnv,
+            0.006 * axleEnv
+          );
+          addFingerDelta(rf.middle, 0.26 * axleEnv - 0.18 * catchPulse, 0.27 * axleEnv, 0.20 * axleEnv, -1.97 * axleEnv, 0.15 * axleEnv);
+          addFingerDelta(rf.ring, 0.28 * axleEnv - 0.20 * catchPulse, 0.29 * axleEnv, 0.22 * axleEnv, -1.97 * axleEnv, 0.15 * axleEnv);
+          addFingerDelta(rf.pinky, -0.12 * axleEnv - 0.20 * catchPulse, 0.13 * axleEnv, 0.10 * axleEnv, -1.81 * axleEnv, -0.01 * axleEnv);
+          // Thumbs-up posture matching CS:GO video (stays well on +X safe side)
+          addFingerDelta(rf.thumb, 1.35 * axleEnv - 0.22 * catchPulse, 0.58 * axleEnv, 0.30 * axleEnv, -1.02 * axleEnv, -0.10 * axleEnv);
+        } else {
+          // Normal Skeleton: starfish splay on forward spin -> tight paracord regrip during flat cutout showcase -> re-splay on reverse flip back
+          const forwardSpin = fsm.state === "DRAW"
+            ? smoothStep(clamp(pct < 0.14 ? pct / 0.14 : (pct < 0.64 ? 1 : 1 - (pct - 0.64) / 0.24), 0, 1))
+            : smoothStep(clamp(pct < 0.10 ? pct / 0.10 : (pct < 0.28 ? 1 : 1 - (pct - 0.28) / 0.12), 0, 1));
+          const reverseSpin = fsm.state === "INSPECT"
+            ? smoothStep(clamp(pct < 0.62 ? 0 : (pct < 0.72 ? (pct - 0.62) / 0.10 : (pct < 0.88 ? 1 : 1 - (pct - 0.88) / 0.12)), 0, 1))
+            : 0;
+          const s = Math.max(forwardSpin, reverseSpin);
+          addFingerDelta(rf.index, -0.22 * s, -0.18 * s, -0.12 * s, -0.04 * s, 0, -0.002 * s, 0, -0.004 * s);
+          addFingerDelta(rf.middle, 0.66 * s, 0.16 * s, 0.10 * s, -0.24 * s, 0.24 * s);
+          addFingerDelta(rf.ring, 0.76 * s, 0.14 * s, 0.10 * s, -0.32 * s, 0.32 * s);
+          addFingerDelta(rf.pinky, 0.50 * s, -0.04 * s, -0.04 * s, -0.26 * s, 0.24 * s);
+          addFingerDelta(rf.thumb, 0.50 * s, 0.42 * s, 0.24 * s, 0.32 * s, -0.16 * s);
+          if (fsm.state === "INSPECT" && pct >= 0.34 && pct <= 0.64) {
+            const showcase = Math.sin(((pct - 0.34) / 0.30) * Math.PI);
+            addFingerDelta(rf.thumb, -0.26 * showcase, -0.18 * showcase, -0.12 * showcase, -0.14 * showcase);
+            addFingerDelta(rf.middle, -0.18 * showcase, -0.24 * showcase, -0.16 * showcase);
+            addFingerDelta(rf.ring, -0.20 * showcase, -0.26 * showcase, -0.18 * showcase);
+          }
+        }
+      } else if (wDef.id === "butterfly" && (fsm.state === "DRAW" || fsm.state === "INSPECT")) {
+        if (clip === "inspect_rare") {
+          // Rare palm helicopter spin: CMC palm flattens, MCP splays wide, PIP/DIP open into platter shelf, then snap-catch!
+          const shelf = smoothStep(clamp(pct < 0.16 ? pct / 0.16 : (pct < 0.74 ? 1 : 1 - (pct - 0.74) / 0.16), 0, 1));
+          const snap = smoothStep(clamp((pct - 0.80) / 0.14, 0, 1));
+          addFingerJointDelta(rf.index, [0, -0.06 * shelf, 0.08 * shelf], [0.52 * shelf - 0.34 * snap, -0.14 * shelf, 0], 0.44 * shelf - 0.22 * snap, 0.32 * shelf - 0.16 * snap);
+          addFingerJointDelta(rf.middle, [0.06 * shelf, 0, 0.06 * shelf], [0.52 * shelf - 0.30 * snap, -0.16 * shelf, 0.16 * shelf], -0.26 * shelf, -0.18 * shelf);
+          addFingerJointDelta(rf.ring, [0.08 * shelf, 0, 0.08 * shelf], [0.62 * shelf - 0.30 * snap, -0.22 * shelf, 0.22 * shelf], -0.24 * shelf, -0.18 * shelf);
+          addFingerJointDelta(rf.pinky, [0.10 * shelf, 0, 0.10 * shelf], [0.40 * shelf - 0.30 * snap, -0.24 * shelf, 0.24 * shelf], -0.32 * shelf, -0.24 * shelf);
+          addFingerJointDelta(rf.thumb, [0.18 * shelf, -0.22 * shelf, -0.12 * shelf], [0.32 * shelf - 0.34 * snap, 0.28 * shelf, -0.16 * shelf], 0.44 * shelf - 0.20 * snap, 0.26 * shelf);
+        } else {
+          // CS:GO Open-Palm Scissor Dance (ref BV1Wi4y1874S t=131..149s):
+          // Thumb CMC opposes onto safe bolster while index/middle/ring/pinky extend straight across palm during V-split & wide wing fan spin!
+          const openEnv = fsm.state === "DRAW"
+            ? smoothStep(Math.sin(clamp(pct, 0, 1) * Math.PI))
+            : smoothStep(clamp(pct < 0.16 ? pct / 0.16 : (pct < 0.84 ? 1 : 1 - (pct - 0.84) / 0.16), 0, 1));
+          const fanPeak = fsm.state === "INSPECT"
+            ? smoothStep(clamp(pct < 0.44 ? 0 : (pct < 0.56 ? (pct - 0.44) / 0.12 : (pct < 0.72 ? 1 : 1 - (pct - 0.72) / 0.12)), 0, 1))
+            : smoothStep(Math.sin(clamp((pct - 0.18) / 0.52, 0, 1) * Math.PI));
+          addFingerJointDelta(rf.thumb, [-0.14 * openEnv, -0.24 * openEnv + 0.32 * fanPeak, 0.10 * fanPeak], [-0.12 * openEnv + 0.18 * fanPeak, 0.08 * fanPeak, 0], -0.10 * openEnv, -0.06 * openEnv, [0, 0.004 * fanPeak, -0.004 * openEnv]);
+          addFingerJointDelta(rf.index, [0, 0.08 * fanPeak, 0.06 * openEnv], [-0.10 * openEnv + 0.36 * fanPeak, -0.10 * fanPeak, 0], -0.08 * openEnv + 0.22 * fanPeak, -0.04 * openEnv + 0.14 * fanPeak);
+          addFingerJointDelta(rf.middle, [0.06 * openEnv, 0, 0.08 * openEnv], [0.46 * openEnv + 0.28 * fanPeak, -0.16 * openEnv, 0.14 * openEnv], -0.20 * openEnv, -0.14 * openEnv);
+          addFingerJointDelta(rf.ring, [0.08 * openEnv, 0, 0.10 * openEnv], [0.58 * openEnv + 0.24 * fanPeak, -0.24 * openEnv, 0.20 * openEnv], -0.18 * openEnv, -0.12 * openEnv);
+          addFingerJointDelta(rf.pinky, [0.10 * openEnv, 0, 0.12 * openEnv], [0.42 * openEnv + 0.28 * fanPeak, -0.28 * openEnv, 0.24 * openEnv], -0.24 * openEnv, -0.16 * openEnv);
+        }
+      } else if (wDef.id === "m9" && fsm.state === "INSPECT") {
+        // Weighted military bayonet inspect: index/middle stay rock-solid clamped, thumb glides up crossguard, ring/pinky squeeze mid-roll
+        const env = smoothStep(Math.sin(pct * Math.PI));
+        const rollPhase = smoothStep(clamp((pct - 0.44) / 0.28, 0, 1));
+        const squeeze = Math.sin(rollPhase * Math.PI);
+        addFingerJointDelta(rf.thumb, [-0.12 * env, -0.16 * env, 0], [-0.06 * env, -0.06 * env, 0], -0.06 * env, -0.04 * env, [0, 0.004 * env, -0.006 * env]);
+        addFingerDelta(rf.index, -0.08 * squeeze, 0, 0);
+        addFingerDelta(rf.middle, -0.06 * squeeze, 0, 0);
+        addFingerDelta(rf.ring, 0.30 * squeeze, 0.16 * squeeze, 0.08 * squeeze);
+        addFingerDelta(rf.pinky, 0.40 * squeeze, 0.22 * squeeze, 0.10 * squeeze, -0.10 * squeeze, 0.10 * squeeze);
+      } else if (wDef.id === "stiletto" && (fsm.state === "DRAW" || fsm.state === "INSPECT")) {
+        if (fsm.state === "DRAW") {
+          // Folding switchblade draw: thumb reaches & presses chrome firing button on +X scale side while fingers clear back/down off the +Y spine swing slot
+          const env = smoothStep(clamp(pct < 0.14 ? pct / 0.14 : (pct < 0.52 ? 1 : 1 - (pct - 0.52) / 0.38), 0, 1));
+          const press = Math.sin(clamp((pct - 0.10) / 0.18, 0, 1) * Math.PI);
+          addFingerJointDelta(rf.thumb, [-0.18 * press, -0.32 * env, -0.10 * press], [0.22 * env - 0.22 * press, -0.14 * env, 0], 0.14 * env - 0.22 * press, 0.08 * env - 0.10 * press, [0.006 * env, -0.004 * press, -0.004 * press]);
+          addFingerDelta(rf.index, 0.18 * env, 0.08 * env, 0.04 * env, -0.48 * env, 0);
+          addFingerDelta(rf.middle, 0.12 * env, 0.08 * env, 0.04 * env, -0.36 * env, 0.12 * env);
+          addFingerDelta(rf.ring, 0.18 * env, 0.04 * env, 0.02 * env, -0.30 * env, 0.14 * env);
+          addFingerDelta(rf.pinky, 0.22 * env, 0.02 * env, 0.02 * env, -0.26 * env, 0.14 * env);
+        } else {
+          // Aristocratic Italian switchblade showcase: thumb double-taps button, index cradles bolster, ring & pinky float out gracefully
+          const env = smoothStep(Math.sin(pct * Math.PI));
+          const tap = Math.max(0, Math.sin(pct * Math.PI * 4)) * env;
+          addFingerDelta(rf.thumb, -0.10 * env - 0.18 * tap, -0.06 * env - 0.12 * tap, -0.04 * env, -0.06 * env, 0, 0, -0.003 * tap, -0.004 * env);
+          addFingerDelta(rf.index, -0.10 * env, -0.06 * env, -0.04 * env, -0.04 * env);
+          addFingerDelta(rf.middle, 0.18 * env, -0.06 * env, -0.04 * env, -0.06 * env);
+          addFingerDelta(rf.ring, 0.34 * env, -0.14 * env, -0.10 * env, -0.18 * env, 0.18 * env);
+          addFingerDelta(rf.pinky, 0.42 * env, -0.20 * env, -0.14 * env, -0.24 * env, 0.24 * env);
+        }
+      } else if (fsm.state === "LIGHT_ATTACK" || fsm.state === "HEAVY_ATTACK" || fsm.state === "HEAVY_BACKSTAB") {
+        // Clench grip firmly during slash/thrust
+        const clench = smoothStep(Math.sin(clamp(pct, 0, 1) * Math.PI));
+        addFingerDelta(rf.index, -0.22 * clench, -0.20 * clench, -0.14 * clench);
+        addFingerDelta(rf.middle, -0.20 * clench, -0.18 * clench, -0.12 * clench);
+        addFingerDelta(rf.ring, -0.22 * clench, -0.20 * clench, -0.14 * clench);
+        addFingerDelta(rf.pinky, -0.24 * clench, -0.22 * clench, -0.14 * clench);
+        addFingerDelta(rf.thumb, -0.20 * clench, -0.18 * clench, -0.12 * clench);
+      }
+      return;
+    }
+
+    // AWP Bolt Cycle: right-hand fingers curl tightly around the spherical bolt knob as it lifts & pulls back
+    if (wDef?.id === "awp" && state.boltCycleAnim > 0) {
+      const bt = 1 - state.boltCycleAnim;
+      const grip = smoothStep(Math.sin(bt * Math.PI));
+      poseFingerDelta(rf.index, -0.44 * grip, -0.48 * grip, -0.36 * grip, -0.10 * grip);
+      poseFingerDelta(rf.middle, -0.38 * grip, -0.44 * grip, -0.32 * grip);
+      poseFingerDelta(rf.ring, -0.36 * grip, -0.42 * grip, -0.30 * grip);
+      poseFingerDelta(rf.pinky, -0.32 * grip, -0.36 * grip, -0.26 * grip);
+      poseFingerDelta(rf.thumb, -0.42 * grip, -0.38 * grip, -0.24 * grip, -0.20 * grip);
+      return;
+    }
+
+    // Firearm & Grenade F-Inspect: right-hand grip flex + left-hand cascading finger wave off the forend
+    if (state.inspectActive && state.inspectDuration > 0) {
+      const it = clamp(state.inspectElapsed / state.inspectDuration, 0, 1);
+      const env = smoothStep(Math.sin(it * Math.PI));
+      poseFingerDelta(rf.index, 0.22 * env, 0.28 * env, 0.18 * env, -0.06 * env);
+      poseFingerDelta(rf.thumb, -0.22 * env + Math.sin(it * Math.PI * 3) * 0.14 * env, -0.18 * env, -0.10 * env);
+      poseFingerDelta(rf.middle, 0.10 * env, -0.12 * env, -0.08 * env);
+      poseFingerDelta(rf.ring, 0.14 * env, -0.16 * env, -0.10 * env);
+      poseFingerDelta(rf.pinky, 0.22 * env, -0.22 * env, -0.14 * env);
+
+      const wave = (phase) => Math.max(0, Math.sin(clamp(it * 1.15 - phase, 0, 1) * Math.PI));
+      poseFingerDelta(lf.index, -0.42 * wave(0.02), -0.48 * wave(0.02), -0.32 * wave(0.02));
+      poseFingerDelta(lf.middle, -0.48 * wave(0.08), -0.52 * wave(0.08), -0.36 * wave(0.08));
+      poseFingerDelta(lf.ring, -0.52 * wave(0.14), -0.56 * wave(0.14), -0.38 * wave(0.14));
+      poseFingerDelta(lf.pinky, -0.56 * wave(0.20), -0.58 * wave(0.20), -0.40 * wave(0.20));
+      poseFingerDelta(lf.thumb, -0.36 * env, -0.34 * env, -0.24 * env);
+    }
+  }
+
   function animateViewmodel(rig, wDef, me, nowMs, dt) {
     if (!rig || !weaponAnchor || !inspectGroup) return;
 
@@ -7864,7 +8832,12 @@
       rig.magGroup.position.set(0, 0, 0);
       rig.magGroup.rotation.set(0, 0, 0);
     }
-    if (rig.boltPart) { rig.boltPart.position.set(0, 0, 0); rig.boltPart.rotation.set(0, 0, 0); }
+    const bRest = rig.boltRestPos || [0, 0, 0];
+    const bRot = rig.boltRestRot || [0, 0, 0];
+    if (rig.boltPart) {
+      rig.boltPart.position.set(bRest[0], bRest[1], bRest[2]);
+      rig.boltPart.rotation.set(bRot[0], bRot[1], bRot[2]);
+    }
     if (rig.slidePart) rig.slidePart.position.set(0, 0, 0);
     if (rig.pumpPart) rig.pumpPart.position.set(0, 0, 0);
     if (rig.handleA) rig.handleA.rotation.set(0, 0, 0);
@@ -7873,6 +8846,7 @@
     if (rig.spinPivot) rig.spinPivot.rotation.set(0, 0, 0);
     if (rig.baliPoseGroup) rig.baliPoseGroup.rotation.set(0.80, 0, -0.24);
     if (rig.baliSpinInner) rig.baliSpinInner.rotation.set(0, 0, 0);
+    if (rig.skelPoseGroup) rig.skelPoseGroup.rotation.set(0.76, 0, -0.18);
     rig.root.position.set(0, 0, 0);
     rig.root.rotation.set(0, 0, 0);
     inspectGroup.position.set(0, 0, 0);
@@ -7894,11 +8868,13 @@
     if (rightHand && leftHand && leftSupportGroup) {
       rightHand.position.set(anchorCfg.right[0], anchorCfg.right[1], anchorCfg.right[2]);
       rightHand.rotation.set(anchorCfg.rightRotX || 0, anchorCfg.rightRotY || 0, anchorCfg.rightRotZ || 0);
-      const showLeft = !isMelee && !(isGrenade && state.inspectActive);
+      const showLeft = !(isGrenade && state.inspectActive);
       leftHand.visible = showLeft;
       leftHand.position.set(anchorCfg.left[0], anchorCfg.left[1], anchorCfg.left[2]);
       leftHand.rotation.set(0, 0, 0);
-      if (anchorCfg.leftPose === "foregrip") {
+      if (isMelee) {
+        leftSupportGroup.rotation.set(0, 0, 0);
+      } else if (anchorCfg.leftPose === "foregrip") {
         leftSupportGroup.rotation.set(0.1, 0, Math.PI * 0.48);
       } else if (anchorCfg.leftPose === "cup") {
         leftSupportGroup.rotation.set(0.18, 0.25, 0.55);
@@ -7935,7 +8911,7 @@
         rz += eq * 0.18;
         if (rig.boltPart && state.equipAnim < 0.6 && state.equipAnim > 0.08) {
           const pull = Math.sin(((state.equipAnim - 0.08) / 0.52) * Math.PI);
-          rig.boltPart.position.z = pull * 0.065;
+          rig.boltPart.position.z = bRest[2] + pull * 0.065;
         }
       }
     }
@@ -7950,7 +8926,7 @@
     rz += state.recoilLatKick * 1.4 * adsDamp;
 
     if (rig.slidePart && state.boltKick > 0.01) rig.slidePart.position.z = state.boltKick * 0.055;
-    if (rig.boltPart && state.boltKick > 0.01) rig.boltPart.position.z = state.boltKick * 0.068;
+    if (rig.boltPart && state.boltKick > 0.01) rig.boltPart.position.z = bRest[2] + state.boltKick * 0.068;
     if (rig.drumPivot) {
       state.mglDrumRot += (state.mglDrumTarget - state.mglDrumRot) * Math.min(1, dt * 16);
       rig.drumPivot.rotation.z = state.mglDrumRot;
@@ -7970,29 +8946,32 @@
 
     if (wDef?.id === "awp" && state.boltCycleAnim > 0 && rig.boltPart && rightHand) {
       const bt = 1 - state.boltCycleAnim;
-      // 4-phase CS AWP bolt cycle: lift handle -> pull back -> push forward -> lock down
+      // 4-phase CS AWP bolt cycle: lift handle -> pull back -> push forward -> lock down (anchored at boltRestPos!)
       let liftRot = 0;
       let pullZ = 0;
       if (bt < 0.25) {
-        liftRot = smoothStep(bt / 0.25) * 0.65;
+        liftRot = smoothStep(bt / 0.25) * 0.68;
       } else if (bt < 0.62) {
-        liftRot = 0.65;
-        pullZ = smoothStep((bt - 0.25) / 0.37) * 0.085;
+        liftRot = 0.68;
+        pullZ = smoothStep((bt - 0.25) / 0.37) * 0.082;
       } else if (bt < 0.85) {
-        liftRot = 0.65;
-        pullZ = (1 - smoothStep((bt - 0.62) / 0.23)) * 0.085;
+        liftRot = 0.68;
+        pullZ = (1 - smoothStep((bt - 0.62) / 0.23)) * 0.082;
       } else {
-        liftRot = (1 - smoothStep((bt - 0.85) / 0.15)) * 0.65;
+        liftRot = (1 - smoothStep((bt - 0.85) / 0.15)) * 0.68;
       }
-      rig.boltPart.position.z = pullZ;
-      rig.boltPart.rotation.z = liftRot;
+      rig.boltPart.position.set(bRest[0], bRest[1], bRest[2] + pullZ);
+      rig.boltPart.rotation.set(bRot[0], bRot[1], bRot[2] + liftRot);
       const handCycle = smoothStep(Math.sin(bt * Math.PI));
-      rightHand.position.x = anchorCfg.right[0] + handCycle * 0.05;
-      rightHand.position.y = anchorCfg.right[1] + handCycle * 0.068;
-      rightHand.position.z = anchorCfg.right[2] - 0.075 * handCycle + pullZ;
-      rightHand.rotation.z = -liftRot * 0.5;
-      rx += handCycle * 0.07;
-      rz -= handCycle * 0.15;
+      const knobTargetX = bRest[0] + Math.cos(liftRot) * 0.042 + 0.010;
+      const knobTargetY = bRest[1] + Math.sin(liftRot) * 0.042 - 0.008;
+      const knobTargetZ = bRest[2] + 0.030 + pullZ;
+      rightHand.position.x = anchorCfg.right[0] + (knobTargetX - anchorCfg.right[0]) * handCycle;
+      rightHand.position.y = anchorCfg.right[1] + (knobTargetY - anchorCfg.right[1]) * handCycle;
+      rightHand.position.z = anchorCfg.right[2] + (knobTargetZ - anchorCfg.right[2]) * handCycle;
+      rightHand.rotation.z = (anchorCfg.rightRotZ || 0) - liftRot * 0.38 * handCycle;
+      rx += handCycle * 0.055;
+      rz -= handCycle * 0.12;
     }
 
     // 2. CS Authentic Weapon-Specific Reload Animations
@@ -8084,7 +9063,7 @@
             py += Math.sin(((rp - 0.74) / 0.06) * Math.PI) * 0.016;
           } else {
             const pull = Math.sin(clamp((rp - 0.80) / 0.18, 0, 1) * Math.PI);
-            if (rig.boltPart) rig.boltPart.position.z = pull * 0.075;
+            if (rig.boltPart) rig.boltPart.position.z = bRest[2] + pull * 0.075;
             if (rig.slidePart) rig.slidePart.position.z = pull * 0.055;
             rx += pull * 0.04;
           }
@@ -8135,6 +9114,13 @@
         if (rig.baliSpinInner) {
           rig.baliSpinInner.rotation.set(0, 0, -Math.PI * 0.44 * flat);
         }
+      } else if (wDef.id === "skeleton") {
+        const flat = clamp(pose.flatten || 0, 0, 1);
+        if (rig.skelPoseGroup) {
+          rig.skelPoseGroup.rotation.set(0.76 - 0.16 * flat, 0, -0.18 * (1 - flat));
+        }
+      } else if (wDef.id === "stiletto") {
+        setStilettoFold(rig, pose.bladeFold || 0);
       }
       if (rightHand && pose.hand) {
         rightHand.position.set(
@@ -8192,6 +9178,37 @@
     weaponAnchor.position.set(px, py, pz);
     weaponAnchor.rotation.set(rx, ry, rz);
 
+    // Position melee left guard hand in viewmodel-camera space (independent of right-hand knife spin!),
+    // dipping smoothly below screen edge during inspect/draw sweeps just like CS:GO ref BV1Wi4y1874S.
+    if (isMelee && wDef?.id && leftHand) {
+      const lg = MELEE_LEFT_HAND[wDef.id];
+      if (lg) {
+        weaponAnchor.updateMatrix();
+        inspectGroup.updateMatrix();
+        const dip = computeMeleeLeftHandDip(wDef.id, state.meleeFsm);
+        const lbX = Math.cos(state.walkPhase + 0.6) * 0.004;
+        const lbY = Math.abs(Math.sin(state.walkPhase + 0.6)) * 0.0055;
+        _tmpLeftPos.set(
+          lg.pos[0] + lbX - dip * 0.06,
+          lg.pos[1] - lbY - dip * 0.16,
+          lg.pos[2] + dip * 0.04
+        );
+        _tmpLeftEuler.set(lg.rot[0] - dip * 0.35, lg.rot[1] + dip * 0.14, lg.rot[2]);
+        _tmpLeftQuat.setFromEuler(_tmpLeftEuler);
+        _tmpLeftScale.set(1, 1, 1);
+        _tmpLeftCamMat.compose(_tmpLeftPos, _tmpLeftQuat, _tmpLeftScale);
+        _tmpLeftParentMat.multiplyMatrices(weaponAnchor.matrix, inspectGroup.matrix).invert();
+        _tmpLeftLocalMat.multiplyMatrices(_tmpLeftParentMat, _tmpLeftCamMat);
+        _tmpLeftLocalMat.decompose(leftHand.position, leftHand.quaternion, _tmpLeftScale);
+        leftHand.visible = dip < 0.99;
+      }
+    }
+
+    // 4.5. Articulated 3-Joint Skeletal Finger Choreography (Ring Spins, Palm Fans, Firing-Button Flick, Bolt Knob Grip)
+    if (handsRig?.userData?.rightFingers && handsRig?.userData?.leftFingers) {
+      applySkeletalFingerAnimations(handsRig.userData, wDef, nowMs, isMelee, rig);
+    }
+
     // 5. Solve Two-Bone Kinematic Arm Chains (Wrist -> Elbow -> Shoulder, zero gaps!)
     if (handsRig && rightHand && leftHand) {
       weaponAnchor.updateMatrix();
@@ -8199,9 +9216,11 @@
       rightHand.updateMatrix();
       leftHand.updateMatrix();
       _armInvMat.copy(weaponAnchor.matrix).invert();
+      _tmpHandMat.multiplyMatrices(inspectGroup.matrix, rightHand.matrix);
+      _tmpHandQuat.setFromRotationMatrix(_tmpHandMat);
 
       const ud = handsRig.userData;
-      _tmpWristR.copy(ud.rightWristSocket).applyMatrix4(rightHand.matrix).applyMatrix4(inspectGroup.matrix);
+      _tmpWristR.copy(ud.rightWristSocket).applyMatrix4(_tmpHandMat);
       if (anchorCfg.rightShoulder) {
         _tmpShoulder.set(anchorCfg.rightShoulder[0], anchorCfg.rightShoulder[1], anchorCfg.rightShoulder[2]).applyMatrix4(_armInvMat);
       } else {
@@ -8212,17 +9231,21 @@
       } else {
         _tmpPole.copy(_rPoleCam).transformDirection(_armInvMat);
       }
-      solveTwoBoneArm(ud.rightChain, _tmpWristR, _tmpShoulder, _tmpPole);
+      solveTwoBoneArm(ud.rightChain, _tmpWristR, _tmpShoulder, _tmpPole, _tmpHandQuat);
 
       const leftVis = leftHand.visible;
+      if (ud.leftChain.wristCollar) ud.leftChain.wristCollar.visible = leftVis;
+      if (ud.leftChain.wristCap) ud.leftChain.wristCap.visible = leftVis;
       ud.leftChain.forearm.visible = leftVis;
       ud.leftChain.elbow.visible = leftVis;
       ud.leftChain.upperArm.visible = leftVis;
       if (leftVis) {
-        _tmpWristL.copy(ud.leftWristSocket).applyMatrix4(leftHand.matrix).applyMatrix4(inspectGroup.matrix);
+        _tmpHandMat.multiplyMatrices(inspectGroup.matrix, leftHand.matrix);
+        _tmpHandQuat.setFromRotationMatrix(_tmpHandMat);
+        _tmpWristL.copy(ud.leftWristSocket).applyMatrix4(_tmpHandMat);
         _tmpShoulder.copy(_lShoulderCam).applyMatrix4(_armInvMat);
         _tmpPole.copy(_lPoleCam).transformDirection(_armInvMat);
-        solveTwoBoneArm(ud.leftChain, _tmpWristL, _tmpShoulder, _tmpPole);
+        solveTwoBoneArm(ud.leftChain, _tmpWristL, _tmpShoulder, _tmpPole, _tmpHandQuat);
       }
     }
 
@@ -9321,7 +10344,19 @@
       renderer.render(scene, camera);
       if (viewmodelScene && viewmodelCamera && weaponAnchor && weaponAnchor.visible) {
         renderer.clearDepth();
-        renderer.render(viewmodelScene, viewmodelCamera);
+        if (debugVmCam) {
+          _tmpVmPos.copy(viewmodelCamera.position);
+          _tmpVmQuat.copy(viewmodelCamera.quaternion);
+          viewmodelCamera.position.set(debugVmCam.pos[0], debugVmCam.pos[1], debugVmCam.pos[2]);
+          viewmodelCamera.lookAt(debugVmCam.target[0], debugVmCam.target[1], debugVmCam.target[2]);
+          viewmodelCamera.updateMatrixWorld(true);
+          renderer.render(viewmodelScene, viewmodelCamera);
+          viewmodelCamera.position.copy(_tmpVmPos);
+          viewmodelCamera.quaternion.copy(_tmpVmQuat);
+          viewmodelCamera.updateMatrixWorld(true);
+        } else {
+          renderer.render(viewmodelScene, viewmodelCamera);
+        }
       }
       if (state.buyOpen) state.buyBgFrozen = true;
     }
@@ -12660,7 +13695,7 @@
         applySkinToRig(currentRig, skinId || "default", wearId || "FN");
         const isMelee = SHARED?.isKnifeWeapon?.(safeW);
         const isPistol = SHARED?.WEAPONS?.[safeW]?.type === "pistol";
-        const scale = isMelee ? (safeW === "m9" ? 1.75 : 2.10) : (isPistol ? 1.85 : (safeW === "awp" ? 0.88 : 1.08));
+        const scale = isMelee ? (safeW === "m9" || safeW === "stiletto" ? 1.75 : (safeW === "skeleton" ? 1.92 : 2.10)) : (isPistol ? 1.85 : (safeW === "awp" ? 0.88 : 1.08));
         currentRig.root.scale.setScalar(scale);
         currentRig.root.rotation.set(0, Math.PI * 0.5, 0);
         currentRig.root.position.set(0, 0, 0);
@@ -12745,68 +13780,192 @@
     innerBeamMesh.visible = false;
     caseRoot.add(innerBeamMesh);
 
-    function makeCaseWallTexture(isLegend) {
-      return makeCanvasTexture((g, s) => {
-        if (isLegend) {
-          g.fillStyle = "#2b5b84";
-          g.fillRect(0, 0, s, s);
-          g.fillStyle = "#193a57";
-          g.fillRect(0, 0, s, 2); g.fillRect(0, s - 2, s, 2);
-          g.fillRect(0, 0, 2, s); g.fillRect(s - 2, 0, 2, s);
-          for (let y = 4; y < s - 3; y += 4) g.fillRect(2, y, s - 4, 1);
-          g.fillStyle = "#38bdf8";
-          g.fillRect(3, 6, s - 6, 1);
-        } else {
-          g.fillStyle = "#b07c45";
-          g.fillRect(0, 0, s, s);
-          g.fillStyle = "#6e4722";
-          g.fillRect(0, 0, s, 2); g.fillRect(0, s - 2, s, 2);
-          g.fillRect(0, 0, 2, s); g.fillRect(s - 2, 0, 2, s);
-          for (let i = 2; i < s - 2; i++) {
-            g.fillRect(i, i, 2, 2);
-            g.fillRect(s - 2 - i, i, 2, 2);
-          }
-        }
-      }, 1, 1, 16);
+    const CASE_STAGE_THEMES = {
+      case_dust2_classic: {
+        style: "dust2",
+        badge: "DUST2",
+        wallBg: "#b07c45",
+        wallTrim: "#6e4722",
+        metalHex: 0x292524,
+        accentHex: 0xf59e0b,
+        glowHex: 0xf59e0b,
+        velvetHex: 0x1c1917,
+        pulseCore: false
+      },
+      case_mirage_legend: {
+        style: "legend",
+        badge: "LEGEND",
+        wallBg: "#1f5a87",
+        wallTrim: "#123452",
+        metalHex: 0xc29b3f,
+        accentHex: 0x38bdf8,
+        glowHex: 0x38bdf8,
+        velvetHex: 0x0f172a,
+        pulseCore: false
+      },
+      case_cyber_reactor: {
+        style: "cyber",
+        badge: "CYBER",
+        wallBg: "#1f2937",
+        wallTrim: "#0f172a",
+        metalHex: 0x334155,
+        accentHex: 0x22d3ee,
+        glowHex: 0x22d3ee,
+        velvetHex: 0x020617,
+        pulseCore: true
+      },
+      case_crimson_abyss: {
+        style: "abyss",
+        badge: "ABYSS",
+        wallBg: "#1f1215",
+        wallTrim: "#0f090b",
+        metalHex: 0x27272a,
+        accentHex: 0xf43f5e,
+        glowHex: 0xf43f5e,
+        velvetHex: 0x18090c,
+        pulseCore: true
+      },
+      case_imperial_vault: {
+        style: "imperial",
+        badge: "ROYAL",
+        wallBg: "#4c1424",
+        wallTrim: "#2e0b16",
+        metalHex: 0xb45309,
+        accentHex: 0xfacc15,
+        glowHex: 0xeab308,
+        velvetHex: 0x1e0f17,
+        pulseCore: false
+      }
+    };
+
+    function getCaseTheme(caseId) {
+      return CASE_STAGE_THEMES[caseId] || CASE_STAGE_THEMES.case_dust2_classic;
     }
 
-    function makeLidBadgeTexture(isLegend) {
+    function makeCaseWallTexture(theme) {
       return makeCanvasTexture((g, s) => {
-        g.fillStyle = isLegend ? "#0f172a" : "#292524";
+        g.fillStyle = theme.wallBg;
         g.fillRect(0, 0, s, s);
-        g.fillStyle = isLegend ? "#38bdf8" : "#f59e0b";
-        g.fillRect(1, 1, s - 2, 2);
-        g.fillRect(1, s - 3, s - 2, 2);
-        // Pixel stencil blocks
-        g.fillRect(4, 6, 3, 4);
-        g.fillRect(9, 6, 3, 4);
-        g.fillRect(14, 6, 4, 4);
-        g.fillRect(20, 6, 3, 4);
-        g.fillRect(25, 6, 3, 4);
+        if (theme.style === "legend") {
+          g.fillStyle = theme.wallTrim;
+          g.fillRect(0, 0, s, 3); g.fillRect(0, s - 3, s, 3);
+          g.fillRect(0, 0, 3, s); g.fillRect(s - 3, 0, 3, s);
+          for (let y = 6; y < s - 5; y += 6) g.fillRect(3, y, s - 6, 1);
+          g.fillStyle = "#38bdf8";
+          g.fillRect(4, 11, s - 8, 2);
+          g.fillRect(4, s - 13, s - 8, 2);
+          g.fillStyle = "#facc15";
+          g.fillRect(14, 14, 4, 4);
+        } else if (theme.style === "cyber") {
+          g.fillStyle = theme.wallTrim;
+          g.fillRect(0, 0, s, 3); g.fillRect(0, s - 3, s, 3);
+          g.fillRect(0, 0, 3, s); g.fillRect(s - 3, 0, 3, s);
+          // Tech seam grid & glowing cyan reactor trace
+          g.fillStyle = "#334155";
+          g.fillRect(3, 10, s - 6, 2);
+          g.fillRect(3, s - 12, s - 6, 2);
+          g.fillStyle = "#22d3ee";
+          g.fillRect(4, 15, s - 8, 2);
+          g.fillRect(8, 12, 2, 8);
+          g.fillRect(s - 10, 12, 2, 8);
+          g.fillStyle = "#facc15";
+          for (let x = 3; x < s - 5; x += 6) {
+            g.fillRect(x, 3, 3, 2);
+            g.fillRect(x, s - 5, 3, 2);
+          }
+        } else if (theme.style === "abyss") {
+          g.fillStyle = theme.wallTrim;
+          g.fillRect(0, 0, s, 2); g.fillRect(0, s - 2, s, 2);
+          g.fillRect(0, 0, 2, s); g.fillRect(s - 2, 0, 2, s);
+          // Cracked obsidian magma veins
+          g.fillStyle = "#7f1d1d";
+          g.fillRect(5, 6, 3, 20); g.fillRect(7, 13, 14, 3); g.fillRect(18, 8, 3, 18);
+          g.fillStyle = "#f43f5e";
+          g.fillRect(6, 7, 1, 18); g.fillRect(8, 14, 12, 1); g.fillRect(19, 9, 1, 16);
+          g.fillStyle = "#fb923c";
+          g.fillRect(6, 14, 2, 1); g.fillRect(14, 14, 2, 1); g.fillRect(19, 19, 1, 2);
+        } else if (theme.style === "imperial") {
+          g.fillStyle = theme.wallTrim;
+          g.fillRect(0, 0, s, 3); g.fillRect(0, s - 3, s, 3);
+          g.fillRect(0, 0, 3, s); g.fillRect(s - 3, 0, 3, s);
+          // Gilded lattice & royal medallion motif
+          g.fillStyle = "#d97706";
+          g.fillRect(3, 3, s - 6, 2); g.fillRect(3, s - 5, s - 6, 2);
+          g.fillRect(3, 3, 2, s - 6); g.fillRect(s - 5, 3, 2, s - 6);
+          g.fillStyle = "#facc15";
+          g.fillRect(13, 11, 6, 10);
+          g.fillRect(11, 13, 10, 6);
+          g.fillStyle = "#9f1239";
+          g.fillRect(14, 14, 4, 4);
+        } else {
+          // Dust2 weathered wood ammo crate with diagonal X-brace
+          g.fillStyle = theme.wallTrim;
+          g.fillRect(0, 0, s, 3); g.fillRect(0, s - 3, s, 3);
+          g.fillRect(0, 0, 3, s); g.fillRect(s - 3, 0, 3, s);
+          for (let y = 7; y < s - 4; y += 6) g.fillRect(3, y, s - 6, 1);
+          for (let i = 4; i < s - 4; i++) {
+            g.fillRect(i, i, 2, 2);
+            g.fillRect(s - 3 - i, i, 2, 2);
+          }
+          g.fillStyle = "#d6bc8b";
+          g.fillRect(4, 14, 4, 2);
+          g.fillRect(s - 8, 14, 4, 2);
+        }
       }, 1, 1, 32);
+    }
+
+    function makeLidBadgeTexture(theme) {
+      const c = document.createElement("canvas");
+      c.width = 64;
+      c.height = 32;
+      const g = c.getContext("2d");
+      g.imageSmoothingEnabled = false;
+      g.fillStyle = theme.style === "imperial" ? "#2e0b16" : (theme.style === "abyss" ? "#14070a" : "#0f172a");
+      g.fillRect(0, 0, 64, 32);
+      const hex = `#${theme.accentHex.toString(16).padStart(6, "0")}`;
+      g.fillStyle = hex;
+      g.fillRect(1, 1, 62, 2);
+      g.fillRect(1, 29, 62, 2);
+      g.fillRect(1, 1, 2, 30);
+      g.fillRect(61, 1, 2, 30);
+      g.font = "bold 12px monospace";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(theme.badge, 32, 16);
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.encoding = THREE.sRGBEncoding || tex.encoding;
+      return tex;
     }
 
     let currentCaseId = "";
     let caseParts = null;
 
     function buildVoxelCaseRig(caseId) {
-      const isLegend = caseId === "case_mirage_legend";
-      const wallTex = makeCaseWallTexture(isLegend);
-      const badgeTex = makeLidBadgeTexture(isLegend);
+      const theme = getCaseTheme(caseId);
+      const wallTex = makeCaseWallTexture(theme);
+      const badgeTex = makeLidBadgeTexture(theme);
 
       const wallMat = new THREE.MeshLambertMaterial({ map: wallTex });
-      const metalMat = new THREE.MeshLambertMaterial({ color: isLegend ? 0x334155 : 0x292524 });
+      const metalMat = new THREE.MeshLambertMaterial({ color: theme.metalHex });
       const accentMat = new THREE.MeshPhongMaterial({
-        color: isLegend ? 0x38bdf8 : 0xf59e0b,
-        shininess: 55
+        color: theme.accentHex,
+        shininess: 65,
+        emissive: theme.pulseCore ? new THREE.Color(theme.glowHex) : new THREE.Color(0x000000),
+        emissiveIntensity: theme.pulseCore ? 0.35 : 0
       });
-      const velvetMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+      const velvetMat = new THREE.MeshLambertMaterial({ color: theme.velvetHex });
       const badgeMat = new THREE.MeshLambertMaterial({ map: badgeTex });
+      const coreGlowMat = theme.pulseCore
+        ? new THREE.MeshBasicMaterial({ color: theme.glowHex })
+        : null;
 
       const modelGroup = new THREE.Group();
-      const W = 1.08;
-      const H = 0.46;
-      const D = 0.74;
+      const W = theme.style === "cyber" ? 1.12 : (theme.style === "imperial" ? 1.06 : 1.08);
+      const H = theme.style === "abyss" ? 0.48 : 0.46;
+      const D = theme.style === "cyber" ? 0.72 : 0.74;
       const T = 0.08;
 
       const addPart = (parent, w, h, d, x, y, z, mat) => {
@@ -12824,14 +13983,48 @@
       addPart(modelGroup, T, H - T, D - T * 2, -W / 2 + T / 2, T + (H - T) / 2, 0, wallMat);
       addPart(modelGroup, T, H - T, D - T * 2, W / 2 - T / 2, T + (H - T) / 2, 0, wallMat);
 
-      // Corner steel brackets & bottom rails
+      // Corner hardware & handles tailored to each case style
       [-1, 1].forEach((sx) => {
         [-1, 1].forEach((sz) => {
-          addPart(modelGroup, 0.11, H + 0.02, 0.11, sx * (W / 2 - 0.03), H / 2, sz * (D / 2 - 0.03), metalMat);
+          const bw = theme.style === "cyber" ? 0.13 : 0.11;
+          addPart(modelGroup, bw, H + 0.02, bw, sx * (W / 2 - 0.03), H / 2, sz * (D / 2 - 0.03), metalMat);
+          if (theme.style === "cyber") {
+            addPart(modelGroup, 0.04, H - 0.08, 0.04, sx * (W / 2 + 0.02), H / 2, sz * (D / 2 + 0.02), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+          } else if (theme.style === "abyss") {
+            // Jagged obsidian/iron horn spikes at corners
+            addPart(modelGroup, 0.07, 0.11, 0.07, sx * (W / 2 - 0.01), H + 0.055, sz * (D / 2 - 0.01), metalMat);
+            addPart(modelGroup, 0.04, 0.09, 0.04, sx * (W / 2 + 0.01), H + 0.14, sz * (D / 2 + 0.01), accentMat);
+          } else if (theme.style === "imperial") {
+            // Corner gilded royal medallions
+            addPart(modelGroup, 0.08, 0.08, 0.08, sx * (W / 2 + 0.01), H * 0.72, sz * (D / 2 + 0.01), accentMat);
+            addPart(modelGroup, 0.08, 0.08, 0.08, sx * (W / 2 + 0.01), H * 0.22, sz * (D / 2 + 0.01), accentMat);
+          }
         });
-        // Side carrying handles
         addPart(modelGroup, 0.07, 0.09, 0.30, sx * (W / 2 + 0.03), H * 0.56, 0, accentMat);
       });
+
+      // Theme-specific exterior base details
+      if (theme.style === "cyber" && coreGlowMat) {
+        // Front glowing reactor core window + side cooling vents
+        addPart(modelGroup, 0.58, 0.10, 0.03, 0, H * 0.44, D / 2 + 0.012, metalMat);
+        addPart(modelGroup, 0.48, 0.055, 0.035, 0, H * 0.44, D / 2 + 0.018, coreGlowMat);
+        addPart(modelGroup, 0.03, 0.055, 0.34, -W / 2 - 0.012, H * 0.32, 0, coreGlowMat);
+        addPart(modelGroup, 0.03, 0.055, 0.34, W / 2 + 0.012, H * 0.32, 0, coreGlowMat);
+      } else if (theme.style === "abyss" && coreGlowMat) {
+        // Glowing molten magma fissures + forged iron cross straps
+        addPart(modelGroup, 0.76, 0.035, 0.025, 0, H * 0.34, D / 2 + 0.006, coreGlowMat);
+        addPart(modelGroup, 0.05, H - 0.06, 0.03, -0.32, H / 2, D / 2 + 0.01, metalMat);
+        addPart(modelGroup, 0.05, H - 0.06, 0.03, 0.32, H / 2, D / 2 + 0.01, metalMat);
+      } else if (theme.style === "legend") {
+        // Ornate brass/azure vertical ribs
+        addPart(modelGroup, 0.05, H, 0.03, -0.32, H / 2, D / 2 + 0.008, metalMat);
+        addPart(modelGroup, 0.05, H, 0.03, 0.32, H / 2, D / 2 + 0.008, metalMat);
+      } else if (theme.style === "imperial") {
+        // Gilded chest base skirt & front filigree bars
+        addPart(modelGroup, W + 0.04, 0.05, D + 0.04, 0, 0.03, 0, accentMat);
+        addPart(modelGroup, 0.055, H, 0.035, -0.30, H / 2, D / 2 + 0.01, accentMat);
+        addPart(modelGroup, 0.055, H, 0.035, 0.30, H / 2, D / 2 + 0.01, accentMat);
+      }
 
       // Front latch clasps
       const claspLeft = new THREE.Group();
@@ -12848,7 +14041,7 @@
       const padlockGroup = new THREE.Group();
       padlockGroup.position.set(0, H - 0.06, D / 2 + 0.04);
       addPart(padlockGroup, 0.15, 0.16, 0.07, 0, -0.04, 0, accentMat);
-      addPart(padlockGroup, 0.03, 0.06, 0.08, 0, -0.04, 0.01, velvetMat); // keyhole
+      addPart(padlockGroup, 0.03, 0.06, 0.08, 0, -0.04, 0.01, velvetMat);
       const shackleGroup = new THREE.Group();
       addPart(shackleGroup, 0.028, 0.09, 0.03, -0.042, 0.065, 0, metalMat);
       addPart(shackleGroup, 0.028, 0.09, 0.03, 0.042, 0.065, 0, metalMat);
@@ -12856,19 +14049,43 @@
       padlockGroup.add(shackleGroup);
       modelGroup.add(padlockGroup);
 
-      // Hinged top lid pivoting along rear edge z = -D/2
+      // Hinged top lid pivoting along rear edge z = -D/2 (unique crown silhouette per case!)
       const lidPivot = new THREE.Group();
       lidPivot.position.set(0, H, -D / 2);
       const lidH = 0.14;
       addPart(lidPivot, W + 0.02, lidH, D + 0.02, 0, lidH / 2, D / 2, wallMat);
       addPart(lidPivot, W + 0.05, 0.05, 0.06, 0, 0.025, D + 0.01, metalMat);
       addPart(lidPivot, W + 0.05, 0.05, 0.06, 0, 0.025, 0, metalMat);
-      addPart(lidPivot, 0.44, 0.02, 0.24, 0, lidH + 0.01, D / 2, badgeMat);
-      addPart(lidPivot, 0.16, 0.04, 0.05, -0.34, lidH + 0.02, D / 2, accentMat);
-      addPart(lidPivot, 0.16, 0.04, 0.05, 0.34, lidH + 0.02, D / 2, accentMat);
+      let badgeY = lidH + 0.01;
+      if (theme.style === "legend") {
+        // Stepped arched vault top
+        addPart(lidPivot, W - 0.10, 0.07, D - 0.14, 0, lidH + 0.035, D / 2, wallMat);
+        addPart(lidPivot, W - 0.12, 0.025, D - 0.16, 0, lidH + 0.075, D / 2, metalMat);
+        badgeY = lidH + 0.095;
+      } else if (theme.style === "cyber") {
+        // Twin reactor cooling fin rails + center energy strip
+        [-0.36, 0.36].forEach((ox) => {
+          addPart(lidPivot, 0.10, 0.065, D - 0.10, ox, lidH + 0.03, D / 2, metalMat);
+          if (coreGlowMat) addPart(lidPivot, 0.03, 0.03, D - 0.18, ox, lidH + 0.065, D / 2, coreGlowMat);
+        });
+      } else if (theme.style === "abyss") {
+        // Heavy forged armor cross-ribs + glowing seam
+        [-0.30, 0.30].forEach((ox) => addPart(lidPivot, 0.08, 0.045, D + 0.03, ox, lidH + 0.02, D / 2, metalMat));
+        if (coreGlowMat) addPart(lidPivot, W - 0.24, 0.02, 0.04, 0, lidH + 0.01, D / 2 - 0.18, coreGlowMat);
+        if (coreGlowMat) addPart(lidPivot, W - 0.24, 0.02, 0.04, 0, lidH + 0.01, D / 2 + 0.18, coreGlowMat);
+      } else if (theme.style === "imperial") {
+        // Stepped royal dome lid + gilded voxel crown crest
+        addPart(lidPivot, W - 0.12, 0.08, D - 0.16, 0, lidH + 0.04, D / 2, wallMat);
+        addPart(lidPivot, W - 0.28, 0.055, D - 0.30, 0, lidH + 0.105, D / 2, accentMat);
+        [-0.18, 0, 0.18].forEach((ox) => addPart(lidPivot, 0.055, 0.055, 0.055, ox, lidH + 0.155, D / 2, accentMat));
+        badgeY = lidH + 0.14;
+      } else {
+        addPart(lidPivot, 0.16, 0.04, 0.05, -0.34, lidH + 0.02, D / 2, accentMat);
+        addPart(lidPivot, 0.16, 0.04, 0.05, 0.34, lidH + 0.02, D / 2, accentMat);
+      }
+      addPart(lidPivot, 0.48, 0.022, 0.24, 0, badgeY, D / 2, badgeMat);
       modelGroup.add(lidPivot);
 
-      const glowHex = isLegend ? 0x38bdf8 : 0xf59e0b;
       return {
         modelGroup,
         lidPivot,
@@ -12876,7 +14093,9 @@
         claspRight,
         padlockGroup,
         shackleGroup,
-        glowHex
+        accentMat,
+        pulseCore: theme.pulseCore,
+        glowHex: theme.glowHex
       };
     }
 
@@ -12924,8 +14143,8 @@
       }
     }
 
-    function spawnSparkBurst(isLegend) {
-      const mat = isLegend ? sparkCyanMat : sparkGoldMat;
+    function spawnSparkBurst(glowHex = 0xfde047) {
+      const mat = new THREE.MeshBasicMaterial({ color: glowHex });
       for (let i = 0; i < 20; i++) {
         const m = new THREE.Mesh(particleGeo, mat);
         m.position.set((Math.random() - 0.5) * 0.65, 0.38, (Math.random() - 0.5) * 0.4);
@@ -13116,7 +14335,7 @@
           }
           if (!sparkFired && p > 0.28) {
             sparkFired = true;
-            spawnSparkBurst(currentCaseId === "case_mirage_legend");
+            spawnSparkBurst(caseParts.glowHex);
           }
         }
         if (elapsed >= 1.15) {
@@ -13146,6 +14365,10 @@
         pt.mesh.position.z += pt.vz * dt;
         const sc = 1 - pt.life / pt.maxLife;
         pt.mesh.scale.setScalar(Math.max(0.05, sc));
+      }
+
+      if (caseParts?.pulseCore && caseParts.accentMat) {
+        caseParts.accentMat.emissiveIntensity = 0.25 + Math.sin(now * 0.006) * 0.16;
       }
 
       const camDist = 2.15;
@@ -13314,6 +14537,59 @@
         rightHandPos: rightHand.position.toArray(),
         leftHandPos: leftHand.position.toArray()
       };
+    },
+    getFingerStats() {
+      const ud = handsRig?.userData;
+      if (!ud?.rightFingers || !ud?.leftFingers) return null;
+      const dump = (map) => {
+        const out = {};
+        for (const [k, f] of Object.entries(map)) {
+          out[k] = {
+            bones: 4,
+            cmc: f.cmc ? [Number(f.cmc.rotation.x.toFixed(3)), Number(f.cmc.rotation.y.toFixed(3)), Number(f.cmc.rotation.z.toFixed(3))] : [0, 0, 0],
+            mcpX: Number(f.mcp.rotation.x.toFixed(3)),
+            mcpY: Number(f.mcp.rotation.y.toFixed(3)),
+            pipX: Number(f.pip.rotation.x.toFixed(3)),
+            dipX: Number(f.dip.rotation.x.toFixed(3)),
+            spreadY: Number((f.root.rotation.y - f.restRot[1]).toFixed(3)),
+            rollZ: Number((f.root.rotation.z - f.restRot[2]).toFixed(3))
+          };
+        }
+        return out;
+      };
+      return {
+        right: dump(ud.rightFingers),
+        left: dump(ud.leftFingers)
+      };
+    },
+    getAwpBoltStats() {
+      const rig = weaponRigs.get("awp");
+      if (!rig?.boltPart) return null;
+      return {
+        restPos: rig.boltRestPos,
+        pos: rig.boltPart.position.toArray().map((n) => Number(n.toFixed(4))),
+        rotZ: Number(rig.boltPart.rotation.z.toFixed(4)),
+        boltCycleAnim: Number(state.boltCycleAnim.toFixed(4))
+      };
+    },
+    setBoltCycleProgress(p) {
+      state.boltCycleAnim = clamp(1 - p, 0.001, 0.999);
+    },
+    setDebugVmCam(pos, target) {
+      debugVmCam = (pos && target) ? { pos: [...pos], target: [...target] } : null;
+    },
+    setInspectClip(clipKey, t) {
+      const wDef = SHARED?.WEAPONS[state.activeWeaponId];
+      if (wDef?.type === "melee") {
+        triggerKnifeState(wDef.id, clipKey, { force: true });
+        state.meleeFsm.elapsed = clamp(t, 0, 0.99) * state.meleeFsm.duration;
+        state.meleeFsm.blendFrom = null;
+        state.meleeFsm.blendDuration = 0;
+        state.meleeFsm.blendElapsed = 0;
+      } else {
+        startInspect({ normal: true });
+        state.inspectElapsed = clamp(t, 0, 0.99) * state.inspectDuration;
+      }
     },
     setViewAngles(yaw, pitch) { state.yaw = yaw; state.pitch = pitch; },
     setInspectProgress(t) {

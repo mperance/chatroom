@@ -12,8 +12,8 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "chatroom-eco-"));
 }
 
-test("shared catalog defines rarities, wears, 50+ skins, 5 cases without PvE weapons, and recycle values", () => {
-  assert.ok(Object.keys(SHARED.SKINS).length >= 50, `expected >=50 skins, got ${Object.keys(SHARED.SKINS).length}`);
+test("shared catalog defines rarities, wears, 50+ skins, 5 cases with 1-to-1 exclusive knives and without PvE weapons, and recycle values", () => {
+  assert.ok(Object.keys(SHARED.SKINS).length >= 60, `expected >=60 skins, got ${Object.keys(SHARED.SKINS).length}`);
   assert.equal(SHARED.DEFAULT_KEY_PRICE_POINTS, 50);
   assert.equal(SHARED.DEFAULT_CASE_PRICE_POINTS, 80);
   assert.ok(Object.keys(SHARED.CASES).length >= 5);
@@ -22,6 +22,7 @@ test("shared catalog defines rarities, wears, 50+ skins, 5 cases without PvE wea
   assert.ok(SHARED.CASES.case_cyber_reactor);
   assert.ok(SHARED.CASES.case_crimson_abyss);
   assert.ok(SHARED.CASES.case_imperial_vault);
+  const seenExclusiveKnives = new Set();
   for (const c of Object.values(SHARED.CASES)) {
     assert.equal(c.pricePoints, 80, `case ${c.id} should cost 80 points`);
     for (const pool of Object.values(c.pools || {})) {
@@ -31,11 +32,24 @@ test("shared catalog defines rarities, wears, 50+ skins, 5 cases without PvE wea
         assert.ok(!SHARED.WEAPONS[entry.weaponId].pveOnly, `PvE weapon ${entry.weaponId} must not be in case pools`);
       }
     }
+    const rareKnives = new Set((c.pools?.exceedingly_rare || []).map((entry) => entry.weaponId));
+    assert.equal(rareKnives.size, 1, `case ${c.id} must drop exactly 1 knife type, got: ${Array.from(rareKnives).join(",")}`);
+    const exclusiveKnifeId = Array.from(rareKnives)[0];
+    assert.equal(SHARED.isKnifeWeapon(exclusiveKnifeId), true, `${exclusiveKnifeId} must be a knife weapon`);
+    assert.equal(c.exclusiveKnife, exclusiveKnifeId, `case ${c.id} exclusiveKnife mismatch`);
+    assert.ok(!seenExclusiveKnives.has(exclusiveKnifeId), `duplicate exclusive knife ${exclusiveKnifeId} across cases`);
+    seenExclusiveKnives.add(exclusiveKnifeId);
   }
+  assert.deepEqual(
+    Array.from(seenExclusiveKnives).sort(),
+    ["butterfly", "knife", "m9", "skeleton", "stiletto"]
+  );
   assert.equal(SHARED.isWeaponFreeToUse("ak47"), true);
   assert.equal(SHARED.isWeaponFreeToUse("knife"), true);
   assert.equal(SHARED.isWeaponFreeToUse("butterfly"), false);
   assert.equal(SHARED.isWeaponFreeToUse("m9"), false);
+  assert.equal(SHARED.isWeaponFreeToUse("skeleton"), false);
+  assert.equal(SHARED.isWeaponFreeToUse("stiletto"), false);
 
   assert.equal(SHARED.getWearByFloat(0.03).id, "FN");
   assert.equal(SHARED.getWearByFloat(0.11).id, "MW");

@@ -418,7 +418,7 @@ test("knife models enforce connected voxel geometry, hinged X-only butterfly piv
     return count;
   };
 
-  for (const id of ["m9", "knife", "butterfly"]) {
+  for (const id of ["m9", "knife", "butterfly", "skeleton", "stiletto"]) {
     const res = buildKnifeTest(id);
     assert.ok(res.createdGrids.length >= 1);
     for (const g of res.createdGrids) {
@@ -446,11 +446,11 @@ test("knife models enforce connected voxel geometry, hinged X-only butterfly piv
   }
 });
 
-test("all 49 non-default catalog skin textures exist on disk, stay compact, and wire into fps3d skin cache", () => {
+test("all 59 non-default catalog skin textures exist on disk, stay compact, and wire into fps3d skin cache", () => {
   const fps3dMap = require(path.join(ROOT, "public", "fps3d-map.js"));
   const fps3dSrc = fs.readFileSync(path.join(ROOT, "public", "fps3d.js"), "utf8");
   const expectedSkins = Object.keys(fps3dMap.SKINS).filter((id) => id !== "default");
-  assert.equal(expectedSkins.length, 49);
+  assert.equal(expectedSkins.length, 59);
   for (const id of expectedSkins) {
     assert.match(fps3dSrc, new RegExp(`${id}:\\s*["']/assets/skins/${id}\\.webp["']`));
     const filePath = path.join(ROOT, "public", "assets", "skins", `${id}.webp`);
@@ -460,6 +460,9 @@ test("all 49 non-default catalog skin textures exist on disk, stay compact, and 
   }
   assert.match(fps3dSrc, /function makeExternalAwareSkinTexture/);
   assert.match(fps3dSrc, /ClampToEdgeWrapping/);
+  for (const caseId of Object.keys(fps3dMap.CASES)) {
+    assert.match(fps3dSrc, new RegExp(`${caseId}:\\s*\\{\\s*style:`));
+  }
 });
 
 test("case loot preview tiles open 3D inspect preview modal with wear & gold knife switchers", () => {
@@ -703,11 +706,48 @@ test("builtin melee audio bank and dual-pass knife FSM tracks wire all 29 cues a
   assert.match(fps3dSrc, /inspect_rare:/);
   assert.match(fps3dSrc, /setButterflyHinges\(/);
   assert.match(fps3dSrc, /bladeTipAnchor/);
-  for (const knifeId of ["m9", "knife", "butterfly"]) {
+  for (const knifeId of ["m9", "knife", "butterfly", "skeleton", "stiletto"]) {
     assert.match(fps3dSrc, new RegExp(`${knifeId}:\\s*\\{[\\s\\S]*?backstab:`));
   }
 
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
   assert.doesNotMatch(indexHtml, /fps3d-melee-debug-(btn|panel)/);
   assert.doesNotMatch(fps3dSrc, /meleeDebug|meleeSandboxMode|toggleMeleeDebugPanel/);
+});
+
+test("AWP bolt preserves rest offset during viewmodel updates and fingers expose live 3-bone chains", () => {
+  const fps3dSrc = fs.readFileSync(path.join(ROOT, "public", "fps3d.js"), "utf8");
+
+  // 1. AWP boltPart must preserve its build-time rest position instead of being reset to (0,0,0)
+  assert.match(fps3dSrc, /const boltRestPos = boltPart \?/);
+  assert.doesNotMatch(fps3dSrc, /if \(rig\.boltPart\) \{ rig\.boltPart\.position\.set\(0, 0, 0\);/);
+  assert.match(fps3dSrc, /rig\.boltPart\.position\.set\(bRest\[0\], bRest\[1\], bRest\[2\] \+ pullZ\)/);
+
+  // 2. Static palm geometry is merged separately so all 10 3-joint skeletal fingers remain live
+  assert.match(fps3dSrc, /mergeGroupChildrenByMaterial\(rightPalmGroup\)/);
+  assert.match(fps3dSrc, /mergeGroupChildrenByMaterial\(leftPalmGroup\)/);
+  assert.doesNotMatch(fps3dSrc, /mergeGroupChildrenByMaterial\(rightHand\)/);
+  assert.doesNotMatch(fps3dSrc, /mergeGroupChildrenByMaterial\(leftSupportGroup\)/);
+  assert.match(fps3dSrc, /mcp,\s*pip,\s*dip,\s*tip/);
+  assert.match(fps3dSrc, /const KNIFE_IDLE_FINGERS = \{/);
+  assert.match(fps3dSrc, /function addFingerDelta\(/);
+  assert.match(fps3dSrc, /function applySkeletalFingerAnimations\(/);
+  for (const key of ["knife", "skeleton", "butterfly", "m9", "stiletto"]) {
+    assert.match(fps3dSrc, new RegExp(`wDef\\.id === "${key}"`));
+  }
+  // Verify distinct idle finger grip tables exist for all 5 knives
+  const idleMatch = fps3dSrc.match(/const KNIFE_IDLE_FINGERS = (\{[\s\S]*?\n  \});/);
+  assert.ok(idleMatch, "missing KNIFE_IDLE_FINGERS");
+  const idleFingerSigs = new Set();
+  for (const key of ["knife", "butterfly", "m9", "skeleton", "stiletto"]) {
+    const block = idleMatch[1].match(new RegExp(`${key}:\\s*\\{([\\s\\S]*?)\\n    \\}`));
+    assert.ok(block, `missing idle finger grip for ${key}`);
+    idleFingerSigs.add(block[1].replace(/\/\/.*$/gm, "").replace(/\s+/g, ""));
+  }
+  assert.equal(idleFingerSigs.size, 5, "all 5 knives must have distinct idle finger grips");
+  // Verify skeleton rare hole-axle inspect & stiletto folding blade hinge draw
+  assert.match(fps3dSrc, /skeleton:\s*\{[\s\S]*?inspect_rare:[\s\S]*?flatten:\s*1/);
+  assert.match(fps3dSrc, /function setStilettoFold\(/);
+  assert.match(fps3dSrc, /bladeFold:\s*178/);
+  assert.match(fps3dSrc, /skelPoseGroup:/);
 });

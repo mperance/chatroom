@@ -240,6 +240,58 @@
       speedMult: 1.16,
       range: 2.8
     },
+    skeleton: {
+      id: "skeleton",
+      slot: 3,
+      name: "骷髅匕首 · 影骨",
+      shortName: "骷髅刀",
+      type: "melee",
+      auto: false,
+      fireIntervalMs: 370,
+      heavyIntervalMs: 880,
+      magSize: 0,
+      reloadMs: 0,
+      bodyDamage: 54,
+      headDamage: 108,
+      heavyBodyDamage: 84,
+      heavyHeadDamage: 162,
+      backstabDamage: 185,
+      hipSpread: 0,
+      adsSpread: 0,
+      moveSpreadPenalty: 0,
+      recoilPitch: 0,
+      recoilYaw: 0,
+      adsType: "melee",
+      adsFovs: [75],
+      speedMult: 1.21,
+      range: 2.65
+    },
+    stiletto: {
+      id: "stiletto",
+      slot: 3,
+      name: "短剑 · 锋翎",
+      shortName: "短剑",
+      type: "melee",
+      auto: false,
+      fireIntervalMs: 350,
+      heavyIntervalMs: 860,
+      magSize: 0,
+      reloadMs: 0,
+      bodyDamage: 52,
+      headDamage: 106,
+      heavyBodyDamage: 86,
+      heavyHeadDamage: 168,
+      backstabDamage: 190,
+      hipSpread: 0,
+      adsSpread: 0,
+      moveSpreadPenalty: 0,
+      recoilPitch: 0,
+      recoilYaw: 0,
+      adsType: "melee",
+      adsFovs: [75],
+      speedMult: 1.22,
+      range: 2.62
+    },
     hegrenade: {
       id: "hegrenade",
       slot: 4,
@@ -577,7 +629,18 @@
     doppler_sapphire: { id: "doppler_sapphire", name: "多普勒·蓝宝石", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #1e3a8a, #2563eb, #38bdf8)" },
     doppler_black_pearl: { id: "doppler_black_pearl", name: "多普勒·黑珍珠", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #09090b, #4c1d95, #0f766e)" },
     lore: { id: "lore", name: "传说", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #facc15 55%, #b45309 80%, #14532d 100%)" },
-    gamma_doppler: { id: "gamma_doppler", name: "伽马多普勒", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #022c22, #10b981, #22d3ee)" }
+    gamma_doppler: { id: "gamma_doppler", name: "伽马多普勒", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #022c22, #10b981, #22d3ee)" },
+    // --- Expanded Collection (+10 AI-Generated Skins -> 60 Total) ---
+    rust_coat: { id: "rust_coat", name: "锈蚀铁衣", rarity: "milspec", swatch: "linear-gradient(135deg, #7c2d12, #b45309, #44403c)" },
+    sandstorm_mosaic: { id: "sandstorm_mosaic", name: "沙暴马赛克", rarity: "milspec", swatch: "linear-gradient(135deg, #d6b681, #b4653f, #475569)" },
+    pharaoh_gilded: { id: "pharaoh_gilded", name: "法老鎏金", rarity: "restricted", swatch: "linear-gradient(135deg, #1d4ed8, #eab308, #14b8a6)" },
+    cyber_circuit: { id: "cyber_circuit", name: "脉冲电路", rarity: "restricted", swatch: "linear-gradient(135deg, #09090b 45%, #06b6d4 75%, #ec4899 100%)" },
+    obsidian_magma: { id: "obsidian_magma", name: "熔岩黑曜", rarity: "classified", swatch: "linear-gradient(135deg, #111827 35%, #dc2626 70%, #fb923c 100%)" },
+    jade_emperor: { id: "jade_emperor", name: "翠玉雕纹", rarity: "classified", swatch: "linear-gradient(135deg, #065f46, #34d399, #eab308)" },
+    whiteout_arctic: { id: "whiteout_arctic", name: "极昼冰棱", rarity: "covert", swatch: "linear-gradient(135deg, #f8fafc 45%, #bae6fd 75%, #0284c7 100%)" },
+    astral_nebula: { id: "astral_nebula", name: "星穹幻雾", rarity: "covert", swatch: "linear-gradient(135deg, #1e1b4b, #7c3aed, #f472b6, #38bdf8)" },
+    damascus_steel: { id: "damascus_steel", name: "大马士革钢", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #1f2937, #9ca3af, #f3f4f6, #4b5563)" },
+    ultraviolet_prism: { id: "ultraviolet_prism", name: "紫晶棱光", rarity: "exceedingly_rare", swatch: "linear-gradient(135deg, #3b0764, #8b5cf6, #ec4899, #38bdf8)" }
   };
 
   const DEFAULT_KEY_PRICE_POINTS = 50;
@@ -587,16 +650,17 @@
     case_dust2_classic: {
       id: "case_dust2_classic",
       name: "Dust2 经典武器箱",
-      subtitle: "沙城历战经典收藏 · 含爪子刀 / M9 刺刀出金池",
+      subtitle: "沙城军需木箱 · 专属出金：爪子刀",
       accentColor: "#f59e0b",
       badgeText: "DUST2",
+      exclusiveKnife: "knife",
       pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
           { weaponId: "mp9", skinId: "sand_dune" },
           { weaponId: "nova", skinId: "safari_mesh" },
-          { weaponId: "usp", skinId: "urban_ddpat" },
-          { weaponId: "deagle", skinId: "cobalt" }
+          { weaponId: "usp", skinId: "rust_coat" },
+          { weaponId: "deagle", skinId: "sandstorm_mosaic" }
         ],
         restricted: [
           { weaponId: "ak47", skinId: "redline" },
@@ -615,29 +679,30 @@
           { weaponId: "knife", skinId: "fade" },
           { weaponId: "knife", skinId: "emerald" },
           { weaponId: "knife", skinId: "tiger_tooth" },
-          { weaponId: "m9", skinId: "crimson_web" },
-          { weaponId: "m9", skinId: "marble_fade" },
-          { weaponId: "m9", skinId: "emerald" }
+          { weaponId: "knife", skinId: "crimson_web" },
+          { weaponId: "knife", skinId: "damascus_steel" },
+          { weaponId: "knife", skinId: "lore" }
         ]
       }
     },
     case_mirage_legend: {
       id: "case_mirage_legend",
       name: "沙城传奇珍藏箱",
-      subtitle: "潮汐潮流涂装系列 · 含蝴蝶刀 / 爪子刀出金池",
+      subtitle: "穹蓝鎏金拱顶匣 · 专属出金：蝴蝶刀",
       accentColor: "#38bdf8",
       badgeText: "LEGEND",
+      exclusiveKnife: "butterfly",
       pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
-          { weaponId: "ak47", skinId: "safari_mesh" },
+          { weaponId: "ak47", skinId: "sandstorm_mosaic" },
           { weaponId: "m4a1", skinId: "urban_ddpat" },
           { weaponId: "mp9", skinId: "cobalt" },
           { weaponId: "nova", skinId: "sand_dune" }
         ],
         restricted: [
           { weaponId: "mp9", skinId: "neon_rider" },
-          { weaponId: "deagle", skinId: "blue_steel" },
+          { weaponId: "deagle", skinId: "pharaoh_gilded" },
           { weaponId: "awp", skinId: "redline" }
         ],
         classified: [
@@ -646,25 +711,26 @@
           { weaponId: "ak47", skinId: "asiimov" }
         ],
         covert: [
-          { weaponId: "m4a1", skinId: "neo_noir" },
-          { weaponId: "ak47", skinId: "dragon" }
+          { weaponId: "m4a1", skinId: "astral_nebula" },
+          { weaponId: "ak47", skinId: "neo_noir" }
         ],
         exceedingly_rare: [
           { weaponId: "butterfly", skinId: "fade" },
           { weaponId: "butterfly", skinId: "emerald" },
           { weaponId: "butterfly", skinId: "tiger_tooth" },
           { weaponId: "butterfly", skinId: "marble_fade" },
-          { weaponId: "knife", skinId: "crimson_web" },
-          { weaponId: "m9", skinId: "case_hardened" }
+          { weaponId: "butterfly", skinId: "doppler_ruby" },
+          { weaponId: "butterfly", skinId: "ultraviolet_prism" }
         ]
       }
     },
     case_cyber_reactor: {
       id: "case_cyber_reactor",
       name: "赛博反应堆典藏箱",
-      subtitle: "未来竞技工业涂装 · 含宝石多普勒与传说刀池",
+      subtitle: "钛合金核能密封舱 · 专属出金：骷髅匕首",
       accentColor: "#22d3ee",
       badgeText: "CYBER",
+      exclusiveKnife: "skeleton",
       pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
@@ -674,7 +740,7 @@
           { weaponId: "deagle", skinId: "night_ops" }
         ],
         restricted: [
-          { weaponId: "m4a1", skinId: "mecha_industries" },
+          { weaponId: "m4a1", skinId: "cyber_circuit" },
           { weaponId: "ak47", skinId: "carbon_gold" },
           { weaponId: "awp", skinId: "aurora_pulse" },
           { weaponId: "deagle", skinId: "cobalt_disruption" }
@@ -687,27 +753,29 @@
         ],
         covert: [
           { weaponId: "ak47", skinId: "bloodsport" },
-          { weaponId: "m4a1", skinId: "emperor" }
+          { weaponId: "m4a1", skinId: "whiteout_arctic" }
         ],
         exceedingly_rare: [
-          { weaponId: "butterfly", skinId: "doppler_ruby" },
-          { weaponId: "butterfly", skinId: "doppler_sapphire" },
-          { weaponId: "knife", skinId: "lore" },
-          { weaponId: "m9", skinId: "gamma_doppler" },
-          { weaponId: "m9", skinId: "doppler_black_pearl" }
+          { weaponId: "skeleton", skinId: "damascus_steel" },
+          { weaponId: "skeleton", skinId: "doppler_sapphire" },
+          { weaponId: "skeleton", skinId: "gamma_doppler" },
+          { weaponId: "skeleton", skinId: "doppler_black_pearl" },
+          { weaponId: "skeleton", skinId: "ultraviolet_prism" },
+          { weaponId: "skeleton", skinId: "crimson_web" }
         ]
       }
     },
     case_crimson_abyss: {
       id: "case_crimson_abyss",
       name: "赤焰深渊珍藏箱",
-      subtitle: "咆哮 / 美杜莎限定池 · 双宝石与传说出金",
+      subtitle: "黑曜熔岩铁棘箱 · 专属出金：M9 刺刀",
       accentColor: "#f43f5e",
       badgeText: "ABYSS",
+      exclusiveKnife: "m9",
       pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
-          { weaponId: "ak47", skinId: "graphite_slate" },
+          { weaponId: "ak47", skinId: "rust_coat" },
           { weaponId: "m4a1", skinId: "night_ops" },
           { weaponId: "mp9", skinId: "copper_oxide" },
           { weaponId: "usp", skinId: "desert_viper" }
@@ -716,65 +784,67 @@
           { weaponId: "deagle", skinId: "kumicho_dragon" },
           { weaponId: "usp", skinId: "crimson_bloom" },
           { weaponId: "nova", skinId: "toxic_biohazard" },
-          { weaponId: "mp9", skinId: "aurora_pulse" }
+          { weaponId: "mp9", skinId: "mecha_industries" }
         ],
         classified: [
-          { weaponId: "awp", skinId: "neon_revolution" },
+          { weaponId: "awp", skinId: "obsidian_magma" },
           { weaponId: "ak47", skinId: "neon_revolution" },
           { weaponId: "usp", skinId: "the_traitor" },
-          { weaponId: "m4a1", skinId: "decimator" }
+          { weaponId: "m4a1", skinId: "obsidian_magma" }
         ],
         covert: [
           { weaponId: "m4a1", skinId: "howl" },
           { weaponId: "awp", skinId: "medusa" }
         ],
         exceedingly_rare: [
-          { weaponId: "butterfly", skinId: "lore" },
-          { weaponId: "knife", skinId: "doppler_ruby" },
-          { weaponId: "knife", skinId: "doppler_sapphire" },
           { weaponId: "m9", skinId: "doppler_ruby" },
-          { weaponId: "m9", skinId: "doppler_sapphire" },
-          { weaponId: "butterfly", skinId: "gamma_doppler" }
+          { weaponId: "m9", skinId: "crimson_web" },
+          { weaponId: "m9", skinId: "marble_fade" },
+          { weaponId: "m9", skinId: "gamma_doppler" },
+          { weaponId: "m9", skinId: "damascus_steel" },
+          { weaponId: "m9", skinId: "lore" }
         ]
       }
     },
     case_imperial_vault: {
       id: "case_imperial_vault",
       name: "皇室秘境传世箱",
-      subtitle: "幽兰野荷 / 鬼面太极典藏 · 全金涂装臻选",
+      subtitle: "绯金皇冠宝匣 · 专属出金：短剑",
       accentColor: "#eab308",
       badgeText: "ROYAL",
+      exclusiveKnife: "stiletto",
       pricePoints: DEFAULT_CASE_PRICE_POINTS,
       pools: {
         milspec: [
           { weaponId: "awp", skinId: "desert_viper" },
           { weaponId: "deagle", skinId: "copper_oxide" },
           { weaponId: "ak47", skinId: "glacier_ddpat" },
-          { weaponId: "nova", skinId: "citrus_strike" }
+          { weaponId: "nova", skinId: "rust_coat" }
         ],
         restricted: [
-          { weaponId: "ak47", skinId: "kumicho_dragon" },
+          { weaponId: "ak47", skinId: "pharaoh_gilded" },
           { weaponId: "awp", skinId: "carbon_gold" },
           { weaponId: "m4a1", skinId: "cobalt_disruption" },
           { weaponId: "nova", skinId: "crimson_bloom" }
         ],
         classified: [
-          { weaponId: "ak47", skinId: "the_traitor" },
+          { weaponId: "ak47", skinId: "jade_emperor" },
           { weaponId: "deagle", skinId: "fuel_injector" },
           { weaponId: "awp", skinId: "hyper_beast" },
-          { weaponId: "m4a1", skinId: "vulcan" }
+          { weaponId: "m4a1", skinId: "jade_emperor" }
         ],
         covert: [
           { weaponId: "ak47", skinId: "wild_lotus" },
-          { weaponId: "awp", skinId: "oni_taiji" }
+          { weaponId: "awp", skinId: "oni_taiji" },
+          { weaponId: "m4a1", skinId: "emperor" }
         ],
         exceedingly_rare: [
-          { weaponId: "butterfly", skinId: "doppler_black_pearl" },
-          { weaponId: "m9", skinId: "lore" },
-          { weaponId: "knife", skinId: "gamma_doppler" },
-          { weaponId: "knife", skinId: "doppler_black_pearl" },
-          { weaponId: "butterfly", skinId: "marble_fade" },
-          { weaponId: "m9", skinId: "tiger_tooth" }
+          { weaponId: "stiletto", skinId: "lore" },
+          { weaponId: "stiletto", skinId: "doppler_black_pearl" },
+          { weaponId: "stiletto", skinId: "doppler_sapphire" },
+          { weaponId: "stiletto", skinId: "tiger_tooth" },
+          { weaponId: "stiletto", skinId: "ultraviolet_prism" },
+          { weaponId: "stiletto", skinId: "marble_fade" }
         ]
       }
     }
@@ -793,7 +863,13 @@
   }
 
   function isKnifeWeapon(weaponId) {
-    return weaponId === "knife" || weaponId === "butterfly" || weaponId === "m9";
+    return (
+      weaponId === "knife" ||
+      weaponId === "butterfly" ||
+      weaponId === "m9" ||
+      weaponId === "skeleton" ||
+      weaponId === "stiletto"
+    );
   }
 
   function isMeleeBackstabPose(attacker, victim) {
@@ -827,7 +903,15 @@
 
   function isWeaponFreeToUse(weaponId) {
     const def = FPS3D_WEAPONS[weaponId];
-    return Boolean(def) && !def.pveOnly && !def.demolitionOnly && weaponId !== "butterfly" && weaponId !== "m9";
+    return (
+      Boolean(def) &&
+      !def.pveOnly &&
+      !def.demolitionOnly &&
+      weaponId !== "butterfly" &&
+      weaponId !== "m9" &&
+      weaponId !== "skeleton" &&
+      weaponId !== "stiletto"
+    );
   }
 
   function getRecycleValue(rarityId, wearId, statTrak = false) {

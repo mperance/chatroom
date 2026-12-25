@@ -1803,6 +1803,16 @@
                       <div class="fps3d-card-sil" data-sil="m9"></div>
                       <strong>M9 刺刀</strong>
                     </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="skeleton">
+                      <div class="wpn-card-top"><kbd>3</kbd><em class="wpn-skin-tag" data-skin-badge="skeleton">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="skeleton"></div>
+                      <strong>骷髅匕首</strong>
+                    </button>
+                    <button type="button" class="fps3d-weapon-choice" data-weapon="stiletto">
+                      <div class="wpn-card-top"><kbd>3</kbd><em class="wpn-skin-tag" data-skin-badge="stiletto">原版</em></div>
+                      <div class="fps3d-card-sil" data-sil="stiletto"></div>
+                      <strong>短剑</strong>
+                    </button>
                     <button type="button" class="fps3d-weapon-choice" data-weapon="hegrenade">
                       <div class="wpn-card-top"><kbd>4</kbd></div>
                       <div class="fps3d-card-sil" data-sil="hegrenade"></div>
@@ -2743,8 +2753,11 @@
           <label class="form-label" for="publish-task-case">额外空投武器箱（可选）</label>
           <select id="publish-task-case" class="form-input">
             <option value="">不附带武器箱</option>
-            <option value="case_dust2_classic">Dust2 经典武器箱</option>
-            <option value="case_mirage_legend">沙城传奇珍藏箱</option>
+            <option value="case_dust2_classic">Dust2 经典武器箱（爪子刀）</option>
+            <option value="case_mirage_legend">沙城传奇珍藏箱（蝴蝶刀）</option>
+            <option value="case_cyber_reactor">赛博反应堆典藏箱（骷髅匕首）</option>
+            <option value="case_crimson_abyss">赤焰深渊珍藏箱（M9 刺刀）</option>
+            <option value="case_imperial_vault">皇室秘境传世箱（短剑）</option>
           </select>
         </div>
         <div id="publish-task-feedback" class="auth-lock-note" style="display:none;"></div>
@@ -2815,7 +2828,7 @@
 
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
-  <script src="fps3d-map.js?v=rampfix1"></script>
+  <script src="fps3d-map.js?v=knives3"></script>
   <script src="game-fullscreen.js?v=magepk1"></script>
   <script src="app.js?v=magepk1"></script>
   <script src="vibe.js?v=vibe2"></script>
@@ -3148,7 +3161,7 @@
   </div>
 
   <script src="fps3d-boss-model.js"></script>
-  <script src="fps3d.js?v=rampfix1"></script>
+  <script src="fps3d.js?v=knives_human_rig8"></script>
   <script src="cases.js?v=cases_preview1"></script>
 </body>
 </html>
