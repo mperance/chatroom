@@ -130,6 +130,7 @@ function handleBattleEvent(ev) {
   } else if (ev.kind === "zone_spawn") {
     spawnZonePixelfx(ev.zoneId, ev.spellKey, ev.x, ev.y, !!ev.flip, ev.tier);
   } else if (ev.kind === "double_jump") {
+    if (gameMode === "online" && ev.targetId === myUser.userId) return;
     const theme = ELEMENT_THEMES[ev.element] || ELEMENT_THEMES.fire;
     activeRings.push({ x: ev.x, y: ev.y, color: theme.ring, maxR: 20, age: 0, life: 0.28 });
     playTone(460, 0.09, "sine", 0.05, 720);
@@ -188,11 +189,11 @@ let aiHoldTier2Timer = 0;
 let onlineRoom = null;
 let myOnlineSide = 0;
 
-// ---- 联机 60/120Hz 零延迟本地预测 + 远端角色/弹道插值状态
+// ---- 联机 60/120Hz 零延迟本地移动 + 服务端强制位移同步 + 远端角色/弹道插值状态
 let predMe = null;
 const predErr = { x: 0, y: 0 };
+let lastForcePosSeq = -1;
 let localInputSeq = 0;
-let pendingInputs = [];
 let lastSentMoveSig = -1;
 const remoteSmooth = new Map(); // userId -> { x, y, tx, ty, vx, vy }
 const projSmooth = new Map();   // projId -> { x, y, tx, ty, vx }
@@ -201,7 +202,7 @@ function resetOnlineSmoothing() {
   predMe = null;
   predErr.x = 0;
   predErr.y = 0;
-  pendingInputs.length = 0;
+  lastForcePosSeq = -1;
   lastSentMoveSig = -1;
   remoteSmooth.clear();
   projSmooth.clear();
@@ -340,7 +341,25 @@ function stepOnlineInput(dt) {
     castTier: queuedCastTier,
   };
 
-  // 2) 按键一变化立即发包（零等待），移动中按 ~30Hz(33ms) 同步序号与保活，确保与服务端时钟 1:1 对齐
+  // 2) 本地 60/120Hz 零延迟立即移动（不等待服务器回包，手感与单机演武完全一致！）
+  if (predMe && predMe.state !== "ko") {
+    const prevJumps = predMe.jumpsLeft;
+    const prevGround = predMe.onGround;
+    SIM.predictFighterMovement(predMe, curInp, dt);
+    if (!prevGround && predMe.jumpsLeft < prevJumps) {
+      const theme = ELEMENT_THEMES[predMe.element] || ELEMENT_THEMES.fire;
+      activeRings.push({ x: Math.round(predMe.x), y: Math.round(predMe.y), color: theme.ring, maxR: 20, age: 0, life: 0.28 });
+      playTone(460, 0.09, "sine", 0.05, 720);
+    }
+
+    const decay = Math.exp(-16 * dt);
+    predErr.x *= decay;
+    predErr.y *= decay;
+    if (Math.abs(predErr.x) < 0.12) predErr.x = 0;
+    if (Math.abs(predErr.y) < 0.12) predErr.y = 0;
+  }
+
+  // 3) 按键变化立即发包 + 每 33ms 同步本地精准坐标给服务端（施法/撞击/星门 100% 对齐当前站位）
   inputSendAcc += dt;
   const moveSig = (keys.left ? 1 : 0) | (keys.right ? 2 : 0) | (keys.jump ? 4 : 0) | (keys.down ? 8 : 0) | (keys.holdTier2 ? 16 : 0);
   const needImmediateSend = moveSig !== lastSentMoveSig || queuedJumpTap || queuedDash || queuedInteract || queuedCastTier;
@@ -348,32 +367,15 @@ function stepOnlineInput(dt) {
     inputSendAcc = 0;
     lastSentMoveSig = moveSig;
     localInputSeq += 1;
-    sendWs("magepk_input", { ...curInp, seq: localInputSeq });
-  }
-
-  // 3) 本地 60/120Hz 零延迟物理预测 + 微小偏差指数柔滑吸收
-  if (predMe && predMe.state !== "ko") {
-    SIM.predictFighterMovement(predMe, curInp, dt);
-    pendingInputs.push({
-      seq: localInputSeq,
-      dt,
-      inp: {
-        left: curInp.left,
-        right: curInp.right,
-        jump: curInp.jump,
-        jumpTap: curInp.jumpTap,
-        down: curInp.down,
-        dash: curInp.dash,
-        holdTier2: curInp.holdTier2,
-      },
-    });
-    if (pendingInputs.length > 48) pendingInputs.splice(0, pendingInputs.length - 48);
-
-    const decay = Math.exp(-18 * dt);
-    predErr.x *= decay;
-    predErr.y *= decay;
-    if (Math.abs(predErr.x) < 0.12) predErr.x = 0;
-    if (Math.abs(predErr.y) < 0.12) predErr.y = 0;
+    const posFields = predMe ? {
+      cx: Math.round(predMe.x * 10) / 10,
+      cy: Math.round(predMe.y * 10) / 10,
+      cvx: Math.round(predMe.vx || 0),
+      cvy: Math.round(predMe.vy || 0),
+      cfacing: predMe.facing || 1,
+      conGround: !!predMe.onGround,
+    } : {};
+    sendWs("magepk_input", { ...curInp, ...posFields, seq: localInputSeq });
   }
 
   queuedJumpTap = false;
@@ -388,38 +390,85 @@ function reconcileOnlineSnapshot(payload) {
     : [payload.p1, payload.p2].filter(Boolean);
   const serverMe = fighters.find((f) => f && f.userId === myUser.userId) || null;
 
-  // 1) 自己：按服务端已确认序号 lastInputSeq 重放未确认输入，平滑修正偏差
+  // 1) 自己：战斗数值（血量/蓝量/CD/异常/施法）100% 以服务端权威为准；
+  //    常规走位跳跃全程本地 60/120Hz 零延迟，绝不被网络延迟拉回；
+  //    仅在服务端触发强制位移（星门传送/击退/挑空/黑洞牵引/冰冻眩晕/复活）或超大脱节时平滑纠偏！
   if (!serverMe) {
     predMe = null;
     predErr.x = predErr.y = 0;
-    pendingInputs.length = 0;
-  } else if (!predMe || predMe.userId !== serverMe.userId || serverMe.state === "ko" || payload.status !== "fighting") {
+    lastForcePosSeq = -1;
+  } else if (!predMe || predMe.userId !== serverMe.userId || serverMe.state === "ko" || payload.status !== "fighting" || lastForcePosSeq < 0) {
     predMe = { ...serverMe, jumpWasHeld: keys.jump };
     predErr.x = predErr.y = 0;
-    pendingInputs.length = 0;
+    lastForcePosSeq = serverMe.forcePosSeq || 0;
   } else {
-    const oldVisX = predMe.x + predErr.x;
-    const oldVisY = predMe.y + predErr.y;
-    const ack = serverMe.lastInputSeq || 0;
-    if (pendingInputs.length) {
-      pendingInputs = pendingInputs.filter((it) => it.seq > ack);
+    const serverForce = serverMe.forcePosSeq || 0;
+    const dist = Math.hypot(serverMe.x - predMe.x, serverMe.y - predMe.y);
+    const forced = serverForce > lastForcePosSeq || serverMe.freezeTimer > 0 || serverMe.stunTimer > 0 || serverMe.hitTimer > 0 || dist > 220;
+
+    if (forced) {
+      const oldVisX = predMe.x + predErr.x;
+      const oldVisY = predMe.y + predErr.y;
+      lastForcePosSeq = Math.max(lastForcePosSeq, serverForce);
+      predMe.x = serverMe.x;
+      predMe.y = serverMe.y;
+      predMe.vx = serverMe.vx;
+      predMe.vy = serverMe.vy;
+      predMe.onGround = serverMe.onGround;
+      predMe.jumpsLeft = serverMe.jumpsLeft;
+      if (dist > 95) {
+        // 星门传送 / 复活：直接精准闪现到位
+        predErr.x = 0;
+        predErr.y = 0;
+      } else {
+        // 击退 / 挑空 / 黑洞吸引：柔和过渡，不生硬跳变
+        predErr.x = clamp(oldVisX - serverMe.x, -48, 48);
+        predErr.y = clamp(oldVisY - serverMe.y, -48, 48);
+      }
     }
-    const replayed = { ...serverMe, jumpWasHeld: predMe.jumpWasHeld };
-    for (const it of pendingInputs) {
-      SIM.predictFighterMovement(replayed, it.inp, it.dt);
+
+    // 同步全部权威战斗状态与数值（绝不覆盖本地顺畅走位的坐标和面向）
+    predMe.username = serverMe.username;
+    predMe.element = serverMe.element;
+    predMe.costume = serverMe.costume;
+    predMe.ready = serverMe.ready;
+    predMe.kills = serverMe.kills;
+    predMe.deaths = serverMe.deaths;
+    predMe.respawnTimer = serverMe.respawnTimer;
+    predMe.invulnTimer = serverMe.invulnTimer;
+    predMe.hp = serverMe.hp;
+    predMe.maxHp = serverMe.maxHp;
+    predMe.mp = serverMe.mp;
+    predMe.maxMp = serverMe.maxMp;
+    predMe.shield = serverMe.shield;
+    predMe.ult = serverMe.ult;
+    predMe.castTier = serverMe.castTier;
+    predMe.castCharging = serverMe.castCharging;
+    predMe.chargeRatio = serverMe.chargeRatio;
+    predMe.aimX = serverMe.aimX;
+    predMe.aimY = serverMe.aimY;
+    predMe.powerBuffTimer = serverMe.powerBuffTimer;
+    predMe.portalCd = serverMe.portalCd;
+    predMe.castProgress = serverMe.castProgress;
+    predMe.castReleased = serverMe.castReleased;
+    predMe.releasePulse = serverMe.releasePulse;
+    predMe.hitTimer = serverMe.hitTimer;
+    predMe.dashCd = serverMe.dashCd;
+    predMe.burnStacks = serverMe.burnStacks;
+    predMe.frostMeter = serverMe.frostMeter;
+    predMe.freezeTimer = serverMe.freezeTimer;
+    predMe.stunTimer = serverMe.stunTimer;
+    predMe.shockTimer = serverMe.shockTimer;
+    predMe.soakedTimer = serverMe.soakedTimer;
+    predMe.slowTimer = serverMe.slowTimer;
+    predMe.cds = serverMe.cds;
+
+    // 仅当服务端处于施法/受击/KO 时接管动画状态；常规走位/跳跃保留本地零延迟动作
+    if (serverMe.state === "cast" || serverMe.state === "hit" || serverMe.state === "ko") {
+      predMe.state = serverMe.state;
+    } else if (predMe.state === "cast" || predMe.state === "hit" || predMe.state === "ko") {
+      predMe.state = !predMe.onGround ? "jump" : (Math.abs(predMe.vx) > 8 ? "move" : "idle");
     }
-    const dx = oldVisX - replayed.x;
-    const dy = oldVisY - replayed.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 95) {
-      // 传送阵闪现 / 复活 / 大位移击退：立即精准吸附
-      predErr.x = 0;
-      predErr.y = 0;
-    } else {
-      predErr.x = clamp(dx, -48, 48);
-      predErr.y = clamp(dy, -48, 48);
-    }
-    predMe = replayed;
   }
 
   // 2) 其他玩家：更新平滑插值目标

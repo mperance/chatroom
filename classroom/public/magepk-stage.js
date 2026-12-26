@@ -40,7 +40,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/magepk/index.html?embed=chatroom&v=6";
+    frame.src = frame.dataset.src || "/games/magepk/index.html?embed=chatroom&v=7";
   }
 
   function openMagepkStage() {

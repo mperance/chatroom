@@ -162,6 +162,7 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       dropTimer: Math.round((f.dropTimer || 0) * 100) / 100,
       jumpsLeft: f.jumpsLeft,
       lastInputSeq: f._ackedInputSeq || 0,
+      forcePosSeq: f._forcePosSeq || 0,
       castProgress: f.castDuration > 0 ? Math.min(1, Math.max(0, f.castElapsed / f.castDuration)) : 0,
       castReleased: f.castReleased,
       releasePulse: Math.round(f.releasePulse * 100) / 100,
@@ -373,7 +374,8 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       interact: !!raw.interact,
       dash: !!raw.dash,
       holdTier2: !!raw.holdTier2,
-      castTier: Number(raw.castTier) || 0
+      castTier: Number(raw.castTier) || 0,
+      clientPos: raw.clientPos || null
     };
     raw.jumpTap = false;
     raw.dash = false;
@@ -623,6 +625,7 @@ function createMagePkEngine({ safeSend, isEnabled }) {
     if (type === "magepk_input") {
       const prev = me._input || {};
       const seqNum = Number(p.seq);
+      const hasClientPos = Number.isFinite(Number(p.cx)) && Number.isFinite(Number(p.cy));
       me._input = {
         left: !!p.left,
         right: !!p.right,
@@ -633,6 +636,14 @@ function createMagePkEngine({ safeSend, isEnabled }) {
         dash: !!p.dash || !!prev.dash,
         holdTier2: !!p.holdTier2,
         castTier: (Number(p.castTier) >= 1 && Number(p.castTier) <= 4) ? Number(p.castTier) : (prev.castTier || 0),
+        clientPos: hasClientPos ? {
+          x: Number(p.cx),
+          y: Number(p.cy),
+          vx: Number(p.cvx) || 0,
+          vy: Number(p.cvy) || 0,
+          facing: Number(p.cfacing) < 0 ? -1 : 1,
+          onGround: !!p.conGround
+        } : (prev.clientPos || null),
         seq: Number.isFinite(seqNum) && seqNum > (prev.seq || 0) ? seqNum : (prev.seq || 0),
         lastAt: Date.now()
       };

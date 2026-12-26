@@ -341,6 +341,7 @@
       respawnTimer: 0,
       invulnTimer: 0,
       lastHitById: null,
+      _forcePosSeq: 1,
       x: side === 1 ? 260 : (side === 2 ? 1020 : sp.x),
       y: side <= 2 ? WORLD.groundY : sp.y,
       vx: 0, vy: 0,
@@ -389,6 +390,7 @@
     f.respawnTimer = 0;
     f.invulnTimer = spawnPoint ? CONST.SPAWN_SHIELD_SEC : 0;
     f.lastHitById = null;
+    f._forcePosSeq = (f._forcePosSeq || 0) + 1;
     f.hp = CONST.BASE_HP; f.mp = CONST.BASE_MP; f.shield = 0;
     if (!spawnPoint) f.ult = 0;
     f.powerBuffTimer = 0;
@@ -507,10 +509,14 @@
       defender.hitTimer = Math.max(defender.hitTimer, 0.20);
       const dir = defender.x >= impactX ? 1 : -1;
       const knock = Number(opts.knock || 0);
-      if (knock !== 0) defender.vx = dir * knock;
+      if (knock !== 0) {
+        defender.vx = dir * knock;
+        defender._forcePosSeq = (defender._forcePosSeq || 0) + 1;
+      }
       if (opts.liftVy) {
         defender.vy = opts.liftVy;
         defender.onGround = false;
+        defender._forcePosSeq = (defender._forcePosSeq || 0) + 1;
       }
     }
 
@@ -549,6 +555,7 @@
           defender.freezeTimer = 1.25;
           defender.ccImmuneTimer = CONST.CC_IMMUNITY_SEC + 1.25;
           defender.vx = 0;
+          defender._forcePosSeq = (defender._forcePosSeq || 0) + 1;
           emit(battle, { kind: "status", targetId: defender.userId, targetSide: defender.side, text: "❄ 冰冻定身!", color: "#8ee8ff", x: defender.x, y: defender.y - 54 });
         }
       }
@@ -557,6 +564,7 @@
       if (status.slow) defender.slowTimer = Math.max(defender.slowTimer, status.slow);
       if (status.stun && defender.ccImmuneTimer <= 0) {
         defender.stunTimer = Math.max(defender.stunTimer, status.stun);
+        defender._forcePosSeq = (defender._forcePosSeq || 0) + 1;
         if (status.stun >= 0.45) defender.ccImmuneTimer = CONST.CC_IMMUNITY_SEC;
         emit(battle, { kind: "status", targetId: defender.userId, targetSide: defender.side, text: "⚡ 麻痹/眩晕!", color: "#ffe07d", x: defender.x, y: defender.y - 52 });
       }
@@ -833,6 +841,7 @@
         f.x = dest.x; f.y = dest.y; f.vy = -80; f.onGround = false; f.jumpsLeft = 2;
         f.portalCd = CONST.PORTAL_CD;
         f.facing = dest.x > WORLD.width / 2 ? -1 : 1;
+        f._forcePosSeq = (f._forcePosSeq || 0) + 1;
         emit(battle, { kind: "portal", targetId: f.userId, side: f.side, fromX: Math.round(fromX), fromY: Math.round(fromY), toX: Math.round(dest.x), toY: Math.round(dest.y), color: pt.color });
         return true;
       }
@@ -868,16 +877,34 @@
       return;
     }
 
+    // 客户端本地零延迟移动校验接管（仅限自由行动且未受控/未受击时；速度边界防作弊校验）
+    let clientPosApplied = false;
+    const cp = inp.clientPos;
+    if (cp && f.hitTimer <= 0) {
+      const cx = clamp(Number(cp.x), WORLD.minX, WORLD.maxX);
+      const cy = clamp(Number(cp.y), 76, WORLD.groundY);
+      const maxStep = Math.max(105, CONST.DASH_SPEED * Math.max(dt, 0.05) * 2.6);
+      if (Number.isFinite(cx) && Number.isFinite(cy) && Math.hypot(cx - f.x, cy - f.y) <= maxStep) {
+        f.x = cx;
+        f.y = cy;
+        if (Number.isFinite(Number(cp.vx))) f.vx = clamp(Number(cp.vx), -650, 650);
+        if (Number.isFinite(Number(cp.vy))) f.vy = clamp(Number(cp.vy), -650, 950);
+        f.onGround = !!cp.onGround;
+        if (cp.facing === -1 || cp.facing === 1) f.facing = cp.facing;
+        clientPosApplied = true;
+      }
+    }
+
     if (f.dashTimer > 0) {
       f.dashTimer = Math.max(0, f.dashTimer - dt);
-      f.x = clamp(f.x + f.vx * dt, WORLD.minX, WORLD.maxX);
+      if (!clientPosApplied) f.x = clamp(f.x + f.vx * dt, WORLD.minX, WORLD.maxX);
       if (f.dashTimer <= 0) { f.vx *= 0.25; f.state = f.onGround ? "idle" : "jump"; }
       return;
     }
 
-    if (inp.interact) tryUsePortal(battle, f);
+    if (inp.interact && tryUsePortal(battle, f)) return;
 
-    if (inp.down && f.onGround && f.y < WORLD.groundY - 2) {
+    if (!clientPosApplied && inp.down && f.onGround && f.y < WORLD.groundY - 2) {
       f.dropTimer = 0.24; f.onGround = false; f.y += 4; f.vy = 60;
     }
 
@@ -886,9 +913,11 @@
         f.castElapsed += dt;
         const u = clamp((f.castElapsed - CONST.CHARGE_MIN) / (CONST.CHARGE_MAX - CONST.CHARGE_MIN), 0, 1);
         f.chargeRatio = u;
-        const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-        f.vx = moveDir * moveSpeed * 0.45;
-        if (moveDir !== 0) f.facing = moveDir; // 蓄力中可随时按 A/D 自由转向！
+        if (!clientPosApplied) {
+          const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+          f.vx = moveDir * moveSpeed * 0.45;
+          if (moveDir !== 0) f.facing = moveDir; // 蓄力中可随时按 A/D 自由转向！
+        }
 
         const spell = getSpellSpec(f.element, 2);
         const dist = spell.rangeMax ? lerp(spell.rangeMin, spell.rangeMax, u) : 240;
@@ -900,11 +929,11 @@
           releaseSpell(battle, f, u);
           f.castDuration = f.castElapsed;
         }
-        integrateBody(battle, f, dt);
+        if (!clientPosApplied) integrateBody(battle, f, dt);
         return;
       }
 
-      f.vx *= Math.pow(0.76, dt / 0.05);
+      if (!clientPosApplied) f.vx *= Math.pow(0.76, dt / 0.05);
       f.castElapsed += dt;
       if (!f.castReleased && f.castElapsed >= f.castDuration) {
         releaseSpell(battle, f, 0);
@@ -914,7 +943,7 @@
         f.state = f.onGround ? "idle" : "jump";
         f.castTier = 0; f.castElapsed = 0; f.castDuration = 0; f.castReleased = false; f.chargeRatio = 0;
       }
-      integrateBody(battle, f, dt);
+      if (!clientPosApplied) integrateBody(battle, f, dt);
       return;
     }
 
@@ -957,6 +986,11 @@
         f.vx *= 0.3;
         return;
       }
+    }
+
+    if (clientPosApplied) {
+      f.state = !f.onGround ? "jump" : (moveDir !== 0 || Math.abs(f.vx) > 8 ? "move" : "idle");
+      return;
     }
 
     f.vx = moveDir * moveSpeed;
@@ -1125,6 +1159,7 @@
           const dy = Math.abs(z.y - defender.y);
           if (Math.abs(dx) <= z.radius + 55 && Math.abs(dx) > 8 && dy <= 155) {
             defender.x = clamp(defender.x + Math.sign(dx) * z.pull * dt, WORLD.minX, WORLD.maxX);
+            defender._forcePosSeq = (defender._forcePosSeq || 0) + 1;
           }
         }
       }

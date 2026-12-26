@@ -240,6 +240,18 @@ test("magepk v4: multiplayer battlefield supports 3+ fighters, free element swap
   assert.ok(mainJs.includes("drawBackgroundToContext") && !mainJs.includes("renderBackgroundForCamera"),
     "main.js must use GPU-native drawBackgroundToContext instead of per-frame getImageData");
 
+  // v7 混合零延迟同步：合法 clientPos 被服务端接收，越界/瞬移作弊被拦截，击退与传送递增 forcePosSeq
+  const syncF = SIM.createFighter({ userId: "sync1", username: "测试" }, 1, "fire");
+  const syncB = SIM.createBattleState(syncF, null);
+  const startX = syncF.x;
+  SIM.stepBattleMany(syncB, () => ({ right: true, clientPos: { x: startX + 18, y: syncF.y, vx: 196, vy: 0, facing: 1, onGround: true } }), 0.033);
+  assert.equal(syncF.x, startX + 18, "valid clientPos step should be accepted without rubberbanding");
+  SIM.stepBattleMany(syncB, () => ({ right: true, clientPos: { x: startX + 600, y: syncF.y, vx: 196, vy: 0, facing: 1, onGround: true } }), 0.033);
+  assert.ok(syncF.x < startX + 120, "impossible teleport clientPos must be rejected by server sanity clamp");
+  const seqBefore = syncF._forcePosSeq || 0;
+  SIM.applyHit(syncB, null, syncF, { dmg: 10, knock: 150, impactX: syncF.x - 20 });
+  assert.ok((syncF._forcePosSeq || 0) > seqBefore, "knockback must increment forcePosSeq for client sync");
+
   // 大战场内支持随时换主属性
   engine.handleMessage(ws3, { userId: "u3", username: "法师丙" }, { type: "magepk_select_element", payload: { element: "holy" } });
   const st2 = inbox.get("b3").findLast((m) => m.type === "magepk_room_state");
