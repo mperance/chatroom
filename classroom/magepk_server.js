@@ -477,11 +477,19 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       return true;
     }
 
-    // ---- 一键加入常驻 8 人多人大战场（随进随打！）
+    // ---- 一键加入常驻 8 人多人大战场（随进随打！幂等防重复重置）
     if (type === "magepk_bf_join") {
+      const fighters = battlefield.battle.fighters;
+      const alreadyIn = userRoom.get(uid) === BF_ROOM_ID && (
+        fighters.some((f) => f.userId === uid) || battlefield.spectators.has(uid)
+      );
+      if (alreadyIn) {
+        ensureTickLoop();
+        sendToRoom(battlefield, { type: "magepk_room_state", payload: serializeRoom(battlefield) });
+        return true;
+      }
       leaveCurrentRoom(uid);
       const el = SIM.VALID_ELEMENTS.has(p.element) ? p.element : "fire";
-      const fighters = battlefield.battle.fighters;
       if (fighters.length < MAX_BF_PLAYERS && !p.spectate) {
         const side = battlefield.nextSide++;
         const sp = SIM.BATTLEFIELD_SPAWNS[battlefield.battle.spawnCursor++ % SIM.BATTLEFIELD_SPAWNS.length];

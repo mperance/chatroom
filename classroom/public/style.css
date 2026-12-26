@@ -13772,7 +13772,8 @@ body[data-app-route="chat"] .feishu-input::placeholder {
 #spire-game-frame,
 #kd-game-frame,
 #squire-game-frame,
-#pvz-game-frame {
+#pvz-game-frame,
+#magepk-game-frame {
   display: block;
   width: 100%;
   height: 100%;

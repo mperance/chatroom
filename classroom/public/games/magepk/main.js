@@ -55,7 +55,9 @@ function playTone(freq, dur, type = "triangle", vol = 0.08, slideTo = null) {
 
 // ---- 运行状态
 let myUser = { userId: "local_guest", username: "贵族法师", role: "student" };
+const isEmbeddedInChatroom = window.parent && window.parent !== window;
 let gameMode = "practice"; // practice | online
+let userChosePractice = false;
 let isLocked = false;
 let isActive = true;
 let aiEnabled = false;
@@ -306,7 +308,7 @@ function handleServerWsMessage(msg) {
   if (type === "magepk_locked") { setLocked(!!payload?.locked, payload?.message); return; }
   if (type === "magepk_error") { showBanner(payload?.message || "操作失败", 2200); return; }
   if (type === "magepk_lobby_state") { renderLobbyModal(payload); return; }
-  if (type === "magepk_room_left") { onlineRoom = null; myOnlineSide = 0; switchToPractice(); return; }
+  if (type === "magepk_room_left") { onlineRoom = null; myOnlineSide = 0; gameMode = "practice"; syncModeButtons(); syncRoomBanner(); return; }
   if (type === "magepk_room_state") {
     onlineRoom = payload;
     gameMode = "online";
@@ -343,6 +345,13 @@ function setLocked(locked, msg) {
   }
 }
 
+function autoEnterBattlefieldIfReady() {
+  if (!isEmbeddedInChatroom || !isActive || isLocked || userChosePractice) return;
+  if (!myUser?.userId || myUser.userId === "local_guest") return;
+  if (gameMode === "online" && onlineRoom) return;
+  sendWs("magepk_bf_join", { element: p1Local.element });
+}
+
 window.addEventListener("message", (event) => {
   if (event.origin !== window.location.origin) return;
   const data = event.data || {};
@@ -350,13 +359,24 @@ window.addEventListener("message", (event) => {
     myUser = data.user;
     p1Local.username = myUser.username || "贵族法师";
     sendWs("magepk_lobby_sub", {});
+    autoEnterBattlefieldIfReady();
   } else if (data.type === "MAGEPK_WS_EVENT" && data.message) {
     handleServerWsMessage(data.message);
   } else if (data.type === "MAGEPK_GAME_LOCKED") {
     setLocked(!!data.locked, data.locked ? "老师已暂停【贵族魔法PK场】，当前对战已冻结。" : "");
+    if (!data.locked) autoEnterBattlefieldIfReady();
   } else if (data.type === "MAGEPK_SET_ACTIVE") {
     isActive = !!data.active;
-    if (isActive && !isLocked) sendWs("magepk_lobby_sub", {});
+    if (isActive && !isLocked) {
+      userChosePractice = false;
+      sendWs("magepk_lobby_sub", {});
+      autoEnterBattlefieldIfReady();
+    } else if (!isActive) {
+      keys.left = keys.right = keys.jump = keys.down = keys.holdTier2 = false;
+      onlineRoom = null;
+      myOnlineSide = 0;
+      userChosePractice = false;
+    }
   } else if (data.type === "MAGEPK_SET_MUTE") {
     muted = !!data.muted;
   }
@@ -670,9 +690,18 @@ function refreshSkillBar() {
 function updateFighterHud(prefix, f) {
   const statusEl = document.getElementById(`${prefix}-status-tags`);
   if (!f) {
-    document.getElementById(`${prefix}-name`).textContent = "等待加入...";
+    const isBf = gameMode === "online" && onlineRoom?.mode === "battlefield";
+    const badge = document.getElementById(`${prefix}-el-badge`);
+    if (badge) { badge.textContent = isBf ? "待命" : "空位"; badge.style.background = "#475569"; }
+    document.getElementById(`${prefix}-name`).textContent = isBf ? "等待更多同学加入战场..." : "等待加入...";
     document.getElementById(`${prefix}-hp-bar`).style.width = "0%";
     document.getElementById(`${prefix}-hp-text`).textContent = "-";
+    document.getElementById(`${prefix}-mp-bar`).style.width = "0%";
+    document.getElementById(`${prefix}-mp-text`).textContent = "MP -";
+    const ultBar = document.getElementById(`${prefix}-ult-bar`);
+    ultBar.style.width = "0%";
+    ultBar.classList.remove("ready");
+    document.getElementById(`${prefix}-ult-text`).textContent = "奥义 -";
     if (statusEl) statusEl.innerHTML = "";
     return;
   }
@@ -784,16 +813,17 @@ function renderLobbyModal(snap) {
 }
 
 function joinBattlefield() {
-  const inChatroom = window.parent && window.parent !== window;
-  if (!inChatroom) {
+  if (!isEmbeddedInChatroom) {
     showBanner("多人大战场请从聊天室大厅「贵族魔法 PK 场」进入联机！", 2200);
     return;
   }
+  userChosePractice = false;
   sendWs("magepk_bf_join", { element: p1Local.element });
   document.getElementById("lobby-modal").classList.remove("open");
 }
 
-function switchToPractice() {
+function switchToPractice(manual = false) {
+  if (manual) userChosePractice = true;
   if (gameMode === "online" && onlineRoom) {
     sendWs(onlineRoom.mode === "battlefield" ? "magepk_bf_leave" : "magepk_room_leave", {});
     onlineRoom = null; myOnlineSide = 0;
@@ -804,7 +834,8 @@ function switchToPractice() {
 }
 
 buildElementBar();
-document.getElementById("btn-mode-practice").onclick = switchToPractice;
+syncModeButtons();
+document.getElementById("btn-mode-practice").onclick = () => switchToPractice(true);
 document.getElementById("btn-join-bf")?.addEventListener("click", joinBattlefield);
 document.getElementById("btn-modal-join-bf")?.addEventListener("click", joinBattlefield);
 document.getElementById("btn-open-lobby").onclick = () => {

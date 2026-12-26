@@ -40,7 +40,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/magepk/index.html?embed=chatroom&v=4";
+    frame.src = frame.dataset.src || "/games/magepk/index.html?embed=chatroom&v=5";
   }
 
   function openMagepkStage() {
@@ -59,6 +59,7 @@
     postToGame({ type: "MAGEPK_SET_ACTIVE", active: true });
     postToGame({ type: "MAGEPK_SET_MUTE", muted: false });
     sendInit();
+    try { frame?.focus(); } catch (_) {}
   }
 
   function closeMagepkStage(opts) {

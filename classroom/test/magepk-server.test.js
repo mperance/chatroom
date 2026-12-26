@@ -212,6 +212,17 @@ test("magepk v4: multiplayer battlefield supports 3+ fighters, free element swap
   assert.equal(st.payload.mode, "battlefield");
   assert.equal(st.payload.fighters.length, 3);
 
+  // 幂等校验：重复发送 magepk_bf_join 不应重置玩家位置或产生重复角色
+  const posBefore = st.payload.fighters.find((f) => f.userId === "u1").x;
+  engine.handleMessage(ws1, { userId: "u1", username: "法师甲" }, { type: "magepk_bf_join", payload: { element: "fire" } });
+  const afterDup = inbox.get("b1").findLast((m) => m.type === "magepk_room_state");
+  assert.equal(afterDup.payload.fighters.length, 3, "duplicate bf_join must remain idempotent");
+  assert.equal(afterDup.payload.fighters.find((f) => f.userId === "u1").x, posBefore, "duplicate bf_join must not reset position");
+
+  // 确认聊天室大厅 CSS 包含 #magepk-game-frame 全屏样式规则
+  const mainCss = fs.readFileSync(path.join(__dirname, "../public/style.css"), "utf8");
+  assert.ok(mainCss.includes("#magepk-game-frame"), "classroom style.css must style #magepk-game-frame to 100% width/height");
+
   // 大战场内支持随时换主属性
   engine.handleMessage(ws3, { userId: "u3", username: "法师丙" }, { type: "magepk_select_element", payload: { element: "holy" } });
   const st2 = inbox.get("b3").findLast((m) => m.type === "magepk_room_state");
