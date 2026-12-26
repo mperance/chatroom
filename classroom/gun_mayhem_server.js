@@ -33,6 +33,7 @@ const TOTAL_ROUNDS = PHYSICS.totalRounds || 5;
 const ROUND_LIVES = PHYSICS.maxLives || 1;
 const MAX_BONUS_LIVES = PHYSICS.maxBonusLives || 2;
 const MIN_FIGHTERS = PHYSICS.minFighters || 4;
+const ROUND_INTRO_MS = PHYSICS.roundIntroMs || 1800;
 const ROUND_MS = Math.max(10000, Number(process.env.ARENA_ROUND_MS) || 75000);
 const SUDDEN_DEATH_AT_MS = 40000;
 const ROUND_INTERMISSION_MS = Math.max(1200, Number(process.env.ARENA_ROUND_RESTART_MS) || 2750);
@@ -44,6 +45,17 @@ const MAX_VIEWERS = 24;
 const MAX_SEATS_PER_IP = Math.max(1, Math.min(32, Number(process.env.ARENA_MAX_SEATS_PER_IP) || 4));
 const RESPAWN_MS = 1200;
 const SPAWN_SHIELD_MS = 1750;
+const INTRO_POST_SHIELD_MS = 900;
+const LOCKED_INTRO_INPUT = Object.freeze({
+  left: false,
+  right: false,
+  down: false,
+  jump: false,
+  shoot: false,
+  jumpPressed: false,
+  downPressed: false,
+  bombPressed: false
+});
 const LAST_HIT_CREDIT_MS = 6500;
 const CRATE_MAX = 4;
 const CRATE_LIFETIME_MS = 22000;
@@ -121,6 +133,8 @@ function createGunMayhemEngine(deps = {}) {
         mapCursor: 0,
         botsEnabled: true,
         roundStartedAt: 0,
+        introEndsAt: 0,
+        introFinishedEmitted: false,
         roundEndsAt: 0,
         restartAt: 0,
         suddenDeath: false,
@@ -335,7 +349,8 @@ function createGunMayhemEngine(deps = {}) {
     player.aimAngle = player.facing >= 0 ? 0 : Math.PI;
     player.alive = true;
     player.respawnAt = 0;
-    player.spawnShieldUntil = now + SPAWN_SHIELD_MS;
+    const introEnd = room.introEndsAt || 0;
+    player.spawnShieldUntil = introEnd > now ? (introEnd + INTRO_POST_SHIELD_MS) : (now + SPAWN_SHIELD_MS);
     player.fireCooldownUntil = 0;
     player.bombCooldownUntil = 0;
     player.weaponId = "pistol";
@@ -592,7 +607,9 @@ function createGunMayhemEngine(deps = {}) {
     room.suddenDeath = false;
     room.eliminationSeq = 0;
     room.roundStartedAt = room.logicalNowMs;
-    room.roundEndsAt = room.logicalNowMs + ROUND_MS;
+    room.introEndsAt = room.logicalNowMs + ROUND_INTRO_MS;
+    room.introFinishedEmitted = false;
+    room.roundEndsAt = room.introEndsAt + ROUND_MS;
     room.restartAt = 0;
     room.roundWinner = null;
     room.mvp = null;
@@ -610,10 +627,8 @@ function createGunMayhemEngine(deps = {}) {
       if (p.connected) spawnFighter(room, p, { resetRound: true });
     });
 
-    // 开局直接空投 2 个补给箱，火柴人大乱斗一开场就抢重武器互轰！
-    spawnCrate(room);
-    spawnCrate(room);
-    room.nextCrateAt = room.logicalNowMs + 2400;
+    // 1.8s 开场定格结束后（FIGHT! 瞬间）再空投首批 2 个补给箱，杜绝开场被 AI 偷箱！
+    room.nextCrateAt = room.introEndsAt + 2400;
     startLoop(room);
   }
 
@@ -756,6 +771,8 @@ function createGunMayhemEngine(deps = {}) {
     room.status = "waiting";
     room.round = 0;
     room.suddenDeath = false;
+    room.introEndsAt = 0;
+    room.introFinishedEmitted = false;
     room.roundEndsAt = 0;
     room.restartAt = 0;
     room.bullets = [];
@@ -2014,17 +2031,42 @@ function createGunMayhemEngine(deps = {}) {
     room.killFeed = room.killFeed.filter((k) => wallNow - Number(k.at || 0) <= 6000);
 
     if (room.status === "running") {
-      if (!room.suddenDeath && now - room.roundStartedAt >= SUDDEN_DEATH_AT_MS) {
+      const introActive = now < (room.introEndsAt || 0);
+      if (!introActive && !room.introFinishedEmitted) {
+        room.introFinishedEmitted = true;
+        pushEvent(room, { kind: "round_fight", round: room.round, mapId: room.mapId });
+        // FIGHT! 瞬间空投开场 2 个补给箱，全员同一起跑线抢武器！
+        spawnCrate(room);
+        spawnCrate(room);
+        room.nextCrateAt = now + 2600;
+      }
+
+      const combatElapsedMs = introActive ? 0 : Math.max(0, now - (room.introEndsAt || room.roundStartedAt || now));
+      if (!introActive && !room.suddenDeath && combatElapsedMs >= SUDDEN_DEATH_AT_MS) {
         room.suddenDeath = true;
       }
 
       const map = getMap(room.mapId);
-      const roundElapsedMs = Math.max(0, now - (room.roundStartedAt || now));
-      const contraptions = computeMapContraptions(map, roundElapsedMs, room.suddenDeath);
+      const contraptions = computeMapContraptions(map, combatElapsedMs, room.suddenDeath);
       room.players.forEach((p) => {
         if (!p.connected || p.eliminated || p.waitingNextRound) return;
         if (!p.alive) {
           if (p.respawnAt && now >= p.respawnAt) spawnFighter(room, p, { resetRound: false });
+          return;
+        }
+
+        // 1.8s 开场聚光灯定位期：允许空降落台与 360° 预瞄准，严禁离开出生台或开火！
+        if (introActive) {
+          p.pendingClientPos = null;
+          p.input.jumpPressed = false;
+          p.input.downPressed = false;
+          if (p.isBot) {
+            const cx = p.x + p.w / 2;
+            const cy = p.y + p.h / 2;
+            p.aimAngle = Math.atan2(WORLD.height * 0.48 - cy, WORLD.width * 0.5 - cx);
+            p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+          }
+          stepFighterPhysics(p, LOCKED_INTRO_INPUT, map, TICK_DT, room.brokenPlatIds, contraptions);
           return;
         }
 
@@ -2104,7 +2146,7 @@ function createGunMayhemEngine(deps = {}) {
         if (oob) handleOutOfBoundsKO(room, p, oob);
       });
 
-      if (room.status === "running") {
+      if (room.status === "running" && !introActive) {
         updateContraptions(room, contraptions);
         updateBodyCollisions(room);
         updateBullets(room);
@@ -2267,8 +2309,10 @@ function createGunMayhemEngine(deps = {}) {
       seq: room.seq,
       serverNowMs: Date.now(),
       logicalNowMs: now,
-      roundElapsedMs: room.status === "running" ? Math.max(0, now - (room.roundStartedAt || now)) : 0,
-      timeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
+      introRemainingMs: room.status === "running" ? Math.max(0, (room.introEndsAt || 0) - now) : 0,
+      introTotalMs: ROUND_INTRO_MS,
+      roundElapsedMs: room.status === "running" ? Math.max(0, now - (room.introEndsAt || room.roundStartedAt || now)) : 0,
+      timeLeftMs: room.status === "running" ? Math.min(ROUND_MS, Math.max(0, room.roundEndsAt - now)) : 0,
       restartInMs: (room.status === "round_end" || room.status === "match_end") ? Math.max(0, room.restartAt - now) : 0,
       intermissionTotalMs: ROUND_INTERMISSION_MS,
       tickMs: TICK_MS,

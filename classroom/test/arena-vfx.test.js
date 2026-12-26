@@ -75,20 +75,22 @@ function createCanvas2dStub() {
     stroke() {},
     setLineDash() {},
     fillText() {},
+    strokeText() {},
     drawImage(img, ...rest) { calls.push(["drawImage", img?._src || "", rest.length]); },
-    createLinearGradient() { return grad; }
+    createLinearGradient() { return grad; },
+    createRadialGradient() { return grad; }
   };
 }
 
-test("Gun Mayhem v8 49 optimized pixelfx sheets (17 weapons + trap awakening + Final KO + transitions) match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
+test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + Final KO + transitions) match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
   const manifestPath = path.join(ROOT, "public", "assets", "vfx-gm", "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   assert.equal(manifest.generator, "pixelfx-gun-mayhem-optimized");
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm8"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm8"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm9"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm9"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 49);
@@ -132,6 +134,7 @@ test("Gun Mayhem v8 shared physics supports 1600x900 5 maps, 17 weapons (incl. g
   assert.equal(Shared.WORLD.height, 900);
   assert.equal(Shared.PHYSICS.maxLives, 1);
   assert.equal(Shared.PHYSICS.minFighters, 4);
+  assert.equal(Shared.PHYSICS.roundIntroMs, 1800);
   assert.equal(Shared.PHYSICS.trapDelayMs, 10000);
   assert.equal(Shared.PHYSICS.grenadeMax, 0);
   assert.equal(Shared.MAP_ORDER.length, 5);
@@ -345,9 +348,26 @@ test("Gun Mayhem v8 enforces 4-fighter auto-fill (3..0 AI bots), 10s delayed tra
   assert.equal(room.botsEnabled, false);
   assert.equal(Array.from(room.players.values()).filter((p) => p.isBot).length, 0);
 
-  // 4b. Shield block + knockback + elemental burn/zap + destructible platform + TNT barrel + body-slam domino
+  // 4b. Verify 1.8s Round Intro lock: pre-aiming works, shooting & AI fire are blocked, then FIGHT! unlocks combat & drops opening crates!
   const u1 = room.players.get("u1");
   const u2 = room.players.get("u2");
+  assert.ok(room.introEndsAt > room.logicalNowMs, "new round must begin in 1.8s intro spotlight phase");
+  assert.equal(room.crates.length, 0, "crates must wait until FIGHT! so AI cannot steal them during intro");
+  u1.input.shoot = true;
+  u1.aimAngle = -0.65;
+  engine._test.updateRoom(room);
+  assert.equal(room.bullets.length, 0, "shooting must be locked during 1.8s intro spotlight");
+  assert.equal(room.projectiles.length, 0);
+  assert.equal(u1.aimAngle, -0.65, "360° pre-aiming must remain responsive during intro");
+
+  // Advance past 1.8s intro -> emits round_fight & spawns 2 opening supply crates!
+  room.logicalNowMs = room.introEndsAt + 10;
+  u1.input.shoot = false;
+  engine._test.updateRoom(room);
+  assert.ok(room.events.some((ev) => ev.kind === "round_fight"), "must emit round_fight event when 1.8s intro ends");
+  assert.equal(room.crates.length, 2, "must drop 2 opening supply crates right on FIGHT!");
+
+  // 4c. Shield block + knockback + elemental burn/zap + destructible platform + TNT barrel + body-slam domino
   u1.spawnShieldUntil = 0;
   u2.spawnShieldUntil = 0;
   u1.shieldCharges = 1;
@@ -717,6 +737,41 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
     rafCallback(nowCounter);
   }
   assert.equal(dbg.vfxCount, 0);
+
+  // Round intro spotlight phase renders cleanly & round_fight triggers FIGHT! banner
+  sandbox.window.handleArenaMessage({
+    type: "arena_tick",
+    payload: {
+      mode: "gun_mayhem", roomId: "arena_lobby", status: "running", matchNumber: 1, round: 1, totalRounds: 5,
+      mapId: "sky_island", mapName: "巨锤浮岛", seq: 10, serverNowMs: nowCounter,
+      introRemainingMs: 1200, introTotalMs: 1800, roundElapsedMs: 0, timeLeftMs: 75000,
+      players: [
+        { userId: "u1", username: "小明", hat: "cowboy", paletteIdx: 0, color: "#f97316", x: 285, y: 652, w: 32, h: 48, facing: 1, aimAngle: -0.4, grounded: true, lives: 1, maxLives: 1, eliminated: false, alive: true, forcePosSeq: 5, knockSeq: 0 }
+      ],
+      bullets: [], projectiles: [], crates: [], barrels: [], events: [], leaderboard: [], killFeed: []
+    }
+  });
+  nowCounter += 33;
+  rafCallback(nowCounter);
+  assert.equal(dbg.introActive, true, "client must expose introActive while introRemainingMs > 0");
+  sandbox.window.handleArenaMessage({
+    type: "arena_tick",
+    payload: {
+      mode: "gun_mayhem", roomId: "arena_lobby", status: "running", matchNumber: 1, round: 1, totalRounds: 5,
+      mapId: "sky_island", mapName: "巨锤浮岛", seq: 11, serverNowMs: nowCounter,
+      introRemainingMs: 0, introTotalMs: 1800, roundElapsedMs: 33, timeLeftMs: 74967,
+      players: [
+        { userId: "u1", username: "小明", hat: "cowboy", paletteIdx: 0, color: "#f97316", x: 285, y: 652, w: 32, h: 48, facing: 1, aimAngle: -0.4, grounded: true, lives: 1, maxLives: 1, eliminated: false, alive: true, forcePosSeq: 5, knockSeq: 0 }
+      ],
+      bullets: [], projectiles: [], crates: [], barrels: [],
+      events: [{ id: 500, kind: "round_fight", round: 1, mapId: "sky_island" }],
+      leaderboard: [], killFeed: []
+    }
+  });
+  nowCounter += 33;
+  rafCallback(nowCounter);
+  assert.equal(dbg.introActive, false);
+  assert.equal(dbg.fightBannerActive, true, "round_fight event must trigger FIGHT!! banner");
 
   // Eliminated player enters spectator mode without respawn modal blocking view
   sandbox.window.handleArenaMessage({

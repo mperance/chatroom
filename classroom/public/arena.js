@@ -31,7 +31,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm8";
+  const GM_VFX_VERSION = "gm9";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -290,6 +290,21 @@
         playTone(190, 34, 0.50, "sine", 0.32);
         playTone(760, 180, 0.36, "sawtooth", 0.14);
       },
+      introReady(step) {
+        if (muted) return;
+        if (step >= 2) {
+          playTone(659, 880, 0.11, "triangle", 0.16);
+        } else {
+          playTone(523, 659, 0.09, "triangle", 0.14);
+        }
+      },
+      roundFight() {
+        if (muted) return;
+        playNoise(0.14, 1450, 0.9, 0.19, "bandpass");
+        playTone(523, 530, 0.24, "sawtooth", 0.11);
+        playTone(659, 666, 0.24, "triangle", 0.14);
+        playTone(1046, 1054, 0.30, "triangle", 0.17);
+      },
       blast(kindTag) {
         if (muted) return;
         if (kindTag === "frost") {
@@ -452,6 +467,12 @@
     slowMoUntil: 0,
     impactFrame: null,
     lastTrapWarnSec: 0,
+    // 开场聚光灯定位 & FIGHT! 演出状态
+    fightBannerUntil: 0,
+    selfLocatorUntil: 0,
+    lastIntroStage: 0,
+    introWasActive: false,
+    pendingOpeningCurtain: false,
 
     // 远端玩家平滑插值表 + 角色弹性动画表 + 平台碎裂抖动表
     remoteLerp: new Map(), // userId -> { x, y, vx, vy, kvx, facing, aimAngle }
@@ -803,6 +824,10 @@
     state.slowMoUntil = 0;
     state.impactFrame = null;
     state.lastTrapWarnSec = 0;
+    state.fightBannerUntil = 0;
+    state.selfLocatorUntil = 0;
+    state.lastIntroStage = 0;
+    state.introWasActive = false;
     state.pointer.kick = 0;
     state.remoteLerp.clear();
     state.padCompress.clear();
@@ -2328,6 +2353,8 @@
         const shotAng = Number.isFinite(ev.angle) ? ev.angle : (ev.dir < 0 ? Math.PI : 0);
         spawnWeaponMuzzle(ev.weaponId, ev.x, ev.y, shotAng, ev.endX, ev.endY, ev.ownerId);
         sfx.shot(ev.weaponId);
+      } else if (ev.kind === "round_fight") {
+        triggerRoundFightCue(now);
       } else if (ev.kind === "traps_activate") {
         const pts = Array.isArray(ev.points) ? ev.points : [];
         for (const pt of pts) {
@@ -2683,10 +2710,31 @@
     }
   }
 
+  function getIntroRemainingMs(snap, now) {
+    if (!snap || snap.status !== "running") return 0;
+    const base = Number(snap.introRemainingMs) || 0;
+    if (base <= 0) return 0;
+    return Math.max(0, base - clamp(now - state.snapshotReceivedAt, 0, 140));
+  }
+
+  function triggerRoundFightCue(now) {
+    if (now < state.fightBannerUntil - 300) return; // 防重入
+    state.fightBannerUntil = now + 780;
+    state.selfLocatorUntil = now + (PHYSICS.selfMarkerPostMs || 1600);
+    state.introWasActive = false;
+    state.lastIntroStage = 0;
+    sfx.roundFight();
+    addTrauma(0.28);
+    if (state.local && state.local.alive && !state.local.eliminated) {
+      spawnSparkBurst(state.local.x + state.local.w / 2, state.local.y + state.local.h / 2, "#fde047", 14, 0);
+    }
+  }
+
   function tryLocalInstantFire(now) {
     const loc = state.local;
     if (!loc || !loc.alive || loc.eliminated || !state.input.shoot) return;
     if (state.snapshot?.status !== "running") return;
+    if (getIntroRemainingMs(state.snapshot, now) > 0) return;
     if (now < state.localFireCooldownUntil) return;
     const w = getWeapon(loc.weaponId);
     state.localFireCooldownUntil = now + w.cooldownMs;
@@ -2718,6 +2766,34 @@
     const loc = state.local;
     if (!loc || !loc.alive || loc.eliminated || state.snapshot?.status !== "running") return;
     const map = getMap(state.snapshot?.mapId);
+    const ct = state.contraptions || getCurrentContraptions(now);
+    const introRemMs = getIntroRemainingMs(state.snapshot, now);
+    const a = getAnim(loc.userId);
+
+    // 1.8s 开场聚光灯定位期：允许空降落台、360°预瞄准与原地小幅蓄势晃动，禁止移动离台或提前开火！
+    if (introRemMs > 0) {
+      const ev = stepFighterPhysics(loc, { left: false, right: false, down: false, jump: false }, map, dt, state.brokenPlatSet, ct);
+      if (ev.landed) {
+        a.scaleX = 1.28;
+        a.scaleY = 0.74;
+        spawnVfx("move_land", loc.x + loc.w / 2, loc.y + loc.h, { scale: 0.85, layer: "back" });
+      }
+      const hypeDir = (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
+      if (hypeDir !== 0 && loc.grounded) {
+        a.walkPhase += dt * 16;
+        a.tilt = hypeDir * 0.18;
+      }
+      if (loc._localJumpEdge && loc.grounded) {
+        a.scaleX = 1.26;
+        a.scaleY = 0.76;
+        spawnSparkBurst(loc.x + loc.w / 2, loc.y + loc.h, "#fde047", 5, 0);
+      }
+      loc._localJumpEdge = false;
+      loc._localDownEdge = false;
+      syncLocalAimAngle();
+      return;
+    }
+
     const frameInput = {
       left: state.input.left,
       right: state.input.right,
@@ -2727,13 +2803,11 @@
       downPressed: state.pendingDownTap
     };
     // 立即消费本地边缘触发，并传入当前已破碎平台集合 + 动态机关（支持丝滑乘坐移动云梯/缆车！）
-    const ct = state.contraptions || getCurrentContraptions(now);
     const ev = stepFighterPhysics(loc, { ...frameInput, jumpPressed: loc._localJumpEdge, downPressed: loc._localDownEdge }, map, dt, state.brokenPlatSet, ct);
     loc._localJumpEdge = false;
     loc._localDownEdge = false;
     syncLocalAimAngle();
 
-    const a = getAnim(loc.userId);
     if (ev.jumped) {
       a.scaleX = 0.8;
       a.scaleY = 1.24;
@@ -3111,6 +3185,7 @@
 
   function drawTrapAwakeningBanner(snap, contraptions, now) {
     if (!snap || snap.status !== "running" || !contraptions || contraptions.trapsActive) return;
+    if (getIntroRemainingMs(snap, now) > 0 || now < state.fightBannerUntil) return;
     const secLeft = Math.max(1, Math.ceil((contraptions.trapCountdownMs || 0) / 1000));
     const isArming = contraptions.trapPhase === "arming";
 
@@ -3155,6 +3230,207 @@
       ctx.fillText(`🔒 大型机关锁定中 · ${secLeft}s 后激活`, cx, cy + 4);
     }
     ctx.restore();
+  }
+
+  function drawRoundIntroOverlay(snap, now) {
+    if (!snap || snap.status !== "running" || !state.joined) return;
+    const introRemMs = getIntroRemainingMs(snap, now);
+    const introTotalMs = Math.max(1, Number(snap.introTotalMs || PHYSICS.roundIntroMs || 1800));
+    const loc = state.local;
+    const selfAlive = Boolean(loc && loc.alive && !loc.eliminated);
+
+    // 若恰好跨过 1.8s 倒计时归零，客户端兜底触发 FIGHT! 演出（绝不漏播）
+    if (introRemMs > 0) {
+      state.introWasActive = true;
+    } else if (state.introWasActive) {
+      triggerRoundFightCue(now);
+    }
+
+    // 1. 开场 1.8 秒：专属聚光灯收缩聚焦 + 雷达波纹 + 「▼ 你在这里 ▼」大箭头 + READY/GET SET 街机横幅
+    if (introRemMs > 0) {
+      const progress = clamp(1 - introRemMs / introTotalMs, 0, 1);
+      if (state.lastIntroStage < 1 && progress >= 0.08) {
+        state.lastIntroStage = 1;
+        sfx.introReady(1);
+      } else if (state.lastIntroStage < 2 && progress >= 0.60) {
+        state.lastIntroStage = 2;
+        sfx.introReady(2);
+      }
+
+      if (selfAlive) {
+        const sx = Math.round(loc.x + loc.w / 2);
+        const sy = Math.round(loc.y + loc.h / 2);
+        const focusT = clamp(progress / 0.45, 0, 1);
+        const ease = 1 - Math.pow(1 - focusT, 3);
+        const fadeOut = clamp((progress - 0.86) / 0.14, 0, 1);
+        const dimAlpha = 0.56 * (1 - fadeOut);
+
+        // (a) 柔光聚光灯暗角：0.2秒把眼球直接吸到自己角色身上！
+        if (!state.reducedMotion && dimAlpha > 0.02) {
+          const innerR = Math.max(58, 410 - 322 * ease + Math.sin(now / 85) * 4);
+          const outerR = innerR + 195;
+          ctx.save();
+          const grad = ctx.createRadialGradient(sx, sy, innerR, sx, sy, outerR);
+          grad.addColorStop(0, "rgba(5, 8, 22, 0)");
+          grad.addColorStop(0.55, `rgba(5, 8, 22, ${(dimAlpha * 0.72).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(5, 8, 22, ${dimAlpha.toFixed(3)})`);
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+          ctx.restore();
+        }
+
+        // (b) 屏幕中心 -> 自己角色的短暂视线引导线（前 0.9s，角落出生也能秒定位！）
+        if (progress < 0.58) {
+          const gAlpha = clamp((1 - progress / 0.58) * 0.65, 0, 0.65);
+          const cx0 = WORLD.width / 2;
+          const cy0 = WORLD.height * 0.46;
+          if (Math.hypot(sx - cx0, sy - cy0) > 120) {
+            ctx.save();
+            ctx.strokeStyle = `rgba(250, 204, 21, ${gAlpha.toFixed(3)})`;
+            ctx.lineWidth = 3;
+            ctx.setLineDash([10, 10]);
+            ctx.beginPath();
+            ctx.moveTo(cx0, cy0);
+            ctx.lineTo(sx, sy);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+        }
+
+        // (c) 金色收缩定位旋转环 + 扩散雷达脉冲波纹
+        ctx.save();
+        const lockR = 48 + (1 - ease) * 96;
+        ctx.translate(sx, sy);
+        ctx.rotate(now / 360);
+        ctx.strokeStyle = `rgba(250, 204, 21, ${(0.95 * (1 - fadeOut * 0.6)).toFixed(3)})`;
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([18, 12]);
+        ctx.beginPath();
+        ctx.arc(0, 0, lockR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // 扩散脉冲波纹
+        for (let k = 0; k < 2; k++) {
+          const wave = ((now / 720) + k * 0.5) % 1;
+          const wr = 34 + wave * 110;
+          ctx.save();
+          ctx.strokeStyle = `rgba(253, 224, 71, ${((1 - wave) * 0.65 * (1 - fadeOut)).toFixed(3)})`;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(sx, sy, wr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // (d) 头顶巨型跳动「▼ 你在这里 ▼」金色大箭头标牌
+        const bob = Math.sin(now / 70) * 7;
+        const tagX = clamp(sx, 96, WORLD.width - 96);
+        const tagY = clamp(Math.round(loc.y - 54 + bob), 96, WORLD.height - 96);
+        ctx.save();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 3;
+        ctx.fillRect(tagX - 66, tagY - 28, 132, 28);
+        ctx.strokeRect(tagX - 66, tagY - 28, 132, 28);
+        ctx.fillStyle = "#fde047";
+        ctx.font = '900 15px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("▼ 你在这里 ▼", tagX, tagY - 8);
+        // 下指金色实心三角箭头
+        ctx.beginPath();
+        ctx.moveTo(sx - 11, tagY + 4);
+        ctx.lineTo(sx + 11, tagY + 4);
+        ctx.lineTo(sx, tagY + 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // (e) 智能避让街机战备横幅：若玩家出生在顶部中央平台，自动切到中下部空域，绝不遮挡自己！
+      const selfInTopCenter = selfAlive && (loc.y < 290) && Math.abs((loc.x + loc.w / 2) - WORLD.width / 2) < 340;
+      const bannerY = selfInTopCenter ? 465 : 148;
+      const isSet = progress >= 0.60;
+      const map = getMap(snap.mapId);
+      const pop = isSet
+        ? (1 + Math.sin(now / 55) * 0.05)
+        : (0.86 + clamp(progress / 0.16, 0, 1) * 0.14);
+      ctx.save();
+      ctx.translate(WORLD.width / 2, bannerY);
+      ctx.scale(pop, pop);
+      const bw = isSet ? 340 : 420;
+      const bh = isSet ? 64 : 74;
+      ctx.fillStyle = isSet ? "rgba(180, 83, 9, 0.94)" : "rgba(15, 23, 42, 0.92)";
+      ctx.strokeStyle = isSet ? "#fef08a" : "#facc15";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-bw / 2 + 12, -bh / 2);
+      ctx.lineTo(bw / 2, -bh / 2);
+      ctx.lineTo(bw / 2 - 12, bh / 2);
+      ctx.lineTo(-bw / 2, bh / 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = isSet ? "#ffffff" : "#fde047";
+      ctx.font = isSet
+        ? '900 32px "Bahnschrift", "Microsoft YaHei", sans-serif'
+        : '900 28px "Bahnschrift", "Microsoft YaHei", sans-serif';
+      ctx.fillText(isSet ? "⚡ GET SET!" : `ROUND ${snap.round || 1}/${snap.totalRounds || 5} · READY!`, 0, isSet ? 6 : -3);
+      ctx.fillStyle = isSet ? "#fef08a" : "#cbd5e1";
+      ctx.font = '700 13px "Microsoft YaHei", sans-serif';
+      ctx.fillText(isSet ? "瞄准目标 · 马上开火！" : `${map.badge} · 移动鼠标 360° 预瞄准`, 0, isSet ? 25 : 24);
+      ctx.restore();
+      return;
+    }
+
+    // 2. FIGHT!! 爆发冲锋横幅（780ms 快速弹出并淡出，同样自动避让顶部出生玩家！）
+    if (now < state.fightBannerUntil) {
+      const selfInTopCenter = selfAlive && (loc.y < 290) && Math.abs((loc.x + loc.w / 2) - WORLD.width / 2) < 340;
+      const fightY = selfInTopCenter ? 465 : 158;
+      const rem = (state.fightBannerUntil - now) / 780;
+      const alpha = clamp(rem * 2.2, 0, 1);
+      const scale = rem > 0.78 ? (1.42 - (1 - rem) * 1.6) : (1.0 + (1 - rem) * 0.14);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(WORLD.width / 2, fightY);
+      ctx.scale(scale, scale);
+      ctx.textAlign = "center";
+      ctx.font = '900 56px "Bahnschrift", "Microsoft YaHei", sans-serif';
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 10;
+      ctx.strokeText("💥 FIGHT!!", 0, 16);
+      ctx.fillStyle = "#fde047";
+      ctx.fillText("💥 FIGHT!!", 0, 16);
+      ctx.restore();
+    }
+
+    // 3. FIGHT! 后额外 1.6 秒轻量化「▼ 我」跟头金色小箭头（平滑淡出，防止混战开头跟丢！）
+    if (selfAlive && now < state.selfLocatorUntil) {
+      const remMs = state.selfLocatorUntil - now;
+      const alpha = clamp(remMs / 480, 0, 1);
+      const sx = Math.round(loc.x + loc.w / 2);
+      const bob = Math.sin(now / 80) * 4;
+      const ay = Math.round(loc.y - 42 + bob);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 2;
+      ctx.fillRect(sx - 24, ay - 18, 48, 18);
+      ctx.strokeRect(sx - 24, ay - 18, 48, 18);
+      ctx.fillStyle = "#fde047";
+      ctx.font = '900 12px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText("▼ 我", sx, ay - 5);
+      ctx.restore();
+    }
   }
 
   function drawTacticalCrosshair(snap, now, rawDt) {
@@ -3440,6 +3716,7 @@
       }
     }
 
+    drawRoundIntroOverlay(snap, now);
     drawTrapAwakeningBanner(snap, contraptions, now);
     drawTacticalCrosshair(snap, now, rawDt);
     drawPixelTransition(rawDt);
@@ -3600,6 +3877,7 @@
     else if (self?.waitingNextRound) role = "👀 观战中 · 下回合自动上场";
     else if (self?.eliminated) role = `👀 已淘汰 · 观战剩余 ${aliveFighters.length} 人决胜`;
     else if (self && !self.alive) role = `${(Math.max(0, self.respawnInMs || 0) / 1000).toFixed(1)}s 空降复活`;
+    else if (snap?.status === "running" && Number(snap.introRemainingMs) > 0) role = "✨ 锁定你的位置 · 移动鼠标 360° 预瞄准！";
     else if (snap?.suddenDeath) role = "🔥 狂暴加时 · 1.6×击飞!";
     else role = "WASD移跳 · S穿台 · 鼠标360°瞄准左键开火";
 
@@ -4104,9 +4382,10 @@
       state.local = null;
     }
 
-    // 丝滑衔接火柴人大乱斗像素转场动画！
+    // 丝滑衔接火柴人大乱斗像素转场动画 + 首局开场幕布拉开！
     if (state.joined && payload.status === "running") {
       const curMap = getMap(payload.mapId);
+      const fromLobby = !prevSnap || prevSnap.status === "waiting" || state.pendingOpeningCurtain;
       if (state.transition && (state.transition.mode === "closing" || state.transition.mode === "hold")) {
         state.transition.mode = "opening";
         state.transition.frame = state.transition.swapFrame;
@@ -4115,8 +4394,20 @@
         state.transition.nextBadge = curMap.badge;
         state.transition.nextDesc = curMap.desc;
         state.mapIntroAt = performance.now();
+        state.pendingOpeningCurtain = false;
         sfx.transition(state.transition.key === "trans_shatter" ? "shatter_open" : "slash_open");
+      } else if (fromLobby && !state.transition) {
+        state.pendingOpeningCurtain = false;
+        state.mapIntroAt = performance.now();
+        startPixelTransition("opening", {
+          key: "trans_slash",
+          nextRound: payload.round || 1,
+          totalRounds: payload.totalRounds || PHYSICS.totalRounds || 5,
+          nextBadge: curMap.badge,
+          nextDesc: curMap.desc
+        });
       } else if (mapChanged || (roundChanged && enteringRunning)) {
+        state.pendingOpeningCurtain = false;
         startPixelTransition("full", {
           key: (Number(payload.round || 1) % 2 === 0) ? "trans_shatter" : "trans_slash",
           nextRound: payload.round || 1,
@@ -4128,6 +4419,7 @@
       }
     } else if (payload.status === "waiting" || payload.status === "match_end") {
       state.transition = null;
+      state.pendingOpeningCurtain = false;
     }
 
     const selfSrv = (payload.players || []).find((p) => p.userId === state.selfUserId) || null;
@@ -4147,6 +4439,7 @@
       state.joined = true;
       state.wantsJoin = true;
       state.joining = false;
+      state.pendingOpeningCurtain = true;
       state.selfUserId = String(data.payload?.selfUserId || (typeof myIdentity !== "undefined" ? myIdentity.userId : "") || "");
       clearJoinWatchdog();
       updateHud();
@@ -4304,6 +4597,9 @@
     get aimAngle() { return state.local ? state.local.aimAngle : 0; },
     get pointer() { return { ...state.pointer }; },
     get trapPhase() { return state.contraptions ? state.contraptions.trapPhase : "dormant"; },
+    get introRemainingMs() { return getIntroRemainingMs(state.snapshot, performance.now()); },
+    get introActive() { return getIntroRemainingMs(state.snapshot, performance.now()) > 0; },
+    get fightBannerActive() { return performance.now() < state.fightBannerUntil; },
     get slowMoActive() { return performance.now() < state.slowMoUntil; },
     get inputSendCount() { return state.inputSendCount; },
     get snapshotCount() { return state.snapshotCount; },

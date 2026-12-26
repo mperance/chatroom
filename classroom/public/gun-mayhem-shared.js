@@ -58,7 +58,9 @@
     maxLives: 1,       // 火柴人大乱斗模式：一条命一张图！
     maxBonusLives: 2,  // 稀有急救箱最多允许额外+1命
     minFighters: 4,    // 每局至少 4 人（不足自动补 AI，满 4 人自动撤除 AI）
-    trapDelayMs: 10000,// 所有伤害性机关开局 10 秒后解锁激活！
+    roundIntroMs: 1800,// 每回合开场定位定格时长（1.8s：空降聚光灯 -> READY -> FIGHT!）
+    selfMarkerPostMs: 1600, // FIGHT! 后头顶「▼ 我」金色提示箭头额外保留淡出时长
+    trapDelayMs: 10000,// 所有伤害性机关开局 10 秒后解锁激活（从 FIGHT! 后开始计时）
     trapWarnMs: 3000,  // 第 7~10 秒进入红灯充能抖动预警期！
     totalRounds: 5,
     grenadeMax: 0,     // 手雷已改为地图可拾取武器（不再自带独立扔雷键）
