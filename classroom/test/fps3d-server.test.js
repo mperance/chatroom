@@ -285,7 +285,7 @@ test("melee heavy/light and HE/Smoke/Flashbang grenades behave authoritatively",
   const flashMsg = h.lastMsg(wsB, "fps3d_flash");
   assert.ok(flashMsg && flashMsg.payload.durationMs >= 2000, "facing flashbang must blind >= 2000ms");
 
-  // Smoke grenade spawns smoke cloud then expires after smokeDurationMs (12000ms)
+  // Smoke grenade settles on ground then blooms with enhanced radius (6.4) and duration (18000ms)
   h.engine.handleMessage(wsA, {
     type: "fps3d_select_weapon",
     payload: { controlToken: tokA, weaponId: "smokegrenade" }
@@ -298,7 +298,11 @@ test("melee heavy/light and HE/Smoke/Flashbang grenades behave authoritatively",
   }, profA);
   advanceMs(t, 1600);
   assert.equal(room.smokes.length, 1);
+  assert.equal(room.smokes[0].radius, 6.4);
+  assert.equal(room.smokes[0].durationMs, 18000);
   advanceMs(t, 12500);
+  assert.equal(room.smokes.length, 1, "enhanced 18s smoke must still be active after 12.5s");
+  advanceMs(t, 6000);
   assert.equal(room.smokes.length, 0);
 
   // HE grenade damages enemy in radius
@@ -1076,4 +1080,72 @@ test("demolition returns all survivors and dead players to distinct team spawn p
 
     h.engine.shutdown();
   }
+});
+
+test("smoke grenade uses CS-style settle detonation instead of fixed countdown", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.10.1.1");
+  const profA = { userId: "u_smk_a", username: "SmokeThrower" };
+  h.engine.handleMessage(wsA, { type: "fps3d_join", payload: { mapId: "dust2", team: "red" } }, profA);
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = room.players.get("u_smk_a");
+  pA.x = 0; pA.y = 0; pA.z = 26; pA.yaw = 0; pA.pitch = 0.65;
+  pA.grenades.smokegrenade = 1;
+
+  // High long arc throw MUST still be flying (not popped mid-air) past the old 1.4s fixed fuse
+  h.engine.handleMessage(wsA, { type: "fps3d_select_weapon", payload: { controlToken: tokA, weaponId: "smokegrenade" } }, profA);
+  advanceMs(t, 650);
+  pA.prevShoot = false;
+  h.engine.handleMessage(wsA, { type: "fps3d_input", payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: 0.65 } }, profA);
+  advanceMs(t, 50);
+  assert.equal(room.grenades.length, 1);
+  assert.equal(room.grenades[0].detonateOnSettle, true);
+
+  advanceMs(t, 1550);
+  assert.equal(room.smokes.length, 0, "high-arc smoke must NOT explode mid-air at 1.6s");
+  assert.equal(room.grenades.length, 1, "high-arc smoke must keep flying until settled");
+
+  // Continue until it lands, bounces, rolls to rest, and completes settle beat
+  let ticks = 0;
+  while (room.smokes.length === 0 && ticks < 160) {
+    advanceMs(t, 50);
+    ticks++;
+  }
+  assert.equal(room.smokes.length, 1, "smoke must bloom after landing and settling");
+  assert.equal(room.grenades.length, 0);
+  assert.equal(room.smokes[0].radius, 6.4);
+  assert.equal(room.smokes[0].durationMs, 18000);
+  assert.equal(room.smokes[0].expiresAt - room.smokes[0].startedAt, 18000);
+
+  // Snapshot exposes ageMs/durationMs for late-joiner bloom sync
+  const tickMsg = h.lastMsg(wsA, "fps3d_tick");
+  assert.ok(tickMsg && tickMsg.payload.smokes.length === 1);
+  assert.equal(tickMsg.payload.smokes[0].durationMs, 18000);
+  assert.ok(typeof tickMsg.payload.smokes[0].ageMs === "number");
+
+  // Verify safety max-flight timeout prevents leaking a permanently moving smoke grenade
+  room.smokes = [];
+  room.grenades.push({
+    id: "g_stuck_smoke",
+    kind: "smokegrenade",
+    ownerId: "u_smk_a",
+    ownerName: "SmokeThrower",
+    ownerTeam: "red",
+    x: 0, y: 30, z: 20,
+    vx: 10, vy: 20, vz: 0,
+    detonateOnSettle: true,
+    settleSpeed: 0.72,
+    settleDelayMs: 260,
+    settleAt: 0,
+    bounces: 0,
+    detonateAt: room.logicalNowMs + 500
+  });
+  advanceMs(t, 300);
+  assert.equal(room.smokes.length, 0, "moving smoke must not pop before safety timeout");
+  advanceMs(t, 300);
+  assert.equal(room.smokes.length, 1, "stuck smoke must still pop at safety max-flight timeout");
+
+  h.engine.shutdown();
 });

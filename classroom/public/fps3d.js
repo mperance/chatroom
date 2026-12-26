@@ -266,6 +266,7 @@
     topHud: playfield?.querySelector(".fps3d-top-hud") || null,
     scopeOverlay: document.getElementById("fps3d-scope-overlay"),
     scopeZoom: document.getElementById("fps3d-scope-zoom"),
+    smokeOverlay: document.getElementById("fps3d-smoke-overlay"),
     flashOverlay: document.getElementById("fps3d-flash-overlay"),
     lockPrompt: document.getElementById("fps3d-lock-prompt"),
     settingsOverlay: document.getElementById("fps3d-settings-overlay"),
@@ -1047,6 +1048,8 @@
   const remoteWeaponTemplateCache = new Map();
   let sharedMergedSmokeGeo = null;
   let sharedLiteSmokeGeo = null;
+  let sharedMergedSmokeOuterGeo = null;
+  let sharedLiteSmokeOuterGeo = null;
   const unitParticleGeo = THREE ? new THREE.BoxGeometry(1, 1, 1) : null;
   const unitShockGeo = THREE ? new THREE.BoxGeometry(1, 1, 1) : null;
   const unitTracerGeo = THREE ? new THREE.BoxGeometry(0.022, 0.022, 1) : null;
@@ -7239,38 +7242,85 @@
         gravity: 4.0,
         ttl: 420
       });
+    } else if (kind === "smoke" || kind === "smokegrenade") {
+      const shockBox = obtainShockBoxMesh(0xdce2e8, 0.88);
+      shockBox.scale.setScalar(0.95);
+      shockBox.position.set(x, y + 0.45, z);
+      shockBox.rotation.set(0.25, 0.55, 0.15);
+      explosionEffects.push({ mesh: shockBox, light: null, peakIntensity: 0, baseScale: 0.95, startedAt: now, duration: 420, maxScale: 4.8 });
+
+      spawnVoxelParticles(x, y + 0.35, z, 26, {
+        colors: [0xf1f5f9, 0xe2e8f0, 0xcbd5e1, 0x94a3b8],
+        sizeMin: 0.22,
+        sizeMax: 0.54,
+        speed: 5.8,
+        gravity: -1.4,
+        ttl: 950
+      });
     }
   }
 
-  function getSharedSmokeGeometry(lite = false) {
-    if (lite && sharedLiteSmokeGeo) return sharedLiteSmokeGeo;
-    if (!lite && sharedMergedSmokeGeo) return sharedMergedSmokeGeo;
-    const voxelOffsets = lite
-      ? [
-        [0, 1.35, 0, 3.2], [-1.8, 0.95, 1.0, 2.3], [1.8, 1.0, -0.9, 2.4],
-        [-0.9, 1.3, -1.8, 2.2], [1.2, 1.3, 1.7, 2.2], [0.1, 2.7, 0.2, 2.2],
-        [-2.2, 0.85, -0.6, 1.8], [2.2, 0.85, 0.7, 1.8]
-      ]
-      : [
-        [0, 1.3, 0, 2.7], [-1.7, 0.9, 1.0, 2.1], [1.7, 1.0, -0.9, 2.2],
-        [-0.9, 1.4, -1.7, 2.0], [1.2, 1.3, 1.6, 2.1], [0.2, 2.6, 0.3, 1.9],
-        [-1.3, 2.1, -0.4, 1.6], [1.4, 2.0, 0.5, 1.7], [-2.3, 0.8, -0.7, 1.6],
-        [2.3, 0.8, 0.7, 1.6], [0, 0.7, 2.3, 1.6], [0, 0.7, -2.3, 1.6],
-        [-1.1, 2.8, 1.1, 1.3], [1.1, 2.7, -1.1, 1.3], [0, 3.2, 0, 1.5], [-0.4, 0.6, -0.4, 2.0]
-      ];
+  function buildSmokeLayerGeometry(offsets) {
     const entries = [];
     const dummyMat = new THREE.MeshBasicMaterial();
-    for (let idx = 0; idx < voxelOffsets.length; idx++) {
-      const [ox, oy, oz, size] = voxelOffsets[idx];
+    for (let idx = 0; idx < offsets.length; idx++) {
+      const [ox, oy, oz, size] = offsets[idx];
       const m = new THREE.Mesh(unitSmokeGeo, dummyMat);
       m.scale.setScalar(size);
       m.position.set(ox, oy, oz);
-      m.rotation.y = idx * 0.35;
+      m.rotation.y = idx * 0.42;
       m.updateMatrix();
       entries.push({ mesh: m, matrix: m.matrix });
     }
     const built = mergeMeshEntriesToGeometry(entries) || unitSmokeGeo;
     dummyMat.dispose();
+    return built;
+  }
+
+  function getSharedSmokeGeometry(lite = false, layer = "core") {
+    if (layer === "outer") {
+      if (lite && sharedLiteSmokeOuterGeo) return sharedLiteSmokeOuterGeo;
+      if (!lite && sharedMergedSmokeOuterGeo) return sharedMergedSmokeOuterGeo;
+      // Normalized unit-radius (=1.0) billowing outer plumes, floor skirt, and upper crown
+      const outerOffsets = lite
+        ? [
+          [0, 0.28, 0, 0.88], [-0.56, 0.20, 0.32, 0.68], [0.58, 0.22, -0.28, 0.68],
+          [-0.28, 0.24, -0.56, 0.66], [0.34, 0.24, 0.54, 0.66], [0.02, 0.54, 0.02, 0.66],
+          [-0.42, 0.42, -0.22, 0.54], [0.44, 0.40, 0.24, 0.54]
+        ]
+        : [
+          [0, 0.24, 0, 0.92], [0.0, 0.56, 0.0, 0.68],
+          [-0.58, 0.18, 0.24, 0.68], [0.58, 0.18, -0.24, 0.68],
+          [-0.24, 0.18, -0.58, 0.68], [0.24, 0.18, 0.58, 0.68],
+          [-0.46, 0.22, -0.46, 0.62], [0.46, 0.22, 0.46, 0.62],
+          [-0.46, 0.22, 0.46, 0.60], [0.46, 0.22, -0.46, 0.60],
+          [-0.38, 0.46, 0.16, 0.54], [0.38, 0.44, -0.18, 0.54],
+          [-0.16, 0.46, -0.38, 0.52], [0.18, 0.44, 0.38, 0.52],
+          [-0.68, 0.14, 0.0, 0.50], [0.68, 0.14, 0.0, 0.50],
+          [0.0, 0.14, -0.68, 0.50], [0.0, 0.14, 0.68, 0.50]
+        ];
+      const built = buildSmokeLayerGeometry(outerOffsets);
+      if (lite) sharedLiteSmokeOuterGeo = built;
+      else sharedMergedSmokeOuterGeo = built;
+      return built;
+    }
+
+    if (lite && sharedLiteSmokeGeo) return sharedLiteSmokeGeo;
+    if (!lite && sharedMergedSmokeGeo) return sharedMergedSmokeGeo;
+    // Normalized dense opaque inner core to prevent player silhouettes bleeding through smoke
+    const coreOffsets = lite
+      ? [
+        [0, 0.24, 0, 0.78], [-0.36, 0.18, 0.22, 0.58], [0.36, 0.18, -0.22, 0.58],
+        [-0.18, 0.20, -0.36, 0.56], [0.22, 0.20, 0.36, 0.56], [0, 0.44, 0, 0.52]
+      ]
+      : [
+        [0, 0.24, 0, 0.84], [0, 0.46, 0, 0.58],
+        [-0.42, 0.18, 0.16, 0.60], [0.42, 0.18, -0.16, 0.60],
+        [-0.16, 0.18, -0.42, 0.60], [0.16, 0.18, 0.42, 0.60],
+        [-0.32, 0.34, -0.28, 0.50], [0.32, 0.34, 0.28, 0.50],
+        [-0.28, 0.34, 0.32, 0.48], [0.28, 0.34, -0.32, 0.48]
+      ];
+    const built = buildSmokeLayerGeometry(coreOffsets);
     if (lite) sharedLiteSmokeGeo = built;
     else sharedMergedSmokeGeo = built;
     return built;
@@ -7278,12 +7328,38 @@
 
   function createSmokeCloudMesh(s) {
     const lite = !!getQualityProfile().liteSmoke;
-    const mat = new THREE.MeshLambertMaterial({ color: 0xd1d5db, transparent: true, opacity: lite ? 0.9 : 0.86 });
-    const mesh = new THREE.Mesh(getSharedSmokeGeometry(lite), mat);
-    mesh.position.set(s.x, s.y + 0.3, s.z);
-    mesh.userData = { mat, createdAt: performance.now() };
-    scene.add(mesh);
-    return mesh;
+    const group = new THREE.Group();
+    const coreMat = new THREE.MeshLambertMaterial({
+      color: 0xd0d7df,
+      transparent: true,
+      opacity: 0.99,
+      depthWrite: true,
+      side: THREE.DoubleSide
+    });
+    const outerMat = new THREE.MeshLambertMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const coreMesh = new THREE.Mesh(getSharedSmokeGeometry(lite, "core"), coreMat);
+    const outerMesh = new THREE.Mesh(getSharedSmokeGeometry(lite, "outer"), outerMat);
+    outerMesh.rotation.y = 0.55;
+    group.add(coreMesh);
+    group.add(outerMesh);
+    const radius = Math.max(2.0, Number(s.radius) || 6.4);
+    const ageMs = Math.max(0, Number(s.ageMs) || 0);
+    group.position.set(s.x, s.y + 0.05, s.z);
+    group.userData = {
+      coreMat,
+      outerMat,
+      outerMesh,
+      radius,
+      createdAt: performance.now() - ageMs
+    };
+    scene.add(group);
+    return group;
   }
 
   // ========================================================================
@@ -10241,8 +10317,12 @@
       }
     }
 
-    // Active Volumetric 3D Voxel Smoke Clouds
+    // Active Volumetric 3D Voxel Smoke Clouds (CS-style dense core + billowing plumes)
     frameSeenSmokes.clear();
+    let maxSmokeBlind = 0;
+    const camX = camera ? camera.position.x : state.localPos.x;
+    const camY = camera ? camera.position.y : (state.localPos.y + (SHARED?.EYE_HEIGHT || 1.6));
+    const camZ = camera ? camera.position.z : state.localPos.z;
     if (snap && Array.isArray(snap.smokes)) {
       for (let i = 0; i < snap.smokes.length; i++) {
         const s = snap.smokes[i];
@@ -10252,18 +10332,55 @@
           sm = createSmokeCloudMesh(s);
           smokeCloudMeshes.set(s.id, sm);
         }
-        const age = (nowMs - sm.userData.createdAt) / 1000;
-        const grow = clamp(age / 0.9, 0.25, 1);
-        const fadeOut = s.remainingMs < 2000 ? clamp(s.remainingMs / 2000, 0, 1) : 1;
-        sm.scale.setScalar(grow);
-        sm.rotation.y += dt * 0.14;
-        sm.userData.mat.opacity = 0.85 * fadeOut;
+        const radius = Math.max(2.0, Number(s.radius) || sm.userData.radius || 6.4);
+        sm.userData.radius = radius;
+        const ageSec = Math.max(0, (nowMs - sm.userData.createdAt) / 1000);
+        const bloomT = clamp(ageSec / 0.55, 0, 1);
+        const grow = 0.22 + 0.78 * (1 - Math.pow(1 - bloomT, 3));
+        const fadeOut = s.remainingMs < 2600 ? clamp(s.remainingMs / 2600, 0, 1) : 1;
+        const activeRadius = radius * grow;
+        sm.scale.setScalar(activeRadius);
+        sm.rotation.y += dt * 0.055;
+        if (sm.userData.outerMesh) {
+          sm.userData.outerMesh.rotation.y -= dt * 0.08;
+        }
+        const coreMat = sm.userData.coreMat;
+        const outerMat = sm.userData.outerMat;
+        if (coreMat) {
+          const wantDepth = fadeOut >= 0.92;
+          if (coreMat.depthWrite !== wantDepth) coreMat.depthWrite = wantDepth;
+          coreMat.opacity = 0.99 * fadeOut;
+        }
+        if (outerMat) {
+          outerMat.opacity = 0.94 * fadeOut;
+        }
+
+        const dx = camX - s.x;
+        const dz = camZ - s.z;
+        const horizDist = Math.hypot(dx, dz);
+        if (
+          horizDist <= activeRadius * 0.96 &&
+          camY >= s.y - 0.6 &&
+          camY <= s.y + activeRadius * 0.82
+        ) {
+          const dNorm = horizDist / Math.max(0.5, activeRadius);
+          const edgeFactor = dNorm <= 0.55 ? 1.0 : smoothStep(clamp(1 - (dNorm - 0.55) / 0.41, 0, 1));
+          const blind = clamp(0.97 * edgeFactor * fadeOut, 0, 0.97);
+          if (blind > maxSmokeBlind) maxSmokeBlind = blind;
+        }
+      }
+    }
+    if (ui.smokeOverlay) {
+      const targetStr = maxSmokeBlind > 0.005 ? maxSmokeBlind.toFixed(3) : "0";
+      if (ui.smokeOverlay.style.opacity !== targetStr) {
+        ui.smokeOverlay.style.opacity = targetStr;
       }
     }
     for (const [sid, sm] of smokeCloudMeshes.entries()) {
       if (!frameSeenSmokes.has(sid)) {
         scene.remove(sm);
-        if (sm.userData?.mat) sm.userData.mat.dispose();
+        if (sm.userData?.coreMat) sm.userData.coreMat.dispose();
+        if (sm.userData?.outerMat) sm.userData.outerMat.dispose();
         smokeCloudMeshes.delete(sid);
       }
     }

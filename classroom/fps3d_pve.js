@@ -1496,14 +1496,17 @@ function createPveEngine(deps) {
         }
       }
     } else if (g.kind === "smokegrenade") {
-      const r = wDef.smokeRadius || 4.8;
+      const r = wDef.smokeRadius || 6.4;
+      const durationMs = wDef.smokeDurationMs || 18000;
       room.smokes.push({
         id: g.id,
         x: round2(g.x),
         y: round2(Math.max(0, g.y)),
         z: round2(g.z),
         radius: r,
-        expiresAt: now + (wDef.smokeDurationMs || 12000)
+        startedAt: now,
+        durationMs,
+        expiresAt: now + durationMs
       });
       for (const p of room.players.values()) {
         if (Math.hypot(p.x - g.x, p.z - g.z) <= r) {

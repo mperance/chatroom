@@ -21,7 +21,12 @@ test("fps3d-map exposes valid bounds, player dimensions, weapons, and skins", ()
     assert.ok(w.fireIntervalMs > 0);
     assert.ok(w.range > 0);
     if (w.type === "grenade") {
-      assert.ok(w.fuseMs > 0);
+      if (w.id === "smokegrenade") {
+        assert.ok(w.smokeSettleSpeed > 0 && w.smokeSettleDelayMs > 0 && w.smokeMaxFlightMs > 0);
+        assert.ok(w.smokeDurationMs >= 18000 && w.smokeRadius >= 6.0);
+      } else {
+        assert.ok(w.fuseMs > 0);
+      }
     } else if (w.type === "c4") {
       assert.ok(w.plantDurationMs > 0 && w.defuseDurationMs > 0 && w.fuseMs > 0);
     } else if (w.type !== "melee") {

@@ -793,3 +793,23 @@ test("demolition client snaps survivors on sub-round/team/freeze transitions and
     assert.ok(size > 1000 && size <= 256 * 1024, `unexpected size for ${file}: ${size}`);
   }
 });
+
+test("enhanced CS-style smoke configures settle detonation, larger radius/duration, dual-layer cloud, and overlay", () => {
+  const mapSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d-map.js"), "utf8");
+  const fps3dSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  const styleCss = fs.readFileSync(path.join(__dirname, "../public/style.css"), "utf8");
+
+  assert.match(mapSrc, /smokeDurationMs:\s*18000/);
+  assert.match(mapSrc, /smokeRadius:\s*6\.4/);
+  assert.match(mapSrc, /smokeSettleSpeed:\s*0\.72/);
+  assert.match(mapSrc, /smokeSettleDelayMs:\s*260/);
+
+  assert.match(indexHtml, /id="fps3d-smoke-overlay"/);
+  assert.match(styleCss, /\.fps3d-smoke-overlay\s*\{/);
+  assert.match(fps3dSrc, /smokeOverlay:\s*document\.getElementById\("fps3d-smoke-overlay"\)/);
+  assert.match(fps3dSrc, /kind === "smoke" \|\| kind === "smokegrenade"/);
+  assert.match(fps3dSrc, /depthWrite:\s*true/);
+  assert.match(fps3dSrc, /side:\s*THREE\.DoubleSide/);
+  assert.match(fps3dSrc, /const activeRadius = radius \* grow;/);
+});

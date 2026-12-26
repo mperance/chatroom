@@ -938,6 +938,7 @@ function createFps3dEngine(deps) {
     const dLen = Math.hypot(dx, dy, dz) || 1;
     const speed = isLob ? weapon.lobSpeed : weapon.throwSpeed;
 
+    const isSmoke = weapon.id === "smokegrenade";
     room.grenades.push({
       id: `g_${room.nextGrenadeId++}`,
       kind: weapon.id,
@@ -950,7 +951,12 @@ function createFps3dEngine(deps) {
       vx: (dx / dLen) * speed,
       vy: (dy / dLen) * speed,
       vz: (dz / dLen) * speed,
-      detonateAt: now + (weapon.fuseMs || 1500)
+      detonateOnSettle: isSmoke,
+      settleSpeed: isSmoke ? (weapon.smokeSettleSpeed || 0.72) : 0,
+      settleDelayMs: isSmoke ? (weapon.smokeSettleDelayMs || 260) : 0,
+      settleAt: 0,
+      bounces: 0,
+      detonateAt: now + (isSmoke ? (weapon.smokeMaxFlightMs || 12000) : (weapon.fuseMs || 1500))
     });
 
     // Cycle to next available grenade or back to primary weapon
@@ -1018,13 +1024,16 @@ function createFps3dEngine(deps) {
         }
       }
     } else if (g.kind === "smokegrenade") {
+      const durationMs = wDef.smokeDurationMs || 18000;
       room.smokes.push({
         id: g.id,
         x: Number(g.x.toFixed(2)),
         y: Number(Math.max(0, g.y).toFixed(2)),
         z: Number(g.z.toFixed(2)),
-        radius: wDef.smokeRadius || 4.8,
-        expiresAt: now + (wDef.smokeDurationMs || 12000)
+        radius: wDef.smokeRadius || 6.4,
+        startedAt: now,
+        durationMs,
+        expiresAt: now + durationMs
       });
     } else if (g.kind === "flashbang") {
       const maxR = wDef.flashRadius || 24.0;
@@ -1078,6 +1087,9 @@ function createFps3dEngine(deps) {
       let nz = g.z + g.vz * dtSec;
 
       const r = 0.16;
+      let onGround = false;
+      let hitFloorThisTick = false;
+      let bouncedThisTick = false;
       for (let bi = 0; bi < solids.length; bi++) {
         const b = solids[bi];
         if (
@@ -1089,17 +1101,31 @@ function createFps3dEngine(deps) {
           const penY = Math.min(ny + r - b.y, b.y2 - (ny - r));
           const penZ = Math.min(nz + r - b.z, b.z2 - (nz - r));
           if (penY <= penX && penY <= penZ) {
-            if (g.vy < 0) ny = b.y2 + r;
-            else ny = b.y - r;
-            g.vy = -g.vy * 0.42;
+            if (g.vy <= 0) {
+              ny = b.y2 + r;
+              onGround = true;
+              hitFloorThisTick = true;
+              if (Math.abs(g.vy) > 1.2) {
+                g.vy = -g.vy * 0.42;
+                bouncedThisTick = true;
+              } else {
+                g.vy = 0;
+              }
+            } else {
+              ny = b.y - r;
+              g.vy = -g.vy * 0.42;
+              bouncedThisTick = true;
+            }
             g.vx *= 0.78;
             g.vz *= 0.78;
           } else if (penX <= penZ) {
             nx = g.x;
             g.vx = -g.vx * 0.5;
+            bouncedThisTick = true;
           } else {
             nz = g.z;
             g.vz = -g.vz * 0.5;
+            bouncedThisTick = true;
           }
         }
       }
@@ -1107,20 +1133,43 @@ function createFps3dEngine(deps) {
       const groundY = getSupportingGroundY(nx, ny + 0.15, nz, r, room.mapId);
       if (ny - r <= groundY) {
         ny = groundY + r;
+        onGround = true;
         if (Math.abs(g.vy) > 1.2) {
           g.vy = -g.vy * 0.42;
+          bouncedThisTick = true;
         } else {
           g.vy = 0;
         }
-        g.vx *= 0.76;
-        g.vz *= 0.76;
+        if (!hitFloorThisTick) {
+          g.vx *= 0.76;
+          g.vz *= 0.76;
+        }
+      }
+      if (bouncedThisTick) {
+        g.bounces = (g.bounces || 0) + 1;
       }
 
       g.x = clamp(nx, bounds.minX + r, bounds.maxX - r);
       g.y = ny;
       g.z = clamp(nz, bounds.minZ + r, bounds.maxZ - r);
 
-      if (now >= g.detonateAt) {
+      let shouldDetonate = false;
+      if (g.detonateOnSettle) {
+        const horizSpeed = Math.hypot(g.vx, g.vz);
+        const isResting = onGround && Math.abs(g.vy) <= 0.45 && horizSpeed <= (g.settleSpeed || 0.72);
+        if (isResting) {
+          if (!g.settleAt) {
+            g.settleAt = now + (g.settleDelayMs || 260);
+          }
+        } else {
+          g.settleAt = 0;
+        }
+        shouldDetonate = Boolean((g.settleAt && now >= g.settleAt) || now >= g.detonateAt);
+      } else {
+        shouldDetonate = now >= g.detonateAt;
+      }
+
+      if (shouldDetonate) {
         detonateGrenade(room, g, now);
       } else {
         remaining.push(g);
@@ -1611,6 +1660,8 @@ function createFps3dEngine(deps) {
         y: s.y,
         z: s.z,
         radius: s.radius,
+        durationMs: s.durationMs || 18000,
+        ageMs: Math.max(0, now - (s.startedAt || now)),
         remainingMs: Math.max(0, s.expiresAt - now)
       }))
     };

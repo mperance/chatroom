@@ -8421,6 +8421,14 @@ html.has-game-presentation body {
   border: 1px solid rgba(255, 255, 255, 0.45);
 }
 
+.fps3d-smoke-overlay {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, #d6dde5 0%, #c0c9d3 56%, #a6b0bc 100%);
+  pointer-events: none;
+  z-index: 8;
+}
+
 .fps3d-flash-overlay {
   position: absolute;
   inset: 0;
