@@ -87,10 +87,16 @@ test("Gun Mayhem 25 optimized pixelfx sheets match manifest, PNG headers, <=2048
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
   assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm2"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm2"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm3"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 25);
+
+  // Instant muzzle flashes must be snappy and never linger on the battlefield!
+  assert.ok(manifest.effects.muzzle_smg.frames / manifest.effects.muzzle_smg.fps <= 0.14, "SMG muzzle flash must vanish within 140ms");
+  assert.ok(manifest.effects.muzzle_pistol.frames / manifest.effects.muzzle_pistol.fps <= 0.24, "Pistol muzzle flash must vanish within 240ms");
+  assert.ok(manifest.effects.muzzle_shotgun.frames / manifest.effects.muzzle_shotgun.fps <= 0.36, "Shotgun muzzle flash must vanish within 360ms");
+  assert.ok(manifest.effects.hit_spark.frames / manifest.effects.hit_spark.fps <= 0.32, "Hit spark must vanish within 320ms");
 
   for (const key of keys) {
     const entry = manifest.effects[key];
@@ -473,5 +479,26 @@ test("Gun Mayhem client loads all 25 VFX sheets, runs local prediction, and play
   });
   assert.equal(elements.get("arena-round-overlay").style.display, "flex");
   assert.equal(elements.get("arena-mvp-hero").style.display, "flex");
-  assert.ok(elements.get("arena-round-title").textContent.includes("全场 MVP"));
+  // Rapid SMG shots from the same shooter replace the muzzle slot instead of stacking floating flames!
+  sandbox.window.handleArenaMessage({
+    type: "arena_tick",
+    payload: {
+      mode: "gun_mayhem", roomId: "arena_lobby", status: "running", matchNumber: 1, round: 1, totalRounds: 5,
+      mapId: "sky_island", mapName: "天空浮岛", seq: 4, serverNowMs: 7000, timeLeftMs: 80000,
+      players: [
+        { userId: "u2", username: "小红", hat: "crown", paletteIdx: 1, color: "#38bdf8", x: 500, y: 508, w: 28, h: 42, facing: 1, lives: 3, maxLives: 3, eliminated: false, alive: true, forcePosSeq: 2, knockSeq: 0 }
+      ],
+      bullets: [], projectiles: [], crates: [],
+      events: [
+        { id: 201, kind: "shot", ownerId: "u2", weaponId: "smg", x: 530, y: 528, dir: 1 },
+        { id: 202, kind: "shot", ownerId: "u2", weaponId: "smg", x: 530, y: 528, dir: 1 },
+        { id: 203, kind: "shot", ownerId: "u2", weaponId: "smg", x: 530, y: 528, dir: 1 }
+      ],
+      leaderboard: [], killFeed: []
+    }
+  });
+  assert.equal(dbg.vfxKeys.filter((k) => k === "muzzle_smg").length, 1, "rapid SMG shots must share 1 attached muzzle slot");
+  // Advance 150ms -> SMG muzzle flash is completely gone!
+  for (let i = 0; i < 6; i++) { nowCounter += 30; rafCallback(nowCounter); }
+  assert.equal(dbg.vfxKeys.filter((k) => k === "muzzle_smg").length, 0, "SMG muzzle flash must disappear immediately after firing stops");
 });

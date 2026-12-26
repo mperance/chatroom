@@ -29,32 +29,33 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
+  const GM_VFX_VERSION = "gm3";
   const GM_VFX_DEFS = Object.freeze({
-    muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 30, loop: false, frames: 28, frameSize: [96, 72],   columns: 5, pivot: [44, 66],  renderScale: 1, priority: 1 },
-    muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 30, loop: false, frames: 42, frameSize: [160, 88],  columns: 5, pivot: [44, 82],  renderScale: 1, priority: 1 },
-    muzzle_smg:      { file: "assets/vfx-gm/gm_muzzle_smg.png",      fps: 30, loop: true,  frames: 30, frameSize: [112, 72],  columns: 5, pivot: [56, 66],  renderScale: 1, priority: 1 },
-    muzzle_flamer:   { file: "assets/vfx-gm/gm_muzzle_flamer.png",   fps: 18, loop: true,  frames: 24, frameSize: [184, 104], columns: 4, pivot: [30, 60],  renderScale: 1, priority: 2 },
+    muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
+    muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
+    muzzle_smg:      { file: "assets/vfx-gm/gm_muzzle_smg.png",      fps: 45, loop: false, frames: 5,  frameSize: [112, 72],  columns: 2, pivot: [56, 66],  renderScale: 1, priority: 1 },
+    muzzle_flamer:   { file: "assets/vfx-gm/gm_muzzle_flamer.png",   fps: 34, loop: false, frames: 9,  frameSize: [184, 104], columns: 3, pivot: [30, 60],  renderScale: 1, priority: 2 },
     proj_tracer:     { file: "assets/vfx-gm/gm_proj_tracer.png",     fps: 30, loop: true,  frames: 18, frameSize: [200, 40],  columns: 2, pivot: [184, 18], renderScale: 1, priority: 1 },
-    beam_sniper:     { file: "assets/vfx-gm/gm_beam_sniper.png",     fps: 30, loop: false, frames: 33, frameSize: [300, 96],  columns: 4, pivot: [32, 62],  renderScale: 1, priority: 1 },
+    beam_sniper:     { file: "assets/vfx-gm/gm_beam_sniper.png",     fps: 38, loop: false, frames: 16, frameSize: [300, 96],  columns: 3, pivot: [32, 62],  renderScale: 1, priority: 1 },
     proj_rocket:     { file: "assets/vfx-gm/gm_proj_rocket.png",     fps: 18, loop: true,  frames: 18, frameSize: [288, 76],  columns: 3, pivot: [252, 42], renderScale: 1, priority: 2 },
     proj_laser:      { file: "assets/vfx-gm/gm_proj_laser.png",      fps: 30, loop: true,  frames: 15, frameSize: [128, 32],  columns: 2, pivot: [108, 16], renderScale: 1, priority: 1 },
     proj_plasma:     { file: "assets/vfx-gm/gm_proj_plasma.png",     fps: 30, loop: true,  frames: 24, frameSize: [144, 60],  columns: 4, pivot: [108, 30], renderScale: 1, priority: 2 },
-    blast_grenade:   { file: "assets/vfx-gm/gm_blast_grenade.png",   fps: 20, loop: false, frames: 27, frameSize: [300, 200], columns: 5, pivot: [160, 170],renderScale: 1, priority: 1 },
-    blast_rocket:    { file: "assets/vfx-gm/gm_blast_rocket.png",    fps: 22, loop: false, frames: 38, frameSize: [300, 240], columns: 6, pivot: [150, 196],renderScale: 1, priority: 2 },
-    blast_nuke:      { file: "assets/vfx-gm/gm_blast_nuke.png",      fps: 16, loop: false, frames: 43, frameSize: [180, 150], columns: 6, pivot: [90, 131], renderScale: 2, priority: 2 },
-    blast_plasma:    { file: "assets/vfx-gm/gm_blast_plasma.png",    fps: 30, loop: false, frames: 36, frameSize: [224, 200], columns: 6, pivot: [112, 100],renderScale: 1, priority: 2 },
-    blast_smoke:     { file: "assets/vfx-gm/gm_blast_smoke.png",     fps: 15, loop: false, frames: 36, frameSize: [260, 176], columns: 5, pivot: [130, 156],renderScale: 1, priority: 2 },
-    hit_spark:       { file: "assets/vfx-gm/gm_hit_spark.png",       fps: 30, loop: false, frames: 30, frameSize: [152, 100], columns: 5, pivot: [116, 84], renderScale: 1, priority: 1 },
-    hit_ricochet:    { file: "assets/vfx-gm/gm_hit_ricochet.png",    fps: 30, loop: false, frames: 26, frameSize: [232, 84],  columns: 4, pivot: [64, 60],  renderScale: 1, priority: 1 },
-    hit_knockback:   { file: "assets/vfx-gm/gm_hit_knockback.png",   fps: 30, loop: false, frames: 18, frameSize: [220, 132], columns: 4, pivot: [56, 94],  renderScale: 1, priority: 1 },
-    hit_shield:      { file: "assets/vfx-gm/gm_hit_shield.png",      fps: 30, loop: false, frames: 28, frameSize: [148, 104], columns: 5, pivot: [40, 88],  renderScale: 1, priority: 1 },
+    blast_grenade:   { file: "assets/vfx-gm/gm_blast_grenade.png",   fps: 26, loop: false, frames: 23, frameSize: [300, 200], columns: 4, pivot: [160, 170],renderScale: 1, priority: 1 },
+    blast_rocket:    { file: "assets/vfx-gm/gm_blast_rocket.png",    fps: 28, loop: false, frames: 33, frameSize: [300, 240], columns: 6, pivot: [150, 196],renderScale: 1, priority: 2 },
+    blast_nuke:      { file: "assets/vfx-gm/gm_blast_nuke.png",      fps: 20, loop: false, frames: 42, frameSize: [180, 150], columns: 6, pivot: [90, 131], renderScale: 2, priority: 2 },
+    blast_plasma:    { file: "assets/vfx-gm/gm_blast_plasma.png",    fps: 34, loop: false, frames: 25, frameSize: [224, 200], columns: 5, pivot: [112, 100],renderScale: 1, priority: 2 },
+    blast_smoke:     { file: "assets/vfx-gm/gm_blast_smoke.png",     fps: 18, loop: false, frames: 35, frameSize: [260, 176], columns: 5, pivot: [130, 156],renderScale: 1, priority: 2 },
+    hit_spark:       { file: "assets/vfx-gm/gm_hit_spark.png",       fps: 42, loop: false, frames: 12, frameSize: [152, 100], columns: 3, pivot: [116, 84], renderScale: 1, priority: 1 },
+    hit_ricochet:    { file: "assets/vfx-gm/gm_hit_ricochet.png",    fps: 42, loop: false, frames: 12, frameSize: [232, 84],  columns: 3, pivot: [64, 60],  renderScale: 1, priority: 1 },
+    hit_knockback:   { file: "assets/vfx-gm/gm_hit_knockback.png",   fps: 38, loop: false, frames: 14, frameSize: [220, 132], columns: 3, pivot: [56, 94],  renderScale: 1, priority: 1 },
+    hit_shield:      { file: "assets/vfx-gm/gm_hit_shield.png",      fps: 40, loop: false, frames: 17, frameSize: [148, 104], columns: 4, pivot: [40, 88],  renderScale: 1, priority: 1 },
     crate_drop:      { file: "assets/vfx-gm/gm_crate_drop.png",      fps: 30, loop: false, frames: 79, frameSize: [168, 176], columns: 10,pivot: [84, 158], renderScale: 1, priority: 1 },
-    loot_flash:      { file: "assets/vfx-gm/gm_loot_flash.png",      fps: 30, loop: false, frames: 34, frameSize: [112, 108], columns: 6, pivot: [56, 94],  renderScale: 1, priority: 1 },
+    loot_flash:      { file: "assets/vfx-gm/gm_loot_flash.png",      fps: 38, loop: false, frames: 19, frameSize: [112, 108], columns: 5, pivot: [56, 94],  renderScale: 1, priority: 1 },
     buff_star:       { file: "assets/vfx-gm/gm_buff_star.png",       fps: 18, loop: true,  frames: 24, frameSize: [88, 84],   columns: 5, pivot: [44, 76],  renderScale: 1, priority: 2 },
-    move_doublejump: { file: "assets/vfx-gm/gm_move_doublejump.png", fps: 30, loop: false, frames: 17, frameSize: [136, 84],  columns: 4, pivot: [68, 42],  renderScale: 1, priority: 1 },
-    move_land:       { file: "assets/vfx-gm/gm_move_land.png",       fps: 30, loop: false, frames: 34, frameSize: [176, 80],  columns: 4, pivot: [88, 60],  renderScale: 1, priority: 1 },
-    ko_beam:         { file: "assets/vfx-gm/gm_ko_beam.png",         fps: 30, loop: false, frames: 35, frameSize: [220, 220], columns: 6, pivot: [110, 206],renderScale: 1, priority: 1 },
-    respawn_beam:    { file: "assets/vfx-gm/gm_respawn_beam.png",    fps: 20, loop: false, frames: 28, frameSize: [128, 150], columns: 6, pivot: [64, 136], renderScale: 1, priority: 1 }
+    move_doublejump: { file: "assets/vfx-gm/gm_move_doublejump.png", fps: 40, loop: false, frames: 13, frameSize: [136, 84],  columns: 3, pivot: [68, 42],  renderScale: 1, priority: 1 },
+    move_land:       { file: "assets/vfx-gm/gm_move_land.png",       fps: 40, loop: false, frames: 19, frameSize: [176, 80],  columns: 3, pivot: [88, 60],  renderScale: 1, priority: 1 },
+    ko_beam:         { file: "assets/vfx-gm/gm_ko_beam.png",         fps: 34, loop: false, frames: 33, frameSize: [220, 220], columns: 6, pivot: [110, 206],renderScale: 1, priority: 1 },
+    respawn_beam:    { file: "assets/vfx-gm/gm_respawn_beam.png",    fps: 30, loop: false, frames: 22, frameSize: [128, 150], columns: 6, pivot: [64, 136], renderScale: 1, priority: 1 }
   });
 
   const stage = document.getElementById("arena-game-stage");
@@ -429,7 +430,7 @@
       }
     };
     img.onerror = () => { entry.failed = true; };
-    img.src = def.file;
+    img.src = `${def.file}?v=${GM_VFX_VERSION}`;
     entry.img = img;
   }
 
@@ -474,12 +475,22 @@
     return true;
   }
 
+  function getFighterLiveCoords(userId) {
+    if (!userId) return null;
+    if (userId === state.selfUserId && state.local) return state.local;
+    const srv = state.snapshot?.players?.find((p) => p.userId === userId);
+    if (!srv) return null;
+    const rm = state.remoteLerp.get(userId);
+    return rm ? { ...srv, x: rm.x, y: rm.y } : srv;
+  }
+
   function spawnVfx(key, x, y, opts = {}) {
     if (state.reducedMotion) return null;
     const def = GM_VFX_DEFS[key];
     if (!def) return null;
     loadSingleSheet(key, def);
-    const duration = def.frames / def.fps;
+    const baseDur = def.frames / def.fps;
+    const duration = opts.maxDurationSec ? Math.min(baseDur, Number(opts.maxDurationSec)) : baseDur;
     const item = {
       key,
       x: Number(x) || 0,
@@ -491,8 +502,19 @@
       alpha: opts.alpha === undefined ? 1 : Number(opts.alpha),
       layer: opts.layer === "back" ? "back" : "front",
       elapsed: Number(opts.startAgeSec || 0),
-      duration
+      duration,
+      attachOwnerId: opts.attachOwnerId || "",
+      attachOffsetX: Number(opts.attachOffsetX || 0),
+      attachOffsetY: Number(opts.attachOffsetY || 0),
+      replaceSlot: opts.replaceSlot || ""
     };
+    if (item.replaceSlot) {
+      const existingIdx = state.vfxInstances.findIndex((v) => v.replaceSlot === item.replaceSlot);
+      if (existingIdx >= 0) {
+        state.vfxInstances[existingIdx] = item;
+        return item;
+      }
+    }
     state.vfxInstances.push(item);
     if (state.vfxInstances.length > 48) {
       state.vfxInstances.splice(0, state.vfxInstances.length - 48);
@@ -1288,22 +1310,32 @@
   /* ========================================================================
    * 7. 服务端事件驱动全部 25 套 PixelFX 特效 + 音效 + 震屏 + 顿帧
    * ======================================================================== */
-  function spawnWeaponMuzzle(weaponId, x, y, dir, endX) {
+  function spawnWeaponMuzzle(weaponId, x, y, dir, endX, ownerId = "") {
     const w = getWeapon(weaponId);
     if (weaponId === "sniper") {
-      // 巴雷特穿甲光束（自研特效！）
+      // 巴雷特穿甲光束（瞬发留痕在弹道空间中，快速消散）
       spawnVfx("beam_sniper", x, y + 22, { flipX: dir < 0, scale: 1.55 });
       if (Number.isFinite(endX)) {
-        // 补绘超长高能贯穿光柱贯穿整屏
-        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, life: 0.16, maxLife: 0.16, color: "#fef08a" });
+        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, life: 0.14, maxLife: 0.14, color: "#fef08a" });
       }
       spawnShellCasing(x, y, dir);
       return;
     }
+    // 枪口火焰全部绑定到角色枪口实时移动 + 连射不叠影，停火即刻消失！
     const muzzleKey = w.muzzleVfx || "muzzle_pistol";
-    const scale = weaponId === "flamer" ? 0.92 : (weaponId === "shotgun" ? 1.05 : 0.92);
-    const yOffset = weaponId === "flamer" ? 0 : 22;
-    spawnVfx(muzzleKey, x, y + yOffset, { flipX: dir < 0, scale });
+    const scale = weaponId === "flamer" ? 0.92 : (weaponId === "shotgun" ? 1.02 : 0.9);
+    const offsetX = weaponId === "flamer" ? 26 : 21;
+    const offsetY = weaponId === "flamer" ? 20 : 42;
+    const maxDur = weaponId === "flamer" ? 0.17 : (weaponId === "shotgun" ? 0.25 : undefined);
+    spawnVfx(muzzleKey, x, y + (weaponId === "flamer" ? 0 : 22), {
+      flipX: dir < 0,
+      scale,
+      attachOwnerId: ownerId,
+      attachOffsetX: offsetX,
+      attachOffsetY: offsetY,
+      replaceSlot: ownerId ? `muzzle:${ownerId}` : "",
+      maxDurationSec: maxDur
+    });
     if (weaponId === "pistol" || weaponId === "smg" || weaponId === "minigun" || weaponId === "shotgun") {
       spawnShellCasing(x, y, dir);
     }
@@ -1321,14 +1353,21 @@
         if (ev.ownerId === state.selfUserId && state.local) continue;
         const a = getAnim(ev.ownerId);
         a.recoil = 1;
-        a.shootFaceUntil = now + 220;
-        spawnWeaponMuzzle(ev.weaponId, ev.x, ev.y, ev.dir, ev.endX);
+        a.shootFaceUntil = now + 200;
+        spawnWeaponMuzzle(ev.weaponId, ev.x, ev.y, ev.dir, ev.endX, ev.ownerId);
         sfx.shot(ev.weaponId);
       } else if (ev.kind === "hit") {
         const a = getAnim(ev.targetId);
         a.flashUntil = now + 120;
         if (ev.shielded) {
-          spawnVfx("hit_shield", ev.x, ev.y + 18, { flipX: ev.dir < 0, scale: 0.9 });
+          spawnVfx("hit_shield", ev.x, ev.y + 18, {
+            flipX: ev.dir < 0,
+            scale: 0.88,
+            attachOwnerId: ev.targetId,
+            attachOffsetX: 0,
+            attachOffsetY: 38,
+            replaceSlot: `shield:${ev.targetId}`
+          });
           sfx.hit(false, true);
         } else {
           spawnVfx("hit_spark", ev.x, ev.y + 18, { flipX: ev.dir < 0, scale: 0.9 });
@@ -1495,7 +1534,7 @@
     a.recoil = 1;
     a.shootFaceUntil = now + 220;
     const endX = w.kind === "hitscan" ? clamp(mx + dir * w.range, 0, WORLD.width) : undefined;
-    spawnWeaponMuzzle(w.id, mx, my, dir, endX);
+    spawnWeaponMuzzle(w.id, mx, my, dir, endX, loc.userId);
     sfx.shot(w.id);
     addTrauma(w.shake || 0.12);
     if (w.hitstopMs && w.kind === "hitscan") triggerHitstop(24);
@@ -1642,8 +1681,19 @@
       if (it.layer !== layer) continue;
       const def = GM_VFX_DEFS[it.key];
       if (!def) continue;
+      let drawX = it.x;
+      let drawY = it.y;
+      let drawFlipX = it.flipX;
+      if (it.attachOwnerId) {
+        const owner = getFighterLiveCoords(it.attachOwnerId);
+        if (!owner || !owner.alive || owner.eliminated) continue;
+        const dir = owner.facing >= 0 ? 1 : -1;
+        drawX = owner.x + owner.w / 2 + dir * it.attachOffsetX;
+        drawY = owner.y + it.attachOffsetY;
+        if (it.attachOffsetX !== 0) drawFlipX = dir < 0;
+      }
       const fi = Math.min(def.frames - 1, Math.floor(it.elapsed * def.fps));
-      drawSheetFrame(it.key, fi, it.x, it.y, it);
+      drawSheetFrame(it.key, fi, drawX, drawY, { ...it, flipX: drawFlipX });
     }
   }
 

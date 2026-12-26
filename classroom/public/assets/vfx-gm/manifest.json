@@ -1,20 +1,20 @@
 {
   "generator": "pixelfx-gun-mayhem-optimized",
-  "version": 1,
+  "version": 2,
   "effects": {
     "muzzle_pistol": {
       "file": "assets/vfx-gm/gm_muzzle_pistol.png",
-      "fps": 30,
+      "fps": 42,
       "loop": false,
-      "frames": 28,
+      "frames": 9,
       "frameSize": [
         96,
         72
       ],
-      "columns": 5,
+      "columns": 3,
       "sheetSize": [
-        480,
-        432
+        288,
+        216
       ],
       "pivot": [
         44,
@@ -25,17 +25,17 @@
     },
     "muzzle_shotgun": {
       "file": "assets/vfx-gm/gm_muzzle_shotgun.png",
-      "fps": 30,
+      "fps": 42,
       "loop": false,
-      "frames": 42,
+      "frames": 14,
       "frameSize": [
         160,
         88
       ],
-      "columns": 5,
+      "columns": 3,
       "sheetSize": [
-        800,
-        792
+        480,
+        440
       ],
       "pivot": [
         44,
@@ -46,17 +46,17 @@
     },
     "muzzle_smg": {
       "file": "assets/vfx-gm/gm_muzzle_smg.png",
-      "fps": 30,
-      "loop": true,
-      "frames": 30,
+      "fps": 45,
+      "loop": false,
+      "frames": 5,
       "frameSize": [
         112,
         72
       ],
-      "columns": 5,
+      "columns": 2,
       "sheetSize": [
-        560,
-        432
+        224,
+        216
       ],
       "pivot": [
         56,
@@ -67,17 +67,17 @@
     },
     "muzzle_flamer": {
       "file": "assets/vfx-gm/gm_muzzle_flamer.png",
-      "fps": 18,
-      "loop": true,
-      "frames": 24,
+      "fps": 34,
+      "loop": false,
+      "frames": 9,
       "frameSize": [
         184,
         104
       ],
-      "columns": 4,
+      "columns": 3,
       "sheetSize": [
-        736,
-        624
+        552,
+        312
       ],
       "pivot": [
         30,
@@ -109,17 +109,17 @@
     },
     "beam_sniper": {
       "file": "assets/vfx-gm/gm_beam_sniper.png",
-      "fps": 30,
+      "fps": 38,
       "loop": false,
-      "frames": 33,
+      "frames": 16,
       "frameSize": [
         300,
         96
       ],
-      "columns": 4,
+      "columns": 3,
       "sheetSize": [
-        1200,
-        864
+        900,
+        576
       ],
       "pivot": [
         32,
@@ -193,16 +193,16 @@
     },
     "blast_grenade": {
       "file": "assets/vfx-gm/gm_blast_grenade.png",
-      "fps": 20,
+      "fps": 26,
       "loop": false,
-      "frames": 27,
+      "frames": 23,
       "frameSize": [
         300,
         200
       ],
-      "columns": 5,
+      "columns": 4,
       "sheetSize": [
-        1500,
+        1200,
         1200
       ],
       "pivot": [
@@ -214,9 +214,9 @@
     },
     "blast_rocket": {
       "file": "assets/vfx-gm/gm_blast_rocket.png",
-      "fps": 22,
+      "fps": 28,
       "loop": false,
-      "frames": 38,
+      "frames": 33,
       "frameSize": [
         300,
         240
@@ -224,7 +224,7 @@
       "columns": 6,
       "sheetSize": [
         1800,
-        1680
+        1440
       ],
       "pivot": [
         150,
@@ -235,9 +235,9 @@
     },
     "blast_nuke": {
       "file": "assets/vfx-gm/gm_blast_nuke.png",
-      "fps": 16,
+      "fps": 20,
       "loop": false,
-      "frames": 43,
+      "frames": 42,
       "frameSize": [
         180,
         150
@@ -245,7 +245,7 @@
       "columns": 6,
       "sheetSize": [
         1080,
-        1200
+        1050
       ],
       "pivot": [
         90,
@@ -256,17 +256,17 @@
     },
     "blast_plasma": {
       "file": "assets/vfx-gm/gm_blast_plasma.png",
-      "fps": 30,
+      "fps": 34,
       "loop": false,
-      "frames": 36,
+      "frames": 25,
       "frameSize": [
         224,
         200
       ],
-      "columns": 6,
+      "columns": 5,
       "sheetSize": [
-        1344,
-        1200
+        1120,
+        1000
       ],
       "pivot": [
         112,
@@ -277,9 +277,9 @@
     },
     "blast_smoke": {
       "file": "assets/vfx-gm/gm_blast_smoke.png",
-      "fps": 15,
+      "fps": 18,
       "loop": false,
-      "frames": 36,
+      "frames": 35,
       "frameSize": [
         260,
         176
@@ -287,7 +287,7 @@
       "columns": 5,
       "sheetSize": [
         1300,
-        1408
+        1232
       ],
       "pivot": [
         130,
@@ -298,17 +298,17 @@
     },
     "hit_spark": {
       "file": "assets/vfx-gm/gm_hit_spark.png",
-      "fps": 30,
+      "fps": 42,
       "loop": false,
-      "frames": 30,
+      "frames": 12,
       "frameSize": [
         152,
         100
       ],
-      "columns": 5,
+      "columns": 3,
       "sheetSize": [
-        760,
-        600
+        456,
+        400
       ],
       "pivot": [
         116,
@@ -319,17 +319,17 @@
     },
     "hit_ricochet": {
       "file": "assets/vfx-gm/gm_hit_ricochet.png",
-      "fps": 30,
+      "fps": 42,
       "loop": false,
-      "frames": 26,
+      "frames": 12,
       "frameSize": [
         232,
         84
       ],
-      "columns": 4,
+      "columns": 3,
       "sheetSize": [
-        928,
-        588
+        696,
+        336
       ],
       "pivot": [
         64,
@@ -340,16 +340,16 @@
     },
     "hit_knockback": {
       "file": "assets/vfx-gm/gm_hit_knockback.png",
-      "fps": 30,
+      "fps": 38,
       "loop": false,
-      "frames": 18,
+      "frames": 14,
       "frameSize": [
         220,
         132
       ],
-      "columns": 4,
+      "columns": 3,
       "sheetSize": [
-        880,
+        660,
         660
       ],
       "pivot": [
@@ -361,17 +361,17 @@
     },
     "hit_shield": {
       "file": "assets/vfx-gm/gm_hit_shield.png",
-      "fps": 30,
+      "fps": 40,
       "loop": false,
-      "frames": 28,
+      "frames": 17,
       "frameSize": [
         148,
         104
       ],
-      "columns": 5,
+      "columns": 4,
       "sheetSize": [
-        740,
-        624
+        592,
+        520
       ],
       "pivot": [
         40,
@@ -403,17 +403,17 @@
     },
     "loot_flash": {
       "file": "assets/vfx-gm/gm_loot_flash.png",
-      "fps": 30,
+      "fps": 38,
       "loop": false,
-      "frames": 34,
+      "frames": 19,
       "frameSize": [
         112,
         108
       ],
-      "columns": 6,
+      "columns": 5,
       "sheetSize": [
-        672,
-        648
+        560,
+        432
       ],
       "pivot": [
         56,
@@ -445,16 +445,16 @@
     },
     "move_doublejump": {
       "file": "assets/vfx-gm/gm_move_doublejump.png",
-      "fps": 30,
+      "fps": 40,
       "loop": false,
-      "frames": 17,
+      "frames": 13,
       "frameSize": [
         136,
         84
       ],
-      "columns": 4,
+      "columns": 3,
       "sheetSize": [
-        544,
+        408,
         420
       ],
       "pivot": [
@@ -466,17 +466,17 @@
     },
     "move_land": {
       "file": "assets/vfx-gm/gm_move_land.png",
-      "fps": 30,
+      "fps": 40,
       "loop": false,
-      "frames": 34,
+      "frames": 19,
       "frameSize": [
         176,
         80
       ],
-      "columns": 4,
+      "columns": 3,
       "sheetSize": [
-        704,
-        720
+        528,
+        560
       ],
       "pivot": [
         88,
@@ -487,9 +487,9 @@
     },
     "ko_beam": {
       "file": "assets/vfx-gm/gm_ko_beam.png",
-      "fps": 30,
+      "fps": 34,
       "loop": false,
-      "frames": 35,
+      "frames": 33,
       "frameSize": [
         220,
         220
@@ -508,9 +508,9 @@
     },
     "respawn_beam": {
       "file": "assets/vfx-gm/gm_respawn_beam.png",
-      "fps": 20,
+      "fps": 30,
       "loop": false,
-      "frames": 28,
+      "frames": 22,
       "frameSize": [
         128,
         150
@@ -518,7 +518,7 @@
       "columns": 6,
       "sheetSize": [
         768,
-        750
+        600
       ],
       "pivot": [
         64,
