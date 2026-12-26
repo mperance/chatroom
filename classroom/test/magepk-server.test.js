@@ -252,6 +252,33 @@ test("magepk v4: multiplayer battlefield supports 3+ fighters, free element swap
   SIM.applyHit(syncB, null, syncF, { dmg: 10, knock: 150, impactX: syncF.x - 20 });
   assert.ok((syncF._forcePosSeq || 0) > seqBefore, "knockback must increment forcePosSeq for client sync");
 
+  // v8 施法手感：全系1阶空中+奔跑瞬间零前摇释放（不打断移动/跳跃）；2阶蓄力中可自由跑动+起跳+二段跳；pixelfx蓄力模块存在且无Math.random
+  const chargeFxPath = path.join(__dirname, "../public/games/magepk/staff-charge-fx.js");
+  assert.equal(fs.existsSync(chargeFxPath), true, "pixelfx staff-charge-fx.js must exist");
+  const chargeFxCode = fs.readFileSync(chargeFxPath, "utf8");
+  assert.equal(chargeFxCode.includes("Math.random"), false, "pixelfx charge module must be deterministic (no Math.random)");
+
+  for (const el of Object.keys(SIM.ELEMENT_SPECS)) {
+    const airCaster = SIM.createFighter({ userId: `air_${el}`, username: el }, 1, el);
+    airCaster.x = 300; airCaster.y = 320; airCaster.vy = -120; airCaster.onGround = false; airCaster.facing = 1;
+    const ab = SIM.createBattleState(airCaster, null);
+    SIM.stepBattleMany(ab, () => ({ right: true, castTier: 1 }), 0.033);
+    assert.notEqual(airCaster.state, "cast", `${el} tier-1 should be instant without locking caster in cast state`);
+    assert.ok(airCaster.x > 304, `${el} tier-1 mid-air instant cast must preserve forward movement`);
+    assert.ok(ab.projectiles.length > 0 || ab.events.some((e) => e.kind === "beam_cast"),
+      `${el} tier-1 must release immediately on tick 0 in mid-air`);
+  }
+
+  // 2阶长按蓄力中允许起跳 + 移动
+  const chMage = SIM.createFighter({ userId: "ch1", username: "蓄力跳" }, 1, "fire");
+  chMage.x = 300; chMage.y = SIM.WORLD.groundY; chMage.onGround = true;
+  const chBattle = SIM.createBattleState(chMage, null);
+  SIM.stepBattleMany(chBattle, () => ({ right: true, holdTier2: true }), 0.033);
+  assert.equal(chMage.castCharging, true, "tier-2 should enter charging state");
+  SIM.stepBattleMany(chBattle, () => ({ right: true, holdTier2: true, jumpTap: true, jump: true }), 0.033);
+  assert.equal(chMage.castCharging, true, "jumping while holding tier-2 should preserve charging");
+  assert.ok(chMage.y < SIM.WORLD.groundY && chMage.vy < 0 && chMage.x > 304, "fighter should jump and move smoothly while charging tier-2");
+
   // 大战场内支持随时换主属性
   engine.handleMessage(ws3, { userId: "u3", username: "法师丙" }, { type: "magepk_select_element", payload: { element: "holy" } });
   const st2 = inbox.get("b3").findLast((m) => m.type === "magepk_room_state");

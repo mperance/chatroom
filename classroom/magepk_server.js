@@ -166,6 +166,8 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       castProgress: f.castDuration > 0 ? Math.min(1, Math.max(0, f.castElapsed / f.castDuration)) : 0,
       castReleased: f.castReleased,
       releasePulse: Math.round(f.releasePulse * 100) / 100,
+      quickCastTimer: Math.round((f.quickCastTimer || 0) * 100) / 100,
+      quickCastTier: f.quickCastTier || 0,
       hitTimer: Math.round(f.hitTimer * 100) / 100,
       dashTimer: Math.round(f.dashTimer * 100) / 100,
       dashCd: Math.round(f.dashCd * 10) / 10,

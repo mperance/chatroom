@@ -7,7 +7,7 @@ import {
   drawFighterStaffCharge,
   drawFighterNobleAuraBack,
   drawFighterNobleAuraFront,
-} from "./mage-rig.js";
+} from "./mage-rig.js?v=8";
 import {
   WORLD,
   ELEMENT_SPECS,
@@ -189,12 +189,15 @@ let aiHoldTier2Timer = 0;
 let onlineRoom = null;
 let myOnlineSide = 0;
 
-// ---- 联机 60/120Hz 零延迟本地移动 + 服务端强制位移同步 + 远端角色/弹道插值状态
+// ---- 联机 60/120Hz 零延迟本地移动 + 本地即刻蓄力/瞬发反馈 + 服务端强制位移同步
 let predMe = null;
 const predErr = { x: 0, y: 0 };
 let lastForcePosSeq = -1;
 let localInputSeq = 0;
 let lastSentMoveSig = -1;
+let localChargeStartAt = 0;
+let chargeSoundAcc = 0;
+let wasMaxCharged = false;
 const remoteSmooth = new Map(); // userId -> { x, y, tx, ty, vx, vy }
 const projSmooth = new Map();   // projId -> { x, y, tx, ty, vx }
 
@@ -204,6 +207,9 @@ function resetOnlineSmoothing() {
   predErr.y = 0;
   lastForcePosSeq = -1;
   lastSentMoveSig = -1;
+  localChargeStartAt = 0;
+  chargeSoundAcc = 0;
+  wasMaxCharged = false;
   remoteSmooth.clear();
   projSmooth.clear();
 }
@@ -341,10 +347,50 @@ function stepOnlineInput(dt) {
     castTier: queuedCastTier,
   };
 
-  // 2) 本地 60/120Hz 零延迟立即移动（不等待服务器回包，手感与单机演武完全一致！）
+  // 2) 本地 60/120Hz 零延迟立即移动 + 瞬发1阶/2阶蓄力视觉零延迟响应！
   if (predMe && predMe.state !== "ko") {
     const prevJumps = predMe.jumpsLeft;
     const prevGround = predMe.onGround;
+    const canAct = predMe.freezeTimer <= 0 && predMe.stunTimer <= 0 && predMe.hitTimer <= 0;
+
+    // 1阶全系空中/跑动即时挥杖+星爆反馈（零等待服务端回包）
+    if (curInp.castTier === 1 && canAct && predMe.state !== "cast") {
+      const sp1 = getSpellSpec(predMe.element, 1);
+      if (predMe.mp >= sp1.mp && (predMe.cds?.[1] || 0) <= 0.05) {
+        predMe.quickCastTimer = 0.22;
+        predMe.quickCastTier = 1;
+        predMe.releasePulse = 1.0;
+        playTone(540, 0.09, "triangle", 0.055, 290);
+      }
+    }
+
+    // 2阶长按蓄力零延迟起手 + 60Hz 丝滑涨蓄力条（允许边跳边走边蓄力！）
+    if (curInp.holdTier2 && canAct && predMe.state !== "cast") {
+      const sp2 = getSpellSpec(predMe.element, 2);
+      if (predMe.mp >= sp2.mp && (predMe.cds?.[2] || 0) <= 0.05) {
+        predMe.state = "cast";
+        predMe.castTier = 2;
+        predMe.castCharging = true;
+        predMe.castReleased = false;
+        predMe.castElapsed = 0;
+        predMe.chargeRatio = 0.05;
+        localChargeStartAt = performance.now();
+      }
+    }
+    if (predMe.state === "cast" && predMe.castCharging) {
+      predMe.castElapsed = (predMe.castElapsed || 0) + dt;
+      predMe.chargeRatio = clamp((predMe.castElapsed - SIM.CONST.CHARGE_MIN) / (SIM.CONST.CHARGE_MAX - SIM.CONST.CHARGE_MIN), 0, 1);
+      const sp2 = getSpellSpec(predMe.element, 2);
+      const dist = sp2.rangeMax ? lerp(sp2.rangeMin, sp2.rangeMax, predMe.chargeRatio) : 240;
+      predMe.aimX = clamp(predMe.x + (predMe.facing || 1) * dist, WORLD.minX + 36, WORLD.maxX - 36);
+      predMe.aimY = SIM.findSurfaceY(predMe.aimX, predMe.y);
+      if ((!curInp.holdTier2 && predMe.castElapsed >= SIM.CONST.CHARGE_MIN) || predMe.castElapsed >= SIM.CONST.CHARGE_AUTO_RELEASE) {
+        predMe.castCharging = false;
+        predMe.castReleased = true;
+        predMe.releasePulse = 1.0;
+      }
+    }
+
     SIM.predictFighterMovement(predMe, curInp, dt);
     if (!prevGround && predMe.jumpsLeft < prevJumps) {
       const theme = ELEMENT_THEMES[predMe.element] || ELEMENT_THEMES.fire;
@@ -442,16 +488,25 @@ function reconcileOnlineSnapshot(payload) {
     predMe.maxMp = serverMe.maxMp;
     predMe.shield = serverMe.shield;
     predMe.ult = serverMe.ult;
-    predMe.castTier = serverMe.castTier;
-    predMe.castCharging = serverMe.castCharging;
-    predMe.chargeRatio = serverMe.chargeRatio;
-    predMe.aimX = serverMe.aimX;
-    predMe.aimY = serverMe.aimY;
+    const localFreshCharge = predMe.castCharging && keys.holdTier2 && (performance.now() - localChargeStartAt < 240);
+    if (!localFreshCharge) {
+      predMe.castTier = serverMe.castTier;
+      predMe.castCharging = serverMe.castCharging;
+      if (serverMe.castCharging) {
+        predMe.chargeRatio = Math.max(predMe.chargeRatio || 0, serverMe.chargeRatio || 0);
+      } else {
+        predMe.chargeRatio = serverMe.chargeRatio;
+      }
+      predMe.aimX = serverMe.aimX;
+      predMe.aimY = serverMe.aimY;
+      predMe.castProgress = serverMe.castProgress;
+      predMe.castReleased = serverMe.castReleased;
+    }
     predMe.powerBuffTimer = serverMe.powerBuffTimer;
     predMe.portalCd = serverMe.portalCd;
-    predMe.castProgress = serverMe.castProgress;
-    predMe.castReleased = serverMe.castReleased;
-    predMe.releasePulse = serverMe.releasePulse;
+    predMe.releasePulse = Math.max(predMe.releasePulse || 0, serverMe.releasePulse || 0);
+    predMe.quickCastTimer = Math.max(predMe.quickCastTimer || 0, serverMe.quickCastTimer || 0);
+    predMe.quickCastTier = serverMe.quickCastTier || predMe.quickCastTier || 0;
     predMe.hitTimer = serverMe.hitTimer;
     predMe.dashCd = serverMe.dashCd;
     predMe.burnStacks = serverMe.burnStacks;
@@ -463,10 +518,10 @@ function reconcileOnlineSnapshot(payload) {
     predMe.slowTimer = serverMe.slowTimer;
     predMe.cds = serverMe.cds;
 
-    // 仅当服务端处于施法/受击/KO 时接管动画状态；常规走位/跳跃保留本地零延迟动作
+    // 仅当服务端处于施法/受击/KO 时接管动画状态；常规走位/跳跃与刚起手的本地蓄力保留零延迟动作
     if (serverMe.state === "cast" || serverMe.state === "hit" || serverMe.state === "ko") {
       predMe.state = serverMe.state;
-    } else if (predMe.state === "cast" || predMe.state === "hit" || predMe.state === "ko") {
+    } else if (!localFreshCharge && (predMe.state === "cast" || predMe.state === "hit" || predMe.state === "ko")) {
       predMe.state = !predMe.onGround ? "jump" : (Math.abs(predMe.vx) > 8 ? "move" : "idle");
     }
   }
@@ -1281,8 +1336,49 @@ function loop(ts) {
       canvas.style.transform = "";
     }
 
-    // 6) 场景内清晰中文标注（传送阵按键提示、中路宝珠名、伤害飘字）
+    // 6) 场景内清晰中文标注（蓄力音频渐强+满蓄力提示条、传送阵按键提示、中路宝珠名、伤害飘字）
     const me = fighters.find((f) => f && f.userId === myUser.userId) || getControlledFighter();
+    if (me && me.castCharging && me.state !== "ko") {
+      chargeSoundAcc += dt;
+      if (chargeSoundAcc >= 0.16) {
+        chargeSoundAcc = 0;
+        const f0 = lerp(270, 620, me.chargeRatio || 0);
+        playTone(f0, 0.11, "sine", 0.042, f0 * 1.14);
+      }
+      if ((me.chargeRatio || 0) >= 0.94 && !wasMaxCharged) {
+        wasMaxCharged = true;
+        playTone(880, 0.16, "triangle", 0.08, 1320);
+        addFloatText(me.x, me.y - 68, "⚡ 满蓄力!", "#fff3a8", 13);
+        shakeTimer = Math.max(shakeTimer, 0.08);
+        shakeAmp = Math.max(shakeAmp, 1.4);
+      }
+    } else {
+      chargeSoundAcc = 0;
+      wasMaxCharged = false;
+    }
+    // 任意蓄力中的法师头顶显示直观魔导蓄力条（满蓄力金白闪光！）
+    for (const ft of fighters) {
+      if (!ft || !ft.castCharging || ft.state === "ko") continue;
+      const sx = ft.x - cx, sy = ft.y - cy - (isBf ? 68 : 60);
+      if (sx < -40 || sx > VIEW_W + 40) continue;
+      const pct = clamp(ft.chargeRatio || 0, 0, 1);
+      const maxd = pct >= 0.94;
+      const bw = 44, bh = 5;
+      ctx.save();
+      ctx.fillStyle = "rgba(9,13,24,0.88)";
+      ctx.fillRect(sx - bw / 2 - 1, sy - 1, bw + 2, bh + 2);
+      ctx.fillStyle = maxd ? ((Math.floor(clock * 20) & 1) ? "#ffffff" : "#ffe066") : (ELEMENT_SPECS[ft.element]?.color || "#ffae33");
+      ctx.fillRect(sx - bw / 2, sy, Math.round(bw * pct), bh);
+      if (maxd) {
+        ctx.font = 'bold 9px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = "center";
+        ctx.lineWidth = 2.5; ctx.strokeStyle = "#090c14";
+        ctx.strokeText("MAX!", sx, sy - 3);
+        ctx.fillStyle = "#fff5b8";
+        ctx.fillText("MAX!", sx, sy - 3);
+      }
+      ctx.restore();
+    }
     if (me && me.state !== "ko") {
       for (const pt of SIM.PORTALS) {
         if (Math.abs(me.x - pt.x) <= 28 && Math.abs(me.y - pt.y) <= 26) {

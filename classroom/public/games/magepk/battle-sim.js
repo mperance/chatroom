@@ -74,22 +74,22 @@
   const CONST = Object.freeze({
     BASE_HP: 200,
     BASE_MP: 100,
-    MP_REGEN: 13.5,
-    MOVE_SPEED: 196,
+    MP_REGEN: 15.0,
+    MOVE_SPEED: 218,
     WIND_SPEED_MULT: 1.12,
     GRAVITY: 820,
-    JUMP_VY: -348,
-    DOUBLE_JUMP_VY: -315,
-    DASH_SPEED: 480,
-    DASH_DURATION: 0.22,
-    DASH_CD: 2.0,
-    WIND_DASH_CD: 1.55,
-    PORTAL_CD: 3.5,
+    JUMP_VY: -365,
+    DOUBLE_JUMP_VY: -335,
+    DASH_SPEED: 510,
+    DASH_DURATION: 0.20,
+    DASH_CD: 1.65,
+    WIND_DASH_CD: 1.25,
+    PORTAL_CD: 3.2,
     RESPAWN_SEC: 3.0,
     SPAWN_SHIELD_SEC: 1.5,
-    CHARGE_MIN: 0.22,
-    CHARGE_MAX: 1.60,
-    CHARGE_AUTO_RELEASE: 1.68,
+    CHARGE_MIN: 0.14,
+    CHARGE_MAX: 1.25,
+    CHARGE_AUTO_RELEASE: 1.55,
     CC_IMMUNITY_SEC: 2.5,
   });
 
@@ -99,23 +99,23 @@
       trait: "灼烧叠加（持续掉血，最高3层）",
       spells: {
         1: {
-          key: "fire_1", name: "小火球术", tier: 1, mp: 14, cd: 0.82, castTime: 0.17,
-          behavior: "projectile", speed: 390, range: 430, hitRadius: 18, blastRadius: 44,
+          key: "fire_1", name: "小火球术", tier: 1, mp: 13, cd: 0.68, castTime: 0,
+          behavior: "projectile", speed: 430, range: 440, hitRadius: 18, blastRadius: 44,
           dmg: 14, knock: 125, ultGain: 10, status: { burn: 1 },
-          hint: "朝面朝方向发射，撞人即炸并附加灼烧"
+          hint: "空中/走位全瞬发！撞人即炸并附加灼烧"
         },
         2: {
-          key: "fire_2", name: "大火球术", tier: 2, mp: 28, cd: 3.3, charge: true,
-          behavior: "projectile", speed: 330, speedMax: 490, rangeMin: 270, rangeMax: 680,
+          key: "fire_2", name: "大火球术", tier: 2, mp: 27, cd: 3.0, charge: true,
+          behavior: "projectile", speed: 355, speedMax: 520, rangeMin: 270, rangeMax: 680,
           hitRadius: 24, blastRadius: 60, blastRadiusMax: 96,
           dmg: 24, dmgMax: 44, knock: 185, ultGain: 18, status: { burn: 2 },
-          hint: "长按蓄力朝当前朝向发射，越久越大越远"
+          hint: "可边跳边走长按蓄力，蓄满高燃核爆飞更远"
         },
         3: {
-          key: "fire_3", name: "炎爆术", tier: 3, mp: 54, cd: 8.0, castTime: 0.78,
-          behavior: "zone", range: 260, delay: 1.25, duration: 1.35, tickInterval: 0.42,
+          key: "fire_3", name: "炎爆术", tier: 3, mp: 52, cd: 7.5, castTime: 0.56,
+          behavior: "zone", range: 260, delay: 1.15, duration: 1.35, tickInterval: 0.42,
           radius: 102, dmg: 38, dotDmg: 9, knock: 250, ultGain: 26, status: { burn: 3 },
-          hint: "朝前方召唤天降核爆+烈焰焦土持续灼烧"
+          hint: "空中可滞空吟唱！召唤天降核爆+烈焰焦土"
         }
       }
     },
@@ -124,23 +124,23 @@
       trait: "寒霜叠满100%触发1.25s冰冻（重击碎冰额外+12伤）",
       spells: {
         1: {
-          key: "ice_1", name: "寒冰箭", tier: 1, mp: 13, cd: 0.80, castTime: 0.17,
-          behavior: "projectile", speed: 460, range: 460, hitRadius: 16, blastRadius: 30,
+          key: "ice_1", name: "寒冰箭", tier: 1, mp: 12, cd: 0.66, castTime: 0,
+          behavior: "projectile", speed: 495, range: 470, hitRadius: 16, blastRadius: 30,
           dmg: 13, knock: 95, ultGain: 10, status: { frost: 40 },
-          hint: "高速穿刺冰箭，叠加40%寒霜"
+          hint: "空中/走位全瞬发！高速冰箭叠加40%寒霜"
         },
         2: {
-          key: "ice_2", name: "冰霜龙卷", tier: 2, mp: 27, cd: 3.7, charge: true,
-          behavior: "zone", rangeMin: 140, rangeMax: 520, delay: 0.15,
+          key: "ice_2", name: "冰霜龙卷", tier: 2, mp: 26, cd: 3.4, charge: true,
+          behavior: "zone", rangeMin: 140, rangeMax: 520, delay: 0.14,
           duration: 2.1, durationMax: 2.8, tickInterval: 0.34, moveSpeed: 46, pull: 54,
           radius: 54, radiusMax: 76, dmg: 6, dmgMax: 10, knock: 32, ultGain: 18, status: { frost: 26 },
-          hint: "长按蓄力向前定落点！缓推持续多段伤害并冰冻"
+          hint: "边跳边蓄力定落点！缓推持续多段伤害并冰冻"
         },
         3: {
-          key: "ice_3", name: "绝对零度", tier: 3, mp: 54, cd: 8.0, castTime: 0.76,
-          behavior: "zone", range: 250, delay: 0.65, duration: 1.8, tickInterval: 0.45,
+          key: "ice_3", name: "绝对零度", tier: 3, mp: 52, cd: 7.5, castTime: 0.54,
+          behavior: "zone", range: 250, delay: 0.60, duration: 1.8, tickInterval: 0.45,
           radius: 112, dmg: 26, dotDmg: 9, knock: 165, ultGain: 26, status: { frost: 100 },
-          hint: "朝前方大范围瞬间冰封并持续霜裂"
+          hint: "空中可滞空吟唱！大范围瞬间冰封持续霜裂"
         }
       }
     },
@@ -149,24 +149,24 @@
       trait: "路径瞬发麻痹打断 + 感电印记（下次雷伤+25%）",
       spells: {
         1: {
-          key: "lightning_1", name: "疾电弧", tier: 1, mp: 14, cd: 0.84, castTime: 0.14,
-          behavior: "beam", range: 390, beamHeight: 46,
+          key: "lightning_1", name: "疾电弧", tier: 1, mp: 13, cd: 0.72, castTime: 0,
+          behavior: "beam", range: 395, beamHeight: 48,
           dmg: 13, knock: 95, ultGain: 10, status: { shock: 4.0, stun: 0.22 },
-          hint: "朝面朝方向整条390px路径瞬间穿透电击"
+          hint: "空中/走位全瞬发！395px整条路径瞬间穿透电击"
         },
         2: {
-          key: "lightning_2", name: "雷暴电球", tier: 2, mp: 28, cd: 3.5, charge: true,
-          behavior: "projectile", speed: 175, speedMax: 265, rangeMin: 250, rangeMax: 640,
+          key: "lightning_2", name: "雷暴电球", tier: 2, mp: 27, cd: 3.2, charge: true,
+          behavior: "projectile", speed: 185, speedMax: 280, rangeMin: 250, rangeMax: 640,
           hitRadius: 22, blastRadius: 64, blastRadiusMax: 90,
           auraTick: 0.30, auraRadius: 68, auraDmg: 7,
           dmg: 20, dmgMax: 36, knock: 160, ultGain: 18, status: { shock: 4.5, stun: 0.28 },
-          hint: "缓慢推进沿途持续放电，蓄力更远，撞人终爆"
+          hint: "边跳边蓄力！缓慢推进沿途放电，撞人终爆"
         },
         3: {
-          key: "lightning_3", name: "九霄神雷", tier: 3, mp: 54, cd: 7.8, castTime: 0.72,
-          behavior: "zone", range: 265, delay: 0.55, duration: 1.5, tickInterval: 0.46,
+          key: "lightning_3", name: "九霄神雷", tier: 3, mp: 52, cd: 7.4, castTime: 0.52,
+          behavior: "zone", range: 265, delay: 0.52, duration: 1.5, tickInterval: 0.46,
           radius: 96, dmg: 22, dotDmg: 14, knock: 200, ultGain: 26, status: { shock: 5.0, stun: 0.45 },
-          hint: "朝前方召落九霄神雷连劈3道"
+          hint: "空中可滞空吟唱！朝前方召落九霄神雷连劈3道"
         }
       }
     },
@@ -175,23 +175,23 @@
       trait: "重击眩晕 + 施放2/3阶自带岩石护盾",
       spells: {
         1: {
-          key: "earth_1", name: "飞石弹", tier: 1, mp: 13, cd: 0.88, castTime: 0.19,
-          behavior: "projectile", speed: 365, range: 410, hitRadius: 18, blastRadius: 38,
+          key: "earth_1", name: "飞石弹", tier: 1, mp: 12, cd: 0.74, castTime: 0,
+          behavior: "projectile", speed: 400, range: 420, hitRadius: 18, blastRadius: 38,
           dmg: 15, knock: 165, ultGain: 11, status: { stun: 0.20 },
-          hint: "沉重抛射岩弹，撞人强力击退+微震晕"
+          hint: "空中/走位全瞬发！沉重岩弹强力击退+微震晕"
         },
         2: {
-          key: "earth_2", name: "陨岩天降", tier: 2, mp: 28, cd: 3.6, charge: true,
-          behavior: "zone", rangeMin: 145, rangeMax: 540, delay: 0.58,
+          key: "earth_2", name: "陨岩天降", tier: 2, mp: 27, cd: 3.3, charge: true,
+          behavior: "zone", rangeMin: 145, rangeMax: 540, delay: 0.52,
           duration: 0.7, tickInterval: 0.7, shieldGain: 18,
           radius: 60, radiusMax: 88, dmg: 26, dmgMax: 44, knock: 225, ultGain: 19, status: { stun: 0.55 },
-          hint: "蓄力向前定落点！天降重岩砸晕并获18点岩盾"
+          hint: "边跳边蓄力定落点！天降重岩砸晕并获18点岩盾"
         },
         3: {
-          key: "earth_3", name: "天崩地裂", tier: 3, mp: 55, cd: 8.2, castTime: 0.78,
-          behavior: "zone", range: 250, delay: 0.70, duration: 1.4, tickInterval: 0.45,
+          key: "earth_3", name: "天崩地裂", tier: 3, mp: 52, cd: 7.6, castTime: 0.56,
+          behavior: "zone", range: 250, delay: 0.65, duration: 1.4, tickInterval: 0.45,
           shieldGain: 34, radius: 118, dmg: 32, dotDmg: 11, knock: 265, ultGain: 26, status: { stun: 0.70 },
-          hint: "朝前方引发地刺震波多段爆发并获34点重岩护盾"
+          hint: "空中可滞空吟唱！地刺震波多段爆发并获34点岩盾"
         }
       }
     },
@@ -200,24 +200,24 @@
       trait: "天生+12%移速、瞬步更短CD、强吹飞压制",
       spells: {
         1: {
-          key: "wind_1", name: "风刃斩", tier: 1, mp: 11, cd: 0.66, castTime: 0.14,
-          behavior: "projectile", speed: 500, range: 460, hitRadius: 18, blastRadius: 30,
+          key: "wind_1", name: "风刃斩", tier: 1, mp: 10, cd: 0.56, castTime: 0,
+          behavior: "projectile", speed: 530, range: 470, hitRadius: 18, blastRadius: 30,
           dmg: 12, knock: 140, ultGain: 9,
-          hint: "极速风刃，射程远、CD最短"
+          hint: "空中/走位全瞬发！极速风刃、CD全系最短"
         },
         2: {
-          key: "wind_2", name: "狂风连刃", tier: 2, mp: 26, cd: 3.1, charge: true,
-          behavior: "multi_projectile", count: 3, countMax: 5, burstDelay: 0.13,
-          speed: 430, speedMax: 540, rangeMin: 270, rangeMax: 640,
+          key: "wind_2", name: "狂风连刃", tier: 2, mp: 25, cd: 2.9, charge: true,
+          behavior: "multi_projectile", count: 3, countMax: 5, burstDelay: 0.11,
+          speed: 455, speedMax: 560, rangeMin: 270, rangeMax: 640,
           hitRadius: 19, blastRadius: 32,
           dmg: 9, dmgMax: 11, knock: 120, ultGain: 18,
-          hint: "蓄力增加连发道数(3→5道)与射程"
+          hint: "边跳边蓄力！增加连发道数(3→5道)与射程"
         },
         3: {
-          key: "wind_3", name: "暴风天穹", tier: 3, mp: 52, cd: 7.6, castTime: 0.72,
-          behavior: "zone", range: 250, delay: 0.55, duration: 2.1, tickInterval: 0.36,
+          key: "wind_3", name: "暴风天穹", tier: 3, mp: 50, cd: 7.2, castTime: 0.52,
+          behavior: "zone", range: 250, delay: 0.50, duration: 2.1, tickInterval: 0.36,
           moveSpeed: 38, radius: 110, dmg: 14, dotDmg: 9, knock: 230, ultGain: 26,
-          hint: "朝前方卷起巨型暴风持续切割并吹飞对手"
+          hint: "空中可滞空吟唱！卷起巨型暴风持续切割吹飞"
         }
       }
     },
@@ -226,23 +226,23 @@
       trait: "潮湿易伤（+15%受击伤害）+ 挑空冲刷",
       spells: {
         1: {
-          key: "water_1", name: "水弹术", tier: 1, mp: 13, cd: 0.78, castTime: 0.17,
-          behavior: "projectile", speed: 410, range: 440, hitRadius: 18, blastRadius: 38,
+          key: "water_1", name: "水弹术", tier: 1, mp: 12, cd: 0.66, castTime: 0,
+          behavior: "projectile", speed: 445, range: 450, hitRadius: 18, blastRadius: 38,
           dmg: 13, knock: 130, ultGain: 10, status: { soaked: 4.0 },
-          hint: "碰撞爆开水花，施加潮湿易伤"
+          hint: "空中/走位全瞬发！爆开水花施加潮湿易伤"
         },
         2: {
-          key: "water_2", name: "怒涛水柱", tier: 2, mp: 27, cd: 3.4, charge: true,
-          behavior: "zone", rangeMin: 140, rangeMax: 530, delay: 0.25,
+          key: "water_2", name: "怒涛水柱", tier: 2, mp: 26, cd: 3.1, charge: true,
+          behavior: "zone", rangeMin: 140, rangeMax: 530, delay: 0.22,
           duration: 1.5, durationMax: 2.1, tickInterval: 0.36, liftVy: -270,
           radius: 54, radiusMax: 76, dmg: 9, dmgMax: 13, knock: 115, ultGain: 18, status: { soaked: 4.5 },
-          hint: "蓄力远距召唤！将敌人高高挑空并持续冲刷"
+          hint: "边跳边蓄力远距召唤！高高挑空并持续冲刷"
         },
         3: {
-          key: "water_3", name: "沧海海啸", tier: 3, mp: 54, cd: 7.8, castTime: 0.74,
-          behavior: "zone", range: 260, delay: 0.75, duration: 1.8, tickInterval: 0.42,
+          key: "water_3", name: "沧海海啸", tier: 3, mp: 52, cd: 7.4, castTime: 0.54,
+          behavior: "zone", range: 260, delay: 0.68, duration: 1.8, tickInterval: 0.42,
           radius: 122, dmg: 24, dotDmg: 11, knock: 250, ultGain: 26, status: { soaked: 5.5 },
-          hint: "朝前方掀起双巨浪对撞冲刷全场"
+          hint: "空中可滞空吟唱！掀起双巨浪对撞冲刷全场"
         }
       }
     },
@@ -251,23 +251,23 @@
       trait: "2/3阶自带圣光回血 + 净化全部异常状态",
       spells: {
         1: {
-          key: "holy_1", name: "圣光矢", tier: 1, mp: 13, cd: 0.80, castTime: 0.15,
-          behavior: "projectile", speed: 560, range: 540, hitRadius: 15, blastRadius: 28,
+          key: "holy_1", name: "圣光矢", tier: 1, mp: 12, cd: 0.68, castTime: 0,
+          behavior: "projectile", speed: 585, range: 540, hitRadius: 15, blastRadius: 28,
           dmg: 13, knock: 100, ultGain: 10,
-          hint: "全系最快最远的圣光穿刺箭矢"
+          hint: "空中/走位全瞬发！全系最快最远圣光穿刺矢"
         },
         2: {
-          key: "holy_2", name: "圣光裁决", tier: 2, mp: 28, cd: 3.5, charge: true,
-          behavior: "zone", rangeMin: 145, rangeMax: 540, delay: 0.45,
+          key: "holy_2", name: "圣光裁决", tier: 2, mp: 27, cd: 3.2, charge: true,
+          behavior: "zone", rangeMin: 145, rangeMax: 540, delay: 0.40,
           duration: 0.9, tickInterval: 0.42, heal: 12, healMax: 22, purify: true,
           radius: 58, radiusMax: 84, dmg: 16, dmgMax: 26, knock: 170, ultGain: 18,
-          hint: "蓄力增伤增疗！裁决对手并净化自身回血"
+          hint: "边跳边蓄力增伤增疗！裁决对手并净化回血"
         },
         3: {
-          key: "holy_3", name: "神圣天启", tier: 3, mp: 55, cd: 8.0, castTime: 0.78,
-          behavior: "zone", range: 255, delay: 0.85, duration: 1.8, tickInterval: 0.42,
+          key: "holy_3", name: "神圣天启", tier: 3, mp: 52, cd: 7.5, castTime: 0.56,
+          behavior: "zone", range: 255, delay: 0.78, duration: 1.8, tickInterval: 0.42,
           heal: 28, purify: true, shieldGain: 22, radius: 110, dmg: 20, dotDmg: 10, knock: 215, ultGain: 26,
-          hint: "朝前方降临六翼圣柱，同时大额回血+净化+圣盾"
+          hint: "空中可滞空吟唱！降临六翼圣柱大额回血+圣盾"
         }
       }
     },
@@ -276,33 +276,33 @@
       trait: "强力暗影减速(-42%移速) + 虚空吸血 + 黑洞牵引",
       spells: {
         1: {
-          key: "shadow_1", name: "暗影弹", tier: 1, mp: 13, cd: 0.78, castTime: 0.17,
-          behavior: "projectile", speed: 390, range: 440, hitRadius: 18, blastRadius: 36,
+          key: "shadow_1", name: "暗影弹", tier: 1, mp: 12, cd: 0.66, castTime: 0,
+          behavior: "projectile", speed: 430, range: 450, hitRadius: 18, blastRadius: 36,
           dmg: 13, knock: 95, ultGain: 11, status: { slow: 3.0 },
-          hint: "幽影魔弹，命中挂3秒强减速"
+          hint: "空中/走位全瞬发！命中挂3秒强减速"
         },
         2: {
-          key: "shadow_2", name: "虚空魔爪", tier: 2, mp: 27, cd: 3.4, charge: true,
-          behavior: "zone", rangeMin: 135, rangeMax: 520, delay: 0.28,
+          key: "shadow_2", name: "虚空魔爪", tier: 2, mp: 26, cd: 3.1, charge: true,
+          behavior: "zone", rangeMin: 135, rangeMax: 520, delay: 0.25,
           duration: 0.95, tickInterval: 0.42, lifesteal: 0.30,
           radius: 58, radiusMax: 84, dmg: 16, dmgMax: 25, knock: 120, ultGain: 19, status: { slow: 3.5 },
-          hint: "蓄力远距突袭撕裂2段，附带30%吸血+强减速"
+          hint: "边跳边蓄力远距突袭！2段撕裂附带30%吸血"
         },
         3: {
-          key: "shadow_3", name: "深渊黑洞", tier: 3, mp: 55, cd: 8.2, castTime: 0.78,
-          behavior: "zone", range: 255, delay: 0.55, duration: 2.3, tickInterval: 0.38,
+          key: "shadow_3", name: "深渊黑洞", tier: 3, mp: 52, cd: 7.6, castTime: 0.56,
+          behavior: "zone", range: 255, delay: 0.50, duration: 2.3, tickInterval: 0.38,
           pull: 175, lifesteal: 0.25, radius: 116, dmg: 12, dotDmg: 9, knock: -90, ultGain: 26, status: { slow: 3.5 },
-          hint: "朝前方展开引力黑洞把周围对手全部吸向中心并吸血"
+          hint: "空中可滞空吟唱！展开黑洞吸扯全场并吸血"
         }
       }
     }
   });
 
   const COSMIC_ULT = Object.freeze({
-    key: "cosmic_ult", name: "苍穹星陨断罪", tier: 4, mp: 0, ultCost: 100, cd: 12,
-    castTime: 0.90, behavior: "zone", range: 270, delay: 1.15, duration: 2.0, tickInterval: 0.44,
+    key: "cosmic_ult", name: "苍穹星陨断罪", tier: 4, mp: 0, ultCost: 100, cd: 11,
+    castTime: 0.68, behavior: "zone", range: 270, delay: 1.05, duration: 2.0, tickInterval: 0.44,
     radius: 138, dmg: 30, dotDmg: 15, knock: 280,
-    hint: "超位禁咒！朝面朝方向召唤星陨轰炸与通天圣裁"
+    hint: "超位禁咒！可空中滞空吟唱，朝面朝方向召唤星陨圣裁"
   });
 
   const VALID_ELEMENTS = new Set(Object.keys(ELEMENT_SPECS));
@@ -366,6 +366,8 @@
       aimY: WORLD.groundY,
       castReleased: false,
       releasePulse: 0,
+      quickCastTimer: 0,
+      quickCastTier: 0,
       hitTimer: 0,
       dashTimer: 0,
       dashCd: 0,
@@ -398,6 +400,7 @@
     f.castTier = 0; f.castElapsed = 0; f.castDuration = 0;
     f.castCharging = false; f.chargeRatio = 0; f.aimX = f.x; f.aimY = sp.y;
     f.castReleased = false; f.releasePulse = 0;
+    f.quickCastTimer = 0; f.quickCastTier = 0;
     f.hitTimer = 0; f.dashTimer = 0; f.dashCd = 0;
     f.burnStacks = 0; f.burnTimer = 0; f.burnTick = 0;
     f.frostMeter = 0; f.freezeTimer = 0; f.stunTimer = 0; f.ccImmuneTimer = 0;
@@ -789,7 +792,7 @@
     }
   }
 
-  function integrateBody(battle, f, dt) {
+  function integrateBody(battle, f, dt, gravityScale = 1) {
     const prevY = f.y;
     f.x = clamp(f.x + f.vx * dt, WORLD.minX, WORLD.maxX);
 
@@ -810,7 +813,10 @@
     }
 
     if (!f.onGround || f.vy !== 0) {
-      if (!inUpdraft) f.vy += CONST.GRAVITY * dt;
+      if (!inUpdraft) {
+        f.vy += CONST.GRAVITY * gravityScale * dt;
+        if (gravityScale < 0.5 && f.vy > 85) f.vy = 85; // 空中吟唱高阶法术优雅滞空缓降
+      }
       f.y += f.vy * dt;
 
       let landed = false;
@@ -854,7 +860,8 @@
     f.mp = Math.min(f.maxMp, f.mp + CONST.MP_REGEN * dt);
     if (f.dashCd > 0) f.dashCd = Math.max(0, f.dashCd - dt);
     if (f.hitTimer > 0) f.hitTimer = Math.max(0, f.hitTimer - dt);
-    if (f.releasePulse > 0) f.releasePulse = Math.max(0, f.releasePulse - dt * 2.5);
+    if (f.releasePulse > 0) f.releasePulse = Math.max(0, f.releasePulse - dt * 3.6);
+    if (f.quickCastTimer > 0) f.quickCastTimer = Math.max(0, f.quickCastTimer - dt);
     for (const k of [1, 2, 3, 4]) if (f.cds[k] > 0) f.cds[k] = Math.max(0, f.cds[k] - dt);
 
     stepFighterStatus(battle, f, dt);
@@ -909,14 +916,31 @@
     }
 
     if (f.state === "cast") {
+      // 瞬步取消蓄力/收招后摇（让闪避走位极度轻快！）
+      if (inp.dash && f.dashCd <= 0 && (f.castCharging || f.castReleased)) {
+        const dir = inp.left ? -1 : inp.right ? 1 : f.facing;
+        f.facing = dir; f.dashTimer = CONST.DASH_DURATION; f.dashCd = dashCdMax; f.vx = dir * CONST.DASH_SPEED;
+        f.state = "dash"; f.castCharging = false; f.castTier = 0; f.castElapsed = 0; f.castDuration = 0; f.castReleased = false; f.chargeRatio = 0;
+        return;
+      }
       if (f.castCharging) {
         f.castElapsed += dt;
         const u = clamp((f.castElapsed - CONST.CHARGE_MIN) / (CONST.CHARGE_MAX - CONST.CHARGE_MIN), 0, 1);
         f.chargeRatio = u;
         if (!clientPosApplied) {
           const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-          f.vx = moveDir * moveSpeed * 0.45;
-          if (moveDir !== 0) f.facing = moveDir; // 蓄力中可随时按 A/D 自由转向！
+          f.vx = moveDir * moveSpeed * 0.78;
+          if (moveDir !== 0) f.facing = moveDir; // 蓄力中可自由转向 + 轻快走位！
+          // 蓄力中全程允许起跳与二段跳！
+          if (jumpJustPressed && f.jumpsLeft > 0) {
+            const isSecond = !f.onGround;
+            f.vy = isSecond ? CONST.DOUBLE_JUMP_VY : CONST.JUMP_VY;
+            f.onGround = false;
+            f.jumpsLeft -= 1;
+            if (isSecond) {
+              emit(battle, { kind: "double_jump", targetId: f.userId, side: f.side, x: Math.round(f.x), y: Math.round(f.y), element: f.element });
+            }
+          }
         }
 
         const spell = getSpellSpec(f.element, 2);
@@ -933,17 +957,28 @@
         return;
       }
 
-      if (!clientPosApplied) f.vx *= Math.pow(0.76, dt / 0.05);
+      // 3阶/超位空中滞空吟唱：微移 + 0.22x 优雅缓降
+      const hoverCast = !f.castReleased && f.castTier >= 3 && !f.onGround;
+      if (!clientPosApplied) {
+        const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+        if (f.castTier <= 2) {
+          f.vx = moveDir !== 0 ? moveDir * moveSpeed * 0.72 : f.vx * Math.pow(0.86, dt / 0.05);
+        } else if (hoverCast) {
+          f.vx = moveDir * moveSpeed * 0.45;
+        } else {
+          f.vx *= Math.pow(0.76, dt / 0.05);
+        }
+      }
       f.castElapsed += dt;
       if (!f.castReleased && f.castElapsed >= f.castDuration) {
         releaseSpell(battle, f, 0);
       }
-      const postCast = f.castTier >= 3 ? 0.30 : 0.18;
+      const postCast = f.castTier >= 3 ? 0.16 : 0.10;
       if (f.castReleased && f.castElapsed >= f.castDuration + postCast) {
         f.state = f.onGround ? "idle" : "jump";
         f.castTier = 0; f.castElapsed = 0; f.castDuration = 0; f.castReleased = false; f.chargeRatio = 0;
       }
-      if (!clientPosApplied) integrateBody(battle, f, dt);
+      if (!clientPosApplied) integrateBody(battle, f, dt, hoverCast ? 0.22 : 1);
       return;
     }
 
@@ -969,22 +1004,35 @@
         if (wantTier === 4) f.ult = 0;
         else f.mp -= spell.mp;
         f.cds[wantTier] = spell.cd;
-        f.state = "cast";
-        f.castTier = wantTier;
-        f.castElapsed = 0;
-        f.castReleased = false;
-        f.chargeRatio = 0;
-        if (spell.charge) {
-          f.castCharging = true;
-          f.castDuration = CONST.CHARGE_MAX;
-          f.aimX = clamp(f.x + f.facing * (spell.rangeMin || 150), WORLD.minX + 36, WORLD.maxX - 36);
-          f.aimY = findSurfaceY(f.aimX, f.y);
+
+        // 1阶全系真正零前摇瞬发：空中/跑动/二段跳全可瞬发，零移动打断！
+        if (wantTier === 1 || (!spell.charge && !(spell.castTime > 0))) {
+          f.castTier = wantTier;
+          f.quickCastTimer = 0.22;
+          f.quickCastTier = wantTier;
+          releaseSpell(battle, f, 0);
+          f.castTier = 0;
+          f.castReleased = false;
+          // 不 return！继续走下面的正常跑动/跳跃逻辑，手感极度轻快！
         } else {
-          f.castCharging = false;
-          f.castDuration = spell.castTime || 0.2;
+          f.state = "cast";
+          f.castTier = wantTier;
+          f.castElapsed = 0;
+          f.castReleased = false;
+          f.chargeRatio = 0;
+          if (spell.charge) {
+            f.castCharging = true;
+            f.castDuration = CONST.CHARGE_MAX;
+            f.aimX = clamp(f.x + f.facing * (spell.rangeMin || 150), WORLD.minX + 36, WORLD.maxX - 36);
+            f.aimY = findSurfaceY(f.aimX, f.y);
+          } else {
+            f.castCharging = false;
+            f.castDuration = spell.castTime || 0.52;
+            if (!f.onGround && f.vy > 0) f.vy *= 0.25; // 空中吟唱立刻切入优雅滞空
+          }
+          if (!spell.charge) f.vx *= 0.45;
+          return;
         }
-        f.vx *= 0.3;
-        return;
       }
     }
 
@@ -1215,6 +1263,8 @@
     if (f.dropTimer > 0) f.dropTimer = Math.max(0, f.dropTimer - dt);
     if (f.dashCd > 0) f.dashCd = Math.max(0, f.dashCd - dt);
     if (f.hitTimer > 0) f.hitTimer = Math.max(0, f.hitTimer - dt);
+    if (f.quickCastTimer > 0) f.quickCastTimer = Math.max(0, f.quickCastTimer - dt);
+    if (f.releasePulse > 0) f.releasePulse = Math.max(0, f.releasePulse - dt * 3.6);
     if (f.freezeTimer > 0) f.freezeTimer = Math.max(0, f.freezeTimer - dt);
     if (f.stunTimer > 0) f.stunTimer = Math.max(0, f.stunTimer - dt);
 
@@ -1243,14 +1293,35 @@
       f.dropTimer = 0.24; f.onGround = false; f.y += 4; f.vy = 60;
     }
     if (f.state === "cast") {
+      if (inp.dash && f.dashCd <= 0 && (f.castCharging || f.castReleased)) {
+        const dir = inp.left ? -1 : inp.right ? 1 : f.facing;
+        f.facing = dir; f.dashTimer = CONST.DASH_DURATION; f.dashCd = dashCdMax; f.vx = dir * CONST.DASH_SPEED;
+        f.state = "dash"; f.castCharging = false; f.chargeRatio = 0;
+        return;
+      }
       if (f.castCharging) {
         const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-        f.vx = moveDir * moveSpeed * 0.45;
+        f.vx = moveDir * moveSpeed * 0.78;
         if (moveDir !== 0) f.facing = moveDir;
+        if (jumpJustPressed && f.jumpsLeft > 0) {
+          const isSecond = !f.onGround;
+          f.vy = isSecond ? CONST.DOUBLE_JUMP_VY : CONST.JUMP_VY;
+          f.onGround = false;
+          f.jumpsLeft -= 1;
+        }
+        integrateBody(_predDummyBattle, f, dt);
+        return;
+      }
+      const hoverCast = !f.castReleased && f.castTier >= 3 && !f.onGround;
+      const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      if (f.castTier <= 2) {
+        f.vx = moveDir !== 0 ? moveDir * moveSpeed * 0.72 : f.vx * Math.pow(0.86, dt / 0.05);
+      } else if (hoverCast) {
+        f.vx = moveDir * moveSpeed * 0.45;
       } else {
         f.vx *= Math.pow(0.76, dt / 0.05);
       }
-      integrateBody(_predDummyBattle, f, dt);
+      integrateBody(_predDummyBattle, f, dt, hoverCast ? 0.22 : 1);
       return;
     }
     if (f.hitTimer > 0) {

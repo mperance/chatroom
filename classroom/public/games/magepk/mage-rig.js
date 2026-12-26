@@ -1,5 +1,6 @@
-// 贵族大魔法师即时格斗渲染引擎（浏览器纯 JS / Canvas 2D，支持左右翻转、优雅行走、跳跃、瞬步、受击、倒地、1/2/3阶与超位分级施法）
+// 贵族大魔法师即时格斗渲染引擎（浏览器纯 JS / Canvas 2D，支持走跳瞬发1阶、边跳边蓄力2阶 + pixelfx 高张力蓄力星爆）
 import { hex, ease, clamp, lerp, TAU, Rng } from "./pixelfx-core/index.js";
+import { drawStaffChargeFx, drawStaffReleaseBurst, ELEMENT_PALETTES } from "./staff-charge-fx.js?v=8";
 
 // 两套贵族礼服配色（P1 皇家午夜蓝金袍 / P2 宫廷绯紫金袍，1v1 对战清晰区分）
 export const MAGE_COSTUMES = {
@@ -275,15 +276,17 @@ export function computeFighterPose(fighter, clock) {
     chargeRatio = 0,
     castReleased = false,
     releasePulse = 0,
+    quickCastTimer = 0,
+    quickCastTier = 0,
     hitTimer = 0,
     dashTimer = 0,
   } = fighter;
 
   const speedAbs = Math.abs(vx);
-  const moving = onGround && speedAbs > 8 && state === "move";
+  const moving = onGround && speedAbs > 8 && (state === "move" || (state === "cast" && castCharging));
   const breath = Math.sin(clock * 3.1) * 0.45;
-  const stride = moving ? Math.sin(clock * 11.5) : 0;
-  const strideBob = moving ? Math.abs(Math.sin(clock * 11.5)) * -1.4 : 0;
+  const stride = moving ? Math.sin(clock * 12.2) : 0;
+  const strideBob = moving ? Math.abs(Math.sin(clock * 12.2)) * -1.4 : 0;
 
   let handX = 8.5, handY = -22.5;
   let staffAng = -1.36;
@@ -412,6 +415,25 @@ export function computeFighterPose(fighter, clock) {
     capeFlutter = 0.95;
   }
 
+  // 1阶轻快瞬发上半身叠加姿态（不打断跑动/跳跃/二段跳动作，挥杖利落弹出！）
+  let burstAge = -1;
+  let burstScale = 0.72;
+  if (quickCastTimer > 0 && state !== "cast" && state !== "ko" && hitTimer <= 0) {
+    const qk = clamp(quickCastTimer / 0.22, 0, 1);
+    const snap = ease.outCubic(qk);
+    handX = lerp(handX, 13.8, snap);
+    handY = lerp(handY, -24.8, snap);
+    staffAng = lerp(staffAng, -0.22, snap);
+    offHandX = lerp(offHandX, -5.8, snap);
+    lean += 0.9 * snap;
+    capeFlutter = Math.max(capeFlutter, 1.0 * snap);
+    burstAge = 0.22 - quickCastTimer;
+    burstScale = 0.72;
+  } else if (state === "cast" && castReleased && releasePulse > 0.05) {
+    burstAge = (1 - releasePulse) * 0.28;
+    burstScale = castTier >= 4 ? 1.38 : castTier >= 3 ? 1.18 : 0.95 + chargeRatio * 0.38;
+  }
+
   const STAFF_TOP_LEN = 22.5;
   const STAFF_BOT_LEN = 20.5;
   const gx = handX;
@@ -437,6 +459,10 @@ export function computeFighterPose(fighter, clock) {
     capeFlutter,
     headTilt,
     charge,
+    chargeRatio: clamp(chargeRatio, 0, 1),
+    castCharging,
+    burstAge,
+    burstScale,
     aura,
     castTier,
     hitFlash: hitTimer > 0.12,
@@ -665,43 +691,31 @@ export function drawFighterMage(p, pose, element = "fire", costumeKey = "royal",
 }
 
 export function drawFighterStaffCharge(p, pose, element = "fire", seed = 1) {
-  const k = pose.charge;
-  if (k <= 0.02) return;
   const tier = pose.castTier || 1;
-  const theme = ELEMENT_THEMES[tier >= 4 ? "cosmic" : element] || ELEMENT_THEMES.fire;
-  const C = theme.c;
-  const { tipX, tipY, t } = pose;
-  const R = new Rng(seed * 97 + tier * 13);
+  const elKey = tier >= 4 ? "cosmic" : element;
+  const pal = ELEMENT_PALETTES[elKey] || ELEMENT_PALETTES.fire;
+  const { tipX, tipY, t, charge, castCharging, chargeRatio, burstAge, burstScale } = pose;
 
-  const maxR = tier === 1 ? 8.5 : tier === 2 ? 12.5 : tier === 3 ? 15.5 : 17.5;
-  const r = maxR * (0.35 + 0.65 * ease.outCubic(k));
-  const spin = t * (tier >= 3 ? 6.5 : 5.2);
+  const prevTx = p.tx, prevTy = p.ty, prevFx = p.fx;
+  const tipWorldX = prevTx + tipX * prevFx;
+  const tipWorldY = prevTy + tipY;
+  const flip = prevFx < 0;
 
-  p.glow(tipX, tipY, r * 2.1, C[3], (tier === 1 ? 0.32 : 0.44) * k);
-  p.arc(tipX, tipY, r * 0.92, 1.2, spin, spin + 2.3, C[3], 0.85 * k);
-  p.arc(tipX, tipY, r * 0.92, 1.2, spin + Math.PI, spin + Math.PI + 2.3, C[2], 0.78 * k);
-  if (tier >= 2) p.arc(tipX, tipY, r * 0.56, 1.0, -spin * 1.3, -spin * 1.3 + 2.6, C[4], 0.82 * k);
-
-  const count = tier === 1 ? 6 : tier === 2 ? 9 : 12;
-  for (let i = 0; i < count; i++) {
-    const a0 = R.range(0, TAU);
-    const phase = (t * 2.6 + R.next()) % 1;
-    const dist = lerp(r * 1.45, 1.2, ease.inQuad(phase));
-    const a = a0 + phase * 0.9;
-    const px = tipX + Math.cos(a) * dist;
-    const py = tipY + Math.sin(a) * dist;
-    const col = phase > 0.65 ? C[5] : phase > 0.3 ? C[4] : C[3];
-    const al = Math.sin(phase * Math.PI) * k;
-    if (al > 0.15) {
-      if (phase > 0.72) p.circle(px, py, 1.15, col, al);
-      else p.dot(px, py, col, al);
-    }
+  // 1) 蓄力聚能：调用由 pixelfx 精修过检的螺旋能量丝 + 倾斜坍缩法环 + 满蓄力过载电弧！
+  if (charge > 0.03) {
+    const level = castCharging ? clamp(0.18 + chargeRatio * 0.82, 0.18, 1.0) : clamp(charge, 0.22, 1.0);
+    p.place(tipWorldX, tipWorldY, flip);
+    drawStaffChargeFx(p, t, { palette: pal, charge: level, tier: Math.max(2, tier), seed });
   }
 
-  const ray = (tier === 1 ? 5.5 : tier === 2 ? 8.0 : 10.5) * k;
-  p.line(tipX - ray, tipY, tipX + ray, tipY, C[4], 0.9 * k);
-  p.line(tipX, tipY - ray, tipX, tipY + ray, C[4], 0.9 * k);
-  p.circle(tipX, tipY, 1.6 + 1.1 * k, C[5], 0.95 * k);
+  // 2) 瞬发/释放瞬间杖尖星爆与向前推进气浪！
+  if (burstAge >= 0 && burstAge < 0.26) {
+    p.place(tipWorldX, tipWorldY, flip);
+    drawStaffReleaseBurst(p, burstAge, { palette: pal, scale: burstScale || 0.9, duration: 0.26, seed: seed + 13 });
+  }
+
+  // 还原父级角色坐标变换
+  p.place(prevTx, prevTy, flip);
 }
 
 export function drawFighterNobleAuraBack(p, pose, element = "fire", seed = 1) {

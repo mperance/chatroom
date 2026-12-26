@@ -17,7 +17,7 @@
   function updateStatusLabel() {
     if (!statusEl) return;
     if (typeof myIdentity !== "undefined" && myIdentity.userId) {
-      statusEl.textContent = `⚔️ ${myIdentity.username || "魔法师"} · 8大主属性 · A/D转向移动 W跳 S下穿 E星门 Shift瞬步 J/K(长按蓄力)/L/U朝向施法`;
+      statusEl.textContent = `⚔️ ${myIdentity.username || "魔法师"} · 1阶全系空中瞬发 · 2阶可边跳边蓄力 · A/D移动 W二段跳 Shift瞬步 J/K/L/U施法`;
     } else {
       statusEl.textContent = "贵族魔法师即时格斗 · 8大主属性 多人大战场 / 1v1 擂台与演武场";
     }
@@ -40,7 +40,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/magepk/index.html?embed=chatroom&v=7";
+    frame.src = frame.dataset.src || "/games/magepk/index.html?embed=chatroom&v=8";
   }
 
   function openMagepkStage() {
