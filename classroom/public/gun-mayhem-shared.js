@@ -105,8 +105,8 @@
       kind: "bullet",
       pellets: 1,
       spread: 0.015,
-      speed: 1320,
-      lifetimeMs: 1200,
+      speed: 1340,
+      lifetimeMs: 1380,
       knockX: 440,
       knockY: -180,
       recoil: 120,
@@ -129,7 +129,7 @@
       pellets: 1,
       spread: 0.085,
       speed: 1420,
-      lifetimeMs: 1000,
+      lifetimeMs: 1200,
       knockX: 325,
       knockY: -115,
       recoil: 92,
@@ -172,7 +172,7 @@
       maxAmmo: 5,
       cooldownMs: 720,
       kind: "hitscan",
-      range: 1520,
+      range: 1700,
       knockX: 1520,
       knockY: -410,
       recoil: 580,
@@ -337,185 +337,230 @@
     life:   { id: "life",   label: "替身+1命", durationMs: 0,    color: "#4ade80" }
   });
 
-  // 5 张 1600×900 扩大战场，每张地图均配置可破坏平台 (destructible: true) 与可引爆红桶 (barrels)！
+  // 5 张围绕「大型动态机关 + 可破坏平台 + 爆炸红桶」构建的 1600×900 零僵局战场！
+  // 即使所有可破坏桥/玻璃全部打碎，每张图都有移动渡船/缆车/定向弹射板 + 大型扫场机关，绝不卡死发呆！
   const MAPS = Object.freeze({
     sky_island: Object.freeze({
       id: "sky_island",
-      name: "天空浮岛",
-      badge: "☁️ 天空浮岛",
-      desc: "经典悬空石台 + 可打碎木桥 · 打断吊桥秒杀对手",
+      name: "巨锤浮岛",
+      badge: "⛓️ 巨锤浮岛",
+      desc: "四座稳固浮岛 + 中心巨型尖刺大摆锤 + 穿梭云梯，永不冷场",
       theme: "sky",
       platforms: Object.freeze([
-        { id: "sky_base_l", x: 180,  y: 710, w: 340, h: 26, style: "stone", ice: false, destructible: false },
-        { id: "sky_bridge", x: 520,  y: 710, w: 560, h: 24, style: "wood",  ice: false, destructible: true, maxHp: 75, material: "wood" },
-        { id: "sky_base_r", x: 1080, y: 710, w: 340, h: 26, style: "stone", ice: false, destructible: false },
-        { id: "sky_mid_l",  x: 96,   y: 545, w: 310, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 60, material: "wood" },
-        { id: "sky_mid_c",  x: 560,  y: 470, w: 480, h: 22, style: "stone", ice: false, destructible: false },
-        { id: "sky_mid_r",  x: 1194, y: 545, w: 310, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 60, material: "wood" },
-        { id: "sky_hi_l",   x: 240,  y: 318, w: 280, h: 20, style: "wood",  ice: false, destructible: true, maxHp: 50, material: "wood" },
-        { id: "sky_hi_r",   x: 1080, y: 318, w: 280, h: 20, style: "wood",  ice: false, destructible: true, maxHp: 50, material: "wood" },
+        // 4 座对称不可破坏石台（左下/右下/左上/右上）+ 顶部金台
+        { id: "sky_base_l", x: 130,  y: 700, w: 350, h: 26, style: "stone", ice: false, destructible: false },
+        { id: "sky_bridge", x: 480,  y: 700, w: 640, h: 24, style: "wood",  ice: false, destructible: true, maxHp: 75, material: "wood" },
+        { id: "sky_base_r", x: 1120, y: 700, w: 350, h: 26, style: "stone", ice: false, destructible: false },
+        { id: "sky_hi_l",   x: 130,  y: 380, w: 340, h: 24, style: "stone", ice: false, destructible: false },
+        { id: "sky_mid_br", x: 470,  y: 380, w: 660, h: 20, style: "wood",  ice: false, destructible: true, maxHp: 58, material: "wood" },
+        { id: "sky_hi_r",   x: 1130, y: 380, w: 340, h: 24, style: "stone", ice: false, destructible: false },
         { id: "sky_crown",  x: 660,  y: 196, w: 280, h: 18, style: "gold",  ice: false, destructible: false }
       ]),
-      bouncePads: Object.freeze([]),
+      bouncePads: Object.freeze([
+        { id: "sky_pad_l", x: 168,  y: 686, w: 74, h: 14, boostVy: -940, boostVx: 240 },
+        { id: "sky_pad_r", x: 1358, y: 686, w: 74, h: 14, boostVy: -940, boostVx: -240 }
+      ]),
+      contraptions: Object.freeze([
+        // 大型机关 ①：中心巨型铁球大摆锤（扫荡四座浮岛中央空域，撞人秒飞+砸爆红桶！）
+        { id: "sky_pendulum", type: "pendulum", pivotX: 800, pivotY: 46, length: 530, radius: 46, maxAngle: 1.05, periodMs: 3600, phase: 0 },
+        // 大型机关 ②：底部穿梭黄金云梯（木桥全毁后照样丝滑横渡深渊）
+        { id: "sky_ferry",    type: "moving_plat", x0: 495, y0: 545, x1: 935, y1: 545, w: 170, h: 20, periodMs: 5200, phase: 0, style: "gold" }
+      ]),
       barrels: Object.freeze([
-        { id: "sky_b1", x: 800, y: 710, platId: "sky_bridge" },
-        { id: "sky_b2", x: 380, y: 318, platId: "sky_hi_l" },
-        { id: "sky_b3", x: 1220, y: 318, platId: "sky_hi_r" }
+        { id: "sky_b1", x: 800, y: 700, platId: "sky_bridge" },
+        { id: "sky_b2", x: 640, y: 380, platId: "sky_mid_br" },
+        { id: "sky_b3", x: 960, y: 380, platId: "sky_mid_br" }
       ]),
       spawns: Object.freeze([
-        { x: 290, y: 625 }, { x: 1270, y: 625 },
-        { x: 785, y: 385 }, { x: 220, y: 460 },
-        { x: 1340, y: 460 }, { x: 360, y: 235 },
-        { x: 1200, y: 235 }, { x: 785, y: 115 }
+        { x: 285, y: 615 }, { x: 1275, y: 615 },
+        { x: 280, y: 295 }, { x: 1280, y: 295 },
+        { x: 640, y: 615 }, { x: 930, y: 615 },
+        { x: 785, y: 112 }, { x: 785, y: 295 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 340, y: 710 }, { x: 800, y: 710 }, { x: 1250, y: 710 },
-        { x: 250, y: 545 }, { x: 1350, y: 545 },
-        { x: 800, y: 470 }, { x: 380, y: 318 }, { x: 1220, y: 318 },
+        { x: 310, y: 700 }, { x: 800, y: 700 }, { x: 1290, y: 700 },
+        { x: 300, y: 380 }, { x: 800, y: 380 }, { x: 1300, y: 380 },
         { x: 800, y: 196 }
       ])
     }),
 
     frost_peak: Object.freeze({
       id: "frost_peak",
-      name: "极地冰台",
-      badge: "❄️ 极地冰台",
-      desc: "极光滑冰平台 + 易碎薄冰层 · 一炮震碎冰桥全员坠崖",
+      name: "冰锯绝壁",
+      badge: "❄️ 冰锯绝壁",
+      desc: "双轨巡航寒冰巨锯扫荡全场 + 冰筏渡船，龟缩必挨锯",
       theme: "frost",
       platforms: Object.freeze([
-        { id: "fr_low_l",   x: 140,  y: 725, w: 360, h: 24, style: "ice", ice: true, destructible: false },
-        { id: "fr_bridge",  x: 500,  y: 725, w: 600, h: 22, style: "ice", ice: true, destructible: true, maxHp: 55, material: "ice" },
-        { id: "fr_low_r",   x: 1100, y: 725, w: 360, h: 24, style: "ice", ice: true, destructible: false },
-        { id: "fr_mid_l",   x: 340,  y: 555, w: 350, h: 22, style: "ice", ice: true, destructible: true, maxHp: 50, material: "ice" },
-        { id: "fr_mid_r",   x: 910,  y: 555, w: 350, h: 22, style: "ice", ice: true, destructible: true, maxHp: 50, material: "ice" },
-        { id: "fr_side_l",  x: 92,   y: 392, w: 280, h: 20, style: "ice", ice: true, destructible: false },
-        { id: "fr_side_r",  x: 1228, y: 392, w: 280, h: 20, style: "ice", ice: true, destructible: false },
-        { id: "fr_top",     x: 560,  y: 256, w: 480, h: 20, style: "ice", ice: true, destructible: true, maxHp: 60, material: "ice" }
+        { id: "fr_low_l",   x: 130,  y: 720, w: 350, h: 24, style: "ice", ice: true, destructible: false },
+        { id: "fr_bridge",  x: 480,  y: 720, w: 640, h: 22, style: "ice", ice: true, destructible: true, maxHp: 55, material: "ice" },
+        { id: "fr_low_r",   x: 1120, y: 720, w: 350, h: 24, style: "ice", ice: true, destructible: false },
+        { id: "fr_side_l",  x: 110,  y: 410, w: 320, h: 22, style: "ice", ice: true, destructible: false },
+        { id: "fr_mid_br",  x: 430,  y: 410, w: 740, h: 20, style: "ice", ice: true, destructible: true, maxHp: 50, material: "ice" },
+        { id: "fr_side_r",  x: 1170, y: 410, w: 320, h: 22, style: "ice", ice: true, destructible: false },
+        { id: "fr_top",     x: 560,  y: 235, w: 480, h: 20, style: "ice", ice: true, destructible: true, maxHp: 55, material: "ice" }
       ]),
-      bouncePads: Object.freeze([]),
+      bouncePads: Object.freeze([
+        { id: "fr_vent_l", x: 165,  y: 706, w: 74, h: 14, boostVy: -980, boostVx: 330 },
+        { id: "fr_vent_r", x: 1361, y: 706, w: 74, h: 14, boostVy: -980, boostVx: -330 }
+      ]),
+      contraptions: Object.freeze([
+        // 大型机关 ①：下层寒冰巨锯沿钢轨全图横扫（直接扫过左右锚点平台，杜绝发呆）
+        { id: "fr_saw_bot", type: "sawblade", x0: 190, y0: 696, x1: 1410, y1: 696, radius: 34, periodMs: 5600, phase: 0 },
+        // 大型机关 ②：上层反相寒冰巨锯
+        { id: "fr_saw_top", type: "sawblade", x0: 170, y0: 386, x1: 1430, y1: 386, radius: 32, periodMs: 4900, phase: 3.14159 },
+        // 大型机关 ③：浮冰穿梭渡船
+        { id: "fr_raft",    type: "moving_plat", x0: 470, y0: 568, x1: 950, y1: 568, w: 180, h: 20, periodMs: 4600, phase: 1.57, style: "ice" }
+      ]),
       barrels: Object.freeze([
-        { id: "fr_b1", x: 800, y: 725, platId: "fr_bridge" },
-        { id: "fr_b2", x: 800, y: 256, platId: "fr_top" }
+        { id: "fr_b1", x: 640, y: 720, platId: "fr_bridge" },
+        { id: "fr_b2", x: 960, y: 410, platId: "fr_mid_br" },
+        { id: "fr_b3", x: 800, y: 235, platId: "fr_top" }
       ]),
       spawns: Object.freeze([
-        { x: 260, y: 640 }, { x: 1300, y: 640 },
-        { x: 480, y: 470 }, { x: 1080, y: 470 },
-        { x: 210, y: 308 }, { x: 1350, y: 308 },
-        { x: 680, y: 170 }, { x: 900, y: 170 }
+        { x: 290, y: 635 }, { x: 1270, y: 635 },
+        { x: 250, y: 325 }, { x: 1310, y: 325 },
+        { x: 640, y: 635 }, { x: 940, y: 635 },
+        { x: 680, y: 150 }, { x: 900, y: 150 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 320, y: 725 }, { x: 800, y: 725 }, { x: 1280, y: 725 },
-        { x: 515, y: 555 }, { x: 1085, y: 555 },
-        { x: 230, y: 392 }, { x: 1370, y: 392 }, { x: 800, y: 256 }
+        { x: 320, y: 720 }, { x: 800, y: 720 }, { x: 1280, y: 720 },
+        { x: 270, y: 410 }, { x: 800, y: 410 }, { x: 1330, y: 410 },
+        { x: 800, y: 235 }
       ])
     }),
 
     mech_factory: Object.freeze({
       id: "mech_factory",
-      name: "机械跳台",
-      badge: "⚙️ 机械跳台",
-      desc: "蒸汽工厂双弹跳板 + 脆铁天桥 · 飞天砸板连锁爆破",
+      name: "液压碾压厂",
+      badge: "⚙️ 液压碾压厂",
+      desc: "左右双巨型液压冲压锤交替砸地 + 中心升降货梯，无处可躲",
       theme: "mech",
       platforms: Object.freeze([
-        { id: "mc_base",    x: 410,  y: 726, w: 780, h: 26, style: "steel",  ice: false, destructible: false },
-        { id: "mc_pad_l",   x: 100,  y: 632, w: 220, h: 22, style: "hazard", ice: false, destructible: false },
-        { id: "mc_pad_r",   x: 1280, y: 632, w: 220, h: 22, style: "hazard", ice: false, destructible: false },
-        { id: "mc_cat_l",   x: 260,  y: 484, w: 320, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 75, material: "metal" },
-        { id: "mc_cat_c",   x: 640,  y: 484, w: 320, h: 20, style: "wood",   ice: false, destructible: true, maxHp: 60, material: "wood" },
-        { id: "mc_cat_r",   x: 1020, y: 484, w: 320, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 75, material: "metal" },
-        { id: "mc_top",     x: 520,  y: 300, w: 560, h: 22, style: "steel",  ice: false, destructible: false }
+        { id: "mc_bay_l",   x: 110,  y: 724, w: 380, h: 26, style: "steel",  ice: false, destructible: false },
+        { id: "mc_mid_br",  x: 490,  y: 724, w: 620, h: 22, style: "wood",   ice: false, destructible: true, maxHp: 65, material: "wood" },
+        { id: "mc_bay_r",   x: 1110, y: 724, w: 380, h: 26, style: "steel",  ice: false, destructible: false },
+        { id: "mc_cat_l",   x: 448,  y: 496, w: 225, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 72, material: "metal" },
+        { id: "mc_cat_r",   x: 927,  y: 496, w: 225, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 72, material: "metal" },
+        { id: "mc_top_l",   x: 190,  y: 318, w: 330, h: 22, style: "steel",  ice: false, destructible: false },
+        { id: "mc_top_r",   x: 1080, y: 318, w: 330, h: 22, style: "steel",  ice: false, destructible: false }
       ]),
       bouncePads: Object.freeze([
-        { id: "pad_l", x: 168,  y: 618, w: 84, h: 14, boostVy: -985 },
-        { id: "pad_r", x: 1348, y: 618, w: 84, h: 14, boostVy: -985 }
+        { id: "pad_l", x: 134,  y: 710, w: 80, h: 14, boostVy: -1010, boostVx: 220 },
+        { id: "pad_r", x: 1386, y: 710, w: 80, h: 14, boostVy: -1010, boostVx: -220 }
+      ]),
+      contraptions: Object.freeze([
+        // 大型机关 ①：左右巨型液压冲压锤（红灯预警后重砸固定钢台，谁敢蹲边直接压飞！）
+        { id: "mc_press_l", type: "crusher", x: 250, w: 180, h: 120, topY: 495, bottomY: 604, periodMs: 4200, phase: 0.0 },
+        { id: "mc_press_r", type: "crusher", x: 1170, w: 180, h: 120, topY: 495, bottomY: 604, periodMs: 4200, phase: 0.5 },
+        // 大型机关 ②：中央升降钢铁货梯 + 中层水平穿梭板（桥塌也能自由垂直/水平穿梭）
+        { id: "mc_lift",    type: "moving_plat", x0: 710, y0: 690, x1: 710, y1: 270, w: 180, h: 22, periodMs: 5200, phase: 0, style: "hazard" },
+        { id: "mc_shuttle", type: "moving_plat", x0: 470, y0: 460, x1: 950, y1: 460, w: 165, h: 18, periodMs: 4400, phase: 1.2, style: "steel" }
       ]),
       barrels: Object.freeze([
-        { id: "mc_b1", x: 800, y: 484, platId: "mc_cat_c" },
-        { id: "mc_b2", x: 560, y: 726, platId: "mc_base" },
-        { id: "mc_b3", x: 1040, y: 726, platId: "mc_base" }
+        { id: "mc_b1", x: 800, y: 724, platId: "mc_mid_br" },
+        { id: "mc_b2", x: 560, y: 496, platId: "mc_cat_l" },
+        { id: "mc_b3", x: 1040, y: 496, platId: "mc_cat_r" }
       ]),
       spawns: Object.freeze([
-        { x: 520, y: 640 }, { x: 1040, y: 640 },
-        { x: 380, y: 398 }, { x: 1180, y: 398 },
-        { x: 660, y: 215 }, { x: 920, y: 215 },
-        { x: 195, y: 530 }, { x: 1375, y: 530 }
+        { x: 340, y: 635 }, { x: 1240, y: 635 },
+        { x: 340, y: 235 }, { x: 1240, y: 235 },
+        { x: 540, y: 410 }, { x: 1030, y: 410 },
+        { x: 640, y: 635 }, { x: 940, y: 635 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 600, y: 726 }, { x: 800, y: 726 }, { x: 1000, y: 726 },
-        { x: 420, y: 484 }, { x: 800, y: 484 }, { x: 1180, y: 484 },
-        { x: 800, y: 300 }
+        { x: 340, y: 724 }, { x: 800, y: 724 }, { x: 1260, y: 724 },
+        { x: 560, y: 496 }, { x: 1040, y: 496 },
+        { x: 355, y: 318 }, { x: 1245, y: 318 }
       ])
     }),
 
     lava_bridge: Object.freeze({
       id: "lava_bridge",
-      name: "熔岩断桥",
-      badge: "🌋 熔岩断桥",
-      desc: "火山深渊三段悬索桥 + 连环炸药桶 · 一炮轰塌整座桥",
+      name: "熔岩喷泉桥",
+      badge: "🌋 熔岩喷泉桥",
+      desc: "双巨型熔岩喷泉柱 + 往复铁索缆车，吊桥炸毁照样贴脸火拼",
       theme: "lava",
       platforms: Object.freeze([
-        { id: "lv_cliff_l", x: 80,   y: 680, w: 280, h: 28, style: "stone", ice: false, destructible: false },
-        { id: "lv_br_1",    x: 360,  y: 688, w: 290, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 55, material: "wood" },
-        { id: "lv_br_2",    x: 650,  y: 694, w: 300, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 55, material: "wood" },
-        { id: "lv_br_3",    x: 950,  y: 688, w: 290, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 55, material: "wood" },
-        { id: "lv_cliff_r", x: 1240, y: 680, w: 280, h: 28, style: "stone", ice: false, destructible: false },
-        { id: "lv_ruin_l",  x: 300,  y: 492, w: 310, h: 22, style: "stone", ice: false, destructible: true, maxHp: 80, material: "stone" },
-        { id: "lv_ruin_r",  x: 990,  y: 492, w: 310, h: 22, style: "stone", ice: false, destructible: true, maxHp: 80, material: "stone" },
-        { id: "lv_altar",   x: 620,  y: 332, w: 360, h: 22, style: "hazard",ice: false, destructible: false }
+        { id: "lv_cliff_l", x: 80,   y: 685, w: 290, h: 28, style: "stone", ice: false, destructible: false },
+        { id: "lv_br_1",    x: 370,  y: 692, w: 285, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 52, material: "wood" },
+        { id: "lv_br_2",    x: 655,  y: 698, w: 290, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 52, material: "wood" },
+        { id: "lv_br_3",    x: 945,  y: 692, w: 285, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 52, material: "wood" },
+        { id: "lv_cliff_r", x: 1230, y: 685, w: 290, h: 28, style: "stone", ice: false, destructible: false },
+        { id: "lv_ruin_l",  x: 260,  y: 470, w: 290, h: 22, style: "stone", ice: false, destructible: true, maxHp: 75, material: "stone" },
+        { id: "lv_ruin_r",  x: 1050, y: 470, w: 290, h: 22, style: "stone", ice: false, destructible: true, maxHp: 75, material: "stone" },
+        { id: "lv_altar",   x: 620,  y: 326, w: 360, h: 22, style: "hazard",ice: false, destructible: false }
       ]),
-      bouncePads: Object.freeze([]),
+      bouncePads: Object.freeze([
+        { id: "lv_vent_l", x: 126,  y: 671, w: 74, h: 14, boostVy: -960, boostVx: 390 },
+        { id: "lv_vent_r", x: 1400, y: 671, w: 74, h: 14, boostVy: -960, boostVx: -390 }
+      ]),
+      contraptions: Object.freeze([
+        // 大型机关 ①：双火山熔岩喷泉柱（底部冒泡红光预警，随后冲天火柱把对手顶飞点燃！）
+        { id: "lv_geyser_l", type: "geyser", x: 515, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.0 },
+        { id: "lv_geyser_r", type: "geyser", x: 1085, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.5 },
+        // 大型机关 ②：两辆防爆铁索缆车，分别连接左崖↔中坛与中坛↔右崖（吊桥全塌也能自由穿行！）
+        { id: "lv_car_l",    type: "moving_plat", x0: 365, y0: 572, x1: 685, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 0, style: "steel" },
+        { id: "lv_car_r",    type: "moving_plat", x0: 1085, y0: 572, x1: 765, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 3.14159, style: "steel" }
+      ]),
       barrels: Object.freeze([
-        { id: "lv_b1", x: 505,  y: 688, platId: "lv_br_1" },
-        { id: "lv_b2", x: 800,  y: 694, platId: "lv_br_2" },
-        { id: "lv_b3", x: 1095, y: 688, platId: "lv_br_3" }
+        { id: "lv_b1", x: 425,  y: 692, platId: "lv_br_1" },
+        { id: "lv_b2", x: 800,  y: 698, platId: "lv_br_2" },
+        { id: "lv_b3", x: 1175, y: 692, platId: "lv_br_3" }
       ]),
       spawns: Object.freeze([
-        { x: 185, y: 595 }, { x: 1370, y: 595 },
-        { x: 425, y: 405 }, { x: 1135, y: 405 },
-        { x: 700, y: 245 }, { x: 880, y: 245 },
-        { x: 640, y: 605 }, { x: 940, y: 605 }
+        { x: 230, y: 598 }, { x: 1340, y: 598 },
+        { x: 390, y: 384 }, { x: 1180, y: 384 },
+        { x: 700, y: 240 }, { x: 880, y: 240 },
+        { x: 640, y: 608 }, { x: 940, y: 608 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 220, y: 680 }, { x: 800, y: 694 }, { x: 1380, y: 680 },
-        { x: 455, y: 492 }, { x: 1145, y: 492 }, { x: 800, y: 332 }
+        { x: 255, y: 685 }, { x: 800, y: 698 }, { x: 1345, y: 685 },
+        { x: 405, y: 470 }, { x: 1195, y: 470 }, { x: 800, y: 326 }
       ])
     }),
 
     neon_tower: Object.freeze({
       id: "neon_tower",
-      name: "霓虹玻璃塔",
-      badge: "💎 霓虹玻璃塔",
-      desc: "赛博多层易碎霓虹玻璃 + 双弹射板 · 满屏碎玻璃混战",
+      name: "霓虹死光塔",
+      badge: "💎 霓虹死光塔",
+      desc: "中心 360° 旋转双面死光炮 + 脆玻璃塔 + 反重力弹射，极限跑酷",
       theme: "neon",
       platforms: Object.freeze([
-        { id: "nn_pad_l",   x: 110,  y: 742, w: 280, h: 24, style: "steel", ice: false, destructible: false },
-        { id: "nn_g_bot",   x: 470,  y: 742, w: 660, h: 20, style: "glass", ice: false, destructible: true, maxHp: 42, material: "glass" },
-        { id: "nn_pad_r",   x: 1210, y: 742, w: 280, h: 24, style: "steel", ice: false, destructible: false },
-        { id: "nn_g_m1",    x: 240,  y: 572, w: 420, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
-        { id: "nn_g_m2",    x: 940,  y: 572, w: 420, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
-        { id: "nn_g_hi_c",  x: 500,  y: 404, w: 600, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
-        { id: "nn_g_top_l", x: 190,  y: 256, w: 290, h: 18, style: "glass", ice: false, destructible: true, maxHp: 38, material: "glass" },
-        { id: "nn_g_top_r", x: 1120, y: 256, w: 290, h: 18, style: "glass", ice: false, destructible: true, maxHp: 38, material: "glass" },
-        { id: "nn_apex",    x: 680,  y: 184, w: 240, h: 18, style: "gold",  ice: false, destructible: false }
+        { id: "nn_pad_l",   x: 110,  y: 742, w: 300, h: 24, style: "steel", ice: false, destructible: false },
+        { id: "nn_g_bot",   x: 450,  y: 742, w: 700, h: 20, style: "glass", ice: false, destructible: true, maxHp: 42, material: "glass" },
+        { id: "nn_pad_r",   x: 1190, y: 742, w: 300, h: 24, style: "steel", ice: false, destructible: false },
+        { id: "nn_g_m1",    x: 220,  y: 560, w: 400, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
+        { id: "nn_g_m2",    x: 980,  y: 560, w: 400, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
+        { id: "nn_top_l",   x: 140,  y: 310, w: 300, h: 22, style: "steel", ice: false, destructible: false },
+        { id: "nn_g_hi_c",  x: 470,  y: 310, w: 660, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
+        { id: "nn_top_r",   x: 1160, y: 310, w: 300, h: 22, style: "steel", ice: false, destructible: false },
+        { id: "nn_apex",    x: 680,  y: 176, w: 240, h: 18, style: "gold",  ice: false, destructible: false }
       ]),
       bouncePads: Object.freeze([
-        { id: "nn_pad_bl", x: 150,  y: 728, w: 78, h: 14, boostVy: -1020 },
-        { id: "nn_pad_br", x: 1372, y: 728, w: 78, h: 14, boostVy: -1020 }
+        { id: "nn_pad_bl", x: 145,  y: 728, w: 78, h: 14, boostVy: -1020, boostVx: 440 },
+        { id: "nn_pad_br", x: 1377, y: 728, w: 78, h: 14, boostVy: -1020, boostVx: -440 }
+      ]),
+      contraptions: Object.freeze([
+        // 大型机关 ①：中心 360° 旋转双面死光炮（扫过全塔四个角落，周期性充能/击发，激光扫过玻璃还会持续熔裂！）
+        { id: "nn_laser_core", type: "laser_spinner", cx: 800, cy: 486, length: 760, periodMs: 6800, cycleMs: 3600, activeRatio: 0.68, phase: 0.35 },
+        // 大型机关 ②：底部悬浮穿梭台（玻璃全碎照样轻松切入对侧！）
+        { id: "nn_hover",      type: "moving_plat", x0: 460, y0: 668, x1: 960, y1: 668, w: 180, h: 18, periodMs: 4500, phase: 0, style: "gold" }
       ]),
       barrels: Object.freeze([
-        { id: "nn_b1", x: 800, y: 404, platId: "nn_g_hi_c" },
+        { id: "nn_b1", x: 800, y: 310, platId: "nn_g_hi_c" },
         { id: "nn_b2", x: 800, y: 742, platId: "nn_g_bot" }
       ]),
       spawns: Object.freeze([
-        { x: 265, y: 655 }, { x: 1300, y: 655 },
-        { x: 430, y: 486 }, { x: 1130, y: 486 },
-        { x: 785, y: 318 }, { x: 320, y: 170 },
-        { x: 1245, y: 170 }, { x: 785, y: 100 }
+        { x: 270, y: 655 }, { x: 1290, y: 655 },
+        { x: 270, y: 224 }, { x: 1290, y: 224 },
+        { x: 420, y: 472 }, { x: 1150, y: 472 },
+        { x: 785, y: 224 }, { x: 785, y: 94 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 800, y: 742 }, { x: 450, y: 572 }, { x: 1150, y: 572 },
-        { x: 800, y: 404 }, { x: 335, y: 256 }, { x: 1265, y: 256 },
-        { x: 800, y: 184 }
+        { x: 280, y: 742 }, { x: 800, y: 742 }, { x: 1320, y: 742 },
+        { x: 420, y: 560 }, { x: 1180, y: 560 },
+        { x: 290, y: 310 }, { x: 800, y: 310 }, { x: 1310, y: 310 },
+        { x: 800, y: 176 }
       ])
     })
   });
@@ -541,11 +586,178 @@
   }
 
   /**
+   * 确定性计算当前地图所有大型动态机关的瞬时几何状态（客户端 60Hz 与服务端 30Hz 零误差同步，零额外带宽！）
+   */
+  function computeMapContraptions(map, elapsedMs = 0, suddenDeath = false) {
+    const out = {
+      movingPlats: [],
+      pendulums: [],
+      sawblades: [],
+      crushers: [],
+      geysers: [],
+      lasers: [],
+      lavaTideY: WORLD.height + 120
+    };
+    const rawMs = Math.max(0, Number(elapsedMs) || 0);
+    // 狂暴加时（40s 后）所有机关提速 1.38 倍，且底部高能熔岩浪潮缓慢抬升，彻底杜绝拖局发呆！
+    const speedMult = suddenDeath ? 1.38 : 1.0;
+    const tMs = rawMs * speedMult;
+    const TAU = Math.PI * 2;
+
+    if (suddenDeath) {
+      const sdSec = Math.max(0, (rawMs - 40000) / 1000);
+      out.lavaTideY = Math.round(WORLD.height + 24 - clamp(sdSec * 12.5, 0, 340));
+    }
+
+    const list = (map && map.contraptions) || [];
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (c.type === "moving_plat") {
+        const period = Math.max(800, c.periodMs || 4800);
+        const omega = TAU / (period / 1000);
+        const ang = (tMs / 1000) * omega + (c.phase || 0);
+        const s = 0.5 - 0.5 * Math.cos(ang); // 0..1 平滑往返
+        const dsdt = 0.5 * Math.sin(ang) * omega * speedMult;
+        const x = c.x0 + (c.x1 - c.x0) * s;
+        const y = c.y0 + (c.y1 - c.y0) * s;
+        const vx = (c.x1 - c.x0) * dsdt;
+        const vy = (c.y1 - c.y0) * dsdt;
+        out.movingPlats.push({
+          id: c.id,
+          x, y, vx, vy,
+          w: c.w, h: c.h,
+          style: c.style || "steel",
+          ice: c.style === "ice",
+          destructible: false,
+          isMoving: true
+        });
+      } else if (c.type === "pendulum") {
+        const period = Math.max(1200, c.periodMs || 3600);
+        const omega = TAU / (period / 1000);
+        const angPhase = (tMs / 1000) * omega + (c.phase || 0);
+        const maxA = c.maxAngle || 1.02;
+        const theta = Math.sin(angPhase) * maxA;
+        const dThetaDt = Math.cos(angPhase) * maxA * omega * speedMult;
+        const bx = c.pivotX + Math.sin(theta) * c.length;
+        const by = c.pivotY + Math.cos(theta) * c.length;
+        const bvx = Math.cos(theta) * c.length * dThetaDt;
+        const bvy = -Math.sin(theta) * c.length * dThetaDt;
+        out.pendulums.push({
+          id: c.id,
+          pivotX: c.pivotX,
+          pivotY: c.pivotY,
+          length: c.length,
+          radius: c.radius || 44,
+          theta,
+          bx, by, bvx, bvy
+        });
+      } else if (c.type === "sawblade") {
+        const period = Math.max(1200, c.periodMs || 5200);
+        const omega = TAU / (period / 1000);
+        const ang = (tMs / 1000) * omega + (c.phase || 0);
+        const s = 0.5 - 0.5 * Math.cos(ang);
+        const dsdt = 0.5 * Math.sin(ang) * omega * speedMult;
+        const x = c.x0 + (c.x1 - c.x0) * s;
+        const y = c.y0 + (c.y1 - c.y0) * s;
+        out.sawblades.push({
+          id: c.id,
+          x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1,
+          x, y,
+          vx: (c.x1 - c.x0) * dsdt,
+          vy: (c.y1 - c.y0) * dsdt,
+          radius: c.radius || 32,
+          spin: (tMs / 1000) * 16
+        });
+      } else if (c.type === "crusher") {
+        const period = Math.max(1800, c.periodMs || 4200);
+        const u = ((tMs / period) + (c.phase || 0)) % 1;
+        let y = c.topY;
+        let warning = false;
+        let slamming = false;
+        let atBottom = false;
+        let justSlammed = false;
+        if (u < 0.44) {
+          y = c.topY;
+        } else if (u < 0.62) {
+          warning = true;
+          y = c.topY + Math.sin(u * 140) * 4;
+        } else if (u < 0.72) {
+          slamming = true;
+          const k = (u - 0.62) / 0.10;
+          y = c.topY + (c.bottomY - c.topY) * (k * k);
+        } else if (u < 0.84) {
+          atBottom = true;
+          justSlammed = u < 0.745;
+          y = c.bottomY;
+        } else {
+          const k = (u - 0.84) / 0.16;
+          y = c.bottomY + (c.topY - c.bottomY) * k;
+        }
+        out.crushers.push({
+          id: c.id,
+          x: c.x, y, w: c.w, h: c.h,
+          topY: c.topY, bottomY: c.bottomY,
+          warning, slamming, atBottom, justSlammed
+        });
+      } else if (c.type === "geyser") {
+        const period = Math.max(2000, c.periodMs || 4800);
+        const u = ((tMs / period) + (c.phase || 0)) % 1;
+        let warning = false;
+        let active = false;
+        let curH = 0;
+        if (u >= 0.48 && u < 0.66) {
+          warning = true;
+          curH = 26 + Math.sin(u * 90) * 8;
+        } else if (u >= 0.66 && u < 0.90) {
+          active = true;
+          const rise = clamp((u - 0.66) / 0.06, 0, 1);
+          curH = c.maxH * rise;
+        } else if (u >= 0.90) {
+          active = true;
+          const fall = 1 - (u - 0.90) / 0.10;
+          curH = c.maxH * fall;
+        }
+        out.geysers.push({
+          id: c.id,
+          x: c.x, baseY: c.baseY, w: c.w, maxH: c.maxH,
+          warning, active, curH,
+          topY: c.baseY - curH
+        });
+      } else if (c.type === "laser_spinner") {
+        const period = Math.max(2500, c.periodMs || 6800);
+        const cycle = Math.max(1500, c.cycleMs || 3600);
+        const angle = (tMs / period) * TAU + (c.phase || 0);
+        const cu = (tMs % cycle) / cycle;
+        const activeRatio = c.activeRatio || 0.68;
+        const active = cu < activeRatio;
+        const warning = !active && cu >= activeRatio + (1 - activeRatio) * 0.45;
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const len = c.length || 740;
+        out.lasers.push({
+          id: c.id,
+          cx: c.cx, cy: c.cy,
+          length: len,
+          angle,
+          active,
+          warning,
+          beams: [
+            { x1: c.cx, y1: c.cy, x2: c.cx + cosA * len, y2: c.cy + sinA * len },
+            { x1: c.cx, y1: c.cy, x2: c.cx - cosA * len, y2: c.cy - sinA * len }
+          ]
+        });
+      }
+    }
+    return out;
+  }
+
+  /**
    * 确定性角色平台物理步进（客户端 60/120Hz 与服务端 30Hz 共用）。
-   * 支持 brokenPlatIds（已破碎的可破坏平台集合）与火柴人大乱斗式高速砸台弹跳！
+   * 支持 brokenPlatIds（已破碎的可破坏平台集合）、contraptions.movingPlats（移动云梯/缆车/升降梯）
+   * 与火柴人大乱斗式高速砸台弹跳！
    * 返回事件：{ jumped, doubleJumped, landed, bounced, droppedThrough, slammed }
    */
-  function stepFighterPhysics(p, input, map, dt, brokenPlatIds = null) {
+  function stepFighterPhysics(p, input, map, dt, brokenPlatIds = null, contraptions = null) {
     const events = {
       jumped: false,
       doubleJumped: false,
@@ -560,7 +772,20 @@
 
     const dtMs = safeDt * 1000;
     const platforms = map.platforms || [];
+    const movingPlats = (contraptions && contraptions.movingPlats) || [];
     const bouncePads = map.bouncePads || [];
+
+    // 若上一帧正站在移动云梯/缆车上，先平滑随载体平移（绝不滑脚）
+    if (p.grounded && p.ridingPlatId && movingPlats.length > 0) {
+      for (let i = 0; i < movingPlats.length; i++) {
+        const mp = movingPlats[i];
+        if (mp.id === p.ridingPlatId) {
+          p.x += (mp.vx || 0) * safeDt;
+          p.y = mp.y - PHYSICS.playerH;
+          break;
+        }
+      }
+    }
 
     p.coyoteMs = Math.max(0, (p.coyoteMs || 0) - dtMs);
     p.jumpBufferMs = Math.max(0, (p.jumpBufferMs || 0) - dtMs);
@@ -674,6 +899,17 @@
           }
         }
       }
+      // 同步检测移动渡船 / 缆车 / 升降货梯
+      for (let i = 0; i < movingPlats.length; i++) {
+        const mp = movingPlats[i];
+        if (footRight <= mp.x || footLeft >= mp.x + mp.w) continue;
+        const tol = Math.max(8, Math.abs(mp.vy || 0) * safeDt + 8);
+        if (oldBottom <= mp.y + tol && nextY + PHYSICS.playerH >= mp.y - 4) {
+          if (!landedPlatform || mp.y < landedPlatform.y) {
+            landedPlatform = mp;
+          }
+        }
+      }
     }
 
     if (landedPlatform) {
@@ -689,6 +925,7 @@
         p.kvx *= 0.82;
         p.grounded = false;
         p.onIce = false;
+        p.ridingPlatId = "";
         p.coyoteMs = PHYSICS.coyoteMs;
         p.airJumpsLeft = PHYSICS.maxAirJumps;
         p.bounceImmune = true;
@@ -705,6 +942,7 @@
         p.vy = 0;
         p.grounded = true;
         p.onIce = !!landedPlatform.ice;
+        p.ridingPlatId = landedPlatform.isMoving ? landedPlatform.id : "";
         p.coyoteMs = PHYSICS.coyoteMs;
         p.airJumpsLeft = PHYSICS.maxAirJumps;
         p.bounceImmune = false;
@@ -715,6 +953,7 @@
       }
     } else {
       p.y = nextY;
+      p.ridingPlatId = "";
       if (prevGrounded) {
         p.grounded = false;
         p.onIce = false;
@@ -722,8 +961,8 @@
       }
     }
 
-    // 6. 弹跳板检测（机械跳台 / 霓虹玻璃塔）
-    if (bouncePads.length > 0 && p.vy >= -40) {
+    // 6. 弹跳板检测（含定向横向推进 boostVx，防止孤岛冷场！主动按 S 下穿时不拦截）
+    if (bouncePads.length > 0 && p.vy >= -40 && p.dropThroughMs <= 0) {
       const bottom = p.y + PHYSICS.playerH;
       const left = p.x + 2;
       const right = p.x + PHYSICS.playerW - 2;
@@ -737,8 +976,12 @@
         ) {
           p.y = pad.y - PHYSICS.playerH;
           p.vy = pad.boostVy || -980;
+          if (pad.boostVx) {
+            p.kvx = clamp((p.kvx || 0) * 0.35 + pad.boostVx, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+          }
           p.grounded = false;
           p.onIce = false;
+          p.ridingPlatId = "";
           p.coyoteMs = 0;
           p.airJumpsLeft = PHYSICS.maxAirJumps;
           p.bounceImmune = true;
@@ -774,6 +1017,7 @@
     approach,
     getMap,
     getWeapon,
+    computeMapContraptions,
     stepFighterPhysics,
     detectOutOfBounds
   });

@@ -20,6 +20,7 @@ const {
   clamp,
   getMap,
   getWeapon,
+  computeMapContraptions,
   stepFighterPhysics,
   detectOutOfBounds
 } = Shared;
@@ -31,8 +32,8 @@ const TOTAL_ROUNDS = PHYSICS.totalRounds || 5;
 const ROUND_LIVES = PHYSICS.maxLives || 1;
 const MAX_BONUS_LIVES = PHYSICS.maxBonusLives || 2;
 const ROUND_MS = Math.max(10000, Number(process.env.ARENA_ROUND_MS) || 75000);
-const SUDDEN_DEATH_AT_MS = 45000;
-const ROUND_INTERMISSION_MS = Math.max(1200, Number(process.env.ARENA_ROUND_RESTART_MS) || 2800);
+const SUDDEN_DEATH_AT_MS = 40000;
+const ROUND_INTERMISSION_MS = Math.max(1200, Number(process.env.ARENA_ROUND_RESTART_MS) || 2350);
 const MATCH_FINALE_MS = Math.max(2000, Number(process.env.ARENA_MATCH_FINALE_MS) || 9000);
 const INPUT_TTL_MS = Math.max(200, Math.min(2000, Number(process.env.ARENA_INPUT_TTL_MS) || 450));
 const SEAT_GRACE_MS = Math.max(1000, Math.min(30000, Number(process.env.ARENA_SEAT_GRACE_MS) || 7000));
@@ -141,6 +142,8 @@ function createGunMayhemEngine(deps = {}) {
         nextCrateId: 1,
         nextEventId: 1,
         nextCrateAt: 0,
+        contraptionHitCooldowns: new Map(),
+        crusherLastSlamAt: new Map(),
         rngState: crypto.randomInt(1, 0x7fffffff),
         simTick: 0,
         logicalNowMs: Date.now(),
@@ -413,6 +416,8 @@ function createGunMayhemEngine(deps = {}) {
     room.platHp.clear();
     room.brokenPlatIds.clear();
     room.bodySlamCooldowns.clear();
+    room.contraptionHitCooldowns.clear();
+    room.crusherLastSlamAt.clear();
     for (const pl of map.platforms) {
       if (pl.destructible && pl.id) {
         room.platHp.set(pl.id, pl.maxHp || 60);
@@ -740,6 +745,8 @@ function createGunMayhemEngine(deps = {}) {
     room.platHp.clear();
     room.brokenPlatIds.clear();
     room.bodySlamCooldowns.clear();
+    room.contraptionHitCooldowns.clear();
+    room.crusherLastSlamAt.clear();
     room.events = [];
     room.killFeed = [];
     room.roundWinner = null;
@@ -794,11 +801,11 @@ function createGunMayhemEngine(deps = {}) {
     const finalKy = clamp(ky * Math.min(1.4, mult), -780, 280);
     const absKx = Math.abs(finalKx);
     const heavy = absKx >= 520;
-    const mega = absKx >= 900 || weaponId === "sniper" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "body_slam";
+    const mega = absKx >= 900 || weaponId === "sniper" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "body_slam" || weaponId === "pendulum" || weaponId === "sawblade" || weaponId === "crusher";
 
     const wDef = WEAPONS[weaponId];
-    const isBurn = Boolean(wDef?.ignites || weaponId === "flamer" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel");
-    const isZap = Boolean(wDef?.zaps || weaponId === "laser" || weaponId === "plasma");
+    const isBurn = Boolean(wDef?.ignites || weaponId === "flamer" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "geyser" || weaponId === "lava_tide");
+    const isZap = Boolean(wDef?.zaps || weaponId === "laser" || weaponId === "plasma" || weaponId === "laser_trap");
 
     if (isBurn) {
       target.burnUntil = Math.max(target.burnUntil || 0, now + (weaponId === "flamer" ? 2600 : 2100));
@@ -808,7 +815,7 @@ function createGunMayhemEngine(deps = {}) {
       target.zapUntil = Math.max(target.zapUntil || 0, now + 900);
     }
 
-    const hitKind = weaponId === "body_slam"
+    const hitKind = (weaponId === "body_slam" || weaponId === "pendulum" || weaponId === "crusher")
       ? "pow"
       : (isZap ? "zap" : (mega ? "crit" : (isBurn ? "burn" : "normal")));
 
@@ -1523,6 +1530,174 @@ function createGunMayhemEngine(deps = {}) {
     }
   }
 
+  function pointToSegmentDistSq(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq <= 0.0001) return (px - x1) * (px - x1) + (py - y1) * (py - y1);
+    const t = clamp(((px - x1) * dx + (py - y1) * dy) / lenSq, 0, 1);
+    const projX = x1 + t * dx;
+    const projY = y1 + t * dy;
+    return (px - projX) * (px - projX) + (py - projY) * (py - projY);
+  }
+
+  function updateContraptions(room, contraptions) {
+    if (!contraptions) return;
+    const now = room.logicalNowMs;
+    const map = getMap(room.mapId);
+    const alivePlayers = [];
+    room.players.forEach((p) => {
+      if (p.connected && p.alive && !p.eliminated) alivePlayers.push(p);
+    });
+
+    const canHit = (uid, key, cdMs = 460) => {
+      const ck = `${uid}|${key}`;
+      if ((room.contraptionHitCooldowns.get(ck) || 0) > now) return false;
+      room.contraptionHitCooldowns.set(ck, now + cdMs);
+      return true;
+    };
+
+    // 1. 巨型大摆锤 (pendulums)：撞人一击全垒打，顺带砸爆红桶！
+    for (const pd of contraptions.pendulums) {
+      for (const p of alivePlayers) {
+        const cx = p.x + p.w / 2;
+        const cy = p.y + p.h / 2;
+        const dist = Math.hypot(cx - pd.bx, cy - pd.by);
+        if (dist <= pd.radius + 17 && canHit(p.userId, pd.id, 460)) {
+          const swingDir = Math.abs(pd.bvx) > 35 ? Math.sign(pd.bvx) : (cx >= pd.bx ? 1 : -1);
+          const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+          applyKnockback(room, p, owner, swingDir * 1460, -520, "pendulum", cx, cy);
+          pushEvent(room, { kind: "hazard_hit", hazardType: "pendulum", x: Math.round(cx), y: Math.round(cy), dir: swingDir });
+        }
+      }
+      for (const br of room.barrels) {
+        if (!br.alive) continue;
+        if (Math.hypot(br.x - pd.bx, (br.y - 18) - pd.by) <= pd.radius + 18) {
+          damageBarrel(room, br, BARREL_MAX_HP, null);
+        }
+      }
+    }
+
+    // 2. 双轨巡航寒冰巨锯 (sawblades)：横扫锚点平台，谁蹲边谁挨锯！
+    for (const sw of contraptions.sawblades) {
+      for (const p of alivePlayers) {
+        const cx = p.x + p.w / 2;
+        const cy = p.y + p.h / 2;
+        const dist = Math.hypot(cx - sw.x, cy - sw.y);
+        if (dist <= sw.radius + 15 && canHit(p.userId, sw.id, 460)) {
+          const dir = Math.abs(sw.vx) > 25 ? Math.sign(sw.vx) : (cx >= sw.x ? 1 : -1);
+          const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+          applyKnockback(room, p, owner, dir * 1340, -560, "sawblade", cx, cy);
+          pushEvent(room, { kind: "hazard_hit", hazardType: "sawblade", x: Math.round(cx), y: Math.round(cy), dir });
+        }
+      }
+      for (const br of room.barrels) {
+        if (!br.alive) continue;
+        if (Math.hypot(br.x - sw.x, (br.y - 18) - sw.y) <= sw.radius + 16) {
+          damageBarrel(room, br, BARREL_MAX_HP, null);
+        }
+      }
+    }
+
+    // 3. 巨型液压冲压锤 (crushers)：预警重砸固定钢台，压扁弹飞！
+    for (const cr of contraptions.crushers) {
+      if (cr.justSlammed && (room.crusherLastSlamAt.get(cr.id) || 0) < now - 800) {
+        room.crusherLastSlamAt.set(cr.id, now);
+        pushEvent(room, { kind: "crusher_slam", id: cr.id, x: Math.round(cr.x + cr.w / 2), y: Math.round(cr.bottomY + cr.h) });
+      }
+      if (cr.slamming || cr.atBottom) {
+        for (const p of alivePlayers) {
+          if (p.x + p.w >= cr.x + 4 && p.x <= cr.x + cr.w - 4 && p.y + p.h >= cr.y + 8 && p.y <= cr.y + cr.h + 4) {
+            if (canHit(p.userId, cr.id, 520)) {
+              const cx = p.x + p.w / 2;
+              const cy = p.y + p.h / 2;
+              const dir = cx < WORLD.width / 2 ? 1 : -1;
+              const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+              applyKnockback(room, p, owner, dir * 1480, -540, "crusher", cx, cy);
+              pushEvent(room, { kind: "hazard_hit", hazardType: "crusher", x: Math.round(cx), y: Math.round(cy), dir });
+            }
+          }
+        }
+        for (const br of room.barrels) {
+          if (!br.alive) continue;
+          if (br.x >= cr.x && br.x <= cr.x + cr.w && br.y >= cr.y && br.y - 34 <= cr.y + cr.h) {
+            damageBarrel(room, br, BARREL_MAX_HP, null);
+          }
+        }
+      }
+    }
+
+    // 4. 火山熔岩喷泉柱 (geysers)：冲天火柱把路过者顶飞点燃！
+    for (const gy of contraptions.geysers) {
+      if (!gy.active || gy.curH < 36) continue;
+      const halfW = gy.w * 0.5;
+      for (const p of alivePlayers) {
+        if (p.x + p.w >= gy.x - halfW && p.x <= gy.x + halfW && p.y + p.h >= gy.topY && p.y <= gy.baseY) {
+          if (canHit(p.userId, gy.id, 460)) {
+            const cx = p.x + p.w / 2;
+            const cy = p.y + p.h / 2;
+            const dir = cx >= gy.x ? 1 : -1;
+            const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+            applyKnockback(room, p, owner, dir * 780, -820, "geyser", cx, cy);
+            pushEvent(room, { kind: "hazard_hit", hazardType: "geyser", x: Math.round(cx), y: Math.round(cy), dir });
+          }
+        }
+      }
+      for (const br of room.barrels) {
+        if (!br.alive) continue;
+        if (br.x >= gy.x - halfW && br.x <= gy.x + halfW && br.y >= gy.topY) {
+          damageBarrel(room, br, BARREL_MAX_HP, null);
+        }
+      }
+    }
+
+    // 5. 360° 旋转双面死光炮 (lasers)：扫射电击击飞 + 持续熔裂脆弱玻璃桥！
+    for (const ls of contraptions.lasers) {
+      if (!ls.active) continue;
+      for (const beam of ls.beams) {
+        for (const p of alivePlayers) {
+          const cx = p.x + p.w / 2;
+          const cy = p.y + p.h / 2;
+          if (pointToSegmentDistSq(cx, cy, beam.x1, beam.y1, beam.x2, beam.y2) <= 24 * 24 && canHit(p.userId, ls.id, 460)) {
+            const dir = cx >= ls.cx ? 1 : -1;
+            const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+            applyKnockback(room, p, owner, dir * 1260, -450, "laser_trap", cx, cy);
+            pushEvent(room, { kind: "hazard_hit", hazardType: "laser", x: Math.round(cx), y: Math.round(cy), dir });
+          }
+        }
+        for (const br of room.barrels) {
+          if (!br.alive) continue;
+          if (pointToSegmentDistSq(br.x, br.y - 18, beam.x1, beam.y1, beam.x2, beam.y2) <= 24 * 24) {
+            damageBarrel(room, br, BARREL_MAX_HP, null);
+          }
+        }
+        if (room.simTick % 4 === 0) {
+          for (const pl of map.platforms) {
+            if (!pl.destructible || !pl.id || room.brokenPlatIds.has(pl.id)) continue;
+            const pcx = pl.x + pl.w / 2;
+            const pcy = pl.y + pl.h / 2;
+            if (pointToSegmentDistSq(pcx, pcy, beam.x1, beam.y1, beam.x2, beam.y2) <= (pl.w * 0.32) * (pl.w * 0.32)) {
+              damagePlatform(room, pl, 4, pcx, pcy);
+            }
+          }
+        }
+      }
+    }
+
+    // 6. 狂暴加时（40s 后）底部高能熔岩浪潮抬升，迫使所有玩家向高台中央集结决胜！
+    if (contraptions.lavaTideY < WORLD.height) {
+      for (const p of alivePlayers) {
+        if (p.y + p.h >= contraptions.lavaTideY + 8 && canHit(p.userId, "lava_tide", 520)) {
+          const cx = p.x + p.w / 2;
+          const dir = cx < WORLD.width / 2 ? 1 : -1;
+          const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+          applyKnockback(room, p, owner, dir * 560, -860, "lava_tide", cx, contraptions.lavaTideY);
+          pushEvent(room, { kind: "hazard_hit", hazardType: "geyser", x: Math.round(cx), y: Math.round(contraptions.lavaTideY), dir });
+        }
+      }
+    }
+  }
+
   function updateRoom(room) {
     const now = room.logicalNowMs;
     const wallNow = Date.now();
@@ -1550,6 +1725,8 @@ function createGunMayhemEngine(deps = {}) {
       }
 
       const map = getMap(room.mapId);
+      const roundElapsedMs = Math.max(0, now - (room.roundStartedAt || now));
+      const contraptions = computeMapContraptions(map, roundElapsedMs, room.suddenDeath);
       room.players.forEach((p) => {
         if (!p.connected || p.eliminated || p.waitingNextRound) return;
         if (!p.alive) {
@@ -1576,7 +1753,7 @@ function createGunMayhemEngine(deps = {}) {
 
         if (p.isBot) {
           stepBotAI(room, p);
-          const ev = stepFighterPhysics(p, p.input, map, TICK_DT, room.brokenPlatIds);
+          const ev = stepFighterPhysics(p, p.input, map, TICK_DT, room.brokenPlatIds, contraptions);
           if (ev.doubleJumped) pushEvent(room, { kind: "doublejump", userId: p.userId, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
           if (ev.bounced) pushEvent(room, { kind: "bounce", userId: p.userId, padId: ev.bounced, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
           if (ev.slammed) handleFighterSlam(room, p, ev.slammed);
@@ -1616,7 +1793,7 @@ function createGunMayhemEngine(deps = {}) {
               p.forcePosSeq += 1;
             }
           } else {
-            const ev = stepFighterPhysics(p, p.input, map, TICK_DT, room.brokenPlatIds);
+            const ev = stepFighterPhysics(p, p.input, map, TICK_DT, room.brokenPlatIds, contraptions);
             if (ev.doubleJumped) pushEvent(room, { kind: "doublejump", userId: p.userId, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
             if (ev.bounced) pushEvent(room, { kind: "bounce", userId: p.userId, padId: ev.bounced, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
             if (ev.slammed) handleFighterSlam(room, p, ev.slammed);
@@ -1633,6 +1810,7 @@ function createGunMayhemEngine(deps = {}) {
       });
 
       if (room.status === "running") {
+        updateContraptions(room, contraptions);
         updateBodyCollisions(room);
         updateBullets(room);
         updateProjectiles(room);
@@ -1783,14 +1961,19 @@ function createGunMayhemEngine(deps = {}) {
       totalRounds: room.totalRounds,
       mapId: map.id,
       mapName: map.name,
+      nextMapId: nextMap.id,
       nextMapName: nextMap.name,
+      nextMapBadge: nextMap.badge,
+      nextMapDesc: nextMap.desc,
       botsEnabled: room.botsEnabled,
       suddenDeath: room.suddenDeath,
       seq: room.seq,
       serverNowMs: Date.now(),
       logicalNowMs: now,
+      roundElapsedMs: room.status === "running" ? Math.max(0, now - (room.roundStartedAt || now)) : 0,
       timeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
       restartInMs: (room.status === "round_end" || room.status === "match_end") ? Math.max(0, room.restartAt - now) : 0,
+      intermissionTotalMs: ROUND_INTERMISSION_MS,
       tickMs: TICK_MS,
       world: { width: WORLD.width, height: WORLD.height },
       brokenPlats: Array.from(room.brokenPlatIds),
@@ -2209,7 +2392,8 @@ function createGunMayhemEngine(deps = {}) {
       handleOutOfBoundsKO,
       syncBots,
       damagePlatform,
-      damageBarrel
+      damageBarrel,
+      updateContraptions
     }
   };
 }

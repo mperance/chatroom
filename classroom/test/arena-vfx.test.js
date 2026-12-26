@@ -73,24 +73,25 @@ function createCanvas2dStub() {
     arc() {},
     fill() {},
     stroke() {},
+    setLineDash() {},
     fillText() {},
     drawImage(img, ...rest) { calls.push(["drawImage", img?._src || "", rest.length]); },
     createLinearGradient() { return grad; }
   };
 }
 
-test("Gun Mayhem v5 34 optimized pixelfx sheets match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
+test("Gun Mayhem v6 36 optimized pixelfx sheets (including transitions) match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
   const manifestPath = path.join(ROOT, "public", "assets", "vfx-gm", "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   assert.equal(manifest.generator, "pixelfx-gun-mayhem-optimized");
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm5"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm5"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm6"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm6"/);
 
   const keys = Object.keys(manifest.effects);
-  assert.equal(keys.length, 34);
+  assert.equal(keys.length, 36);
 
   // Instant muzzle flashes must be snappy and never linger on the battlefield!
   assert.ok(manifest.effects.muzzle_smg.frames / manifest.effects.muzzle_smg.fps <= 0.14, "SMG muzzle flash must vanish within 140ms");
@@ -98,8 +99,8 @@ test("Gun Mayhem v5 34 optimized pixelfx sheets match manifest, PNG headers, <=2
   assert.ok(manifest.effects.muzzle_shotgun.frames / manifest.effects.muzzle_shotgun.fps <= 0.36, "Shotgun muzzle flash must vanish within 360ms");
   assert.ok(manifest.effects.hit_spark.frames / manifest.effects.hit_spark.fps <= 0.32, "Hit spark must vanish within 320ms");
   assert.ok(manifest.effects.flamer_inferno.frameSize[0] >= 200, "Flamer inferno must be oversized wide cone");
-  for (const newKey of ["flamer_inferno", "hit_crit", "hit_pow", "hit_zap", "burn_aura", "wall_slam", "shatter_wood", "shatter_ice", "blast_barrel"]) {
-    assert.ok(manifest.effects[newKey], `missing v5 exaggerated VFX ${newKey}`);
+  for (const newKey of ["flamer_inferno", "hit_crit", "hit_pow", "hit_zap", "burn_aura", "wall_slam", "shatter_wood", "shatter_ice", "blast_barrel", "trans_slash", "trans_shatter"]) {
+    assert.ok(manifest.effects[newKey], `missing v6 VFX/transition ${newKey}`);
   }
 
   for (const key of keys) {
@@ -129,15 +130,34 @@ test("Gun Mayhem v5 shared physics supports 1600x900 5 maps, destructible platfo
   assert.equal(Shared.HATS.length, 8);
   assert.equal(Shared.WEAPONS.flamer.muzzleVfx, "flamer_inferno");
 
-  // Every map has destructible platforms AND explosive barrels!
+  // Every map has destructible platforms, explosive barrels, AND anti-stalemate large contraptions + moving rides!
   for (const mapId of Shared.MAP_ORDER) {
     const m = Shared.getMap(mapId);
     const destPlats = m.platforms.filter((pl) => pl.destructible);
     assert.ok(destPlats.length >= 2, `map ${mapId} must have >=2 destructible platforms`);
     assert.ok(Array.isArray(m.barrels) && m.barrels.length >= 2, `map ${mapId} must have >=2 TNT barrels`);
+    const ct = Shared.computeMapContraptions(m, 1500, false);
+    assert.ok(ct.movingPlats.length >= 1, `map ${mapId} must have >=1 moving shuttle/ferry to prevent stalemates`);
+    const hazardTotal = ct.pendulums.length + ct.sawblades.length + ct.crushers.length + ct.geysers.length + ct.lasers.length;
+    assert.ok(hazardTotal >= 1, `map ${mapId} must have >=1 large signature contraption`);
   }
 
+  // Verify sky_island giant central pendulum swings dynamically and moving ferry carries standing rider!
   const sky = Shared.getMap("sky_island");
+  const ct0 = Shared.computeMapContraptions(sky, 0, false);
+  const ct1 = Shared.computeMapContraptions(sky, 900, false);
+  assert.equal(ct0.pendulums.length, 1);
+  assert.notEqual(Math.round(ct0.pendulums[0].bx), Math.round(ct1.pendulums[0].bx), "pendulum must swing across center");
+  const ferry = ct1.movingPlats[0];
+  const rider = {
+    x: ferry.x + 20, y: ferry.y - Shared.PHYSICS.playerH, vx: 0, vy: 0, kvx: 0,
+    facing: 1, grounded: true, onIce: false, ridingPlatId: ferry.id,
+    coyoteMs: 120, jumpBufferMs: 0, dropThroughMs: 0, airJumpsLeft: 1,
+    prevJumpHeld: false, prevDownHeld: false, bounceImmune: false, stunMs: 0
+  };
+  const rxBefore = rider.x;
+  Shared.stepFighterPhysics(rider, { left: false, right: false, down: false, jump: false }, sky, 1 / 60, null, ct1);
+  assert.ok(Math.abs(rider.x - rxBefore) > 0.5, "moving ferry platform must carry standing rider smoothly");
   const mainPlat = sky.platforms[0];
   const fighter = {
     x: mainPlat.x + 100,
@@ -326,6 +346,19 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   engine._test.updateRoom(room);
   assert.ok(u2.kvx > 400, "flying fighter must domino-slam stationary fighter");
 
+  // Large contraption collision: giant pendulum smashes fighter standing in its wrecking-ball arc!
+  const skyMap = Shared.getMap("sky_island");
+  room.mapId = "sky_island";
+  const ctPend = Shared.computeMapContraptions(skyMap, 400, false);
+  const pd = ctPend.pendulums[0];
+  u1.x = pd.bx - u1.w / 2;
+  u1.y = pd.by - u1.h / 2;
+  u1.kvx = 0;
+  u1.vy = 0;
+  engine._test.updateContraptions(room, ctPend);
+  assert.ok(Math.abs(u1.kvx) > 900, "giant central pendulum must blast fighter with huge knockback");
+  assert.ok(room.events.some((ev) => ev.kind === "hazard_hit" && ev.hazardType === "pendulum"));
+
   const seqBefore = u1.forcePosSeq;
   engine.handleMessage(ws1, {
     type: "arena_input",
@@ -474,7 +507,7 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
 
   vm.runInNewContext(arenaSrc, sandbox, { filename: "arena.js" });
   const dbg = sandbox.window.__arenaDebug;
-  assert.equal(dbg.vfxDefKeys.length, 34);
+  assert.equal(dbg.vfxDefKeys.length, 36);
 
   sandbox.window.openArenaStage();
   // Before assets finish loading: loading screen visible, start screen hidden, NO arena_join sent!
@@ -484,11 +517,11 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
   assert.equal(elements.get("arena-start-view").style.display, "none");
   assert.equal(sentMessages.some((m) => m.type === "arena_join"), false);
 
-  // Finish loading all 34 sprite sheets -> flips cleanly to Start button screen!
+  // Finish loading all 36 sprite sheets -> flips cleanly to Start button screen!
   for (const img of pendingImageLoads.splice(0)) { if (img.onload) img.onload(); }
   assert.equal(dbg.assetsReady, true);
-  assert.equal(dbg.vfxSheetsLoaded, 34);
-  assert.equal(loadedImages.length, 34);
+  assert.equal(dbg.vfxSheetsLoaded, 36);
+  assert.equal(loadedImages.length, 36);
   assert.equal(elements.get("arena-loading-view").style.display, "none");
   assert.equal(elements.get("arena-start-view").style.display, "flex");
   assert.equal(sentMessages.some((m) => m.type === "arena_join"), false, "must wait for explicit Start button click");
@@ -605,14 +638,30 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
   });
   assert.equal(elements.get("arena-round-overlay").style.display, "flex");
   assert.equal(elements.get("arena-mvp-hero").style.display, "flex");
+  // Round-end transitions use smooth canvas pixel-art wipe instead of blocking modal!
+  sandbox.window.handleArenaMessage({
+    type: "arena_tick",
+    payload: {
+      mode: "gun_mayhem", roomId: "arena_lobby", status: "round_end", matchNumber: 1, round: 1, totalRounds: 5,
+      mapId: "sky_island", mapName: "巨锤浮岛", nextMapId: "frost_peak", nextMapName: "冰锯绝壁", nextMapBadge: "❄️ 冰锯绝壁",
+      seq: 30, serverNowMs: 8000, restartInMs: 650,
+      players: [], bullets: [], projectiles: [], crates: [], events: [], leaderboard: [], killFeed: [],
+      winner: { userId: "u2", username: "小红", hat: "crown" }
+    }
+  });
+  nowCounter += 33;
+  rafCallback(nowCounter);
+  assert.equal(elements.get("arena-round-overlay").style.display, "none", "round_end must NOT show blocking modal");
+  assert.equal(dbg.transitionActive, true, "round_end <920ms must launch pixel-art curtain transition");
+
   // Rapid SMG shots from the same shooter replace the muzzle slot instead of stacking floating flames!
   sandbox.window.handleArenaMessage({
     type: "arena_tick",
     payload: {
-      mode: "gun_mayhem", roomId: "arena_lobby", status: "running", matchNumber: 1, round: 1, totalRounds: 5,
-      mapId: "sky_island", mapName: "天空浮岛", seq: 4, serverNowMs: 7000, timeLeftMs: 80000,
+      mode: "gun_mayhem", roomId: "arena_lobby", status: "running", matchNumber: 1, round: 2, totalRounds: 5,
+      mapId: "frost_peak", mapName: "冰锯绝壁", seq: 31, serverNowMs: 9000, timeLeftMs: 74000, roundElapsedMs: 200,
       players: [
-        { userId: "u2", username: "小红", hat: "crown", paletteIdx: 1, color: "#38bdf8", x: 500, y: 508, w: 28, h: 42, facing: 1, lives: 3, maxLives: 3, eliminated: false, alive: true, forcePosSeq: 2, knockSeq: 0 }
+        { userId: "u2", username: "小红", hat: "crown", paletteIdx: 1, color: "#38bdf8", x: 500, y: 508, w: 32, h: 48, facing: 1, lives: 1, maxLives: 1, eliminated: false, alive: true, forcePosSeq: 2, knockSeq: 0 }
       ],
       bullets: [], projectiles: [], crates: [],
       events: [
@@ -623,6 +672,7 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
       leaderboard: [], killFeed: []
     }
   });
+  assert.equal(dbg.transitionInfo?.mode, "opening", "new round running must smoothly open the pixel curtain");
   assert.equal(dbg.vfxKeys.filter((k) => k === "muzzle_smg").length, 1, "rapid SMG shots must share 1 attached muzzle slot");
   // Advance 150ms -> SMG muzzle flash is completely gone!
   for (let i = 0; i < 6; i++) { nowCounter += 30; rafCallback(nowCounter); }

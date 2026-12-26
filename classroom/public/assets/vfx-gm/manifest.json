@@ -715,6 +715,48 @@
       ],
       "renderScale": 1,
       "priority": 1
+    },
+    "trans_slash": {
+      "file": "assets/vfx-gm/gm_trans_slash.png",
+      "fps": 20,
+      "loop": false,
+      "frames": 25,
+      "frameSize": [
+        320,
+        180
+      ],
+      "columns": 4,
+      "sheetSize": [
+        1280,
+        1260
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "trans_shatter": {
+      "file": "assets/vfx-gm/gm_trans_shatter.png",
+      "fps": 20,
+      "loop": false,
+      "frames": 27,
+      "frameSize": [
+        320,
+        180
+      ],
+      "columns": 4,
+      "sheetSize": [
+        1280,
+        1260
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "renderScale": 1,
+      "priority": 1
     }
   }
 }

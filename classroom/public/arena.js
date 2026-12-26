@@ -21,6 +21,7 @@
     clamp,
     getMap,
     getWeapon,
+    computeMapContraptions,
     stepFighterPhysics
   } = Shared;
 
@@ -29,7 +30,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm5";
+  const GM_VFX_VERSION = "gm6";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -65,7 +66,10 @@
     wall_slam:       { file: "assets/vfx-gm/gm_wall_slam.png",       fps: 32, loop: false, frames: 17, frameSize: [288, 208], columns: 4, pivot: [144, 168],renderScale: 1, priority: 1 },
     shatter_wood:    { file: "assets/vfx-gm/gm_shatter_wood.png",    fps: 34, loop: false, frames: 19, frameSize: [220, 132], columns: 4, pivot: [110, 74], renderScale: 1, priority: 1 },
     shatter_ice:     { file: "assets/vfx-gm/gm_shatter_ice.png",     fps: 32, loop: false, frames: 15, frameSize: [224, 112], columns: 3, pivot: [112, 92], renderScale: 1, priority: 1 },
-    blast_barrel:    { file: "assets/vfx-gm/gm_blast_barrel.png",    fps: 28, loop: false, frames: 23, frameSize: [300, 240], columns: 5, pivot: [150, 210],renderScale: 1, priority: 1 }
+    blast_barrel:    { file: "assets/vfx-gm/gm_blast_barrel.png",    fps: 28, loop: false, frames: 23, frameSize: [300, 240], columns: 5, pivot: [150, 210],renderScale: 1, priority: 1 },
+    // v6 Stick-Fight 全屏像素回合转场动画 (320×180 完美 5× 像素缩放至 1600×900)
+    trans_slash:     { file: "assets/vfx-gm/gm_trans_slash.png",     fps: 20, loop: false, frames: 25, frameSize: [320, 180], columns: 4, pivot: [160, 90], renderScale: 1, priority: 1 },
+    trans_shatter:   { file: "assets/vfx-gm/gm_trans_shatter.png",   fps: 20, loop: false, frames: 27, frameSize: [320, 180], columns: 4, pivot: [160, 90], renderScale: 1, priority: 1 }
   });
 
   const stage = document.getElementById("arena-game-stage");
@@ -290,6 +294,22 @@
         playNoise(0.32, 700, 0.5, 0.24, "bandpass");
         playTone(620, 110, 0.36, "sawtooth", 0.18);
       },
+      transition(kind) {
+        if (muted) return;
+        if (kind === "shatter_open") {
+          playNoise(0.24, 3000, 1.3, 0.24, "highpass");
+          playTone(1580, 520, 0.18, "triangle", 0.18);
+        } else if (kind === "shatter_close") {
+          playNoise(0.18, 420, 0.7, 0.22, "lowpass");
+          playTone(210, 62, 0.16, "triangle", 0.20);
+        } else if (kind === "slash_open") {
+          playNoise(0.16, 2200, 1.1, 0.22, "bandpass");
+          playTone(920, 1840, 0.14, "sawtooth", 0.14);
+        } else {
+          playNoise(0.16, 1750, 1.0, 0.20, "bandpass");
+          playTone(680, 190, 0.16, "sawtooth", 0.15);
+        }
+      },
       fanfare(isMvp) {
         if (muted) return;
         const notes = isMvp ? [523, 659, 784, 1046] : [440, 554, 659];
@@ -362,6 +382,11 @@
     damagedPlatMap: new Map(),
     cameraKickX: 0,
     cameraKickY: 0,
+    // 大型动态机关 & 火柴人大乱斗丝滑像素转场状态
+    contraptions: null,
+    transition: null,
+    transitionHoldCanvas: null,
+    mapIntroAt: 0,
 
     // 键盘 & 触屏输入
     input: { left: false, right: false, down: false, jump: false, shoot: false },
@@ -1023,6 +1048,309 @@
       const jx = sh > 0 ? Math.round((Math.random() - 0.5) * sh * 10) : 0;
       const jy = sh > 0 ? Math.round((Math.random() - 0.5) * sh * 6) : 0;
       drawSinglePlatform(ctx, pl, clamp(curHp / maxHp, 0, 1), jx, jy, map.theme);
+    }
+  }
+
+  function getCurrentContraptions(now) {
+    const snap = state.snapshot;
+    const map = getMap(snap?.mapId || MAP_ORDER[0]);
+    const baseElapsed = snap?.status === "running" ? (Number(snap.roundElapsedMs) || 0) : 0;
+    const ageMs = snap?.status === "running" ? clamp(now - state.snapshotReceivedAt, 0, 140) : 0;
+    const ct = computeMapContraptions(map, baseElapsed + ageMs, !!snap?.suddenDeath);
+    state.contraptions = ct;
+    return ct;
+  }
+
+  function drawContraptions(map, contraptions, now) {
+    if (!contraptions) return;
+    const list = map.contraptions || [];
+
+    // 1. 移动平台导轨 + 穿梭渡船 / 缆车 / 升降货梯
+    for (let i = 0; i < contraptions.movingPlats.length; i++) {
+      const mp = contraptions.movingPlats[i];
+      const def = list.find((c) => c.id === mp.id);
+      if (def) {
+        ctx.save();
+        ctx.strokeStyle = map.theme === "neon" ? "rgba(56, 189, 248, 0.38)" : "rgba(226, 232, 240, 0.32)";
+        ctx.lineWidth = 4;
+        ctx.setLineDash([12, 10]);
+        ctx.beginPath();
+        ctx.moveTo(def.x0 + def.w / 2, def.y0 + def.h / 2);
+        ctx.lineTo(def.x1 + def.w / 2, def.y1 + def.h / 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // 轨道两端铆钉限位桩
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(Math.round(def.x0 + def.w / 2 - 5), Math.round(def.y0 + def.h / 2 - 5), 10, 10);
+        ctx.fillRect(Math.round(def.x1 + def.w / 2 - 5), Math.round(def.y1 + def.h / 2 - 5), 10, 10);
+        ctx.restore();
+      }
+      drawSinglePlatform(ctx, mp, 1, 0, 0, map.theme);
+      // 底部推进器辉光 + 方向箭头
+      const cx = Math.round(mp.x + mp.w / 2);
+      const by = Math.round(mp.y + mp.h);
+      const flick = 4 + Math.round(Math.sin(now / 45 + i) * 3);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(Math.round(mp.x + 18), by, 16, 4 + flick);
+      ctx.fillRect(Math.round(mp.x + mp.w - 34), by, 16, 4 + flick);
+      ctx.fillStyle = "#fef08a";
+      ctx.font = '900 11px "Bahnschrift", sans-serif';
+      ctx.textAlign = "center";
+      const arrow = Math.abs(mp.vy) > Math.abs(mp.vx)
+        ? (mp.vy >= 0 ? "▼" : "▲")
+        : (mp.vx >= 0 ? "▶▶" : "◀◀");
+      ctx.fillText(arrow, cx, Math.round(mp.y + mp.h - 4));
+    }
+
+    // 2. 巨型尖刺铁球大摆锤 (pendulums)
+    for (const pd of contraptions.pendulums) {
+      ctx.save();
+      // 摆动轨迹淡弧提示
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 12]);
+      ctx.beginPath();
+      ctx.arc(pd.pivotX, pd.pivotY, pd.length, Math.PI * 0.5 - 1.05, Math.PI * 0.5 + 1.05);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 粗铁链条（逐节绘制，力量感拉满！）
+      const links = 15;
+      for (let k = 1; k < links; k++) {
+        const u = k / links;
+        const lx = pd.pivotX + (pd.bx - pd.pivotX) * u;
+        const ly = pd.pivotY + (pd.by - pd.pivotY) * u;
+        ctx.fillStyle = k % 2 === 0 ? "#334155" : "#64748b";
+        ctx.fillRect(Math.round(lx - 6), Math.round(ly - 6), 12, 12);
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(Math.round(lx - 6), Math.round(ly - 6), 12, 12);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillRect(Math.round(lx - 3), Math.round(ly - 3), 3, 3);
+      }
+
+      // 顶部钢铁基座转轴
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(pd.pivotX - 38, 0, 76, pd.pivotY + 14);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(pd.pivotX - 34, pd.pivotY + 6, 68, 6);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pd.pivotX - 38, 0, 76, pd.pivotY + 14);
+      ctx.fillStyle = "#94a3b8";
+      ctx.beginPath();
+      ctx.arc(pd.pivotX, pd.pivotY, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 巨型尖刺铁球本体！
+      ctx.translate(Math.round(pd.bx), Math.round(pd.by));
+      ctx.rotate(-pd.theta);
+      const r = pd.radius;
+      // 8 根硬核钢铁尖刺
+      ctx.fillStyle = "#cbd5e1";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      for (let s = 0; s < 8; s++) {
+        const a = (s / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a - 0.16) * (r - 4), Math.sin(a - 0.16) * (r - 4));
+        ctx.lineTo(Math.cos(a) * (r + 16), Math.sin(a) * (r + 16));
+        ctx.lineTo(Math.cos(a + 0.16) * (r - 4), Math.sin(a + 0.16) * (r - 4));
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // 球体金属暗面 + 高光 + 红色危险核心环
+      ctx.fillStyle = "#334155";
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = "#64748b";
+      ctx.beginPath();
+      ctx.arc(-r * 0.25, -r * 0.25, r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = Math.floor(now / 140) % 2 === 0 ? "#ef4444" : "#f97316";
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fef08a";
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. 双轨巡航寒冰巨锯 (sawblades)
+    for (const sw of contraptions.sawblades) {
+      ctx.save();
+      // 钢轨槽
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.fillRect(Math.round(sw.x0), Math.round(sw.y0 - 4), Math.round(sw.x1 - sw.x0), 8);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(Math.round(sw.x0), Math.round(sw.y0 - 1), Math.round(sw.x1 - sw.x0), 2);
+      // 旋转锯片
+      ctx.translate(Math.round(sw.x), Math.round(sw.y));
+      ctx.rotate(sw.spin);
+      const r = sw.radius;
+      ctx.fillStyle = "#e0f2fe";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const teeth = 12;
+      for (let t = 0; t < teeth; t++) {
+        const a0 = (t / teeth) * Math.PI * 2;
+        const a1 = ((t + 0.45) / teeth) * Math.PI * 2;
+        const a2 = ((t + 0.85) / teeth) * Math.PI * 2;
+        if (t === 0) ctx.moveTo(Math.cos(a0) * (r * 0.74), Math.sin(a0) * (r * 0.74));
+        else ctx.lineTo(Math.cos(a0) * (r * 0.74), Math.sin(a0) * (r * 0.74));
+        ctx.lineTo(Math.cos(a1) * (r + 8), Math.sin(a1) * (r + 8));
+        ctx.lineTo(Math.cos(a2) * (r * 0.74), Math.sin(a2) * (r * 0.74));
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#0284c7";
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = Math.floor(now / 120) % 2 === 0 ? "#ef4444" : "#fef08a";
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 4. 巨型液压冲压锤 (crushers)
+    for (const cr of contraptions.crushers) {
+      ctx.save();
+      const cx = Math.round(cr.x + cr.w / 2);
+      // 顶部液压活塞杆
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(cx - 22, 0, 44, Math.round(cr.y));
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(cx - 12, 0, 10, Math.round(cr.y));
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - 22, 0, 44, Math.round(cr.y));
+      // 预警落点红框提示
+      if (cr.warning || cr.slamming) {
+        const pulse = cr.slamming ? 0.42 : (0.16 + Math.sin(now / 55) * 0.12);
+        ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
+        ctx.fillRect(Math.round(cr.x + 6), Math.round(cr.y + cr.h), Math.round(cr.w - 12), Math.max(0, Math.round(cr.bottomY + cr.h - (cr.y + cr.h))));
+      }
+      // 重型冲压锤头
+      const px = Math.round(cr.x), py = Math.round(cr.y);
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(px, py, cr.w, cr.h);
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(px + 6, py + 6, cr.w - 12, 16);
+      // 底部黄黑警示冲压面
+      for (let hx = px; hx < px + cr.w - 10; hx += 24) {
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(hx, py + cr.h - 18, 12, 18);
+        ctx.fillStyle = "#111827";
+        ctx.fillRect(hx + 12, py + cr.h - 18, 12, 18);
+      }
+      // 双警示灯
+      const lampCol = cr.slamming ? "#f97316" : (cr.warning && Math.floor(now / 70) % 2 === 0 ? "#ef4444" : "#450a0a");
+      ctx.fillStyle = lampCol;
+      ctx.fillRect(px + 22, py + 44, 24, 16);
+      ctx.fillRect(px + cr.w - 46, py + 44, 24, 16);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(px, py, cr.w, cr.h);
+      ctx.restore();
+    }
+
+    // 5. 火山熔岩喷泉柱 (geysers)
+    for (const gy of contraptions.geysers) {
+      ctx.save();
+      const halfW = gy.w * 0.5;
+      if (gy.warning) {
+        const pulse = 0.45 + Math.sin(now / 60) * 0.35;
+        ctx.fillStyle = `rgba(249, 115, 22, ${pulse})`;
+        ctx.fillRect(Math.round(gy.x - halfW), gy.baseY - 40, Math.round(gy.w), 40);
+        ctx.fillStyle = "#fef08a";
+        ctx.font = '900 22px "Bahnschrift", sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("▲ 喷发预警 ▲", Math.round(gy.x), gy.baseY - 48);
+      }
+      if (gy.active && gy.curH > 8) {
+        const topY = Math.round(gy.topY);
+        const h = Math.round(gy.curH);
+        const wob = Math.round(Math.sin(now / 35) * 6);
+        ctx.fillStyle = "rgba(220, 38, 38, 0.84)";
+        ctx.fillRect(Math.round(gy.x - halfW - 6), topY, Math.round(gy.w + 12), h);
+        ctx.fillStyle = "#f97316";
+        ctx.fillRect(Math.round(gy.x - halfW * 0.72 + wob * 0.4), topY + 6, Math.round(gy.w * 0.72), h);
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(Math.round(gy.x - halfW * 0.34 - wob * 0.3), topY + 14, Math.round(gy.w * 0.34), h);
+        // 顶部沸腾火山浪帽
+        ctx.fillStyle = "#fde047";
+        ctx.beginPath();
+        ctx.arc(gy.x, topY + 10, halfW * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 6. 360° 旋转双面死光炮 (lasers)
+    for (const ls of contraptions.lasers) {
+      ctx.save();
+      for (const bm of ls.beams) {
+        if (ls.active) {
+          ctx.strokeStyle = "rgba(232, 121, 249, 0.36)";
+          ctx.lineWidth = 24;
+          ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
+          ctx.strokeStyle = "#f43f5e";
+          ctx.lineWidth = 10;
+          ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
+        } else {
+          ctx.strokeStyle = ls.warning && Math.floor(now / 70) % 2 === 0 ? "rgba(244, 63, 94, 0.85)" : "rgba(56, 189, 248, 0.32)";
+          ctx.lineWidth = ls.warning ? 3 : 2;
+          ctx.setLineDash([12, 10]);
+          ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      // 中心赛博能量炮台核心
+      ctx.translate(Math.round(ls.cx), Math.round(ls.cy));
+      ctx.rotate(ls.angle);
+      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = ls.active ? "#f43f5e" : "#38bdf8";
+      ctx.lineWidth = 3;
+      ctx.fillRect(-26, -18, 52, 36);
+      ctx.strokeRect(-26, -18, 52, 36);
+      ctx.fillStyle = ls.active ? "#ffffff" : (ls.warning ? "#fb7185" : "#38bdf8");
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 7. 狂暴加时底部上升熔岩浪潮（彻底终结拖局！）
+    if (contraptions.lavaTideY < WORLD.height + 10) {
+      const ty = Math.round(contraptions.lavaTideY);
+      ctx.save();
+      const grad = ctx.createLinearGradient(0, ty, 0, WORLD.height);
+      grad.addColorStop(0, "rgba(251, 146, 60, 0.92)");
+      grad.addColorStop(0.28, "rgba(220, 38, 38, 0.92)");
+      grad.addColorStop(1, "rgba(69, 10, 10, 0.98)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, ty, WORLD.width, WORLD.height - ty + 16);
+      ctx.fillStyle = "#fef08a";
+      for (let x = 0; x < WORLD.width; x += 36) {
+        const wy = ty + Math.round(Math.sin(now / 140 + x * 0.04) * 5);
+        ctx.fillRect(x, wy, 26, 6);
+      }
+      ctx.restore();
     }
   }
 
@@ -1793,6 +2121,29 @@
         triggerHitstop(38);
         sfx.slam();
         spawnPopText(ev.x, ev.y - 46, "🎳 连环撞飞!", "#fde047", true);
+      } else if (ev.kind === "hazard_hit") {
+        const labelMap = {
+          pendulum: ["⛓️ 巨锤暴扣!", "#facc15", "hit_pow"],
+          sawblade: ["🪚 寒冰锯飞!", "#67e8f9", "hit_crit"],
+          crusher:  ["🔨 液压碾飞!", "#fb923c", "hit_pow"],
+          geyser:   ["🌋 熔岩冲天!", "#fb923c", "blast_rocket"],
+          laser:    ["⚡ 死光横扫!", "#f0abfc", "hit_zap"]
+        };
+        const [txt, col, vkey] = labelMap[ev.hazardType] || ["💥 机关暴击!", "#facc15", "hit_pow"];
+        spawnVfx(vkey, ev.x, ev.y, { flipX: vkey === "hit_pow" ? false : (ev.dir || 1) < 0, scale: vkey === "blast_rocket" ? 0.92 : 1.18 });
+        spawnSparkBurst(ev.x, ev.y, col, 18, ev.dir || 0);
+        addTrauma(0.65);
+        punchCamera((ev.dir || 1) * 18, -10);
+        triggerHitstop(42);
+        if (ev.hazardType === "laser") sfx.zap();
+        else sfx.slam();
+        spawnPopText(ev.x, ev.y - 48, txt, col, true);
+      } else if (ev.kind === "crusher_slam") {
+        spawnVfx("wall_slam", ev.x, ev.y + 8, { scale: 1.05 });
+        spawnSparkBurst(ev.x, ev.y, "#facc15", 16, 0);
+        addTrauma(0.42);
+        punchCamera(0, 12);
+        sfx.slam();
       } else if (ev.kind === "ricochet") {
         spawnVfx("hit_ricochet", ev.x, ev.y + 14, { flipX: ev.dir < 0, scale: 0.85 });
       } else if (ev.kind === "blast") {
@@ -1978,8 +2329,9 @@
       jumpPressed: state.pendingJumpTap,
       downPressed: state.pendingDownTap
     };
-    // 立即消费本地边缘触发，并传入当前已破碎平台集合，保证本地预测与服务端完全一致！
-    const ev = stepFighterPhysics(loc, { ...frameInput, jumpPressed: loc._localJumpEdge, downPressed: loc._localDownEdge }, map, dt, state.brokenPlatSet);
+    // 立即消费本地边缘触发，并传入当前已破碎平台集合 + 动态机关（支持丝滑乘坐移动云梯/缆车！）
+    const ct = state.contraptions || getCurrentContraptions(now);
+    const ev = stepFighterPhysics(loc, { ...frameInput, jumpPressed: loc._localJumpEdge, downPressed: loc._localDownEdge }, map, dt, state.brokenPlatSet, ct);
     loc._localJumpEdge = false;
     loc._localDownEdge = false;
 
@@ -2207,6 +2559,148 @@
     ctx.restore();
   }
 
+  function captureCanvasSnapshot() {
+    try {
+      if (!state.transitionHoldCanvas) {
+        const c = document.createElement("canvas");
+        c.width = WORLD.width;
+        c.height = WORLD.height;
+        state.transitionHoldCanvas = c;
+      }
+      const hctx = state.transitionHoldCanvas.getContext("2d");
+      if (hctx) hctx.drawImage(canvas, 0, 0);
+      return state.transitionHoldCanvas;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function startPixelTransition(mode, opts = {}) {
+    const key = opts.key === "trans_shatter" ? "trans_shatter" : "trans_slash";
+    const def = GM_VFX_DEFS[key];
+    const swapFrame = key === "trans_shatter" ? 13 : 11;
+    state.transition = {
+      mode, // "closing" | "hold" | "opening" | "full"
+      key,
+      frame: mode === "opening" ? swapFrame : 0,
+      swapFrame,
+      totalFrames: def ? def.frames : 25,
+      fps: def ? def.fps : 20,
+      nextRound: opts.nextRound || 1,
+      totalRounds: opts.totalRounds || PHYSICS.totalRounds || 5,
+      nextBadge: opts.nextBadge || "",
+      nextDesc: opts.nextDesc || "",
+      holdOldCanvas: opts.holdOldCanvas || null,
+      swapped: mode === "opening"
+    };
+    sfx.transition(key === "trans_shatter" ? (mode === "opening" ? "shatter_open" : "shatter_close") : (mode === "opening" ? "slash_open" : "slash_close"));
+  }
+
+  function drawRoundWinnerRibbon(snap, now) {
+    if (!snap || snap.status !== "round_end" || !state.joined) return;
+    const w = snap.winner;
+    const hatB = w ? (HATS.find((h) => h.id === w.hat)?.badge || "🏆") : "⚔️";
+    const title = w ? `${hatB} ${w.username} 赢得第 ${snap.round}/${snap.totalRounds || 5} 回合！(+3分)` : `第 ${snap.round}/${snap.totalRounds || 5} 回合平局！`;
+    const sub = `下一图即将切入：${snap.nextMapBadge || snap.nextMapName || "新战场"}`;
+    const pulse = 1 + Math.sin(now / 120) * 0.025;
+    ctx.save();
+    ctx.translate(WORLD.width / 2, 168);
+    ctx.scale(pulse, pulse);
+    // 漫画斜切胜利彩带（不遮挡下方战斗余波！）
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-370, -46);
+    ctx.lineTo(392, -46);
+    ctx.lineTo(370, 48);
+    ctx.lineTo(-392, 48);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fde047";
+    ctx.font = '900 30px "Microsoft YaHei", sans-serif';
+    ctx.fillText(title, 0, -4);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = '700 17px "Microsoft YaHei", sans-serif';
+    ctx.fillText(sub, 0, 28);
+    ctx.restore();
+  }
+
+  function drawPixelTransition(rawDt) {
+    const tr = state.transition;
+    if (!tr) return;
+    const def = GM_VFX_DEFS[tr.key];
+    const sheet = state.vfxSheets.get(tr.key);
+    const speed = tr.fps || 20;
+
+    if (tr.mode === "closing") {
+      tr.frame = Math.min(tr.swapFrame, tr.frame + rawDt * speed);
+      if (tr.frame >= tr.swapFrame) tr.mode = "hold";
+    } else if (tr.mode === "opening") {
+      tr.frame += rawDt * speed;
+      if (tr.frame >= tr.totalFrames) {
+        state.transition = null;
+        return;
+      }
+    } else if (tr.mode === "full") {
+      const prevF = tr.frame;
+      tr.frame += rawDt * speed;
+      if (prevF < tr.swapFrame && tr.frame >= tr.swapFrame) {
+        tr.swapped = true;
+        state.mapIntroAt = performance.now();
+        sfx.transition(tr.key === "trans_shatter" ? "shatter_open" : "slash_open");
+      }
+      if (tr.frame >= tr.totalFrames) {
+        state.transition = null;
+        return;
+      }
+    }
+
+    // 在 full 模式切换帧前，先覆盖绘制上一张地图的定格快照，做到真正的无缝切屏！
+    if (tr.mode === "full" && !tr.swapped && tr.holdOldCanvas) {
+      ctx.drawImage(tr.holdOldCanvas, 0, 0, WORLD.width, WORLD.height);
+    }
+
+    const fi = clamp(Math.floor(tr.frame), 0, (def?.frames || 1) - 1);
+    const src = sheet?.bitmap || sheet?.img;
+    if (def && sheet?.loaded && src) {
+      const [fw, fh] = def.frameSize;
+      const sx = (fi % def.columns) * fw;
+      const sy = Math.floor(fi / def.columns) * fh;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(src, sx, sy, fw, fh, 0, 0, WORLD.width, WORLD.height);
+      ctx.restore();
+    } else {
+      // 精灵表降级极简幕布
+      const alpha = tr.mode === "hold" ? 1 : clamp(1 - Math.abs(tr.frame - tr.swapFrame) / Math.max(1, tr.swapFrame), 0, 1);
+      ctx.fillStyle = `rgba(9, 13, 24, ${alpha})`;
+      ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+    }
+
+    // 全屏遮盖中段印出火柴人大乱斗风「下回合地图名 + 大型机关」标题牌！
+    const nearSwap = Math.abs(tr.frame - tr.swapFrame) <= 3.8 || tr.mode === "hold";
+    if (nearSwap && tr.nextBadge) {
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#facc15";
+      ctx.font = '900 22px "Bahnschrift", "Microsoft YaHei", sans-serif';
+      ctx.fillText(`ROUND ${tr.nextRound} / ${tr.totalRounds}`, WORLD.width / 2, WORLD.height / 2 - 44);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = '900 54px "Microsoft YaHei", sans-serif';
+      ctx.fillText(tr.nextBadge, WORLD.width / 2, WORLD.height / 2 + 16);
+      if (tr.nextDesc) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = '700 20px "Microsoft YaHei", sans-serif';
+        ctx.fillText(tr.nextDesc, WORLD.width / 2, WORLD.height / 2 + 60);
+      }
+      ctx.restore();
+    }
+  }
+
   function renderFrame(now) {
     state.renderFrameId = null;
     if (!state.isOpen) return;
@@ -2223,6 +2717,23 @@
     const mapId = snap?.mapId || MAP_ORDER[0];
     const map = getMap(mapId);
     const bg = getMapBackground(mapId);
+
+    // 0. 确定性同步计算本帧所有大型动态机关位置（60Hz 丝滑运行！）
+    const contraptions = getCurrentContraptions(now);
+
+    // 若本回合进入最后 900ms 倒计时，自动拉起火柴人大乱斗全屏像素转场幕布！
+    if (snap && snap.status === "round_end" && state.joined && !state.transition) {
+      const remMs = Math.max(0, (Number(snap.restartInMs) || 0) - (now - state.snapshotReceivedAt));
+      if (remMs <= 920) {
+        startPixelTransition("closing", {
+          key: (Number(snap.round || 1) % 2 === 1) ? "trans_slash" : "trans_shatter",
+          nextRound: Math.min(Number(snap.totalRounds || 5), Number(snap.round || 1) + 1),
+          totalRounds: Number(snap.totalRounds || 5),
+          nextBadge: snap.nextMapBadge || snap.nextMapName || "",
+          nextDesc: snap.nextMapDesc || ""
+        });
+      }
+    }
 
     // 1. 本地零延迟物理预测 & 特效步进
     if (dt > 0) {
@@ -2250,6 +2761,19 @@
       }
     }
 
+    // 新地图开场 420ms 平台弹性降落动画 (easeOutBack)
+    let introDropY = 0;
+    if (state.mapIntroAt > 0 && !state.reducedMotion) {
+      const p = clamp((now - state.mapIntroAt) / 420, 0, 1);
+      if (p >= 1) state.mapIntroAt = 0;
+      else {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        const ease = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+        introDropY = Math.round((1 - ease) * -110);
+      }
+    }
+
     ctx.save();
     ctx.translate(shakeX, shakeY);
     if (bg) ctx.drawImage(bg, 0, 0);
@@ -2265,9 +2789,15 @@
       }
     }
 
+    if (introDropY !== 0) {
+      ctx.save();
+      ctx.translate(0, introDropY);
+    }
     drawDestructiblePlatforms(map, dt);
     drawBouncePads(map, dt);
+    drawContraptions(map, contraptions, now);
     drawBarrels(snap, now);
+    if (introDropY !== 0) ctx.restore();
 
     if (!snap) {
       drawCanvasNotice("混乱大枪战", "正在连接悬空战场...");
@@ -2328,8 +2858,10 @@
     drawVfxLayer("front");
     drawParticles();
     drawPopTexts();
+    drawRoundWinnerRibbon(snap, now);
 
     ctx.restore();
+    drawPixelTransition(rawDt);
     recordRenderMs(t0);
   }
 
@@ -2597,11 +3129,10 @@
       }
     }
 
-    // 回合结束 & 5 回合总决赛 MVP 颁奖遮罩（仅在已进入游戏时展示，开始界面不被覆盖）
+    // 第 5 回合总决赛 MVP 颁奖遮罩（普通 1~4 回合改用画布丝滑像素刀光/碎玻璃转场，不再弹窗打断！）
     if (ui.roundOverlay && snap) {
-      const isRoundEnd = snap.status === "round_end";
       const isMatchEnd = snap.status === "match_end";
-      const showEnd = state.joined && (isRoundEnd || isMatchEnd);
+      const showEnd = state.joined && isMatchEnd;
       ui.roundOverlay.style.display = showEnd ? "flex" : "none";
       ui.roundOverlay.classList.toggle("is-mvp-finale", isMatchEnd);
       if (showEnd) {
@@ -2953,11 +3484,18 @@
     if (state.snapshot && Number(payload.seq) <= Number(state.snapshot.seq || 0) && Number(payload.round) === Number(state.snapshot.round)) {
       return;
     }
-    const roundChanged = state.snapshot && (
-      Number(state.snapshot.round) !== Number(payload.round) ||
-      Number(state.snapshot.matchNumber || 0) !== Number(payload.matchNumber || 0)
-    );
     const prevSnap = state.snapshot;
+    const roundChanged = prevSnap && (
+      Number(prevSnap.round) !== Number(payload.round) ||
+      Number(prevSnap.matchNumber || 0) !== Number(payload.matchNumber || 0)
+    );
+    const mapChanged = prevSnap && prevSnap.mapId && payload.mapId && prevSnap.mapId !== payload.mapId;
+    const enteringRunning = prevSnap && prevSnap.status !== "running" && payload.status === "running";
+    let capturedBeforeSwap = null;
+    if (state.joined && (mapChanged || (roundChanged && payload.status === "running")) && !state.transition) {
+      capturedBeforeSwap = captureCanvasSnapshot();
+    }
+
     if (payload.leaderboard === undefined && prevSnap?.leaderboard) {
       payload.leaderboard = prevSnap.leaderboard;
     }
@@ -2982,6 +3520,32 @@
     if (roundChanged) {
       resetVisualEffects();
       state.local = null;
+    }
+
+    // 丝滑衔接火柴人大乱斗像素转场动画！
+    if (state.joined && payload.status === "running") {
+      const curMap = getMap(payload.mapId);
+      if (state.transition && (state.transition.mode === "closing" || state.transition.mode === "hold")) {
+        state.transition.mode = "opening";
+        state.transition.frame = state.transition.swapFrame;
+        state.transition.swapped = true;
+        state.transition.nextRound = payload.round || 1;
+        state.transition.nextBadge = curMap.badge;
+        state.transition.nextDesc = curMap.desc;
+        state.mapIntroAt = performance.now();
+        sfx.transition(state.transition.key === "trans_shatter" ? "shatter_open" : "slash_open");
+      } else if (mapChanged || (roundChanged && enteringRunning)) {
+        startPixelTransition("full", {
+          key: (Number(payload.round || 1) % 2 === 0) ? "trans_shatter" : "trans_slash",
+          nextRound: payload.round || 1,
+          totalRounds: payload.totalRounds || PHYSICS.totalRounds || 5,
+          nextBadge: curMap.badge,
+          nextDesc: curMap.desc,
+          holdOldCanvas: capturedBeforeSwap
+        });
+      }
+    } else if (payload.status === "waiting" || payload.status === "match_end") {
+      state.transition = null;
     }
 
     const selfSrv = (payload.players || []).find((p) => p.userId === state.selfUserId) || null;
@@ -3164,6 +3728,9 @@
     get assetsReady() { return state.assetsReady; },
     get assetsDone() { return state.assetsDone; },
     get assetsTotal() { return state.assetsTotal; },
+    get transitionActive() { return Boolean(state.transition); },
+    get transitionInfo() { return state.transition ? { mode: state.transition.mode, key: state.transition.key, frame: Math.floor(state.transition.frame) } : null; },
+    get contraptions() { return state.contraptions; },
     get renderDurations() { return state.renderDurationSamples.slice(); },
     get input() { return { ...state.input }; }
   };
