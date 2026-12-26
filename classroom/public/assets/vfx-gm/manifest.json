@@ -1,0 +1,531 @@
+{
+  "generator": "pixelfx-gun-mayhem-optimized",
+  "version": 1,
+  "effects": {
+    "muzzle_pistol": {
+      "file": "assets/vfx-gm/gm_muzzle_pistol.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 28,
+      "frameSize": [
+        96,
+        72
+      ],
+      "columns": 5,
+      "sheetSize": [
+        480,
+        432
+      ],
+      "pivot": [
+        44,
+        66
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "muzzle_shotgun": {
+      "file": "assets/vfx-gm/gm_muzzle_shotgun.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 42,
+      "frameSize": [
+        160,
+        88
+      ],
+      "columns": 5,
+      "sheetSize": [
+        800,
+        792
+      ],
+      "pivot": [
+        44,
+        82
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "muzzle_smg": {
+      "file": "assets/vfx-gm/gm_muzzle_smg.png",
+      "fps": 30,
+      "loop": true,
+      "frames": 30,
+      "frameSize": [
+        112,
+        72
+      ],
+      "columns": 5,
+      "sheetSize": [
+        560,
+        432
+      ],
+      "pivot": [
+        56,
+        66
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "muzzle_flamer": {
+      "file": "assets/vfx-gm/gm_muzzle_flamer.png",
+      "fps": 18,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        184,
+        104
+      ],
+      "columns": 4,
+      "sheetSize": [
+        736,
+        624
+      ],
+      "pivot": [
+        30,
+        60
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "proj_tracer": {
+      "file": "assets/vfx-gm/gm_proj_tracer.png",
+      "fps": 30,
+      "loop": true,
+      "frames": 18,
+      "frameSize": [
+        200,
+        40
+      ],
+      "columns": 2,
+      "sheetSize": [
+        400,
+        360
+      ],
+      "pivot": [
+        184,
+        18
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "beam_sniper": {
+      "file": "assets/vfx-gm/gm_beam_sniper.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 33,
+      "frameSize": [
+        300,
+        96
+      ],
+      "columns": 4,
+      "sheetSize": [
+        1200,
+        864
+      ],
+      "pivot": [
+        32,
+        62
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "proj_rocket": {
+      "file": "assets/vfx-gm/gm_proj_rocket.png",
+      "fps": 18,
+      "loop": true,
+      "frames": 18,
+      "frameSize": [
+        288,
+        76
+      ],
+      "columns": 3,
+      "sheetSize": [
+        864,
+        456
+      ],
+      "pivot": [
+        252,
+        42
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "proj_laser": {
+      "file": "assets/vfx-gm/gm_proj_laser.png",
+      "fps": 30,
+      "loop": true,
+      "frames": 15,
+      "frameSize": [
+        128,
+        32
+      ],
+      "columns": 2,
+      "sheetSize": [
+        256,
+        256
+      ],
+      "pivot": [
+        108,
+        16
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "proj_plasma": {
+      "file": "assets/vfx-gm/gm_proj_plasma.png",
+      "fps": 30,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        144,
+        60
+      ],
+      "columns": 4,
+      "sheetSize": [
+        576,
+        360
+      ],
+      "pivot": [
+        108,
+        30
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "blast_grenade": {
+      "file": "assets/vfx-gm/gm_blast_grenade.png",
+      "fps": 20,
+      "loop": false,
+      "frames": 27,
+      "frameSize": [
+        300,
+        200
+      ],
+      "columns": 5,
+      "sheetSize": [
+        1500,
+        1200
+      ],
+      "pivot": [
+        160,
+        170
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "blast_rocket": {
+      "file": "assets/vfx-gm/gm_blast_rocket.png",
+      "fps": 22,
+      "loop": false,
+      "frames": 38,
+      "frameSize": [
+        300,
+        240
+      ],
+      "columns": 6,
+      "sheetSize": [
+        1800,
+        1680
+      ],
+      "pivot": [
+        150,
+        196
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "blast_nuke": {
+      "file": "assets/vfx-gm/gm_blast_nuke.png",
+      "fps": 16,
+      "loop": false,
+      "frames": 43,
+      "frameSize": [
+        180,
+        150
+      ],
+      "columns": 6,
+      "sheetSize": [
+        1080,
+        1200
+      ],
+      "pivot": [
+        90,
+        131
+      ],
+      "renderScale": 2,
+      "priority": 2
+    },
+    "blast_plasma": {
+      "file": "assets/vfx-gm/gm_blast_plasma.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 36,
+      "frameSize": [
+        224,
+        200
+      ],
+      "columns": 6,
+      "sheetSize": [
+        1344,
+        1200
+      ],
+      "pivot": [
+        112,
+        100
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "blast_smoke": {
+      "file": "assets/vfx-gm/gm_blast_smoke.png",
+      "fps": 15,
+      "loop": false,
+      "frames": 36,
+      "frameSize": [
+        260,
+        176
+      ],
+      "columns": 5,
+      "sheetSize": [
+        1300,
+        1408
+      ],
+      "pivot": [
+        130,
+        156
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "hit_spark": {
+      "file": "assets/vfx-gm/gm_hit_spark.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 30,
+      "frameSize": [
+        152,
+        100
+      ],
+      "columns": 5,
+      "sheetSize": [
+        760,
+        600
+      ],
+      "pivot": [
+        116,
+        84
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "hit_ricochet": {
+      "file": "assets/vfx-gm/gm_hit_ricochet.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 26,
+      "frameSize": [
+        232,
+        84
+      ],
+      "columns": 4,
+      "sheetSize": [
+        928,
+        588
+      ],
+      "pivot": [
+        64,
+        60
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "hit_knockback": {
+      "file": "assets/vfx-gm/gm_hit_knockback.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 18,
+      "frameSize": [
+        220,
+        132
+      ],
+      "columns": 4,
+      "sheetSize": [
+        880,
+        660
+      ],
+      "pivot": [
+        56,
+        94
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "hit_shield": {
+      "file": "assets/vfx-gm/gm_hit_shield.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 28,
+      "frameSize": [
+        148,
+        104
+      ],
+      "columns": 5,
+      "sheetSize": [
+        740,
+        624
+      ],
+      "pivot": [
+        40,
+        88
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "crate_drop": {
+      "file": "assets/vfx-gm/gm_crate_drop.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 79,
+      "frameSize": [
+        168,
+        176
+      ],
+      "columns": 10,
+      "sheetSize": [
+        1680,
+        1408
+      ],
+      "pivot": [
+        84,
+        158
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "loot_flash": {
+      "file": "assets/vfx-gm/gm_loot_flash.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 34,
+      "frameSize": [
+        112,
+        108
+      ],
+      "columns": 6,
+      "sheetSize": [
+        672,
+        648
+      ],
+      "pivot": [
+        56,
+        94
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "buff_star": {
+      "file": "assets/vfx-gm/gm_buff_star.png",
+      "fps": 18,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        88,
+        84
+      ],
+      "columns": 5,
+      "sheetSize": [
+        440,
+        420
+      ],
+      "pivot": [
+        44,
+        76
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "move_doublejump": {
+      "file": "assets/vfx-gm/gm_move_doublejump.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 17,
+      "frameSize": [
+        136,
+        84
+      ],
+      "columns": 4,
+      "sheetSize": [
+        544,
+        420
+      ],
+      "pivot": [
+        68,
+        42
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "move_land": {
+      "file": "assets/vfx-gm/gm_move_land.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 34,
+      "frameSize": [
+        176,
+        80
+      ],
+      "columns": 4,
+      "sheetSize": [
+        704,
+        720
+      ],
+      "pivot": [
+        88,
+        60
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "ko_beam": {
+      "file": "assets/vfx-gm/gm_ko_beam.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 35,
+      "frameSize": [
+        220,
+        220
+      ],
+      "columns": 6,
+      "sheetSize": [
+        1320,
+        1320
+      ],
+      "pivot": [
+        110,
+        206
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "respawn_beam": {
+      "file": "assets/vfx-gm/gm_respawn_beam.png",
+      "fps": 20,
+      "loop": false,
+      "frames": 28,
+      "frameSize": [
+        128,
+        150
+      ],
+      "columns": 6,
+      "sheetSize": [
+        768,
+        750
+      ],
+      "pivot": [
+        64,
+        136
+      ],
+      "renderScale": 1,
+      "priority": 1
+    }
+  }
+}

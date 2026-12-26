@@ -5,6 +5,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..");
+const Shared = require(path.join(ROOT, "public", "gun-mayhem-shared.js"));
+const { createGunMayhemEngine } = require(path.join(ROOT, "gun_mayhem_server.js"));
 
 function createStubElement(id = "") {
   const listeners = new Map();
@@ -21,20 +23,14 @@ function createStubElement(id = "") {
         if (force === undefined) {
           if (this.classes.has(name)) this.classes.delete(name);
           else this.classes.add(name);
-        } else if (force) {
-          this.classes.add(name);
-        } else {
-          this.classes.delete(name);
-        }
+        } else if (force) this.classes.add(name);
+        else this.classes.delete(name);
       },
       add(name) { this.classes.add(name); },
       remove(name) { this.classes.delete(name); }
     },
     children: [],
-    appendChild(child) {
-      this.children.push(child);
-      return child;
-    },
+    appendChild(child) { this.children.push(child); return child; },
     setAttribute() {},
     remove() {},
     addEventListener(type, fn) {
@@ -45,12 +41,8 @@ function createStubElement(id = "") {
       for (const fn of listeners.get(type) || []) fn(event);
     },
     focus() {},
-    getBoundingClientRect() {
-      return { left: 0, top: 0, width: 1280, height: 720 };
-    },
-    contains() {
-      return false;
-    }
+    getBoundingClientRect() { return { left: 0, top: 0, width: 1280, height: 720 }; },
+    contains() { return false; }
   };
 }
 
@@ -64,10 +56,8 @@ function createCanvas2dStub() {
     fillStyle: "",
     strokeStyle: "",
     lineWidth: 1,
-    lineCap: "butt",
     font: "",
     textAlign: "left",
-    textBaseline: "alphabetic",
     save() {},
     restore() {},
     clearRect() {},
@@ -80,27 +70,27 @@ function createCanvas2dStub() {
     closePath() {},
     moveTo() {},
     lineTo() {},
-    quadraticCurveTo() {},
     arc() {},
-    ellipse() {},
     fill() {},
     stroke() {},
     fillText() {},
-    setLineDash() {},
     drawImage(img, ...rest) { calls.push(["drawImage", img?._src || "", rest.length]); },
-    createLinearGradient() { return grad; },
-    createRadialGradient() { return grad; }
+    createLinearGradient() { return grad; }
   };
 }
 
-test("arena pixelfx sprite sheets match manifest metadata and PNG dimensions on disk", () => {
-  const manifestPath = path.join(ROOT, "public", "assets", "vfx", "manifest.json");
+test("Gun Mayhem 25 optimized pixelfx sheets match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
+  const manifestPath = path.join(ROOT, "public", "assets", "vfx-gm", "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  assert.equal(manifest.generator, "pixelfx");
+  assert.equal(manifest.generator, "pixelfx-gun-mayhem-optimized");
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm1"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm1"/);
+
   const keys = Object.keys(manifest.effects);
-  assert.equal(keys.length, 14);
+  assert.equal(keys.length, 25);
 
   for (const key of keys) {
     const entry = manifest.effects[key];
@@ -111,19 +101,158 @@ test("arena pixelfx sprite sheets match manifest metadata and PNG dimensions on 
     const width = buf.readUInt32BE(16);
     const height = buf.readUInt32BE(20);
     assert.deepEqual([width, height], entry.sheetSize, `PNG size mismatch for ${key}`);
+    assert.ok(width <= 2048 && height <= 2048, `texture exceeds 2048px GPU limit: ${key} ${width}x${height}`);
     assert.equal(entry.sheetSize[0], entry.columns * entry.frameSize[0]);
     const rows = Math.ceil(entry.frames / entry.columns);
     assert.equal(entry.sheetSize[1], rows * entry.frameSize[1]);
-    assert.ok(arenaSrc.includes(`${key}:`), `arena.js missing ARENA_VFX_DEFS key ${key}`);
+    assert.ok(arenaSrc.includes(`${key}:`), `arena.js missing GM_VFX_DEFS key ${key}`);
     assert.ok(arenaSrc.includes(`"${entry.file}"`), `arena.js missing file path ${entry.file}`);
   }
 });
 
-test("arena client spawns directional muzzle flashes, casings, wall sparks, landings, blasts, loot bursts, and respawn beams", () => {
-  const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
-  const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="arena\.js\?v=vfx1"/);
+test("Gun Mayhem shared physics supports coyote jump, double jump, drop-through, bounce pads, ice slide, and 4-edge OOB KO", () => {
+  assert.equal(Shared.MAP_ORDER.length, 3);
+  assert.equal(Object.keys(Shared.WEAPONS).length, 10);
+  assert.equal(Shared.HATS.length, 8);
 
+  const sky = Shared.getMap("sky_island");
+  const mainPlat = sky.platforms[0];
+  const fighter = {
+    x: mainPlat.x + 100,
+    y: mainPlat.y - Shared.PHYSICS.playerH,
+    vx: 0,
+    vy: 0,
+    kvx: 0,
+    facing: 1,
+    grounded: true,
+    onIce: false,
+    coyoteMs: Shared.PHYSICS.coyoteMs,
+    jumpBufferMs: 0,
+    dropThroughMs: 0,
+    airJumpsLeft: 1,
+    prevJumpHeld: false,
+    prevDownHeld: false,
+    bounceImmune: false,
+    stunMs: 0
+  };
+
+  // Single jump -> double jump -> air ascent
+  const ev1 = Shared.stepFighterPhysics(fighter, { left: false, right: true, down: false, jump: true, jumpPressed: true }, sky, 1 / 60);
+  assert.equal(ev1.jumped, true);
+  assert.ok(fighter.vy < -500);
+
+  // Release jump -> variable jump height cut
+  const vyBeforeCut = fighter.vy;
+  Shared.stepFighterPhysics(fighter, { left: false, right: true, down: false, jump: false }, sky, 1 / 60);
+  assert.ok(fighter.vy > vyBeforeCut, "releasing jump should shorten jump apex");
+
+  // Double jump in mid-air
+  const ev2 = Shared.stepFighterPhysics(fighter, { left: false, right: false, down: false, jump: true, jumpPressed: true }, sky, 1 / 60);
+  assert.equal(ev2.doubleJumped, true);
+  assert.equal(fighter.airJumpsLeft, 0);
+
+  // Drop-through one-way platform
+  fighter.y = mainPlat.y - Shared.PHYSICS.playerH;
+  fighter.vy = 0;
+  fighter.grounded = true;
+  fighter.prevDownHeld = false;
+  const evDrop = Shared.stepFighterPhysics(fighter, { left: false, right: false, down: true, downPressed: true, jump: false }, sky, 1 / 60);
+  assert.equal(evDrop.droppedThrough, true);
+  assert.equal(fighter.grounded, false);
+  assert.ok(fighter.y > mainPlat.y - Shared.PHYSICS.playerH);
+
+  // Mech factory bounce pad launches high & restores air jump
+  const mech = Shared.getMap("mech_factory");
+  const pad = mech.bouncePads[0];
+  fighter.x = pad.x + 10;
+  fighter.y = pad.y - Shared.PHYSICS.playerH + 2;
+  fighter.vy = 60;
+  fighter.airJumpsLeft = 0;
+  const evBounce = Shared.stepFighterPhysics(fighter, { left: false, right: false, down: false, jump: false }, mech, 1 / 60);
+  assert.ok(evBounce.bounced);
+  assert.ok(fighter.vy < -800);
+  assert.equal(fighter.airJumpsLeft, 1);
+
+  // 4-edge OOB detection
+  assert.equal(Shared.detectOutOfBounds({ x: 500, y: 850 }).edge, "bottom");
+  assert.equal(Shared.detectOutOfBounds({ x: -160, y: 300 }).edge, "left");
+  assert.equal(Shared.detectOutOfBounds({ x: 1450, y: 300 }).edge, "right");
+  assert.equal(Shared.detectOutOfBounds({ x: 500, y: -220 }).edge, "top");
+  assert.equal(Shared.detectOutOfBounds({ x: 500, y: 300 }), null);
+});
+
+test("Gun Mayhem server handles solo AI auto-fill, 5-lives KO elimination, shield blocking, map switching, and clientPos anti-teleport", () => {
+  const sent = [];
+  const wsMap = new Map();
+  const makeSocket = (user) => {
+    const sock = {
+      readyState: 1,
+      bufferedAmount: 0,
+      send(data, cb) { sent.push(JSON.parse(data)); if (cb) cb(); },
+      terminate() {}
+    };
+    wsMap.set(sock, user);
+    return sock;
+  };
+
+  const engine = createGunMayhemEngine({
+    safeSend(ws, obj) { sent.push(typeof obj === "string" ? JSON.parse(obj) : obj); },
+    getSocketUser(ws) { return wsMap.get(ws); },
+    getGameConfig() { return { arenaEnabled: true }; }
+  });
+
+  const ws1 = makeSocket({ userId: "u1", username: "小明" });
+  engine.handleMessage(ws1, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "crown" } });
+
+  const room = engine.getOrCreateRoom("arena_lobby");
+  assert.equal(room.status, "running");
+  // Solo human gets 3 AI bots automatically -> 4 total fighters!
+  assert.equal(room.players.size, 4);
+  const human = room.players.get("u1");
+  assert.equal(human.lives, 5);
+  assert.equal(human.hat, "crown");
+
+  // Map switching rotates cleanly & resets round
+  engine.handleMessage(ws1, { type: "arena_select_map", payload: { roomId: "arena_lobby", mapId: "frost_peak" } });
+  assert.equal(room.mapId, "frost_peak");
+
+  // Knockback blocked by shield charges, then applies when depleted
+  human.spawnShieldUntil = 0;
+  human.shieldCharges = 1;
+  const blocked = engine._test.applyKnockback(room, human, null, 700, -250, "sniper", human.x, human.y);
+  assert.equal(blocked, false);
+  assert.equal(human.shieldCharges, 0);
+  const hit = engine._test.applyKnockback(room, human, null, 700, -250, "sniper", human.x, human.y);
+  assert.equal(hit, true);
+  assert.ok(human.kvx >= 600);
+  assert.equal(human.knockSeq, 1);
+
+  // Anti-teleport rejects huge jump in clientPos and bumps forcePosSeq
+  const seqBefore = human.forcePosSeq;
+  engine.handleMessage(ws1, {
+    type: "arena_input",
+    payload: {
+      roomId: "arena_lobby",
+      controlToken: human.controlToken,
+      seq: 1,
+      clientPos: { x: human.x + 800, y: human.y, vx: 0, vy: 0, kvx: 0, forcePosSeq: seqBefore, knockAckSeq: 1 }
+    }
+  });
+  engine._test.updateRoom(room);
+  assert.equal(human.forcePosSeq, seqBefore + 1, "impossible client teleport must trigger forcePosSeq resync");
+
+  // 5-lives KO elimination
+  human.lives = 1;
+  engine._test.handleOutOfBoundsKO(room, human, { edge: "bottom", x: 500, y: 714 });
+  assert.equal(human.lives, 0);
+  assert.equal(human.eliminated, true);
+  assert.ok(room.events.some((e) => e.kind === "ko" && e.edge === "bottom"));
+
+  engine.shutdownAllRooms();
+});
+
+test("Gun Mayhem client loads all 25 VFX sheets, runs local prediction, and plays server combat/KO/crate VFX", () => {
+  const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const elements = new Map();
   const stageEl = createStubElement("arena-game-stage");
   const canvasCtx = createCanvas2dStub();
@@ -136,6 +265,7 @@ test("arena client spawns directional muzzle flashes, casings, wall sparks, land
 
   let rafCallback = null;
   let nowCounter = 1000;
+  const scheduledTimeouts = [];
   const loadedImages = [];
   class MockImage {
     set src(value) {
@@ -147,30 +277,17 @@ test("arena client spawns directional muzzle flashes, casings, wall sparks, land
   }
 
   const sandbox = {
-    console,
-    Math,
-    Date,
-    Number,
-    String,
-    Boolean,
-    Array,
-    Object,
-    Map,
-    Set,
-    JSON,
+    console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON,
     Image: MockImage,
     performance: { now: () => nowCounter },
     sessionStorage: { getItem: () => "", setItem() {} },
-    myIdentity: { userId: "p1", username: "Tester" },
+    localStorage: { getItem: () => "", setItem() {} },
+    myIdentity: { userId: "u1", username: "小明" },
     gameConfig: { arenaEnabled: true },
     pendingGameShutdowns: { arena: 0 },
     WebSocket: { OPEN: 1 },
     ws: { readyState: 1, send() {} },
-    hasOpenSocket: () => true,
-    isArenaUnavailable: () => false,
-    sendMessage() { return true; },
     showToast() {},
-    sound: { playPop() {} },
     document: {
       activeElement: null,
       hidden: false,
@@ -181,6 +298,7 @@ test("arena client spawns directional muzzle flashes, casings, wall sparks, land
         return elements.get(id);
       },
       querySelector() { return createStubElement("q"); },
+      querySelectorAll() { return []; },
       createElement(tag) {
         if (tag === "canvas") {
           const c = createStubElement("canvas");
@@ -194,16 +312,14 @@ test("arena client spawns directional muzzle flashes, casings, wall sparks, land
     window: null
   };
   sandbox.window = {
+    GunMayhemShared: Shared,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     innerWidth: 1280,
-    requestAnimationFrame(fn) {
-      rafCallback = fn;
-      return 1;
-    },
+    requestAnimationFrame(fn) { rafCallback = fn; return 1; },
     cancelAnimationFrame() { rafCallback = null; },
     setInterval: () => 1,
     clearInterval() {},
-    setTimeout: () => 1,
+    setTimeout(fn) { scheduledTimeouts.push(fn); return scheduledTimeouts.length; },
     clearTimeout() {},
     addEventListener() {}
   };
@@ -211,172 +327,72 @@ test("arena client spawns directional muzzle flashes, casings, wall sparks, land
 
   vm.runInNewContext(arenaSrc, sandbox, { filename: "arena.js" });
   const dbg = sandbox.window.__arenaDebug;
-  assert.ok(dbg);
-  assert.equal(dbg.vfxDefKeys.length, 14);
+  assert.equal(dbg.vfxDefKeys.length, 25);
 
   sandbox.window.openArenaStage();
-  assert.equal(dbg.vfxSheetsLoaded, 14);
-  assert.equal(loadedImages.length, 14);
+  // Trigger deferred priority-2 sheet preloader
+  for (const fn of scheduledTimeouts.splice(0)) fn();
+  assert.equal(dbg.vfxSheetsLoaded, 25);
+  assert.equal(loadedImages.length, 25);
 
-  const platforms = [{ x: 100, y: 500, w: 600, h: 24 }];
-  const basePlayer = (id, x, y, alive = true, hp = 100) => ({
-    userId: id,
-    username: id,
-    color: "#34d399",
-    x,
-    y,
-    w: 28,
-    h: 36,
-    aimX: 1,
-    aimY: 0,
-    facing: 1,
-    hp,
-    score: 0,
-    deaths: 0,
-    alive,
-    isInvincible: false,
-    weapon: { type: "basic", ammo: -1, maxAmmo: -1, expiresInMs: 0 }
+  sandbox.window.handleArenaMessage({
+    type: "arena_joined_ack",
+    payload: { roomId: "arena_lobby", selfUserId: "u1", controlToken: "tok" }
   });
 
-  // 1. Seed initial tick: zero stray burst
   sandbox.window.handleArenaMessage({
     type: "arena_tick",
     payload: {
+      mode: "gun_mayhem",
       roomId: "arena_lobby",
       status: "running",
       round: 1,
+      mapId: "sky_island",
+      mapName: "天空浮岛",
       seq: 1,
       serverNowMs: 1000,
-      world: { width: 1280, height: 720 },
-      platforms,
-      players: [basePlayer("p1", 200, 464, true, 100), basePlayer("p2", 450, 320, true, 100)],
-      bullets: [],
-      projectiles: [],
-      explosions: [],
-      loot: [{ id: "loot_1", x: 320, y: 486, expiresInMs: 20000 }],
-      lootEvents: [],
-      leaderboard: [],
-      killFeed: []
-    }
-  });
-  assert.equal(dbg.vfxCount, 0);
-
-  // 2. Shots fired (basic + machinegun) + platform bullet heading toward platform + player 2 airborne
-  nowCounter = 1050;
-  sandbox.window.handleArenaMessage({
-    type: "arena_tick",
-    payload: {
-      roomId: "arena_lobby",
-      status: "running",
-      round: 1,
-      seq: 2,
-      serverNowMs: 1050,
-      platforms,
-      players: [basePlayer("p1", 200, 464, true, 100), basePlayer("p2", 450, 420, true, 100)],
-      bullets: [
-        { id: "b1", ownerId: "p1", kind: "basic", x: 250, y: 482 },
-        { id: "b2", ownerId: "p1", kind: "machinegun", x: 300, y: 480 }
+      timeLeftMs: 179000,
+      players: [
+        {
+          userId: "u1", username: "小明", isBot: false, paletteIdx: 0, color: "#f97316", hat: "cowboy",
+          x: 420, y: 508, w: 28, h: 42, vx: 0, vy: 0, kvx: 0, facing: 1, grounded: true, airJumpsLeft: 1,
+          lives: 5, maxLives: 5, eliminated: false, alive: true, koCount: 0, deaths: 0,
+          weaponId: "sniper", ammo: 5, maxAmmo: 5, grenades: 3, forcePosSeq: 1, knockSeq: 0
+        },
+        {
+          userId: "bot_cowboy", username: "方块牛仔", isBot: true, paletteIdx: 1, color: "#38bdf8", hat: "afro",
+          x: 700, y: 508, w: 28, h: 42, vx: 0, vy: 0, kvx: 500, facing: -1, grounded: false, airJumpsLeft: 1,
+          lives: 4, maxLives: 5, eliminated: false, alive: true, koCount: 1, deaths: 1,
+          weaponId: "rocket", ammo: 4, maxAmmo: 4, grenades: 2, forcePosSeq: 1, knockSeq: 1
+        }
       ],
-      projectiles: [{ id: "pr1", ownerId: "p1", kind: "rocket", x: 260, y: 482, vx: 18, vy: 0, bounces: 0 }],
-      explosions: [],
-      loot: [{ id: "loot_1", x: 320, y: 486, expiresInMs: 19950 }],
-      lootEvents: [],
-      leaderboard: [],
-      killFeed: []
-    }
-  });
-  assert.ok(dbg.vfxCount >= 3, `expected muzzle flashes + rocket blast launch, got ${dbg.vfxCount}`);
-  assert.ok(dbg.vfxKeys.includes("muzzle_basic"), "expected basic muzzle flash");
-  assert.ok(dbg.vfxKeys.includes("muzzle_smg"), "expected SMG cyan muzzle flash");
-  assert.ok(dbg.particleCount >= 2, `expected shell casings & launch smoke, got ${dbg.particleCount}`);
-  nowCounter = 1066;
-  rafCallback(nowCounter);
-  assert.ok(canvasCtx.calls.some((c) => c[1] === "assets/vfx/rocket_flight.png"), "expected animated rocket_flight sheet render");
-
-  // 3. Move b1 so it strikes platform top next tick, p2 lands onto platform (464), p2 damaged -> explosion & loot pickup
-  nowCounter = 1100;
-  sandbox.window.handleArenaMessage({
-    type: "arena_tick",
-    payload: {
-      roomId: "arena_lobby",
-      status: "running",
-      round: 1,
-      seq: 3,
-      serverNowMs: 1100,
-      platforms,
-      players: [basePlayer("p1", 316, 464, true, 100), basePlayer("p2", 450, 464, true, 65)],
-      bullets: [{ id: "b1", ownerId: "p1", kind: "basic", x: 280, y: 492 }],
-      projectiles: [],
-      explosions: [
-        { id: "ex1", ownerId: "p1", kind: "rocket", x: 420, y: 470, radius: 90, ageMs: 0, durationMs: 360 },
-        { id: "ex2", ownerId: "p1", kind: "bomb", x: 520, y: 470, radius: 120, ageMs: 0, durationMs: 420 }
+      bullets: [{ id: "b1", ownerId: "u1", weaponId: "laser", kind: "bullet", x: 500, y: 525, vx: 1200, vy: 0 }],
+      projectiles: [{ id: "p1", ownerId: "bot_cowboy", kind: "rocket", weaponId: "rocket", x: 640, y: 525, vx: -700, vy: 0 }],
+      crates: [{ id: "c1", crateKind: "weapon", itemId: "nuke", x: 640, targetY: 358, ageMs: 900, fallMs: 730, expiresInMs: 20000 }],
+      events: [
+        { id: 1, kind: "shot", ownerId: "bot_cowboy", weaponId: "sniper", x: 680, y: 525, dir: -1, endX: 40 },
+        { id: 2, kind: "hit", targetId: "bot_cowboy", ownerId: "u1", weaponId: "sniper", x: 710, y: 525, dir: 1, heavy: true, shielded: false },
+        { id: 3, kind: "blast", kindTag: "nuke", x: 640, y: 400, radius: 215 },
+        { id: 4, kind: "ko", victimId: "bot_cowboy", victimName: "方块牛仔", killerId: "u1", killerName: "小明", edge: "right", x: 1272, y: 360, livesLeft: 3, eliminated: false },
+        { id: 5, kind: "respawn", userId: "bot_cowboy", x: 640, y: 300 },
+        { id: 6, kind: "crate_pickup", userId: "u1", username: "小明", crateKind: "weapon", itemId: "shotgun", label: "双管霰弹枪", x: 640, y: 358 },
+        { id: 7, kind: "doublejump", userId: "bot_cowboy", x: 700, y: 540 }
       ],
-      loot: [],
-      lootEvents: [{ id: "le1", userId: "p1", username: "Tester", type: "rocket", at: Date.now() }],
       leaderboard: [],
       killFeed: []
     }
   });
-  for (const expectedKey of ["hit_spark", "crit_hit", "landing_dust", "rocket_blast", "bomb_blast", "loot_rocket"]) {
-    assert.ok(dbg.vfxKeys.includes(expectedKey), `expected ${expectedKey} in active vfxKeys: ${dbg.vfxKeys.join(",")}`);
+
+  for (const expected of ["beam_sniper", "hit_spark", "hit_knockback", "blast_nuke", "ko_beam", "respawn_beam", "loot_flash", "move_doublejump"]) {
+    assert.ok(dbg.vfxKeys.includes(expected), `expected VFX ${expected}, got ${dbg.vfxKeys.join(",")}`);
   }
 
-  // 4. Advance b1 disappears into platform (wall_impact) + p2 eliminated (death_poof)
-  nowCounter = 1150;
-  sandbox.window.handleArenaMessage({
-    type: "arena_tick",
-    payload: {
-      roomId: "arena_lobby",
-      status: "running",
-      round: 1,
-      seq: 4,
-      serverNowMs: 1150,
-      platforms,
-      players: [basePlayer("p1", 316, 464, true, 100), basePlayer("p2", 450, 464, false, 0)],
-      bullets: [],
-      projectiles: [],
-      explosions: [],
-      loot: [],
-      lootEvents: [{ id: "le1", userId: "p1", username: "Tester", type: "rocket", at: Date.now() }],
-      leaderboard: [],
-      killFeed: []
-    }
-  });
-  assert.ok(dbg.vfxKeys.includes("wall_impact"), `expected wall_impact on platform hit, got ${dbg.vfxKeys.join(",")}`);
-  assert.ok(dbg.vfxKeys.includes("death_poof"), `expected death_poof on elimination, got ${dbg.vfxKeys.join(",")}`);
-
-  // 5. p2 respawns -> respawn_beam
-  nowCounter = 1200;
-  sandbox.window.handleArenaMessage({
-    type: "arena_tick",
-    payload: {
-      roomId: "arena_lobby",
-      status: "running",
-      round: 1,
-      seq: 5,
-      serverNowMs: 1200,
-      platforms,
-      players: [basePlayer("p1", 316, 464, true, 100), basePlayer("p2", 180, 464, true, 100)],
-      bullets: [],
-      projectiles: [],
-      explosions: [],
-      loot: [],
-      lootEvents: [],
-      leaderboard: [],
-      killFeed: []
-    }
-  });
-  assert.ok(dbg.vfxKeys.includes("respawn_beam"), `expected respawn_beam on respawn, got ${dbg.vfxKeys.join(",")}`);
-
-  assert.ok(dbg.vfxCount >= 5, `expected active combat VFX across events, got ${dbg.vfxCount}`);
-  assert.ok(typeof rafCallback === "function");
-  nowCounter = 1216;
+  // Advance animation frames past hitstop + longest effect duration -> clean up to 0
+  nowCounter = 1060;
   rafCallback(nowCounter);
-  assert.ok(canvasCtx.calls.length > 0, "expected canvas drawImage calls from VFX sprite sheets and background");
-
-  // Step frame-by-frame past longest one-shot duration (1.4s): all transient one-shot VFX clean up cleanly to 0
-  for (let i = 0; i < 45; i++) {
-    nowCounter += 40;
+  assert.ok(canvasCtx.calls.length > 0);
+  for (let i = 0; i < 120; i++) {
+    nowCounter += 33;
     rafCallback(nowCounter);
   }
   assert.equal(dbg.vfxCount, 0);

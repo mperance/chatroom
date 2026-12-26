@@ -5946,19 +5946,41 @@ label:focus-visible {
 
 .arena-playfield {
   position: relative;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   width: min(
     100%,
-    calc((100dvh - 420px) * 16 / 9),
-    calc(56vh * 16 / 9)
+    calc((100dvh - 102px) * 16 / 9)
   );
   aspect-ratio: 16 / 9;
-  max-height: min(56vh, calc(100dvh - 420px), 720px);
+  max-height: min(84vh, calc(100dvh - 102px), 860px);
   min-height: 0;
   margin-inline: auto;
   overflow: hidden;
   isolation: isolate;
-  background: #19332f;
+  background: #0f172a;
+}
+
+.arena-mini-tool-btn {
+  padding: 0 9px;
+  height: 28px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.arena-grenade-pips {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: 0.02em;
+}
+
+.arena-touch-bomb {
+  width: 54px;
+  color: #ffffff;
+  border-color: #7c2d12;
+  background: #d97706;
 }
 
 .arena-canvas {
@@ -5971,7 +5993,7 @@ label:focus-visible {
 }
 
 .arena-game-stage.is-joined .arena-canvas {
-  cursor: none;
+  cursor: pointer;
 }
 
 .arena-canvas:focus-visible {

@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=molotov1">
+  <link rel="stylesheet" href="style.css?v=molotov1_gm1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -259,11 +259,11 @@
 
             <button type="button" class="hub-game-mini tone-arena" id="hub-mini-arena" data-launch-game="arena">
               <div class="hub-game-mini-top">
-                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/arena.svg" alt="平台枪战图标"></span>
+                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/arena.svg" alt="混乱大枪战图标"></span>
                 <span class="hub-mini-pill is-running" id="hub-mini-state-arena">运行中</span>
               </div>
-              <strong>平台枪战</strong>
-              <span class="hub-mini-sub" id="hub-mini-sub-arena">2D 跳跃射击</span>
+              <strong>混乱大枪战</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-arena">5命悬空击飞</span>
             </button>
 
             <button type="button" class="hub-game-mini tone-snake" id="hub-mini-snake" data-launch-game="snake">
@@ -415,13 +415,13 @@
           </div>
           <div class="cartridge-content">
             <div class="game-hub-card-top">
-              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/arena.svg" alt="平台枪战图标"></span>
+              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/arena.svg" alt="混乱大枪战图标"></span>
               <span class="game-hub-state is-running" id="game-hub-state-arena">运行中</span>
             </div>
-            <h3>平台枪战</h3>
-            <p>2D 平台跳跃射击竞技 · 多种武器拾取与实时击杀榜</p>
+            <h3>混乱大枪战</h3>
+            <p>4399 经典悬空击飞乱斗 · 10 种武器空投、5 命吃鸡与搞笑方块换装</p>
             <div class="game-hub-card-foot">
-              <span id="game-hub-meta-arena">最多 8 人同场竞技</span>
+              <span id="game-hub-meta-arena">3 张浮空图 · 单人配 AI</span>
               <span class="game-hub-play">开始游戏 →</span>
             </div>
           </div>
@@ -825,7 +825,7 @@
             <span class="channel-unread-badge" id="badge-snake-count" style="display:none;background:#10b981;">0条</span>
           </div>
 
-          <!-- 平台枪战卡片 -->
+          <!-- 混乱大枪战卡片 -->
           <div
             class="channel-card game-card"
             id="channel-card-arena"
@@ -839,8 +839,8 @@
             </div>
             <div class="channel-meta">
               <div class="channel-title-row">
-                <span class="channel-name">平台枪战</span>
-                <span class="channel-tag arena-card-tag">跳跃竞技</span>
+                <span class="channel-name">混乱大枪战</span>
+                <span class="channel-tag arena-card-tag">悬空击飞</span>
               </div>
               <div class="channel-preview" id="sidebar-arena-status" style="display:none;"></div>
             </div>
@@ -986,9 +986,9 @@
             <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
             <span class="header-game-label">贪吃蛇</span>
           </button>
-          <button type="button" class="header-game-btn header-game-btn-arena" id="header-toggle-arena-btn" title="打开/收起平台枪战">
+          <button type="button" class="header-game-btn header-game-btn-arena" id="header-toggle-arena-btn" title="打开/收起混乱大枪战">
             <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
-            <span class="header-game-label">平台枪战</span>
+            <span class="header-game-label">混乱大枪战</span>
           </button>
           <button type="button" class="header-game-btn header-game-btn-fps3d" id="header-toggle-fps3d-btn" title="打开/收起 3D 团队死斗 (Dust2)">
             <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
@@ -1105,36 +1105,40 @@
         </div>
       </section>
 
-      <!-- 🎯 平台枪战舞台 (Platform Arena Shooter Stage) -->
-      <section id="arena-game-stage" class="arena-game-stage" style="display:none;" aria-label="平台枪战">
+      <!-- 💥 混乱大枪战舞台 (Gun Mayhem Stage) -->
+      <section id="arena-game-stage" class="arena-game-stage" style="display:none;" aria-label="混乱大枪战">
         <div class="game-stage-header arena-stage-header">
           <div class="game-info-left">
             <span class="game-badge-round arena-game-badge">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
-              平台枪战
+              混乱大枪战
             </span>
-            <span class="game-badge-timer" id="arena-alive-pill">0 人训练</span>
-            <span class="game-category-tag" id="arena-score-pill">得分 0 · 返场 0</span>
-            <span class="arena-time-pill" id="arena-time-pill">02:30</span>
+            <span class="game-badge-timer" id="arena-alive-pill">存活 0/0</span>
+            <span class="game-category-tag" id="arena-score-pill">❤️×5 · 击飞 0</span>
+            <span class="arena-time-pill" id="arena-time-pill">03:00</span>
           </div>
 
           <div class="game-info-center">
             <div class="game-word-prompt arena-prompt">
-              <span class="prompt-role" id="arena-prompt-role">训练准备</span>
+              <span class="prompt-role" id="arena-prompt-role">A/D移 W二段跳 S穿台 J射 K雷</span>
               <span class="prompt-text" id="arena-prompt-tip" style="display:none;"></span>
             </div>
           </div>
 
           <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-map-btn" title="点击切换悬空地图">☁️ 天空浮岛</button>
+            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-hat-btn" title="切换方块帽子与配色">🤠 换装</button>
+            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-bots-btn" title="开关 AI 补位机器人">🤖 AI:开</button>
+            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-mute-btn" title="静音/开启音效">🔊</button>
             <button type="button" class="game-btn game-btn-action arena-join-btn" id="arena-join-btn">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
-              加入训练
+              加入混战
             </button>
             <button type="button" class="game-btn game-btn-fullscreen" id="arena-fullscreen-btn" title="全屏游戏" aria-pressed="false">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
               <span class="fullscreen-label">全屏</span>
             </button>
-            <button type="button" class="game-btn game-btn-close" id="arena-close-stage-btn" title="收起并退出平台枪战">
+            <button type="button" class="game-btn game-btn-close" id="arena-close-stage-btn" title="收起并退出混乱大枪战">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
               收起
             </button>
@@ -1148,47 +1152,48 @@
             width="1280"
             height="720"
             tabindex="0"
-            aria-label="平台枪战游戏画面"
+            aria-label="混乱大枪战游戏画面"
             aria-describedby="arena-control-help arena-weapon-hud"
           ></canvas>
 
           <p class="arena-sr-only" id="arena-control-help">
-            A 和 D 或左右方向键移动，W、上方向键或空格跳跃，鼠标瞄准并按住左键射击，也可以使用 J 键射击。触屏设备使用方向、跳跃和射击按钮。
+            A 和 D 或左右方向键移动，W、上方向键或空格二段跳，S 或下方向键穿过单向平台，J 或 Z 水平开火，K 或 X 扔高爆手雷。把对手轰飞出屏幕边缘扣命，最后存活吃鸡。
           </p>
 
           <div class="arena-top-strip">
             <span class="arena-strip-dot"></span>
-            <span id="arena-round-label">训练场待命</span>
-            <span id="arena-compact-score">0分 · 返场 0</span>
+            <span id="arena-round-label">R1 · ☁️ 天空浮岛</span>
+            <span id="arena-compact-score">❤️×5 · KO 0</span>
           </div>
 
-          <aside class="arena-scoreboard" aria-label="平台枪战排行榜">
+          <aside class="arena-scoreboard" aria-label="混乱大枪战存活榜">
             <div class="arena-scoreboard-header">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
-              本局排行
-              <span id="arena-rank-goal">先到 10</span>
+              存活排行
+              <span id="arena-rank-goal">5 命淘汰</span>
             </div>
             <div class="arena-scoreboard-list" id="arena-leaderboard-list">
               <div class="arena-scoreboard-empty">-</div>
             </div>
           </aside>
 
-          <div class="arena-weapon-hud" id="arena-weapon-hud" aria-label="当前武器">
+          <div class="arena-weapon-hud" id="arena-weapon-hud" aria-label="当前武器与炸弹">
             <div class="arena-weapon-heading">
               <span class="arena-weapon-kicker" style="display:none;"></span>
-              <strong id="arena-weapon-name">基础枪</strong>
+              <strong id="arena-weapon-name">经典手枪</strong>
             </div>
             <span class="arena-weapon-ammo" id="arena-weapon-ammo">无限弹药</span>
             <div
               class="arena-weapon-timer"
               role="progressbar"
-              aria-label="临时武器剩余时间"
+              aria-label="武器剩余弹药"
               aria-valuemin="0"
               aria-valuemax="100"
-              aria-valuenow="0"
+              aria-valuenow="100"
             >
               <span id="arena-weapon-timer-fill"></span>
             </div>
+            <div class="arena-grenade-pips" id="arena-grenade-pips">炸弹 💣💣💣</div>
           </div>
 
           <div
@@ -1210,35 +1215,39 @@
 
           <div class="arena-status-overlay" id="arena-respawn-overlay" role="status" style="display:none;">
             <div class="arena-status-card arena-status-card-small">
-              <span class="arena-status-kicker">返回补给点</span>
-              <strong id="arena-respawn-title">正在重新整备</strong>
-              <span id="arena-respawn-countdown" aria-hidden="true">2.5 秒后重新加入</span>
+              <span class="arena-status-kicker">出界 K.O.</span>
+              <strong id="arena-respawn-title">准备空降复活</strong>
+              <span id="arena-respawn-countdown" aria-hidden="true">1.4 秒后传送归队</span>
             </div>
           </div>
 
           <div class="arena-status-overlay" id="arena-round-overlay" role="status" style="display:none;">
             <div class="arena-status-card">
               <span class="arena-status-kicker" id="arena-round-kicker">本局结束</span>
-              <strong id="arena-round-title">训练结算</strong>
+              <strong id="arena-round-title">混乱大枪战结算</strong>
               <div class="arena-round-scoreboard" id="arena-round-scoreboard"></div>
-              <span class="arena-restart-tip" id="arena-restart-tip" aria-hidden="true">8 秒后自动开始下一局</span>
+              <span class="arena-restart-tip" id="arena-restart-tip" aria-hidden="true">6 秒后自动切换下一张悬空地图</span>
             </div>
           </div>
         </div>
 
         <div class="arena-controls-bar">
           <div class="arena-control-hint">
-            <span><kbd>A</kbd><kbd>D</kbd></span>
-            <span><kbd>W</kbd>/<kbd>Space</kbd></span>
-            <span><kbd>LMB</kbd>/<kbd>J</kbd></span>
+            <span><kbd>A</kbd><kbd>D</kbd> 移动</span>
+            <span><kbd>W</kbd>/<kbd>Space</kbd> 二段跳</span>
+            <span><kbd>S</kbd> 下穿平台</span>
+            <span><kbd>J</kbd>/<kbd>Z</kbd> 开火</span>
+            <span><kbd>K</kbd>/<kbd>X</kbd> 扔炸弹</span>
           </div>
           <div class="arena-touch-controls" aria-label="触屏操作">
             <div class="arena-touch-move">
               <button type="button" class="arena-touch-btn" id="arena-touch-left" aria-label="向左移动">←</button>
               <button type="button" class="arena-touch-btn" id="arena-touch-right" aria-label="向右移动">→</button>
+              <button type="button" class="arena-touch-btn" id="arena-touch-down" aria-label="下穿平台">↓</button>
             </div>
-            <button type="button" class="arena-touch-btn arena-touch-jump" id="arena-touch-jump" aria-label="跳跃">跳</button>
-            <button type="button" class="arena-touch-btn arena-touch-fire" id="arena-touch-fire" aria-label="按住射击">射击</button>
+            <button type="button" class="arena-touch-btn arena-touch-jump" id="arena-touch-jump" aria-label="跳跃/二段跳">跳</button>
+            <button type="button" class="arena-touch-btn arena-touch-fire" id="arena-touch-fire" aria-label="按住开火">开火</button>
+            <button type="button" class="arena-touch-btn arena-touch-bomb" id="arena-touch-bomb" aria-label="扔炸弹">💣</button>
           </div>
         </div>
       </section>
@@ -2848,14 +2857,15 @@
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1"></script>
   <script src="game-fullscreen.js?v=magepk1"></script>
-  <script src="app.js?v=magepk8"></script>
+  <script src="app.js?v=gm1"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=2d5_6"></script>
   <script src="pvz-stage.js?v=pvz2"></script>
   <script src="magepk-stage.js?v=8"></script>
-  <script src="arena.js?v=vfx1"></script>
+  <script src="gun-mayhem-shared.js?v=gm1"></script>
+  <script src="arena.js?v=gm1"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
     <div class="im-modal-card cases-center-card">

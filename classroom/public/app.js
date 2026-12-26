@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-26-magepk-v8";
+const LOCAL_CLIENT_VERSION = "2026-12-26-gunmayhem-v1";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -1193,7 +1193,7 @@ function handleIncomingMessage(data) {
   }
 
   // ======================================================================
-  // 🎯 平台枪战客户端信令接收
+  // 💥 混乱大枪战客户端信令接收
   // ======================================================================
   if (data.type.startsWith("arena_")) {
     if (typeof window.handleArenaMessage === "function") {
@@ -4539,7 +4539,7 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
 
   const gameName = game === "snake"
     ? "贪吃蛇大作战"
-    : (game === "arena" ? "平台枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : (game === "squire" ? "再派见习骑士来" : (game === "pvz" ? "三界昼夜防线" : (game === "magepk" ? "贵族魔法PK场" : "你画我猜"))))));
+    : (game === "arena" ? "混乱大枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : (game === "squire" ? "再派见习骑士来" : (game === "pvz" ? "三界昼夜防线" : (game === "magepk" ? "贵族魔法PK场" : "你画我猜"))))));
   overlay.classList.add("show");
 
   if (phase === "countdown") {

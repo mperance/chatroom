@@ -1,61 +1,75 @@
 /* ==========================================================================
- * 平台枪战客户端
- * 服务端负责物理、伤害、得分与复活；本文件只做输入、插值和 Canvas 表现。
+ * 混乱大枪战 (Gun Mayhem) 客户端引擎
+ * 60/120Hz 本地零延迟预测 + 25套优化 PixelFX 精灵表 + 搞笑方块换装小人 + WebAudio 音效
  * ========================================================================== */
 
 (() => {
   "use strict";
 
+  const Shared = window.GunMayhemShared;
+  if (!Shared) return;
+
+  const {
+    WORLD,
+    PHYSICS,
+    HATS,
+    BODY_PALETTES,
+    WEAPONS,
+    BUFFS,
+    MAPS,
+    MAP_ORDER,
+    clamp,
+    getMap,
+    getWeapon,
+    stepFighterPhysics
+  } = Shared;
+
   const ARENA_ROOM_ID = "arena_lobby";
-  const ARENA_INPUT_INTERVAL_MS = 50;
-  const ARENA_CONTROL_TOKEN_STORAGE_KEY = "chat_arena_control_token_arena_lobby";
-  const ARENA_WORLD_FALLBACK = { width: 1280, height: 720 };
-  const ARENA_WEAPON_LABELS = {
-    basic: "基础枪",
-    machinegun: "机枪",
-    rocket: "火箭炮",
-    bomb: "炸弹"
-  };
-  const ARENA_WEAPON_DURATIONS = {
-    basic: 0,
-    machinegun: 6000,
-    rocket: 12000,
-    bomb: 10000
-  };
-  const ARENA_BULLET_COLORS = {
-    basic: "#fde68a",
-    machinegun: "#67e8f9"
-  };
-  const ARENA_INTERPOLATION_DELAY_MS = 100;
-  const ARENA_INTERPOLATION_HISTORY_LIMIT = 12;
-  const ARENA_CLOCK_SAMPLE_LIMIT = 12;
-  const ARENA_VFX_DEFS = Object.freeze({
-    muzzle_basic: { file: "assets/vfx/muzzle_basic.png", fps: 30, loop: false, frames: 10, frameSize: [64, 40], columns: 3, pivot: [12, 20] },
-    muzzle_smg: { file: "assets/vfx/muzzle_smg.png", fps: 30, loop: false, frames: 6, frameSize: [68, 40], columns: 2, pivot: [12, 20] },
-    rocket_blast: { file: "assets/vfx/rocket_blast.png", fps: 30, loop: false, frames: 29, frameSize: [152, 152], columns: 6, pivot: [76, 76] },
-    bomb_blast: { file: "assets/vfx/bomb_blast.png", fps: 30, loop: false, frames: 33, frameSize: [184, 184], columns: 6, pivot: [92, 92] },
-    hit_spark: { file: "assets/vfx/hit_spark.png", fps: 30, loop: false, frames: 12, frameSize: [84, 60], columns: 3, pivot: [20, 30] },
-    crit_hit: { file: "assets/vfx/crit_hit.png", fps: 30, loop: false, frames: 18, frameSize: [120, 108], columns: 5, pivot: [60, 54] },
-    wall_impact: { file: "assets/vfx/wall_impact.png", fps: 30, loop: false, frames: 13, frameSize: [84, 68], columns: 4, pivot: [66, 34] },
-    landing_dust: { file: "assets/vfx/landing_dust.png", fps: 30, loop: false, frames: 18, frameSize: [116, 48], columns: 3, pivot: [58, 38] },
-    respawn_beam: { file: "assets/vfx/respawn_beam.png", fps: 30, loop: false, frames: 28, frameSize: [84, 112], columns: 7, pivot: [42, 98] },
-    death_poof: { file: "assets/vfx/death_poof.png", fps: 30, loop: false, frames: 23, frameSize: [92, 76], columns: 5, pivot: [46, 42] },
-    rocket_flight: { file: "assets/vfx/rocket_flight.png", fps: 24, loop: true, frames: 29, frameSize: [288, 76], columns: 3, pivot: [252, 42] },
-    loot_machinegun: { file: "assets/vfx/loot_machinegun.png", fps: 24, loop: false, frames: 33, frameSize: [112, 108], columns: 6, pivot: [56, 64] },
-    loot_rocket: { file: "assets/vfx/loot_rocket.png", fps: 24, loop: false, frames: 33, frameSize: [112, 108], columns: 6, pivot: [56, 64] },
-    loot_bomb: { file: "assets/vfx/loot_bomb.png", fps: 24, loop: false, frames: 33, frameSize: [112, 108], columns: 6, pivot: [56, 64] }
+  const INPUT_SEND_MS = 33; // 30Hz sync matching server tick
+  const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
+  const LOOK_STORAGE_KEY = "chat_gm_look_v1";
+
+  const GM_VFX_DEFS = Object.freeze({
+    muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 30, loop: false, frames: 28, frameSize: [96, 72],   columns: 5, pivot: [44, 66],  renderScale: 1, priority: 1 },
+    muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 30, loop: false, frames: 42, frameSize: [160, 88],  columns: 5, pivot: [44, 82],  renderScale: 1, priority: 1 },
+    muzzle_smg:      { file: "assets/vfx-gm/gm_muzzle_smg.png",      fps: 30, loop: true,  frames: 30, frameSize: [112, 72],  columns: 5, pivot: [56, 66],  renderScale: 1, priority: 1 },
+    muzzle_flamer:   { file: "assets/vfx-gm/gm_muzzle_flamer.png",   fps: 18, loop: true,  frames: 24, frameSize: [184, 104], columns: 4, pivot: [30, 60],  renderScale: 1, priority: 2 },
+    proj_tracer:     { file: "assets/vfx-gm/gm_proj_tracer.png",     fps: 30, loop: true,  frames: 18, frameSize: [200, 40],  columns: 2, pivot: [184, 18], renderScale: 1, priority: 1 },
+    beam_sniper:     { file: "assets/vfx-gm/gm_beam_sniper.png",     fps: 30, loop: false, frames: 33, frameSize: [300, 96],  columns: 4, pivot: [32, 62],  renderScale: 1, priority: 1 },
+    proj_rocket:     { file: "assets/vfx-gm/gm_proj_rocket.png",     fps: 18, loop: true,  frames: 18, frameSize: [288, 76],  columns: 3, pivot: [252, 42], renderScale: 1, priority: 2 },
+    proj_laser:      { file: "assets/vfx-gm/gm_proj_laser.png",      fps: 30, loop: true,  frames: 15, frameSize: [128, 32],  columns: 2, pivot: [108, 16], renderScale: 1, priority: 1 },
+    proj_plasma:     { file: "assets/vfx-gm/gm_proj_plasma.png",     fps: 30, loop: true,  frames: 24, frameSize: [144, 60],  columns: 4, pivot: [108, 30], renderScale: 1, priority: 2 },
+    blast_grenade:   { file: "assets/vfx-gm/gm_blast_grenade.png",   fps: 20, loop: false, frames: 27, frameSize: [300, 200], columns: 5, pivot: [160, 170],renderScale: 1, priority: 1 },
+    blast_rocket:    { file: "assets/vfx-gm/gm_blast_rocket.png",    fps: 22, loop: false, frames: 38, frameSize: [300, 240], columns: 6, pivot: [150, 196],renderScale: 1, priority: 2 },
+    blast_nuke:      { file: "assets/vfx-gm/gm_blast_nuke.png",      fps: 16, loop: false, frames: 43, frameSize: [180, 150], columns: 6, pivot: [90, 131], renderScale: 2, priority: 2 },
+    blast_plasma:    { file: "assets/vfx-gm/gm_blast_plasma.png",    fps: 30, loop: false, frames: 36, frameSize: [224, 200], columns: 6, pivot: [112, 100],renderScale: 1, priority: 2 },
+    blast_smoke:     { file: "assets/vfx-gm/gm_blast_smoke.png",     fps: 15, loop: false, frames: 36, frameSize: [260, 176], columns: 5, pivot: [130, 156],renderScale: 1, priority: 2 },
+    hit_spark:       { file: "assets/vfx-gm/gm_hit_spark.png",       fps: 30, loop: false, frames: 30, frameSize: [152, 100], columns: 5, pivot: [116, 84], renderScale: 1, priority: 1 },
+    hit_ricochet:    { file: "assets/vfx-gm/gm_hit_ricochet.png",    fps: 30, loop: false, frames: 26, frameSize: [232, 84],  columns: 4, pivot: [64, 60],  renderScale: 1, priority: 1 },
+    hit_knockback:   { file: "assets/vfx-gm/gm_hit_knockback.png",   fps: 30, loop: false, frames: 18, frameSize: [220, 132], columns: 4, pivot: [56, 94],  renderScale: 1, priority: 1 },
+    hit_shield:      { file: "assets/vfx-gm/gm_hit_shield.png",      fps: 30, loop: false, frames: 28, frameSize: [148, 104], columns: 5, pivot: [40, 88],  renderScale: 1, priority: 1 },
+    crate_drop:      { file: "assets/vfx-gm/gm_crate_drop.png",      fps: 30, loop: false, frames: 79, frameSize: [168, 176], columns: 10,pivot: [84, 158], renderScale: 1, priority: 1 },
+    loot_flash:      { file: "assets/vfx-gm/gm_loot_flash.png",      fps: 30, loop: false, frames: 34, frameSize: [112, 108], columns: 6, pivot: [56, 94],  renderScale: 1, priority: 1 },
+    buff_star:       { file: "assets/vfx-gm/gm_buff_star.png",       fps: 18, loop: true,  frames: 24, frameSize: [88, 84],   columns: 5, pivot: [44, 76],  renderScale: 1, priority: 2 },
+    move_doublejump: { file: "assets/vfx-gm/gm_move_doublejump.png", fps: 30, loop: false, frames: 17, frameSize: [136, 84],  columns: 4, pivot: [68, 42],  renderScale: 1, priority: 1 },
+    move_land:       { file: "assets/vfx-gm/gm_move_land.png",       fps: 30, loop: false, frames: 34, frameSize: [176, 80],  columns: 4, pivot: [88, 60],  renderScale: 1, priority: 1 },
+    ko_beam:         { file: "assets/vfx-gm/gm_ko_beam.png",         fps: 30, loop: false, frames: 35, frameSize: [220, 220], columns: 6, pivot: [110, 206],renderScale: 1, priority: 1 },
+    respawn_beam:    { file: "assets/vfx-gm/gm_respawn_beam.png",    fps: 20, loop: false, frames: 28, frameSize: [128, 150], columns: 6, pivot: [64, 136], renderScale: 1, priority: 1 }
   });
 
   const stage = document.getElementById("arena-game-stage");
   const canvas = document.getElementById("arena-canvas");
   if (!stage || !canvas) return;
-
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) return;
 
   const ui = {
     joinBtn: document.getElementById("arena-join-btn"),
     closeBtn: document.getElementById("arena-close-stage-btn"),
+    mapBtn: document.getElementById("arena-map-btn"),
+    hatBtn: document.getElementById("arena-hat-btn"),
+    botsBtn: document.getElementById("arena-bots-btn"),
+    muteBtn: document.getElementById("arena-mute-btn"),
     alivePill: document.getElementById("arena-alive-pill"),
     scorePill: document.getElementById("arena-score-pill"),
     timePill: document.getElementById("arena-time-pill"),
@@ -70,6 +84,7 @@
     weaponAmmo: document.getElementById("arena-weapon-ammo"),
     weaponTimer: document.querySelector(".arena-weapon-timer"),
     weaponTimerFill: document.getElementById("arena-weapon-timer-fill"),
+    grenadePips: document.getElementById("arena-grenade-pips"),
     lootToast: document.getElementById("arena-loot-toast"),
     lootFeed: document.getElementById("arena-loot-feed"),
     compactScore: document.getElementById("arena-compact-score"),
@@ -87,13 +102,172 @@
     channelCard: document.getElementById("channel-card-arena"),
     touchLeft: document.getElementById("arena-touch-left"),
     touchRight: document.getElementById("arena-touch-right"),
+    touchDown: document.getElementById("arena-touch-down"),
     touchJump: document.getElementById("arena-touch-jump"),
-    touchFire: document.getElementById("arena-touch-fire")
+    touchFire: document.getElementById("arena-touch-fire"),
+    touchBomb: document.getElementById("arena-touch-bomb")
   };
 
-  const reducedMotionQuery = window.matchMedia
-    ? window.matchMedia("(prefers-reduced-motion: reduce)")
-    : null;
+  /* ========================================================================
+   * 1. 程序化 WebAudio 复古街机枪战音效（零网络资源、零卡顿）
+   * ======================================================================== */
+  const sfx = (() => {
+    let actx = null;
+    let noiseBuf = null;
+    let muted = false;
+
+    function ensure() {
+      if (muted) return null;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!actx) {
+        try { actx = new AC(); } catch (_) { return null; }
+      }
+      if (actx.state === "suspended") {
+        actx.resume().catch(() => {});
+      }
+      if (!noiseBuf && actx) {
+        const len = Math.floor(actx.sampleRate * 0.5);
+        noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+        const ch = noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      }
+      return actx;
+    }
+
+    function playNoise(dur, freq, q, gainVal, type = "bandpass") {
+      const c = ensure();
+      if (!c || !noiseBuf) return;
+      const now = c.currentTime;
+      const src = c.createBufferSource();
+      src.buffer = noiseBuf;
+      const flt = c.createBiquadFilter();
+      flt.type = type;
+      flt.frequency.setValueAtTime(freq, now);
+      flt.Q.value = q;
+      const g = c.createGain();
+      g.gain.setValueAtTime(gainVal, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(c.destination);
+      src.start(now);
+      src.stop(now + dur + 0.02);
+    }
+
+    function playTone(f0, f1, dur, wave, gainVal) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+      const g = c.createGain();
+      g.gain.setValueAtTime(gainVal, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g);
+      g.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    return {
+      get muted() { return muted; },
+      toggleMute() {
+        muted = !muted;
+        return muted;
+      },
+      shot(weaponId) {
+        if (muted) return;
+        if (weaponId === "shotgun") {
+          playNoise(0.18, 520, 0.7, 0.28, "lowpass");
+          playTone(170, 42, 0.14, "triangle", 0.26);
+        } else if (weaponId === "sniper") {
+          playNoise(0.24, 1500, 0.6, 0.30, "bandpass");
+          playTone(460, 58, 0.22, "sawtooth", 0.22);
+        } else if (weaponId === "smg" || weaponId === "minigun") {
+          playNoise(0.055, 1800, 1.1, 0.13, "bandpass");
+          playTone(290, 110, 0.05, "square", 0.09);
+        } else if (weaponId === "laser") {
+          playTone(1180, 260, 0.11, "sawtooth", 0.14);
+        } else if (weaponId === "flamer") {
+          playNoise(0.09, 950, 0.8, 0.12, "bandpass");
+        } else if (weaponId === "rocket" || weaponId === "nuke") {
+          playNoise(0.22, 420, 0.8, 0.22, "lowpass");
+          playTone(150, 320, 0.16, "sawtooth", 0.12);
+        } else if (weaponId === "plasma") {
+          playTone(540, 140, 0.18, "sine", 0.18);
+          playTone(810, 220, 0.14, "triangle", 0.10);
+        } else {
+          playNoise(0.075, 1650, 1.0, 0.16, "bandpass");
+          playTone(340, 95, 0.07, "triangle", 0.15);
+        }
+      },
+      blast(kindTag) {
+        if (muted) return;
+        const big = kindTag === "nuke";
+        playNoise(big ? 0.48 : 0.28, big ? 280 : 420, 0.6, big ? 0.36 : 0.28, "lowpass");
+        playTone(big ? 120 : 140, 28, big ? 0.45 : 0.25, "sine", big ? 0.34 : 0.26);
+      },
+      jump(isDouble) {
+        if (muted) return;
+        if (isDouble) {
+          playTone(340, 740, 0.11, "triangle", 0.13);
+        } else {
+          playTone(210, 440, 0.08, "sine", 0.11);
+        }
+      },
+      bounce() {
+        if (muted) return;
+        playTone(180, 820, 0.19, "triangle", 0.18);
+      },
+      hit(heavy, shielded) {
+        if (muted) return;
+        if (shielded) {
+          playTone(880, 1320, 0.09, "sine", 0.13);
+        } else if (heavy) {
+          playNoise(0.11, 900, 0.9, 0.22, "bandpass");
+          playTone(190, 55, 0.12, "square", 0.18);
+        } else {
+          playTone(260, 110, 0.055, "square", 0.09);
+        }
+      },
+      pickup() {
+        if (muted) return;
+        playTone(523, 784, 0.09, "triangle", 0.14);
+        setTimeout(() => playTone(784, 1046, 0.13, "triangle", 0.14), 65);
+      },
+      ko() {
+        if (muted) return;
+        playNoise(0.32, 700, 0.5, 0.24, "bandpass");
+        playTone(620, 110, 0.36, "sawtooth", 0.18);
+      }
+    };
+  })();
+
+  /* ========================================================================
+   * 2. 客户端状态与本地零延迟预测模型
+   * ======================================================================== */
+  function readSavedLook() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LOOK_STORAGE_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return {
+          hat: HATS.some((h) => h.id === raw.hat) ? raw.hat : HATS[0].id,
+          paletteIdx: Number.isInteger(raw.paletteIdx) ? raw.paletteIdx % BODY_PALETTES.length : 0
+        };
+      }
+    } catch (_) {}
+    return { hat: HATS[0].id, paletteIdx: 0 };
+  }
+
+  function saveLook(hat, paletteIdx) {
+    try { localStorage.setItem(LOOK_STORAGE_KEY, JSON.stringify({ hat, paletteIdx })); } catch (_) {}
+  }
+
+  const savedLook = readSavedLook();
+  const reducedMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   const state = {
     isOpen: false,
@@ -101,152 +275,84 @@
     wantsJoin: false,
     joining: false,
     selfUserId: "",
-    controlToken: "",
+    controlToken: (() => {
+      try { return String(sessionStorage.getItem(CONTROL_TOKEN_KEY) || ""); } catch (_) { return ""; }
+    })(),
+    myHat: savedLook.hat,
+    myPaletteIdx: savedLook.paletteIdx,
     snapshot: null,
-    previousSnapshot: null,
-    snapshotHistory: [],
-    serverClockOffsetSamples: [],
-    serverClockOffsetMs: 0,
     snapshotReceivedAt: 0,
-    snapshotIntervalMs: 50,
-    lastInterpolationWindow: null,
-    renderFrameId: null,
+    inputSeq: 0,
     inputTimer: null,
+    renderFrameId: null,
     joinWatchdog: null,
     returnFocusElement: null,
-    renderDurationSamples: [],
-    lastRenderDurationMs: 0,
-    pointerActive: false,
-    pointerWorld: { x: 920, y: 360 },
-    aim: { x: 1, y: 0 },
-    autoAim: false,
-    input: {
-      left: false,
-      right: false,
-      jump: false,
-      shoot: false
-    },
+    reducedMotion: !!reducedMotionQuery?.matches,
+
+    // 本地零延迟玩家物理副本
+    local: null,
+    pendingJumpTap: false,
+    pendingDownTap: false,
+    pendingBombTap: false,
+    pendingDoubleJumped: false,
+    pendingBounced: false,
+    localFireCooldownUntil: 0,
+
+    // 远端玩家平滑插值表 + 角色弹性动画表
+    remoteLerp: new Map(), // userId -> { x, y, vx, vy, kvx, facing }
+    animMap: new Map(),    // userId -> { scaleX, scaleY, recoil, walkPhase, tilt, blinkAt, flashUntil, shootFaceUntil }
+    padCompress: new Map(),// padId -> 0..1
+
+    // 键盘 & 触屏输入
+    input: { left: false, right: false, down: false, jump: false, shoot: false },
     shootSources: new Set(),
-    touchPointers: {
-      left: new Set(),
-      right: new Set(),
-      jump: new Set(),
-      fire: new Set()
-    },
-    particles: [],
+    touchPointers: { left: new Set(), right: new Set(), down: new Set(), jump: new Set(), fire: new Set(), bomb: new Set() },
+
+    // 特效、粒子、浮字、顿帧、震屏
     vfxSheets: new Map(),
     vfxInstances: [],
-    vfxTrauma: 0,
-    vfxShakeTime: 0,
-    prevBulletMap: new Map(),
-    prevProjectileMap: new Map(),
-    prevLootMap: new Map(),
-    prevPlayerStates: new Map(),
-    seenExplosionIds: new Set(),
-    projectileTrailAt: new Map(),
-    flashUntilByPlayer: new Map(),
-    shakeUntil: 0,
-    shakeStrength: 0,
+    particles: [],
+    popTexts: [],
+    seenEventIds: new Set(),
+    trauma: 0,
+    shakeTime: 0,
+    hitstopUntil: 0,
     lastFrameAt: 0,
-    background: null,
-    backgroundSignature: "",
-    cachedPlatforms: [],
-    lootCrateGradient: null,
-    explosionSprite: null,
-    lastLeaderboardSignature: "",
-    lastKillFeedSignature: "",
-    lastKillEffectSignature: "",
-    lastLootEventIds: new Set(),
-    lootToastTimer: null,
-    lastWeaponSignature: "",
-    lastCompactScoreSignature: "",
-    lastRoundSignature: "",
+
+    // 预烘焙静态地图画布缓存
+    bgCache: new Map(),
+    snowflakes: Array.from({ length: 28 }, (_, i) => ({
+      x: (i * 97) % WORLD.width,
+      y: (i * 61) % WORLD.height,
+      vy: 28 + (i % 5) * 12,
+      vx: -14 - (i % 3) * 8,
+      sz: i % 3 === 0 ? 3 : 2
+    })),
+
+    // DOM 变更签名防抖
+    lastLeaderboardSig: "",
+    lastKillFeedSig: "",
+    lastWeaponSig: "",
+    lastRoundSig: "",
     lastPromptKey: "",
-    lastJoinButtonKey: "",
+    lastJoinKey: "",
+    lootToastTimer: null,
+
+    // 性能统计
     renderCount: 0,
-    inputSendCount: 0,
     snapshotCount: 0,
-    reducedMotion: !!reducedMotionQuery?.matches
+    inputSendCount: 0,
+    renderDurationSamples: []
   };
 
-  function readArenaControlToken() {
-    try {
-      return String(sessionStorage.getItem(ARENA_CONTROL_TOKEN_STORAGE_KEY) || "");
-    } catch (_) {
-      return "";
-    }
-  }
-
-  function rememberArenaControlToken(token) {
-    const value = String(token || "");
-    if (!value) return;
-    state.controlToken = value;
-    try {
-      sessionStorage.setItem(ARENA_CONTROL_TOKEN_STORAGE_KEY, value);
-    } catch (_) {}
-  }
-
-  state.controlToken = readArenaControlToken();
-
-  function clamp(value, min, max) {
-    return Math.max(min, Math.min(max, value));
-  }
-
-  function lerp(from, to, alpha) {
-    return from + (to - from) * alpha;
-  }
-
-  function setText(element, value) {
-    if (element && element.textContent !== String(value)) {
-      element.textContent = String(value);
-    }
-  }
-
-  function hideArenaLootToast() {
-    if (state.lootToastTimer !== null) {
-      window.clearTimeout(state.lootToastTimer);
-      state.lootToastTimer = null;
-    }
-    if (ui.lootToast) {
-      ui.lootToast.classList.remove("is-visible");
-      ui.lootToast.textContent = "";
-    }
-    if (ui.lootFeed) ui.lootFeed.textContent = "";
-  }
-
-  function showArenaLootToast(message) {
-    if (!ui.lootToast) return;
-    if (state.lootToastTimer !== null) {
-      window.clearTimeout(state.lootToastTimer);
-    }
-    ui.lootToast.textContent = message;
-    ui.lootToast.classList.add("is-visible");
-    state.lootToastTimer = window.setTimeout(() => {
-      state.lootToastTimer = null;
-      ui.lootToast.classList.remove("is-visible");
-    }, 2000);
-  }
-
-  function showOtherArenaLootEvent(event) {
-    if (!ui.lootFeed || !event) return;
-    const entry = document.createElement("div");
-    entry.className = "arena-loot-feed-entry";
-    const username = document.createElement("b");
-    username.textContent = event.username || "同学";
-    const weapon = document.createElement("b");
-    weapon.textContent = ARENA_WEAPON_LABELS[event.type] || "补给武器";
-    entry.appendChild(username);
-    entry.appendChild(document.createTextNode(" 开出 "));
-    entry.appendChild(weapon);
-    ui.lootFeed.appendChild(entry);
-    while (ui.lootFeed.children.length > 2) {
-      ui.lootFeed.firstElementChild?.remove();
-    }
-    window.setTimeout(() => entry.remove(), 2200);
+  function rememberToken(token) {
+    if (!token) return;
+    state.controlToken = String(token);
+    try { sessionStorage.setItem(CONTROL_TOKEN_KEY, state.controlToken); } catch (_) {}
   }
 
   function hasOpenSocket() {
-    return !!ws && ws.readyState === WebSocket.OPEN;
+    return typeof ws !== "undefined" && !!ws && ws.readyState === WebSocket.OPEN;
   }
 
   function sendMessage(type, payload = {}) {
@@ -260,166 +366,1806 @@
   }
 
   function isArenaUnavailable() {
-    return !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
+    return (typeof gameConfig !== "undefined" && !gameConfig.arenaEnabled) ||
+      (typeof pendingGameShutdowns !== "undefined" && pendingGameShutdowns.arena > Date.now());
   }
 
   function isTypingTarget(target) {
     if (!target) return false;
-    const tagName = String(target.tagName || "").toLowerCase();
-    return (
-      tagName === "input" ||
-      tagName === "textarea" ||
-      tagName === "select" ||
-      tagName === "button" ||
-      tagName === "a" ||
-      !!target.isContentEditable
-    );
+    const tag = String(target.tagName || "").toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || tag === "button" || tag === "a" || !!target.isContentEditable;
   }
 
-  function setEntryButtonsActive(active) {
-    [ui.railBtn, ui.headerBtn, ui.toolbarBtn].forEach((button) => {
-      if (!button) return;
-      button.classList.toggle("game-stage-active", active);
-      button.setAttribute("aria-pressed", active ? "true" : "false");
+  function setText(el, val) {
+    if (el && el.textContent !== String(val)) el.textContent = String(val);
+  }
+
+  function getAnim(userId) {
+    let a = state.animMap.get(userId);
+    if (!a) {
+      a = {
+        scaleX: 1,
+        scaleY: 1,
+        recoil: 0,
+        walkPhase: 0,
+        tilt: 0,
+        blinkAt: performance.now() + 2000 + Math.random() * 2500,
+        flashUntil: 0,
+        shootFaceUntil: 0
+      };
+      state.animMap.set(userId, a);
+    }
+    return a;
+  }
+
+  /* ========================================================================
+   * 3. 25 套 PixelFX 精灵表：分级异步预载 + createImageBitmap GPU 加速
+   * ======================================================================== */
+  function loadSingleSheet(key, def) {
+    if (state.vfxSheets.has(key)) return;
+    const entry = { img: null, bitmap: null, loaded: false, failed: false };
+    state.vfxSheets.set(key, entry);
+    if (typeof Image !== "function") return;
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      entry.img = img;
+      entry.loaded = true;
+      if (typeof createImageBitmap === "function") {
+        createImageBitmap(img).then((bmp) => {
+          entry.bitmap = bmp;
+        }).catch(() => {});
+      }
+    };
+    img.onerror = () => { entry.failed = true; };
+    img.src = def.file;
+    entry.img = img;
+  }
+
+  function preloadVfxSheets() {
+    const entries = Object.entries(GM_VFX_DEFS);
+    // Priority 1 immediately (core gameplay), Priority 2 after 120ms (heavy explosions)
+    for (const [k, def] of entries) {
+      if (def.priority === 1) loadSingleSheet(k, def);
+    }
+    window.setTimeout(() => {
+      for (const [k, def] of entries) {
+        if (def.priority !== 1) loadSingleSheet(k, def);
+      }
+    }, 120);
+  }
+
+  function drawSheetFrame(key, frameIndex, x, y, opts = {}) {
+    const def = GM_VFX_DEFS[key];
+    if (!def) return false;
+    const entry = state.vfxSheets.get(key);
+    if (!entry || !entry.loaded) return false;
+    const source = entry.bitmap || entry.img;
+    if (!source) return false;
+
+    const frame = clamp(Math.floor(frameIndex), 0, def.frames - 1);
+    const [fw, fh] = def.frameSize;
+    const sx = (frame % def.columns) * fw;
+    const sy = Math.floor(frame / def.columns) * fh;
+    const scale = (Number(opts.scale) || 1) * (def.renderScale || 1);
+    const scaleX = opts.flipX ? -scale : scale;
+    const scaleY = opts.flipY ? -scale : scale;
+    const alpha = opts.alpha === undefined ? 1 : clamp(Number(opts.alpha), 0, 1);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (alpha < 0.995) ctx.globalAlpha = alpha;
+    ctx.translate(Math.round(x), Math.round(y));
+    if (opts.rotation) ctx.rotate(opts.rotation);
+    if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
+    ctx.drawImage(source, sx, sy, fw, fh, -def.pivot[0], -def.pivot[1], fw, fh);
+    ctx.restore();
+    return true;
+  }
+
+  function spawnVfx(key, x, y, opts = {}) {
+    if (state.reducedMotion) return null;
+    const def = GM_VFX_DEFS[key];
+    if (!def) return null;
+    loadSingleSheet(key, def);
+    const duration = def.frames / def.fps;
+    const item = {
+      key,
+      x: Number(x) || 0,
+      y: Number(y) || 0,
+      scale: Number(opts.scale || 1),
+      flipX: Boolean(opts.flipX),
+      flipY: Boolean(opts.flipY),
+      rotation: Number(opts.rotation || 0),
+      alpha: opts.alpha === undefined ? 1 : Number(opts.alpha),
+      layer: opts.layer === "back" ? "back" : "front",
+      elapsed: Number(opts.startAgeSec || 0),
+      duration
+    };
+    state.vfxInstances.push(item);
+    if (state.vfxInstances.length > 48) {
+      state.vfxInstances.splice(0, state.vfxInstances.length - 48);
+    }
+    return item;
+  }
+
+  function pushParticle(p) {
+    if (state.reducedMotion) return;
+    state.particles.push(p);
+    if (state.particles.length > 140) {
+      state.particles.splice(0, state.particles.length - 140);
+    }
+  }
+
+  function spawnShellCasing(x, y, dir) {
+    pushParticle({
+      kind: "casing",
+      x: x - dir * 8,
+      y: y - 4,
+      vx: -dir * (65 + Math.random() * 55),
+      vy: -170 - Math.random() * 65,
+      gravity: 660,
+      life: 0.72,
+      maxLife: 0.72,
+      color: "#fbbf24"
+    });
+  }
+
+  function spawnSparkBurst(x, y, color, count = 8, dir = 0) {
+    for (let i = 0; i < count; i++) {
+      const ang = dir ? (dir > 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 1.5 : Math.random() * Math.PI * 2;
+      const spd = 90 + Math.random() * 210;
+      pushParticle({
+        kind: "spark",
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        gravity: 340,
+        life: 0.22 + Math.random() * 0.22,
+        maxLife: 0.44,
+        size: i % 3 === 0 ? 4 : 2,
+        color: i % 3 === 0 ? "#ffffff" : color
+      });
+    }
+  }
+
+  function spawnPopText(x, y, text, color = "#fde047", big = false) {
+    state.popTexts.push({
+      x,
+      y,
+      vy: big ? -52 : -42,
+      text,
+      color,
+      big,
+      life: big ? 1.25 : 0.85,
+      maxLife: big ? 1.25 : 0.85
+    });
+    if (state.popTexts.length > 14) state.popTexts.shift();
+  }
+
+  function addTrauma(amount) {
+    if (state.reducedMotion) return;
+    state.trauma = clamp(state.trauma + Number(amount || 0), 0, 1);
+  }
+
+  function triggerHitstop(ms) {
+    if (state.reducedMotion || !ms) return;
+    state.hitstopUntil = Math.max(state.hitstopUntil, performance.now() + ms);
+  }
+
+  function resetVisualEffects() {
+    state.vfxInstances = [];
+    state.particles = [];
+    state.popTexts = [];
+    state.seenEventIds.clear();
+    state.trauma = 0;
+    state.hitstopUntil = 0;
+    state.remoteLerp.clear();
+    state.padCompress.clear();
+  }
+
+  /* ========================================================================
+   * 4. 预烘焙 3 张悬空地图静态背景（每帧仅 1 次 drawImage，极速不卡顿！）
+   * ======================================================================== */
+  function getMapBackground(mapId) {
+    if (state.bgCache.has(mapId)) return state.bgCache.get(mapId);
+    const map = getMap(mapId);
+    const buf = document.createElement("canvas");
+    buf.width = WORLD.width;
+    buf.height = WORLD.height;
+    const g = buf.getContext("2d");
+    if (!g) return null;
+
+    if (map.theme === "sky") {
+      // ☁️ 明亮天空浮岛
+      const sky = g.createLinearGradient(0, 0, 0, WORLD.height);
+      sky.addColorStop(0, "#1d4ed8");
+      sky.addColorStop(0.42, "#38bdf8");
+      sky.addColorStop(0.78, "#bae6fd");
+      sky.addColorStop(1, "#fef3c7");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, WORLD.width, WORLD.height);
+
+      // 暖日
+      g.fillStyle = "rgba(254, 240, 138, 0.28)";
+      g.fillRect(960, 52, 116, 116);
+      g.fillStyle = "rgba(255, 251, 235, 0.85)";
+      g.fillRect(984, 76, 68, 68);
+
+      // 像素块云层
+      const clouds = [
+        [90, 95, 160, 26], [360, 68, 190, 28], [710, 112, 150, 24],
+        [1040, 185, 175, 24], [60, 285, 130, 20], [520, 220, 140, 22],
+        [160, 610, 240, 32], [580, 635, 290, 34], [970, 600, 250, 30]
+      ];
+      for (const [cx, cy, cw, ch] of clouds) {
+        g.fillStyle = "rgba(255, 255, 255, 0.52)";
+        g.fillRect(cx, cy, cw, ch);
+        g.fillStyle = "rgba(255, 255, 255, 0.82)";
+        g.fillRect(cx + 18, cy - 12, cw - 36, 14);
+        g.fillStyle = "rgba(186, 230, 253, 0.45)";
+        g.fillRect(cx + 8, cy + ch - 6, cw - 16, 6);
+      }
+
+      // 远景浮空山影
+      const islets = [[120, 500, 95], [1085, 360, 82], [620, 480, 74]];
+      for (const [ix, iy, iw] of islets) {
+        g.fillStyle = "rgba(30, 64, 175, 0.16)";
+        g.fillRect(ix, iy, iw, 16);
+        g.fillRect(ix + 14, iy + 16, iw - 28, 18);
+        g.fillRect(ix + 28, iy + 34, iw - 56, 16);
+      }
+    } else if (map.theme === "frost") {
+      // ❄️ 极光极地冰台
+      const sky = g.createLinearGradient(0, 0, 0, WORLD.height);
+      sky.addColorStop(0, "#090d1f");
+      sky.addColorStop(0.5, "#0f172a");
+      sky.addColorStop(1, "#164e63");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, WORLD.width, WORLD.height);
+
+      // 极光色带（方块阶梯像素感）
+      for (let i = 0; i < 32; i++) {
+        const ax = i * 42;
+        const ay = 70 + Math.round(Math.sin(i * 0.45) * 32);
+        g.fillStyle = i % 2 === 0 ? "rgba(52, 211, 153, 0.16)" : "rgba(56, 189, 248, 0.14)";
+        g.fillRect(ax, ay, 44, 115);
+        g.fillStyle = "rgba(167, 243, 208, 0.12)";
+        g.fillRect(ax, ay + 16, 44, 34);
+      }
+
+      // 星点
+      g.fillStyle = "rgba(241, 245, 249, 0.72)";
+      for (let i = 0; i < 42; i++) {
+        g.fillRect((i * 173 + 29) % WORLD.width, (i * 89 + 17) % 340, i % 4 === 0 ? 3 : 2, i % 4 === 0 ? 3 : 2);
+      }
+
+      // 远景雪峰
+      g.fillStyle = "rgba(30, 58, 138, 0.34)";
+      const peaks = [[80, 680, 240, 210], [420, 680, 320, 250], [820, 680, 290, 220], [1080, 680, 220, 190]];
+      for (const [px, py, pw, ph] of peaks) {
+        g.beginPath();
+        g.moveTo(px, py);
+        g.lineTo(px + pw / 2, py - ph);
+        g.lineTo(px + pw, py);
+        g.closePath();
+        g.fill();
+      }
+    } else {
+      // ⚙️ 机械蒸汽高空工厂
+      const sky = g.createLinearGradient(0, 0, 0, WORLD.height);
+      sky.addColorStop(0, "#1c1917");
+      sky.addColorStop(0.55, "#431407");
+      sky.addColorStop(1, "#7c2d12");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, WORLD.width, WORLD.height);
+
+      // 远景工业钢架与齿轮剪影
+      g.fillStyle = "rgba(15, 23, 42, 0.36)";
+      for (let x = 70; x < WORLD.width; x += 220) {
+        g.fillRect(x, 0, 22, WORLD.height);
+        g.fillRect(x - 16, 110, 54, 14);
+        g.fillRect(x - 16, 390, 54, 14);
+      }
+      g.strokeStyle = "rgba(251, 146, 60, 0.14)";
+      g.lineWidth = 10;
+      g.beginPath();
+      g.arc(240, 220, 86, 0, Math.PI * 2);
+      g.arc(1030, 250, 108, 0, Math.PI * 2);
+      g.stroke();
+    }
+
+    // 底部深渊警示微光（提醒玩家下方无地板！）
+    const abyss = g.createLinearGradient(0, WORLD.height - 78, 0, WORLD.height);
+    abyss.addColorStop(0, "rgba(0, 0, 0, 0)");
+    abyss.addColorStop(1, map.theme === "sky" ? "rgba(15, 23, 42, 0.34)" : "rgba(2, 6, 23, 0.65)");
+    g.fillStyle = abyss;
+    g.fillRect(0, WORLD.height - 78, WORLD.width, 78);
+
+    // 绘制单向悬空平台（清晰锐利，一眼分辨站立面！）
+    for (const pl of map.platforms) {
+      // 投射阴影
+      g.fillStyle = "rgba(2, 6, 23, 0.35)";
+      g.fillRect(pl.x + 6, pl.y + 8, pl.w, pl.h + 4);
+
+      if (pl.style === "ice") {
+        g.fillStyle = "#38bdf8";
+        g.fillRect(pl.x, pl.y, pl.w, pl.h);
+        g.fillStyle = "#bae6fd";
+        g.fillRect(pl.x, pl.y, pl.w, 8);
+        g.fillStyle = "#f0f9ff";
+        g.fillRect(pl.x + 2, pl.y + 1, pl.w - 4, 3);
+        // 冰棱
+        g.fillStyle = "#7dd3fc";
+        for (let ix = pl.x + 14; ix < pl.x + pl.w - 14; ix += 34) {
+          g.fillRect(ix, pl.y + pl.h, 8, 8);
+          g.fillRect(ix + 2, pl.y + pl.h + 8, 4, 6);
+        }
+      } else if (pl.style === "steel" || pl.style === "hazard") {
+        g.fillStyle = "#334155";
+        g.fillRect(pl.x, pl.y, pl.w, pl.h);
+        g.fillStyle = "#64748b";
+        g.fillRect(pl.x, pl.y, pl.w, 5);
+        if (pl.style === "hazard") {
+          for (let hx = pl.x; hx < pl.x + pl.w - 10; hx += 24) {
+            g.fillStyle = "#f59e0b";
+            g.fillRect(hx, pl.y + pl.h - 6, 12, 6);
+            g.fillStyle = "#111827";
+            g.fillRect(hx + 12, pl.y + pl.h - 6, 12, 6);
+          }
+        } else {
+          // 铆钉
+          g.fillStyle = "#94a3b8";
+          for (let rx = pl.x + 12; rx < pl.x + pl.w - 10; rx += 32) {
+            g.fillRect(rx, pl.y + 10, 4, 4);
+          }
+        }
+      } else if (pl.style === "gold") {
+        g.fillStyle = "#b45309";
+        g.fillRect(pl.x, pl.y, pl.w, pl.h);
+        g.fillStyle = "#fbbf24";
+        g.fillRect(pl.x, pl.y, pl.w, 6);
+        g.fillStyle = "#fef08a";
+        g.fillRect(pl.x + 4, pl.y + 1, pl.w - 8, 2);
+      } else if (pl.style === "stone") {
+        // 石质浮岛+青草顶
+        g.fillStyle = "#475569";
+        g.fillRect(pl.x, pl.y + 6, pl.w, pl.h - 6);
+        g.fillStyle = "#334155";
+        g.fillRect(pl.x + 16, pl.y + pl.h, pl.w - 32, 9);
+        g.fillStyle = "#22c55e";
+        g.fillRect(pl.x - 2, pl.y, pl.w + 4, 8);
+        g.fillStyle = "#86efac";
+        g.fillRect(pl.x, pl.y, pl.w, 3);
+      } else {
+        // 木质空岛踏板
+        g.fillStyle = "#78350f";
+        g.fillRect(pl.x, pl.y + 5, pl.w, pl.h - 5);
+        g.fillStyle = "#b45309";
+        g.fillRect(pl.x, pl.y, pl.w, 7);
+        g.fillStyle = "#fde68a";
+        g.fillRect(pl.x + 2, pl.y + 1, pl.w - 4, 2);
+        g.fillStyle = "#451a03";
+        for (let px = pl.x + 28; px < pl.x + pl.w - 16; px += 44) {
+          g.fillRect(px, pl.y + 5, 2, pl.h - 5);
+        }
+      }
+
+      // 清晰黑描边
+      g.strokeStyle = "#0f172a";
+      g.lineWidth = 2;
+      g.strokeRect(pl.x + 1, pl.y + 1, pl.w - 2, pl.h - 2);
+    }
+
+    state.bgCache.set(mapId, buf);
+    return buf;
+  }
+
+  /* ========================================================================
+   * 5. 超有趣方块小人 + 8种换装帽子 + 10种方块大枪 绘制引擎（零渐变、零阴影、超丝滑）
+   * ======================================================================== */
+  function drawBlockyHat(hatId, dir, pal, now, vx) {
+    if (hatId === "cowboy") {
+      ctx.fillStyle = "#78350f";
+      ctx.fillRect(-16, -34, 32, 5);
+      ctx.fillRect(-10, -44, 20, 10);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(-10, -37, 20, 3);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-16, -34, 32, 5);
+      ctx.strokeRect(-10, -44, 20, 10);
+    } else if (hatId === "crown") {
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(-10, -39, 20, 7);
+      ctx.fillRect(-10, -44, 5, 5);
+      ctx.fillRect(-2, -45, 5, 6);
+      ctx.fillRect(5, -44, 5, 5);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(-1, -37, 3, 3);
+      ctx.strokeStyle = "#78350f";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-10, -39, 20, 7);
+    } else if (hatId === "ninja") {
+      // 忍者头带 + 随速度飘动的两条丝带！
+      ctx.fillStyle = "#dc2626";
+      ctx.fillRect(-12, -31, 24, 5);
+      const flutter = Math.sin(now / 70) * 3;
+      const tailDir = -dir;
+      const tailLen = 11 + Math.min(8, Math.abs(vx) * 0.02);
+      ctx.fillRect(tailDir > 0 ? 11 : -11 - tailLen, -31 + flutter * 0.5, tailLen, 3);
+      ctx.fillRect(tailDir > 0 ? 11 : -11 - tailLen * 0.8, -27 - flutter * 0.5, tailLen * 0.8, 3);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(dir > 0 ? 1 : -7, -30, 6, 3);
+    } else if (hatId === "helmet") {
+      ctx.fillStyle = "#3f6212";
+      ctx.fillRect(-13, -40, 26, 10);
+      ctx.fillRect(-10, -43, 20, 4);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(dir > 0 ? 1 : -10, -37, 9, 5);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-13, -40, 26, 10);
+    } else if (hatId === "mohawk") {
+      ctx.fillStyle = "#ec4899";
+      ctx.fillRect(-8, -44, 5, 11);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(-2, -47, 5, 14);
+      ctx.fillStyle = "#22d3ee";
+      ctx.fillRect(4, -43, 5, 10);
+    } else if (hatId === "tophat") {
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-15, -34, 30, 4);
+      ctx.fillRect(-9, -49, 18, 15);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(-9, -37, 18, 3);
+      ctx.strokeStyle = "#020617";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-9, -49, 18, 15);
+    } else if (hatId === "viking") {
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(-12, -40, 24, 9);
+      // 弯角
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(-17, -42, 5, 5);
+      ctx.fillRect(-19, -47, 4, 6);
+      ctx.fillRect(12, -42, 5, 5);
+      ctx.fillRect(15, -47, 4, 6);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-12, -40, 24, 9);
+    } else if (hatId === "afro") {
+      // 超大爆炸头 + 炫酷像素墨镜！
+      ctx.fillStyle = "#292524";
+      ctx.fillRect(-16, -46, 32, 16);
+      ctx.fillRect(-13, -50, 26, 5);
+      ctx.fillStyle = "#44403c";
+      ctx.fillRect(-12, -45, 7, 5);
+      ctx.fillRect(2, -47, 6, 4);
+      // 墨镜
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(dir > 0 ? -4 : -10, -25, 14, 6);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(dir > 0 ? -2 : -8, -24, 3, 2);
+      ctx.fillRect(dir > 0 ? 5 : -1, -24, 3, 2);
+    }
+  }
+
+  function drawBlockyWeapon(weaponId, dir, recoilPx) {
+    ctx.save();
+    ctx.scale(dir, 1);
+    ctx.translate(6 - recoilPx, -11);
+
+    // 浮空小方块手
+    ctx.fillStyle = "#fde68a";
+    ctx.fillRect(-2, 1, 6, 6);
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-2, 1, 6, 6);
+
+    if (weaponId === "shotgun") {
+      ctx.fillStyle = "#92400e";
+      ctx.fillRect(-5, 0, 10, 6);
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(3, -3, 20, 6);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(3, -3, 20, 2);
+    } else if (weaponId === "sniper") {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(-6, -1, 34, 5);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(4, -6, 11, 4); // 瞄准镜
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillRect(26, -3, 5, 9); // V型制退器
+    } else if (weaponId === "minigun") {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(-4, -4, 14, 11);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(10, -3, 18, 3);
+      ctx.fillRect(10, 1, 18, 3);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(18, -4, 3, 9);
+    } else if (weaponId === "rocket" || weaponId === "nuke") {
+      ctx.fillStyle = weaponId === "nuke" ? "#eab308" : "#3f6212";
+      ctx.fillRect(-10, -5, 28, 10);
+      ctx.fillStyle = weaponId === "nuke" ? "#111827" : "#ef4444";
+      ctx.fillRect(16, -4, 8, 8);
+      ctx.fillStyle = "#fb923c";
+      ctx.fillRect(-12, -3, 4, 6);
+    } else if (weaponId === "flamer") {
+      ctx.fillStyle = "#ea580c";
+      ctx.fillRect(-5, -3, 14, 9);
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(9, -1, 14, 5);
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(23, -1, 4, 4);
+    } else if (weaponId === "laser") {
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(-3, -2, 22, 7);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(4, 0, 14, 3);
+    } else if (weaponId === "plasma") {
+      ctx.fillStyle = "#3b0764";
+      ctx.fillRect(-4, -4, 22, 10);
+      ctx.fillStyle = "#c084fc";
+      ctx.fillRect(5, -2, 10, 6);
+      ctx.fillStyle = "#f5d0fe";
+      ctx.fillRect(17, -2, 5, 6);
+    } else if (weaponId === "smg") {
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-2, -2, 18, 6);
+      ctx.fillRect(5, 4, 4, 7); // 弹匣
+      ctx.fillStyle = "#67e8f9";
+      ctx.fillRect(10, -1, 6, 2);
+    } else {
+      // 经典手枪
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(0, -2, 14, 5);
+      ctx.fillRect(0, 3, 4, 5);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(1, -2, 12, 2);
+    }
+    ctx.restore();
+  }
+
+  function drawFighter(p, now, dt) {
+    if (!p.alive || p.eliminated) return;
+    const isSelf = p.userId === state.selfUserId;
+    const pal = BODY_PALETTES[p.paletteIdx % BODY_PALETTES.length] || BODY_PALETTES[0];
+    const anim = getAnim(p.userId);
+    const dir = p.facing >= 0 ? 1 : -1;
+    const footX = p.x + p.w / 2;
+    const footY = p.y + p.h;
+    const speed = Math.abs(p.vx || 0);
+    const kSpeed = Math.abs(p.kvx || 0);
+    const panicked = kSpeed > 340 || (p.stunMs || 0) > 40;
+    const shooting = now < anim.shootFaceUntil;
+    const flashed = now < anim.flashUntil;
+
+    // 弹性复位
+    anim.scaleX += (1 - anim.scaleX) * Math.min(1, dt * 14);
+    anim.scaleY += (1 - anim.scaleY) * Math.min(1, dt * 14);
+    anim.recoil = Math.max(0, anim.recoil - dt * 6.5);
+    if (p.grounded && speed > 25) {
+      anim.walkPhase += dt * (11 + speed * 0.025);
+    } else if (!p.grounded) {
+      anim.walkPhase += dt * (panicked ? 24 : 5);
+    }
+    const targetTilt = panicked
+      ? clamp((p.kvx || 0) * 0.0014, -0.65, 0.65)
+      : clamp((p.vx || 0) * 0.00035, -0.14, 0.14);
+    anim.tilt += (targetTilt - anim.tilt) * Math.min(1, dt * 15);
+
+    const runBob = p.grounded && speed > 30 ? Math.abs(Math.sin(anim.walkPhase)) * 3.5 : 0;
+
+    // 被击飞时的风速线
+    if (panicked && !state.reducedMotion) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.68)";
+      ctx.lineWidth = 2;
+      const tail = -Math.sign(p.kvx || dir) * 24;
+      ctx.beginPath();
+      ctx.moveTo(footX, footY - 30);
+      ctx.lineTo(footX + tail, footY - 30);
+      ctx.moveTo(footX, footY - 14);
+      ctx.lineTo(footX + tail * 0.8, footY - 14);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 脚底投影（站在平台上）
+    if (p.grounded) {
+      ctx.fillStyle = "rgba(2, 6, 23, 0.34)";
+      ctx.fillRect(Math.round(footX - 13), Math.round(footY - 2), 26, 4);
+    }
+
+    ctx.save();
+    ctx.translate(Math.round(footX), Math.round(footY));
+    if (p.smokeActive) ctx.globalAlpha = 0.58;
+    if (p.isInvincible && !p.starActive && Math.floor(now / 80) % 2 === 0) {
+      ctx.globalAlpha = 0.72;
+    }
+    ctx.rotate(anim.tilt);
+    ctx.scale(anim.scaleX, anim.scaleY);
+
+    // 1. 两个扑腾的小方块脚
+    const stride = p.grounded && speed > 25
+      ? Math.sin(anim.walkPhase) * 6
+      : (panicked ? Math.sin(anim.walkPhase) * 8 : 3);
+    const footLiftL = p.grounded ? Math.max(0, -Math.cos(anim.walkPhase) * 4) : 2;
+    const footLiftR = p.grounded ? Math.max(0, Math.cos(anim.walkPhase) * 4) : 4;
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(Math.round(-9 + stride), Math.round(-6 - footLiftL), 7, 6);
+    ctx.fillRect(Math.round(2 - stride), Math.round(-6 - footLiftR), 7, 6);
+
+    ctx.translate(0, -Math.round(runBob));
+
+    // 2. 胖乎乎方块躯干
+    ctx.fillStyle = flashed ? "#ffffff" : pal.body;
+    ctx.fillRect(-11, -21, 22, 16);
+    ctx.fillStyle = flashed ? "#fef08a" : pal.shade;
+    ctx.fillRect(-11, -10, 22, 5);
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-11, -12, 22, 2); // 小腰带
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(-2, -12, 4, 2); // 腰带扣
+    ctx.strokeStyle = p.powerActive ? "#fb7185" : (isSelf ? "#facc15" : "#0f172a");
+    ctx.lineWidth = isSelf || p.powerActive ? 2.5 : 2;
+    ctx.strokeRect(-11, -21, 22, 16);
+
+    // 3. Q 版大号方块头
+    ctx.fillStyle = flashed ? "#ffffff" : pal.head;
+    ctx.fillRect(-11, -35, 22, 17);
+    ctx.strokeStyle = isSelf ? "#facc15" : "#0f172a";
+    ctx.lineWidth = isSelf ? 2.5 : 2;
+    ctx.strokeRect(-11, -35, 22, 17);
+
+    // 4. 灵魂表情（普通眨眼 / 开火凶狠 / 被轰飞惊恐瞪眼！）
+    const eyeBaseX = dir > 0 ? -2 : -9;
+    const blinking = !panicked && !shooting && now > anim.blinkAt && now < anim.blinkAt + 110;
+    if (now > anim.blinkAt + 120) {
+      anim.blinkAt = now + 2200 + Math.random() * 2800;
+    }
+
+    if (panicked) {
+      // 惊恐 O_O 表情 + 张嘴大喊 + 蓝汗滴！
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(eyeBaseX, -31, 6, 7);
+      ctx.fillRect(eyeBaseX + 7, -31, 6, 7);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(eyeBaseX + 2, -29, 2, 3);
+      ctx.fillRect(eyeBaseX + 9, -29, 2, 3);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(eyeBaseX + 4, -22, 5, 4);
+      // 汗滴
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(dir > 0 ? -15 : 12, -33, 3, 5);
+    } else if (blinking) {
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(eyeBaseX, -27, 5, 2);
+      ctx.fillRect(eyeBaseX + 7, -27, 5, 2);
+    } else {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(eyeBaseX, -30, 5, 5);
+      ctx.fillRect(eyeBaseX + 7, -30, 5, 5);
+      const pupilOff = dir > 0 ? 2 : 0;
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(eyeBaseX + pupilOff, -29, 3, 3);
+      ctx.fillRect(eyeBaseX + 7 + pupilOff, -29, 3, 3);
+      if (shooting) {
+        // 凶狠八字眉 + 咬牙
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(eyeBaseX, -32, 5, 2);
+        ctx.fillRect(eyeBaseX + 7, -32, 5, 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(eyeBaseX + 2, -23, 8, 3);
+      } else {
+        // 得意小嘴
+        ctx.fillStyle = "#7c2d12";
+        ctx.fillRect(eyeBaseX + 3, -23, 6, 2);
+      }
+    }
+
+    // 5. 换装帽子
+    drawBlockyHat(p.hat, dir, pal, now, p.vx || 0);
+
+    // 6. 武器与后坐力踢回
+    drawBlockyWeapon(p.weaponId || "pistol", dir, anim.recoil * 8);
+
+    ctx.restore();
+
+    // 7. 护盾 / 无敌金星 环绕特效
+    if (p.starActive) {
+      const def = GM_VFX_DEFS.buff_star;
+      const fi = Math.floor((now / 1000) * def.fps) % def.frames;
+      drawSheetFrame("buff_star", fi, footX, footY + 4, { scale: 1.05 });
+    } else if (p.shieldCharges > 0 || p.isInvincible) {
+      ctx.save();
+      const bx = Math.round(footX - 20);
+      const by = Math.round(footY - 49);
+      const bw = 40;
+      const bh = 51;
+      const col = p.shieldCharges > 0 ? "rgba(56, 189, 248, 0.9)" : "rgba(250, 204, 21, 0.72)";
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      // 精致四角战术护盾括号，不挡住搞笑方块小人表情！
+      const c = 8;
+      ctx.beginPath();
+      ctx.moveTo(bx, by + c); ctx.lineTo(bx, by); ctx.lineTo(bx + c, by);
+      ctx.moveTo(bx + bw - c, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + c);
+      ctx.moveTo(bx, by + bh - c); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + c, by + bh);
+      ctx.moveTo(bx + bw - c, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - c);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 8. 头顶简洁名牌 + 5格命数心条（一眼读战局！）
+    const topY = Math.round(footY - 56);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = '800 11px "Microsoft YaHei", sans-serif';
+    const label = p.isBot ? `🤖${p.username}` : String(p.username || "枪手").slice(0, 7);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
+    const tw = Math.max(46, label.length * 10 + 10);
+    ctx.fillRect(Math.round(footX - tw / 2), topY - 12, tw, 14);
+    ctx.fillStyle = isSelf ? "#fde047" : "#f8fafc";
+    ctx.fillText(label, Math.round(footX), topY - 1);
+
+    // 5 格生命方块（剩 1 命时红闪！）
+    const maxL = p.maxLives || 5;
+    const pipW = 6;
+    const gap = 2;
+    const totalW = maxL * pipW + (maxL - 1) * gap;
+    const startX = Math.round(footX - totalW / 2);
+    const lowLifePulse = p.lives === 1 && Math.floor(now / 160) % 2 === 0;
+    for (let i = 0; i < maxL; i++) {
+      const filled = i < p.lives;
+      ctx.fillStyle = filled
+        ? (lowLifePulse ? "#ffffff" : (p.lives === 1 ? "#ef4444" : (isSelf ? "#4ade80" : "#fb7185")))
+        : "rgba(15, 23, 42, 0.6)";
+      ctx.fillRect(startX + i * (pipW + gap), topY + 4, pipW, 4);
+    }
+    ctx.restore();
+
+    // 9. 屏幕外边缘追踪箭头（被打飞出屏但还没死时，一眼看自己在哪！）
+    if (footX < 10 || footX > WORLD.width - 10 || footY < 16 || footY > WORLD.height - 6) {
+      const ex = clamp(footX, 24, WORLD.width - 24);
+      const ey = clamp(footY - 20, 24, WORLD.height - 24);
+      ctx.save();
+      ctx.fillStyle = isSelf ? "#facc15" : pal.body;
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.fillRect(ex - 12, ey - 12, 24, 24);
+      ctx.strokeRect(ex - 12, ey - 12, 24, 24);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = '900 12px "Bahnschrift", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(isSelf ? "我" : "!", ex, ey + 4);
+      ctx.restore();
+    }
+  }
+
+  /* ========================================================================
+   * 6. 地图弹跳板、空投箱（四阶段精灵表）、子弹、飞弹绘制
+   * ======================================================================== */
+  function drawBouncePads(map, dt) {
+    if (!map.bouncePads || map.bouncePads.length === 0) return;
+    for (const pad of map.bouncePads) {
+      let c = state.padCompress.get(pad.id) || 0;
+      if (c > 0) {
+        c = Math.max(0, c - dt * 4.5);
+        state.padCompress.set(pad.id, c);
+      }
+      const lift = Math.round(Math.sin(c * Math.PI) * 7);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(pad.x + 8, pad.y + 4, pad.w - 16, pad.h - 2);
+      // 弹簧锯齿
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(pad.x + 18, pad.y - lift + 3, 6, 8 + lift);
+      ctx.fillRect(pad.x + pad.w - 24, pad.y - lift + 3, 6, 8 + lift);
+      // 亮橙顶板
+      ctx.fillStyle = "#f97316";
+      ctx.fillRect(pad.x, pad.y - lift, pad.w, 7);
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(pad.x + 6, pad.y - lift + 1, pad.w - 12, 2);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pad.x, pad.y - lift, pad.w, 7);
+    }
+  }
+
+  function drawCrate(crate, now) {
+    const ageSec = Math.max(0, (Number(crate.ageMs) || 0) / 1000);
+    const fallSec = Math.max(0.1, (Number(crate.fallMs) || 730) / 1000);
+    let frameIdx = 0;
+    if (ageSec < fallSec) {
+      // 0..21 帧：红白降落伞缓降！
+      frameIdx = Math.min(21, Math.floor((ageSec / fallSec) * 22));
+    } else if (ageSec < fallSec + 0.4) {
+      // 22..33 帧：落地挤压回弹扬尘！
+      frameIdx = 22 + Math.min(11, Math.floor(((ageSec - fallSec) / 0.4) * 12));
+    } else {
+      // 34..61 帧：呼吸信号灯 + 金色光柱循环待机！
+      frameIdx = 34 + (Math.floor((ageSec - fallSec - 0.4) * 24) % 28);
+    }
+
+    const blink = crate.expiresInMs > 0 && crate.expiresInMs < 3200 && Math.floor(now / 110) % 2 === 0;
+    const drawn = drawSheetFrame("crate_drop", frameIdx, crate.x, crate.targetY, {
+      scale: 1.0,
+      alpha: blink ? 0.55 : 1
+    });
+
+    // 若精灵表还在加载，绘制清晰方块备选箱
+    if (!drawn) {
+      const progress = clamp(ageSec / fallSec, 0, 1);
+      const cy = crate.targetY - 12 - (1 - progress) * 180;
+      ctx.fillStyle = crate.crateKind === "buff" ? "#eab308" : "#15803d";
+      ctx.fillRect(crate.x - 13, cy - 12, 26, 24);
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(crate.x - 13, cy - 12, 26, 24);
+    }
+
+    // 落地后在箱顶标出迷你徽章（武器 / 增益）
+    if (ageSec >= fallSec) {
+      const label = crate.crateKind === "buff"
+        ? (BUFFS[crate.itemId]?.label || "增益")
+        : (WEAPONS[crate.itemId]?.short || "武器");
+      ctx.save();
+      ctx.font = '800 10px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+      ctx.fillRect(Math.round(crate.x - 24), Math.round(crate.targetY - 46), 48, 14);
+      ctx.fillStyle = crate.crateKind === "buff" ? "#facc15" : "#67e8f9";
+      ctx.fillText(label, Math.round(crate.x), Math.round(crate.targetY - 35));
+      ctx.restore();
+    }
+  }
+
+  function drawBullet(b, now) {
+    const dir = (b.vx || 1) >= 0 ? 1 : -1;
+    if (b.weaponId === "flamer") {
+      ctx.fillStyle = "#f97316";
+      ctx.fillRect(Math.round(b.x - 7), Math.round(b.y - 6), 14, 12);
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(Math.round(b.x - 4), Math.round(b.y - 3), 8, 6);
+      return;
+    }
+    const sheetKey = b.weaponId === "laser" ? "proj_laser" : "proj_tracer";
+    const def = GM_VFX_DEFS[sheetKey];
+    const fi = Math.floor((now / 1000) * def.fps) % def.frames;
+    const drawn = drawSheetFrame(sheetKey, fi, b.x, b.y, {
+      scale: b.weaponId === "laser" ? 0.85 : 0.62,
+      flipX: dir < 0
+    });
+    if (!drawn) {
+      ctx.fillStyle = b.color || "#fde68a";
+      ctx.fillRect(Math.round(b.x - 7), Math.round(b.y - 2), 14, 4);
+    }
+  }
+
+  function drawProjectile(pr, now) {
+    const dir = (pr.vx || 1) >= 0 ? 1 : -1;
+    if (pr.kind === "grenade") {
+      const urgent = pr.fuseInMs > 0 && pr.fuseInMs < 420 && Math.floor(now / 55) % 2 === 0;
+      ctx.save();
+      ctx.translate(Math.round(pr.x), Math.round(pr.y));
+      ctx.rotate((now / 90) * dir);
+      ctx.fillStyle = urgent ? "#ef4444" : "#365314";
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.strokeStyle = urgent ? "#fef08a" : "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-6, -6, 12, 12);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(-2, -9, 4, 4);
+      ctx.restore();
+      return;
+    }
+
+    const sheetKey = pr.kind === "plasma" ? "proj_plasma" : "proj_rocket";
+    const def = GM_VFX_DEFS[sheetKey];
+    const fi = Math.floor((now / 1000) * def.fps) % def.frames;
+    const scale = pr.kind === "nuke" ? 1.0 : (pr.kind === "plasma" ? 0.9 : 0.72);
+    const drawn = drawSheetFrame(sheetKey, fi, pr.x, pr.y, { scale, flipX: dir < 0 });
+    if (!drawn) {
+      ctx.fillStyle = pr.kind === "plasma" ? "#c084fc" : "#fb923c";
+      ctx.fillRect(Math.round(pr.x - 10), Math.round(pr.y - 5), 20, 10);
+    }
+  }
+
+  /* ========================================================================
+   * 7. 服务端事件驱动全部 25 套 PixelFX 特效 + 音效 + 震屏 + 顿帧
+   * ======================================================================== */
+  function spawnWeaponMuzzle(weaponId, x, y, dir, endX) {
+    const w = getWeapon(weaponId);
+    if (weaponId === "sniper") {
+      // 巴雷特穿甲光束（自研特效！）
+      spawnVfx("beam_sniper", x, y + 22, { flipX: dir < 0, scale: 1.55 });
+      if (Number.isFinite(endX)) {
+        // 补绘超长高能贯穿光柱贯穿整屏
+        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, life: 0.16, maxLife: 0.16, color: "#fef08a" });
+      }
+      spawnShellCasing(x, y, dir);
+      return;
+    }
+    const muzzleKey = w.muzzleVfx || "muzzle_pistol";
+    const scale = weaponId === "flamer" ? 0.92 : (weaponId === "shotgun" ? 1.05 : 0.92);
+    const yOffset = weaponId === "flamer" ? 0 : 22;
+    spawnVfx(muzzleKey, x, y + yOffset, { flipX: dir < 0, scale });
+    if (weaponId === "pistol" || weaponId === "smg" || weaponId === "minigun" || weaponId === "shotgun") {
+      spawnShellCasing(x, y, dir);
+    }
+  }
+
+  function processServerEvents(events) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    const now = performance.now();
+    for (const ev of events) {
+      if (!ev || !ev.id || state.seenEventIds.has(ev.id)) continue;
+      state.seenEventIds.add(ev.id);
+
+      if (ev.kind === "shot") {
+        // 自己开枪已在本地零延迟瞬间播过特效与音效，避免重复
+        if (ev.ownerId === state.selfUserId && state.local) continue;
+        const a = getAnim(ev.ownerId);
+        a.recoil = 1;
+        a.shootFaceUntil = now + 220;
+        spawnWeaponMuzzle(ev.weaponId, ev.x, ev.y, ev.dir, ev.endX);
+        sfx.shot(ev.weaponId);
+      } else if (ev.kind === "hit") {
+        const a = getAnim(ev.targetId);
+        a.flashUntil = now + 120;
+        if (ev.shielded) {
+          spawnVfx("hit_shield", ev.x, ev.y + 18, { flipX: ev.dir < 0, scale: 0.9 });
+          sfx.hit(false, true);
+        } else {
+          spawnVfx("hit_spark", ev.x, ev.y + 18, { flipX: ev.dir < 0, scale: 0.9 });
+          if (ev.heavy) {
+            spawnVfx("hit_knockback", ev.x, ev.y + 20, { flipX: ev.dir < 0, scale: 1.05 });
+            spawnSparkBurst(ev.x, ev.y, "#fde047", 12, ev.dir);
+            if (ev.targetId === state.selfUserId || ev.ownerId === state.selfUserId) {
+              addTrauma(0.45);
+              triggerHitstop(28);
+            }
+          } else {
+            spawnSparkBurst(ev.x, ev.y, "#fb923c", 6, ev.dir);
+          }
+          sfx.hit(ev.heavy, false);
+        }
+      } else if (ev.kind === "ricochet") {
+        spawnVfx("hit_ricochet", ev.x, ev.y + 14, { flipX: ev.dir < 0, scale: 0.75 });
+      } else if (ev.kind === "blast") {
+        const keyMap = {
+          grenade: "blast_grenade",
+          rocket: "blast_rocket",
+          plasma: "blast_plasma",
+          nuke: "blast_nuke",
+          smoke: "blast_smoke"
+        };
+        const sheetKey = keyMap[ev.kindTag] || "blast_grenade";
+        const scale = ev.kindTag === "nuke" ? 1.15 : (ev.kindTag === "plasma" ? 1.0 : 0.95);
+        spawnVfx(sheetKey, ev.x, ev.y + (ev.kindTag === "plasma" ? 0 : 18), { scale });
+        if (ev.kindTag !== "smoke") {
+          spawnSparkBurst(ev.x, ev.y, ev.kindTag === "plasma" ? "#c084fc" : "#fb923c", ev.kindTag === "nuke" ? 22 : 12);
+          addTrauma(ev.kindTag === "nuke" ? 0.88 : 0.58);
+          if (ev.kindTag === "nuke") triggerHitstop(46);
+          sfx.blast(ev.kindTag);
+        }
+      } else if (ev.kind === "ko") {
+        // 经典四方向出界 KO 冲天光柱！
+        let rot = 0;
+        if (ev.edge === "left") rot = Math.PI / 2;
+        else if (ev.edge === "top") rot = Math.PI;
+        else if (ev.edge === "right") rot = -Math.PI / 2;
+        spawnVfx("ko_beam", ev.x, ev.y, { rotation: rot, scale: 1.35 });
+        addTrauma(0.76);
+        triggerHitstop(42);
+        sfx.ko();
+        const tag = ev.eliminated ? `${ev.victimName} 出局!` : `K.O.! ${ev.victimName}`;
+        spawnPopText(clamp(ev.x, 120, WORLD.width - 120), clamp(ev.y - 60, 80, WORLD.height - 90), tag, ev.eliminated ? "#fb7185" : "#fde047", true);
+      } else if (ev.kind === "respawn") {
+        spawnVfx("respawn_beam", ev.x, ev.y, { scale: 1.05, layer: "back" });
+      } else if (ev.kind === "crate_pickup") {
+        spawnVfx("loot_flash", ev.x, ev.y, { scale: 1.05 });
+        spawnPopText(ev.x, ev.y - 44, `+ ${ev.label}`, ev.crateKind === "buff" ? "#fde047" : "#67e8f9", false);
+        if (ev.userId === state.selfUserId) {
+          sfx.pickup();
+          showLootToast(`拾取：${ev.label}`);
+        } else {
+          showOtherLootEvent(ev);
+        }
+      } else if (ev.kind === "doublejump") {
+        if (ev.userId !== state.selfUserId) {
+          spawnVfx("move_doublejump", ev.x, ev.y, { scale: 0.9, layer: "back" });
+        }
+      } else if (ev.kind === "bounce") {
+        if (ev.padId) state.padCompress.set(ev.padId, 1);
+        if (ev.userId !== state.selfUserId) {
+          spawnVfx("move_doublejump", ev.x, ev.y, { scale: 1.1, layer: "back" });
+          sfx.bounce();
+        }
+      }
+    }
+    if (state.seenEventIds.size > 160) {
+      state.seenEventIds = new Set(Array.from(state.seenEventIds).slice(-80));
+    }
+  }
+
+  /* ========================================================================
+   * 8. 本地零延迟输入步进 & 服务端权威同步（无回拉、零黏滞）
+   * ======================================================================== */
+  function syncLocalFromServer(srv) {
+    if (!srv) {
+      state.local = null;
+      return;
+    }
+    if (!state.local || srv.forcePosSeq !== state.local.forcePosSeq) {
+      state.local = {
+        ...srv,
+        coyoteMs: srv.grounded ? PHYSICS.coyoteMs : 0,
+        jumpBufferMs: 0,
+        dropThroughMs: 0,
+        prevJumpHeld: state.input.jump,
+        prevDownHeld: state.input.down,
+        bounceImmune: false,
+        knockAckSeq: srv.knockSeq || 0,
+        smokeBuffActive: !!srv.smokeActive
+      };
+      return;
+    }
+
+    // 同步权威状态字段（命数、武器、炸弹、护盾、增益）而不覆盖丝滑本地位置
+    const loc = state.local;
+    loc.alive = srv.alive;
+    loc.eliminated = srv.eliminated;
+    loc.lives = srv.lives;
+    loc.maxLives = srv.maxLives;
+    loc.koCount = srv.koCount;
+    loc.deaths = srv.deaths;
+    loc.weaponId = srv.weaponId;
+    loc.ammo = srv.ammo;
+    loc.maxAmmo = srv.maxAmmo;
+    loc.grenades = srv.grenades;
+    loc.grenadeRegenInMs = srv.grenadeRegenInMs;
+    loc.isInvincible = srv.isInvincible;
+    loc.starActive = srv.starActive;
+    loc.powerActive = srv.powerActive;
+    loc.smokeActive = srv.smokeActive;
+    loc.smokeBuffActive = !!srv.smokeActive;
+    loc.shieldCharges = srv.shieldCharges;
+    loc.respawnInMs = srv.respawnInMs;
+    loc.hat = srv.hat;
+    loc.paletteIdx = srv.paletteIdx;
+    loc.color = srv.color;
+
+    // 应用服务端击飞脉冲（只加动量，不瞬移坐标，手感极致顺滑！）
+    if ((srv.knockSeq || 0) > (loc.knockAckSeq || 0) && srv.lastKnock) {
+      const lk = srv.lastKnock;
+      loc.knockAckSeq = srv.knockSeq;
+      loc.kvx = clamp((loc.kvx || 0) * 0.55 + lk.kx, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+      loc.vy = Math.min(loc.vy || 0, lk.ky);
+      if (lk.ky < -60) loc.grounded = false;
+      loc.stunMs = Math.max(loc.stunMs || 0, lk.stunMs || 0);
+      const a = getAnim(loc.userId);
+      a.scaleX = 1.25;
+      a.scaleY = 0.78;
+    }
+  }
+
+  function tryLocalInstantFire(now) {
+    const loc = state.local;
+    if (!loc || !loc.alive || loc.eliminated || !state.input.shoot) return;
+    if (state.snapshot?.status !== "running") return;
+    if (now < state.localFireCooldownUntil) return;
+    const w = getWeapon(loc.weaponId);
+    state.localFireCooldownUntil = now + w.cooldownMs;
+
+    const dir = loc.facing >= 0 ? 1 : -1;
+    const mx = loc.x + loc.w / 2 + dir * 20;
+    const my = loc.y + 20;
+    // 瞬间本地后坐力 + 枪口焰 + 音效 + 轻震屏！
+    loc.kvx = clamp((loc.kvx || 0) - dir * w.recoil, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+    const a = getAnim(loc.userId);
+    a.recoil = 1;
+    a.shootFaceUntil = now + 220;
+    const endX = w.kind === "hitscan" ? clamp(mx + dir * w.range, 0, WORLD.width) : undefined;
+    spawnWeaponMuzzle(w.id, mx, my, dir, endX);
+    sfx.shot(w.id);
+    addTrauma(w.shake || 0.12);
+    if (w.hitstopMs && w.kind === "hitscan") triggerHitstop(24);
+  }
+
+  function stepLocalPrediction(dt, now) {
+    const loc = state.local;
+    if (!loc || !loc.alive || loc.eliminated || state.snapshot?.status !== "running") return;
+    const map = getMap(state.snapshot?.mapId);
+    const frameInput = {
+      left: state.input.left,
+      right: state.input.right,
+      down: state.input.down,
+      jump: state.input.jump,
+      jumpPressed: state.pendingJumpTap,
+      downPressed: state.pendingDownTap
+    };
+    // 立即消费本地边缘触发（网络发包用独立标志 pendingJumpTap 保留到下次 30Hz 发送）
+    const ev = stepFighterPhysics(loc, { ...frameInput, jumpPressed: loc._localJumpEdge, downPressed: loc._localDownEdge }, map, dt);
+    loc._localJumpEdge = false;
+    loc._localDownEdge = false;
+
+    const a = getAnim(loc.userId);
+    if (ev.jumped) {
+      a.scaleX = 0.8;
+      a.scaleY = 1.24;
+      sfx.jump(false);
+    } else if (ev.doubleJumped) {
+      a.scaleX = 0.76;
+      a.scaleY = 1.28;
+      state.pendingDoubleJumped = true;
+      spawnVfx("move_doublejump", loc.x + loc.w / 2, loc.y + loc.h, { scale: 0.95, layer: "back" });
+      sfx.jump(true);
+    }
+    if (ev.landed) {
+      a.scaleX = 1.26;
+      a.scaleY = 0.76;
+      if (ev.landImpactVy > 340) {
+        spawnVfx("move_land", loc.x + loc.w / 2, loc.y + loc.h, { scale: 0.85, layer: "back" });
+      }
+    }
+    if (ev.bounced) {
+      a.scaleX = 0.74;
+      a.scaleY = 1.32;
+      state.pendingBounced = ev.bounced;
+      state.padCompress.set(ev.bounced, 1);
+      spawnVfx("move_doublejump", loc.x + loc.w / 2, loc.y + loc.h, { scale: 1.15, layer: "back" });
+      sfx.bounce();
+    }
+
+    tryLocalInstantFire(now);
+  }
+
+  function publishInput() {
+    if (!state.isOpen || !state.joined || !hasOpenSocket()) return;
+    if (state.snapshot?.status !== "running") return;
+    state.inputSeq += 1;
+    const loc = state.local;
+    const payload = {
+      roomId: ARENA_ROOM_ID,
+      controlToken: state.controlToken,
+      seq: state.inputSeq,
+      left: state.input.left,
+      right: state.input.right,
+      down: state.input.down,
+      jump: state.input.jump,
+      shoot: state.input.shoot,
+      jumpTap: state.pendingJumpTap,
+      downTap: state.pendingDownTap,
+      bombTap: state.pendingBombTap,
+      facing: loc ? loc.facing : undefined
+    };
+    if (loc && loc.alive && !loc.eliminated) {
+      payload.clientPos = {
+        x: Math.round(loc.x * 10) / 10,
+        y: Math.round(loc.y * 10) / 10,
+        vx: Math.round(loc.vx),
+        vy: Math.round(loc.vy),
+        kvx: Math.round(loc.kvx),
+        grounded: !!loc.grounded,
+        airJumpsLeft: loc.airJumpsLeft || 0,
+        forcePosSeq: loc.forcePosSeq || 0,
+        knockAckSeq: loc.knockAckSeq || 0,
+        doubleJumped: state.pendingDoubleJumped,
+        bounced: state.pendingBounced
+      };
+    }
+    if (sendMessage("arena_input", payload)) {
+      state.inputSendCount += 1;
+      state.pendingJumpTap = false;
+      state.pendingDownTap = false;
+      state.pendingBombTap = false;
+      state.pendingDoubleJumped = false;
+      state.pendingBounced = false;
+    }
+  }
+
+  /* ========================================================================
+   * 9. 主渲染循环（60/120Hz，零内存抖动，支持顿帧与震屏）
+   * ======================================================================== */
+  function stepVfxAndParticles(dt) {
+    if (state.vfxInstances.length > 0) {
+      let write = 0;
+      for (let i = 0; i < state.vfxInstances.length; i++) {
+        const it = state.vfxInstances[i];
+        it.elapsed += dt;
+        if (it.elapsed < it.duration) state.vfxInstances[write++] = it;
+      }
+      state.vfxInstances.length = write;
+    }
+
+    if (state.particles.length > 0) {
+      let write = 0;
+      for (let i = 0; i < state.particles.length; i++) {
+        const pt = state.particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) continue;
+        if (pt.kind !== "rail") {
+          pt.vy += (pt.gravity || 0) * dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+        }
+        state.particles[write++] = pt;
+      }
+      state.particles.length = write;
+    }
+
+    if (state.popTexts.length > 0) {
+      let write = 0;
+      for (let i = 0; i < state.popTexts.length; i++) {
+        const t = state.popTexts[i];
+        t.life -= dt;
+        if (t.life <= 0) continue;
+        t.y += t.vy * dt;
+        state.popTexts[write++] = t;
+      }
+      state.popTexts.length = write;
+    }
+  }
+
+  function drawVfxLayer(layer) {
+    for (let i = 0; i < state.vfxInstances.length; i++) {
+      const it = state.vfxInstances[i];
+      if (it.layer !== layer) continue;
+      const def = GM_VFX_DEFS[it.key];
+      if (!def) continue;
+      const fi = Math.min(def.frames - 1, Math.floor(it.elapsed * def.fps));
+      drawSheetFrame(it.key, fi, it.x, it.y, it);
+    }
+  }
+
+  function drawParticles() {
+    if (state.particles.length === 0) return;
+    ctx.save();
+    for (let i = 0; i < state.particles.length; i++) {
+      const pt = state.particles[i];
+      const ratio = clamp(pt.life / pt.maxLife, 0, 1);
+      ctx.globalAlpha = ratio;
+      if (pt.kind === "rail") {
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = Math.max(2, Math.round(7 * ratio));
+        ctx.beginPath();
+        ctx.moveTo(pt.x1, pt.y1);
+        ctx.lineTo(pt.x2, pt.y2);
+        ctx.stroke();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = Math.max(1, Math.round(3 * ratio));
+        ctx.stroke();
+      } else if (pt.kind === "casing") {
+        ctx.fillStyle = "#b45309";
+        ctx.fillRect(Math.round(pt.x - 2), Math.round(pt.y - 1), 4, 2);
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(Math.round(pt.x - 1), Math.round(pt.y - 1), 2, 1);
+      } else {
+        const sz = pt.size || 2;
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), sz, sz);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawPopTexts() {
+    if (state.popTexts.length === 0) return;
+    ctx.save();
+    ctx.textAlign = "center";
+    for (let i = 0; i < state.popTexts.length; i++) {
+      const t = state.popTexts[i];
+      ctx.globalAlpha = clamp(t.life / t.maxLife * 1.3, 0, 1);
+      ctx.font = t.big
+        ? '900 22px "Bahnschrift", "Microsoft YaHei", sans-serif'
+        : '800 13px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = "#0f172a";
+      ctx.fillText(t.text, Math.round(t.x + 2), Math.round(t.y + 2));
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.text, Math.round(t.x), Math.round(t.y));
+    }
+    ctx.restore();
+  }
+
+  function drawCanvasNotice(title, subtitle) {
+    ctx.save();
+    ctx.fillStyle = "rgba(9, 13, 31, 0.56)";
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+    const w = 440;
+    const x = (WORLD.width - w) / 2;
+    const y = WORLD.height * 0.4;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.fillRect(x, y, w, 108);
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, 108);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = '900 26px "Microsoft YaHei", sans-serif';
+    ctx.fillText(title, WORLD.width / 2, y + 48);
+    if (subtitle) {
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = '600 14px "Microsoft YaHei", sans-serif';
+      ctx.fillText(subtitle, WORLD.width / 2, y + 80);
+    }
+    ctx.restore();
+  }
+
+  function renderFrame(now) {
+    state.renderFrameId = null;
+    if (!state.isOpen) return;
+    state.renderFrameId = window.requestAnimationFrame(renderFrame);
+    state.renderCount += 1;
+    const t0 = performance.now();
+
+    const rawDt = state.lastFrameAt ? clamp((now - state.lastFrameAt) / 1000, 0, 0.04) : 1 / 60;
+    state.lastFrameAt = now;
+    const frozen = now < state.hitstopUntil;
+    const dt = frozen ? 0 : rawDt;
+
+    const snap = state.snapshot;
+    const mapId = snap?.mapId || MAP_ORDER[0];
+    const map = getMap(mapId);
+    const bg = getMapBackground(mapId);
+
+    // 1. 本地零延迟物理预测 & 特效步进
+    if (dt > 0) {
+      stepLocalPrediction(dt, now);
+      stepVfxAndParticles(dt);
+    }
+
+    // 2. 相机创伤震屏
+    let shakeX = 0;
+    let shakeY = 0;
+    if (!state.reducedMotion && state.trauma > 0) {
+      state.trauma = Math.max(0, state.trauma - 2.6 * rawDt);
+      state.shakeTime += rawDt * 58;
+      const mag = state.trauma * state.trauma * 16;
+      shakeX = Math.round(mag * Math.sin(state.shakeTime * 1.9));
+      shakeY = Math.round(mag * Math.cos(state.shakeTime * 2.5));
+    }
+
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+    if (bg) ctx.drawImage(bg, 0, 0);
+
+    // 极地冰台轻量飘雪
+    if (map.theme === "frost" && !state.reducedMotion) {
+      ctx.fillStyle = "rgba(241, 245, 249, 0.65)";
+      for (let i = 0; i < state.snowflakes.length; i++) {
+        const fl = state.snowflakes[i];
+        fl.x = (fl.x + fl.vx * dt + WORLD.width) % WORLD.width;
+        fl.y = (fl.y + fl.vy * dt) % WORLD.height;
+        ctx.fillRect(Math.round(fl.x), Math.round(fl.y), fl.sz, fl.sz);
+      }
+    }
+
+    drawBouncePads(map, dt);
+
+    if (!snap) {
+      drawCanvasNotice("混乱大枪战", "正在连接悬空战场...");
+      ctx.restore();
+      recordRenderMs(t0);
+      return;
+    }
+
+    // 狂暴加时边框脉冲
+    if (snap.suddenDeath && snap.status === "running") {
+      const pulse = 0.22 + Math.sin(now / 120) * 0.12;
+      ctx.strokeStyle = `rgba(239, 68, 68, ${pulse})`;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, WORLD.width - 10, WORLD.height - 10);
+    }
+
+    drawVfxLayer("back");
+
+    // 3. 空投箱
+    const snapAgeSec = clamp((now - state.snapshotReceivedAt) / 1000, 0, 0.12);
+    for (const cr of snap.crates || []) {
+      drawCrate({ ...cr, ageMs: (cr.ageMs || 0) + snapAgeSec * 1000 }, now);
+    }
+
+    // 4. 弹道与火箭/手雷（平滑外推 1 帧，消除 30Hz 步进感）
+    for (const pr of snap.projectiles || []) {
+      const ex = pr.x + (pr.vx || 0) * snapAgeSec;
+      const ey = pr.y + (pr.vy || 0) * snapAgeSec + (pr.kind === "grenade" ? 0.5 * PHYSICS.grenadeGravity * snapAgeSec * snapAgeSec : 0);
+      drawProjectile({ ...pr, x: ex, y: ey }, now);
+    }
+    for (const b of snap.bullets || []) {
+      drawBullet({ ...b, x: b.x + (b.vx || 0) * snapAgeSec, y: b.y + (b.vy || 0) * snapAgeSec }, now);
+    }
+
+    // 5. 所有角色（自己用本地 0ms 副本，远端/AI 用平滑指数插值）
+    const blend = 1 - Math.exp(-20 * rawDt);
+    for (const srvP of snap.players || []) {
+      if (srvP.userId === state.selfUserId && state.local) {
+        drawFighter(state.local, now, dt);
+      } else {
+        let rm = state.remoteLerp.get(srvP.userId);
+        if (!rm || Math.hypot(srvP.x - rm.x, srvP.y - rm.y) > 220) {
+          rm = { x: srvP.x, y: srvP.y, vx: srvP.vx, vy: srvP.vy, kvx: srvP.kvx };
+          state.remoteLerp.set(srvP.userId, rm);
+        } else {
+          const targetX = srvP.x + ((srvP.vx || 0) + (srvP.kvx || 0)) * Math.min(0.035, snapAgeSec);
+          const targetY = srvP.y + (srvP.vy || 0) * Math.min(0.035, snapAgeSec);
+          rm.x += (targetX - rm.x) * blend;
+          rm.y += (targetY - rm.y) * blend;
+          rm.vx = srvP.vx;
+          rm.vy = srvP.vy;
+          rm.kvx = srvP.kvx;
+        }
+        drawFighter({ ...srvP, x: rm.x, y: rm.y }, now, dt);
+      }
+    }
+
+    drawVfxLayer("front");
+    drawParticles();
+    drawPopTexts();
+
+    if (!state.joined && snap.status !== "ended") {
+      drawCanvasNotice("混乱大枪战 · 旁观", "点击右上角「加入混战」立刻跳伞参战！");
+    }
+
+    ctx.restore();
+    recordRenderMs(t0);
+  }
+
+  function recordRenderMs(t0) {
+    const ms = Math.max(0, performance.now() - t0);
+    state.renderDurationSamples.push(ms);
+    if (state.renderDurationSamples.length > 240) {
+      state.renderDurationSamples.splice(0, state.renderDurationSamples.length - 240);
+    }
+  }
+
+  /* ========================================================================
+   * 10. HUD、排行榜、结算、切换地图/换装/AI 交互
+   * ======================================================================== */
+  function showLootToast(msg) {
+    if (!ui.lootToast) return;
+    if (state.lootToastTimer) clearTimeout(state.lootToastTimer);
+    ui.lootToast.textContent = msg;
+    ui.lootToast.classList.add("is-visible");
+    state.lootToastTimer = window.setTimeout(() => {
+      state.lootToastTimer = null;
+      ui.lootToast.classList.remove("is-visible");
+    }, 1800);
+  }
+
+  function showOtherLootEvent(ev) {
+    if (!ui.lootFeed) return;
+    const div = document.createElement("div");
+    div.className = "arena-loot-feed-entry";
+    const u = document.createElement("b");
+    u.textContent = ev.username || "枪手";
+    const w = document.createElement("b");
+    w.textContent = ev.label || "空投";
+    div.appendChild(u);
+    div.appendChild(document.createTextNode(" 抢到 "));
+    div.appendChild(w);
+    ui.lootFeed.appendChild(div);
+    while (ui.lootFeed.children.length > 2) ui.lootFeed.firstElementChild?.remove();
+    window.setTimeout(() => div.remove(), 2000);
+  }
+
+  function formatClock(ms) {
+    const s = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function updateHud() {
+    const snap = state.snapshot;
+    const players = snap?.players || [];
+    const aliveFighters = players.filter((p) => !p.eliminated);
+    const self = state.local || players.find((p) => p.userId === state.selfUserId) || null;
+    const unavailable = isArenaUnavailable();
+    const socketReady = hasOpenSocket();
+    stage.classList.toggle("is-joined", state.joined);
+
+    setText(ui.alivePill, `存活 ${aliveFighters.length}/${players.length}`);
+    setText(ui.scorePill, self ? `❤️×${self.lives} · 击飞 ${self.koCount}` : "❤️×5 · 击飞 0");
+    setText(ui.compactScore, self ? `❤️×${self.lives} · KO ${self.koCount}` : "5 命吃鸡");
+
+    if (snap?.status === "running") {
+      setText(ui.timePill, snap.suddenDeath ? `🔥${formatClock(snap.timeLeftMs)}` : formatClock(snap.timeLeftMs));
+      ui.timePill?.classList.toggle("is-urgent", !!snap.suddenDeath || Number(snap.timeLeftMs) <= 20000);
+    } else if (snap?.status === "ended") {
+      setText(ui.timePill, "吃鸡结算");
+      ui.timePill?.classList.remove("is-urgent");
+    } else {
+      setText(ui.timePill, "03:00");
+      ui.timePill?.classList.remove("is-urgent");
+    }
+
+    const map = getMap(snap?.mapId);
+    setText(ui.roundLabel, `R${Math.max(1, Number(snap?.round || 1))} · ${map.badge}`);
+    setText(ui.rankGoal, "5 命淘汰");
+    if (ui.mapBtn) setText(ui.mapBtn, map.badge);
+    if (ui.botsBtn) setText(ui.botsBtn, snap?.botsEnabled === false ? "🤖 AI:关" : "🤖 AI:开");
+    const hatObj = HATS.find((h) => h.id === state.myHat) || HATS[0];
+    if (ui.hatBtn) setText(ui.hatBtn, `${hatObj.badge} 换装`);
+
+    // 武器与手雷 HUD
+    const w = getWeapon(self?.weaponId || "pistol");
+    const ammoText = w.id === "pistol" ? "无限弹药" : `${Math.max(0, self?.ammo || 0)} / ${w.maxAmmo}`;
+    const ratio = w.id === "pistol" ? 100 : Math.round(clamp((self?.ammo || 0) / Math.max(1, w.maxAmmo), 0, 1) * 100);
+    const bombs = self ? Math.max(0, Number(self.grenades || 0)) : 3;
+    const wSig = `${w.id}|${ammoText}|${ratio}|${bombs}|${self?.shieldCharges || 0}|${self?.powerActive ? 1 : 0}`;
+    if (wSig !== state.lastWeaponSig) {
+      state.lastWeaponSig = wSig;
+      setText(ui.weaponName, w.label);
+      setText(ui.weaponAmmo, ammoText);
+      if (ui.weaponTimerFill) ui.weaponTimerFill.style.width = `${ratio}%`;
+      if (ui.weaponHud) ui.weaponHud.dataset.weapon = w.id;
+      if (ui.grenadePips) {
+        const bombIcons = "💣".repeat(bombs) + "▫️".repeat(Math.max(0, PHYSICS.grenadeMax - bombs));
+        const buffStr = self?.starActive ? " ⭐无敌" : (self?.powerActive ? " 🔥击飞+" : (self?.shieldCharges > 0 ? ` 🛡️×${self.shieldCharges}` : ""));
+        setText(ui.grenadePips, `炸弹 ${bombIcons}${buffStr}`);
+      }
+    }
+
+    // 状态提示条
+    let role = "准备开火";
+    if (unavailable) role = "老师已锁定";
+    else if (!socketReady) role = "重连中";
+    else if (!state.joined) role = "旁观";
+    else if (snap?.status === "ended") role = snap.winner ? `🏆 ${snap.winner.username} 吃鸡!` : "本局结束";
+    else if (self?.eliminated) role = "已出局 · 观战中";
+    else if (self && !self.alive) role = `${(Math.max(0, self.respawnInMs || 0) / 1000).toFixed(1)}s 空降复活`;
+    else if (snap?.suddenDeath) role = "🔥 狂暴加时 · 1.55×击飞!";
+    else role = "A/D移 W二段跳 S穿台 J射 K雷";
+
+    if (role !== state.lastPromptKey) {
+      state.lastPromptKey = role;
+      setText(ui.promptRole, role);
+    }
+
+    // 加入按钮
+    let jLabel = "加入混战";
+    let jDis = false;
+    if (state.joined) { jLabel = "激战中"; jDis = true; }
+    else if (state.joining) { jLabel = "跳伞中..."; jDis = true; }
+    else if (unavailable) { jLabel = "暂停加入"; jDis = true; }
+    else if (!socketReady) { jLabel = "连接中"; jDis = true; }
+    const jKey = `${jLabel}|${jDis}`;
+    if (jKey !== state.lastJoinKey) {
+      state.lastJoinKey = jKey;
+      setText(ui.joinBtn, jLabel);
+      if (ui.joinBtn) ui.joinBtn.disabled = jDis;
+    }
+
+    // 复活遮罩
+    if (ui.respawnOverlay) {
+      const showRespawn = state.joined && snap?.status === "running" && self && !self.alive && !self.eliminated;
+      ui.respawnOverlay.style.display = showRespawn ? "flex" : "none";
+      if (showRespawn) {
+        setText(ui.respawnTitle, `剩余 ${self.lives} 条命 · 准备空降`);
+        setText(ui.respawnCountdown, `${Math.max(0, (self.respawnInMs || 0) / 1000).toFixed(1)} 秒后传送归队`);
+      }
+    }
+
+    // 排行榜
+    if (ui.leaderboard && snap) {
+      const rows = snap.leaderboard || [];
+      const sig = rows.map((r) => `${r.userId}:${r.lives}:${r.koCount}:${r.eliminated ? 1 : 0}`).join("|");
+      if (sig !== state.lastLeaderboardSig) {
+        state.lastLeaderboardSig = sig;
+        ui.leaderboard.textContent = "";
+        if (rows.length === 0) {
+          const e = document.createElement("div");
+          e.className = "arena-scoreboard-empty";
+          e.textContent = "点击「加入混战」开打";
+          ui.leaderboard.appendChild(e);
+        } else {
+          rows.slice(0, 8).forEach((r, idx) => {
+            const row = document.createElement("div");
+            row.className = "arena-rank-row";
+            if (r.userId === state.selfUserId) row.classList.add("is-self");
+            if (r.eliminated) row.style.opacity = "0.48";
+            const num = document.createElement("span");
+            num.className = "arena-rank-number";
+            num.textContent = String(idx + 1).padStart(2, "0");
+            const name = document.createElement("span");
+            name.className = "arena-rank-name";
+            const hatB = HATS.find((h) => h.id === r.hat)?.badge || "";
+            name.textContent = `${hatB}${r.username}`;
+            const score = document.createElement("span");
+            score.className = "arena-rank-score";
+            score.textContent = r.eliminated ? "出局" : `❤️${r.lives} · ${r.koCount}KO`;
+            row.appendChild(num);
+            row.appendChild(name);
+            row.appendChild(score);
+            ui.leaderboard.appendChild(row);
+          });
+        }
+      }
+    }
+
+    // 击飞播报
+    if (ui.killFeed && snap) {
+      const items = (snap.killFeed || []).slice(0, 3);
+      const sig = items.map((k) => `${k.at}:${k.killerName}:${k.victimName}:${k.livesLeft}`).join("|");
+      if (sig !== state.lastKillFeedSig) {
+        state.lastKillFeedSig = sig;
+        ui.killFeed.textContent = "";
+        items.forEach((k) => {
+          const div = document.createElement("div");
+          div.className = "arena-kill-entry";
+          if (k.killerName) {
+            const kb = document.createElement("b");
+            kb.textContent = k.killerName;
+            div.appendChild(kb);
+            div.appendChild(document.createTextNode(" 轰飞了 "));
+          }
+          const vb = document.createElement("b");
+          vb.textContent = k.victimName;
+          div.appendChild(vb);
+          div.appendChild(document.createTextNode(k.eliminated ? "（淘汰出局!）" : `（剩 ${k.livesLeft} 命）`));
+          ui.killFeed.appendChild(div);
+        });
+      }
+    }
+
+    // 结算遮罩
+    if (ui.roundOverlay && snap) {
+      const showEnd = snap.status === "ended";
+      ui.roundOverlay.style.display = showEnd ? "flex" : "none";
+      if (showEnd) {
+        const lb = (snap.leaderboard || []).slice(0, 6);
+        const rSig = `${snap.round}:${snap.winner?.userId || ""}:${lb.map((r) => `${r.userId}:${r.lives}:${r.koCount}`).join("|")}`;
+        if (rSig !== state.lastRoundSig) {
+          state.lastRoundSig = rSig;
+          setText(ui.roundKicker, `第 ${Math.max(1, snap.round || 1)} 局 · ${map.name}`);
+          setText(ui.roundTitle, snap.winner ? `🏆 ${snap.winner.username} 成功吃鸡！` : "本局混乱大枪战结束");
+          ui.roundScoreboard.textContent = "";
+          lb.forEach((r, i) => {
+            const row = document.createElement("div");
+            row.className = "arena-round-row";
+            if (snap.winner?.userId === r.userId) row.classList.add("is-winner");
+            const n = document.createElement("span");
+            n.className = "arena-rank-number";
+            n.textContent = String(i + 1).padStart(2, "0");
+            const nm = document.createElement("strong");
+            nm.textContent = r.username;
+            const sc = document.createElement("span");
+            sc.className = "arena-rank-score";
+            sc.textContent = `❤️${r.lives} · ${r.koCount} 击飞`;
+            row.appendChild(n);
+            row.appendChild(nm);
+            row.appendChild(sc);
+            ui.roundScoreboard.appendChild(row);
+          });
+        }
+        const sec = Math.max(0, Math.ceil((Number(snap.restartInMs) || 0) / 1000));
+        setText(ui.restartTip, `${sec} 秒后自动切换下一张悬空地图`);
+      } else {
+        state.lastRoundSig = "";
+      }
+    }
+  }
+
+  /* ========================================================================
+   * 11. 生命周期、键盘/鼠标/触屏事件绑定与 WebSocket 通信
+   * ======================================================================== */
+  function setEntryActive(active) {
+    [ui.railBtn, ui.headerBtn, ui.toolbarBtn].forEach((b) => {
+      if (!b) return;
+      b.classList.toggle("game-stage-active", active);
+      b.setAttribute("aria-pressed", active ? "true" : "false");
     });
     if (ui.channelCard) ui.channelCard.classList.toggle("active", active);
   }
 
-  function resetHeldInput(sendImmediately = false) {
+  function resetHeldInput(sendNow = false) {
     state.input.left = false;
     state.input.right = false;
+    state.input.down = false;
     state.input.jump = false;
     state.input.shoot = false;
     state.shootSources.clear();
-    state.touchPointers.left.clear();
-    state.touchPointers.right.clear();
-    state.touchPointers.jump.clear();
-    state.touchPointers.fire.clear();
-    document.querySelectorAll(".arena-touch-btn.is-pressed").forEach((button) => {
-      button.classList.remove("is-pressed");
-    });
-    if (sendImmediately) publishInput();
-  }
-
-  function startInputLoop() {
-    stopInputLoop();
-    state.inputTimer = window.setInterval(publishInput, ARENA_INPUT_INTERVAL_MS);
-  }
-
-  function stopInputLoop() {
-    if (state.inputTimer === null) return;
-    window.clearInterval(state.inputTimer);
-    state.inputTimer = null;
-  }
-
-  function startRenderLoop() {
-    if (state.renderFrameId !== null) return;
-    state.renderFrameId = window.requestAnimationFrame(renderArenaFrame);
-  }
-
-  function stopRenderLoop() {
-    if (state.renderFrameId === null) return;
-    window.cancelAnimationFrame(state.renderFrameId);
-    state.renderFrameId = null;
-  }
-
-  function focusArenaCanvas() {
-    if (!canvas) return;
-    try {
-      canvas.focus({ preventScroll: true });
-    } catch (_) {
-      canvas.focus();
-    }
+    Object.values(state.touchPointers).forEach((s) => s.clear());
+    document.querySelectorAll(".arena-touch-btn.is-pressed").forEach((b) => b.classList.remove("is-pressed"));
+    if (sendNow) publishInput();
   }
 
   function clearJoinWatchdog() {
-    if (state.joinWatchdog === null) return;
-    window.clearTimeout(state.joinWatchdog);
-    state.joinWatchdog = null;
+    if (state.joinWatchdog !== null) {
+      clearTimeout(state.joinWatchdog);
+      state.joinWatchdog = null;
+    }
+  }
+
+  function joinArena() {
+    if (!hasOpenSocket()) {
+      if (typeof showToast === "function") showToast("聊天室连接中，请稍候。", "info", 2200);
+      return;
+    }
+    if (isArenaUnavailable()) {
+      if (typeof showToast === "function") showToast("混乱大枪战已由管理员老师暂停。", "info", 2600);
+      return;
+    }
+    if (state.joined || state.joining) return;
+    state.joining = true;
+    state.wantsJoin = true;
+    updateHud();
+    sendMessage("arena_join", {
+      roomId: ARENA_ROOM_ID,
+      controlToken: state.controlToken,
+      hat: state.myHat,
+      paletteIdx: state.myPaletteIdx
+    });
+    clearJoinWatchdog();
+    state.joinWatchdog = window.setTimeout(() => {
+      state.joinWatchdog = null;
+      if (!state.joined && state.isOpen) {
+        state.joining = false;
+        updateHud();
+      }
+    }, 2600);
   }
 
   function openArenaStage() {
     if (!stage) return;
-
-    const activeElement = document.activeElement;
-    if (
-      activeElement &&
-      activeElement !== document.body &&
-      !stage.contains(activeElement)
-    ) {
-      state.returnFocusElement = activeElement;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl !== document.body && !stage.contains(activeEl)) {
+      state.returnFocusElement = activeEl;
     }
     if (typeof closeGameStage === "function") closeGameStage();
     if (typeof closeSnakeStage === "function") closeSnakeStage();
     if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
+    if (typeof window.closeMagePkStage === "function") window.closeMagePkStage();
 
     if (!state.isOpen) {
       state.snapshot = null;
-      state.previousSnapshot = null;
-      state.snapshotHistory = [];
-      state.serverClockOffsetSamples = [];
-      state.serverClockOffsetMs = 0;
-      state.snapshotReceivedAt = 0;
-      state.lastInterpolationWindow = null;
-      state.renderDurationSamples = [];
-      state.lastRenderDurationMs = 0;
-      resetTransientVfxState();
+      state.local = null;
+      resetVisualEffects();
     }
-    preloadArenaVfxSheets();
+    preloadVfxSheets();
     stage.style.display = "flex";
     state.isOpen = true;
-    setEntryButtonsActive(true);
-    startRenderLoop();
-    startInputLoop();
-    updateArenaChrome();
+    setEntryActive(true);
+    if (!state.renderFrameId) state.renderFrameId = window.requestAnimationFrame(renderFrame);
+    if (!state.inputTimer) state.inputTimer = window.setInterval(publishInput, INPUT_SEND_MS);
+    updateHud();
 
     sendMessage("arena_sync", { roomId: ARENA_ROOM_ID });
-    if (state.wantsJoin && hasOpenSocket()) {
-      sendMessage("arena_join", {
-        roomId: ARENA_ROOM_ID,
-        controlToken: state.controlToken
-      });
+    // 打开即自动加入混战（无需多点一次按钮！）
+    if (!isArenaUnavailable() && hasOpenSocket() && !state.joined) {
+      joinArena();
     }
-    focusArenaCanvas();
+    try { canvas.focus({ preventScroll: true }); } catch (_) { canvas.focus(); }
   }
 
   function closeArenaStage() {
     if (!stage) return;
     const wasOpen = state.isOpen;
-    if (typeof window.exitGameFullscreen === "function") {
-      window.exitGameFullscreen(stage);
-    }
+    if (typeof window.exitGameFullscreen === "function") window.exitGameFullscreen(stage);
     state.isOpen = false;
     state.joined = false;
     state.wantsJoin = false;
     state.joining = false;
+    state.local = null;
     clearJoinWatchdog();
     resetHeldInput(false);
-    resetTransientVfxState();
-    hideArenaLootToast();
-    stopInputLoop();
-    stopRenderLoop();
+    resetVisualEffects();
+    if (state.inputTimer) { clearInterval(state.inputTimer); state.inputTimer = null; }
+    if (state.renderFrameId) { cancelAnimationFrame(state.renderFrameId); state.renderFrameId = null; }
     stage.style.display = "none";
-    setEntryButtonsActive(false);
-
+    setEntryActive(false);
     if (ui.respawnOverlay) ui.respawnOverlay.style.display = "none";
     if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
     if (wasOpen && hasOpenSocket()) {
-      sendMessage("arena_leave", {
-        roomId: ARENA_ROOM_ID,
-        controlToken: state.controlToken
-      });
+      sendMessage("arena_leave", { roomId: ARENA_ROOM_ID, controlToken: state.controlToken });
       sendMessage("arena_unwatch", { roomId: ARENA_ROOM_ID });
     }
-    updateArenaChrome();
-    const focusTarget = state.returnFocusElement;
-    state.returnFocusElement = null;
-    if (focusTarget?.isConnected) {
-      try {
-        focusTarget.focus({ preventScroll: true });
-      } catch (_) {
-        focusTarget.focus();
-      }
+    updateHud();
+    if (state.returnFocusElement?.isConnected) {
+      try { state.returnFocusElement.focus({ preventScroll: true }); } catch (_) {}
+      state.returnFocusElement = null;
     }
     if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
       window.AppRouter.onStageClosed("arena");
@@ -431,2124 +2177,170 @@
     else openArenaStage();
   }
 
-  function joinArena() {
-    if (!hasOpenSocket()) {
-      showToast("聊天室正在连接中，请稍候。", "info", 2600);
-      return;
-    }
-    if (isArenaUnavailable()) {
-      showToast("平台枪战正在封盘或已由管理员关闭，请先专心听讲。", "info", 3000);
-      return;
-    }
-    if (state.joined || state.joining) return;
-
-    state.joining = true;
-    state.wantsJoin = true;
-    updateArenaChrome();
-    sendMessage("arena_join", {
-      roomId: ARENA_ROOM_ID,
-      controlToken: state.controlToken
-    });
-    sound.playPop();
-
-    clearJoinWatchdog();
-    state.joinWatchdog = window.setTimeout(() => {
-      state.joinWatchdog = null;
-      if (!state.joined && state.isOpen) {
-        state.joining = false;
-        updateArenaChrome();
-      }
-    }, 2600);
-  }
-
-  function getLatestSelfPlayer() {
-    if (!state.snapshot || !Array.isArray(state.snapshot.players)) return null;
-    return state.snapshot.players.find((player) => player.userId === state.selfUserId) || null;
-  }
-
-  function getInterpolatedSelfPlayer() {
-    const window = getInterpolationWindow();
-    const current = window?.to?.players?.find(
-      (player) => player.userId === state.selfUserId
-    );
-    if (!current) return null;
-    const previous = window.from?.players?.find(
-      (player) => player.userId === current.userId
-    );
-    const t = previous ? window.alpha : 1;
-    return {
-      ...current,
-      x: previous ? lerp(previous.x, current.x, t) : current.x,
-      y: previous ? lerp(previous.y, current.y, t) : current.y,
-      aimX: previous ? lerp(previous.aimX || 0, current.aimX || 0, t) : current.aimX,
-      aimY: previous ? lerp(previous.aimY || 0, current.aimY || 0, t) : current.aimY
-    };
-  }
-
-  function updatePointerAim(worldX, worldY) {
-    state.pointerWorld.x = clamp(worldX, 0, ARENA_WORLD_FALLBACK.width);
-    state.pointerWorld.y = clamp(worldY, 0, ARENA_WORLD_FALLBACK.height);
-    state.pointerActive = true;
-    state.autoAim = false;
-
-    const self = getInterpolatedSelfPlayer();
-    if (!self) return;
-
-    const centerX = self.x + self.w / 2;
-    const centerY = self.y + self.h / 2;
-    const dx = state.pointerWorld.x - centerX;
-    const dy = state.pointerWorld.y - centerY;
-    const magnitude = Math.hypot(dx, dy);
-    if (magnitude > 1) {
-      state.aim.x = dx / magnitude;
-      state.aim.y = dy / magnitude;
+  function setShootSource(src, held) {
+    if (held) state.shootSources.add(src);
+    else state.shootSources.delete(src);
+    const next = state.shootSources.size > 0;
+    if (state.input.shoot !== next) {
+      state.input.shoot = next;
+      if (next) tryLocalInstantFire(performance.now());
+      publishInput();
     }
   }
 
-  function updatePointerFromEvent(event) {
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const world = state.snapshot?.world || ARENA_WORLD_FALLBACK;
-    const worldX = ((event.clientX - rect.left) / rect.width) * world.width;
-    const worldY = ((event.clientY - rect.top) / rect.height) * world.height;
-    updatePointerAim(worldX, worldY);
-  }
-
-  function chooseAutoAim() {
-    const self = getLatestSelfPlayer();
-    if (!self || !state.snapshot?.players) return;
-
-    const selfX = self.x + self.w / 2;
-    const selfY = self.y + self.h / 2;
-    let nearest = null;
-    let nearestDistance = Infinity;
-    for (const player of state.snapshot.players) {
-      if (!player.alive || player.userId === self.userId) continue;
-      const dx = player.x + player.w / 2 - selfX;
-      const dy = player.y + player.h / 2 - selfY;
-      const distance = dx * dx + dy * dy;
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearest = player;
-      }
-    }
-
-    if (!nearest) return;
-    const dx = nearest.x + nearest.w / 2 - selfX;
-    const dy = nearest.y + nearest.h / 2 - selfY;
-    const magnitude = Math.hypot(dx, dy);
-    if (magnitude > 0.01) {
-      state.aim.x = dx / magnitude;
-      state.aim.y = dy / magnitude;
-      state.pointerWorld.x = selfX + state.aim.x * 180;
-      state.pointerWorld.y = selfY + state.aim.y * 180;
-    }
-  }
-
-  function publishInput() {
-    if (!state.isOpen || !state.joined || !hasOpenSocket()) return;
-    if (state.snapshot?.status !== "running") return;
-    if (state.autoAim) chooseAutoAim();
-    const sent = sendMessage("arena_input", {
-      roomId: ARENA_ROOM_ID,
-      controlToken: state.controlToken,
-      left: state.input.left,
-      right: state.input.right,
-      jump: state.input.jump,
-      shoot: state.input.shoot,
-      aimX: Number(state.aim.x.toFixed(4)),
-      aimY: Number(state.aim.y.toFixed(4))
-    });
-    if (sent) state.inputSendCount += 1;
-  }
-
-  function setShootSource(source, held) {
-    const key = String(source || "unknown");
-    if (held) {
-      state.shootSources.add(key);
-    } else {
-      state.shootSources.delete(key);
-    }
-    const nextShoot = state.shootSources.size > 0;
-    if (state.input.shoot === nextShoot) return;
-    state.input.shoot = nextShoot;
-    publishInput();
-  }
-
-  function setHeldControl(control, held) {
-    if (!(control in state.input)) return;
-    state.input[control] = !!held;
-    if (held && control !== "shoot") {
-      state.autoAim = true;
-    }
-    publishInput();
-  }
-
-  function bindTouchButton(button, control, pointerKey = control) {
-    if (!button) return;
-    const pointerIds = state.touchPointers[pointerKey];
-
-    const release = (event) => {
-      if (event && pointerIds.has(event.pointerId)) {
-        pointerIds.delete(event.pointerId);
-      } else if (!event) {
-        pointerIds.clear();
-      }
-      const held = pointerIds.size > 0;
-      button.classList.toggle("is-pressed", held);
-      if (control === "shoot") {
-        setShootSource(`touch-${pointerKey}`, held);
-      } else {
-        setHeldControl(control, held);
-      }
-    };
-
-    button.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      pointerIds.add(event.pointerId);
-      button.classList.add("is-pressed");
-      state.autoAim = true;
-      if (control === "shoot") {
-        setShootSource(`touch-${pointerKey}`, true);
-      } else {
-        setHeldControl(control, true);
-      }
-      try {
-        button.setPointerCapture(event.pointerId);
-      } catch (_) {}
-    });
-    button.addEventListener("pointerup", release);
-    button.addEventListener("pointercancel", release);
-    button.addEventListener("lostpointercapture", release);
-    button.addEventListener("contextmenu", (event) => event.preventDefault());
-  }
-
-  function handleKeyDown(event) {
+  function handleKeyDown(e) {
     if (!state.isOpen || !state.joined) return;
-    if (isTypingTarget(event.target)) return;
-
-    const code = event.code;
-    const key = String(event.key || "").toLowerCase();
+    if (isTypingTarget(e.target)) return;
+    const code = e.code;
+    const key = String(e.key || "").toLowerCase();
     let handled = true;
+
     if (code === "KeyA" || code === "ArrowLeft" || key === "a") {
       state.input.left = true;
     } else if (code === "KeyD" || code === "ArrowRight" || key === "d") {
       state.input.right = true;
+    } else if (code === "KeyS" || code === "ArrowDown" || key === "s") {
+      if (!state.input.down) {
+        state.pendingDownTap = true;
+        if (state.local) state.local._localDownEdge = true;
+      }
+      state.input.down = true;
     } else if (code === "KeyW" || code === "ArrowUp" || code === "Space" || key === "w") {
+      if (!state.input.jump) {
+        state.pendingJumpTap = true;
+        if (state.local) state.local._localJumpEdge = true;
+      }
       state.input.jump = true;
-    } else if (code === "KeyJ" || key === "j") {
-      setShootSource("keyboard", true);
+    } else if (code === "KeyJ" || code === "KeyZ" || key === "j") {
+      setShootSource("kb", true);
+    } else if (code === "KeyK" || code === "KeyX" || code === "KeyE" || key === "k") {
+      if (!e.repeat) {
+        state.pendingBombTap = true;
+        publishInput();
+      }
     } else {
       handled = false;
     }
-
-    if (!handled) return;
-    event.preventDefault();
-    state.autoAim = false;
-    publishInput();
+    if (handled) {
+      e.preventDefault();
+      if (!e.repeat) publishInput();
+    }
   }
 
-  function handleKeyUp(event) {
+  function handleKeyUp(e) {
     if (!state.isOpen) return;
-    const code = event.code;
-    const key = String(event.key || "").toLowerCase();
+    const code = e.code;
+    const key = String(e.key || "").toLowerCase();
     let handled = true;
-    if (code === "KeyA" || code === "ArrowLeft" || key === "a") {
-      state.input.left = false;
-    } else if (code === "KeyD" || code === "ArrowRight" || key === "d") {
-      state.input.right = false;
-    } else if (code === "KeyW" || code === "ArrowUp" || code === "Space" || key === "w") {
-      state.input.jump = false;
-    } else if (code === "KeyJ" || key === "j") {
-      setShootSource("keyboard", false);
-    } else {
-      handled = false;
+    if (code === "KeyA" || code === "ArrowLeft" || key === "a") state.input.left = false;
+    else if (code === "KeyD" || code === "ArrowRight" || key === "d") state.input.right = false;
+    else if (code === "KeyS" || code === "ArrowDown" || key === "s") state.input.down = false;
+    else if (code === "KeyW" || code === "ArrowUp" || code === "Space" || key === "w") state.input.jump = false;
+    else if (code === "KeyJ" || code === "KeyZ" || key === "j") setShootSource("kb", false);
+    else handled = false;
+    if (handled) {
+      e.preventDefault();
+      publishInput();
     }
-    if (!handled) return;
-    event.preventDefault();
-    publishInput();
   }
 
-  function handleCanvasPointerDown(event) {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    event.preventDefault();
-    focusArenaCanvas();
-    updatePointerFromEvent(event);
-    if (
-      event.pointerType !== "touch" &&
-      state.joined &&
-      state.snapshot?.status === "running"
-    ) {
-      setShootSource("mouse", true);
-    }
-    try {
-      canvas.setPointerCapture(event.pointerId);
-    } catch (_) {}
-  }
-
-  function handleCanvasPointerMove(event) {
-    if (event.pointerType === "touch" && event.buttons === 0) return;
-    updatePointerFromEvent(event);
-  }
-
-  function releaseCanvasPointer() {
-    if (!state.shootSources.has("mouse")) return;
-    setShootSource("mouse", false);
-  }
-
-  function getInterpolationWindow(now = performance.now()) {
-    const history = state.snapshotHistory;
-    if (history.length === 0) return null;
-    const latest = history[history.length - 1];
-    if (latest.status === "ended" || history.length === 1) {
-      return {
-        from: latest,
-        to: latest,
-        alpha: 1,
-        targetServerNowMs: Number(latest.serverNowMs) || 0
-      };
-    }
-
-    const targetServerNowMs =
-      now + state.serverClockOffsetMs - ARENA_INTERPOLATION_DELAY_MS;
-    let nextIndex = -1;
-    for (let index = 1; index < history.length; index++) {
-      if (Number(history[index].serverNowMs) >= targetServerNowMs) {
-        nextIndex = index;
-        break;
+  function bindTouch(btn, kind) {
+    if (!btn) return;
+    const set = state.touchPointers[kind];
+    const release = (ev) => {
+      if (ev && set.has(ev.pointerId)) set.delete(ev.pointerId);
+      else if (!ev) set.clear();
+      const held = set.size > 0;
+      btn.classList.toggle("is-pressed", held);
+      if (kind === "fire") setShootSource("touch", held);
+      else if (kind === "bomb") { /* edge triggered on down */ }
+      else {
+        state.input[kind] = held;
+        publishInput();
       }
-    }
-
-    if (nextIndex < 0) {
-      return {
-        from: latest,
-        to: latest,
-        alpha: 1,
-        targetServerNowMs: Number(latest.serverNowMs) || targetServerNowMs
-      };
-    }
-
-    const to = history[nextIndex];
-    const from = history[nextIndex - 1];
-    const fromServerNowMs = Number(from.serverNowMs) || 0;
-    const toServerNowMs = Number(to.serverNowMs) || fromServerNowMs;
-    const span = Math.max(1, toServerNowMs - fromServerNowMs);
-    return {
-      from,
-      to,
-      alpha: clamp((targetServerNowMs - fromServerNowMs) / span, 0, 1),
-      targetServerNowMs: clamp(
-        targetServerNowMs,
-        fromServerNowMs,
-        toServerNowMs
-      )
     };
-  }
-
-  function invalidateBackground() {
-    state.background = null;
-    state.backgroundSignature = "";
-  }
-
-  function buildArenaBackground(world, platforms) {
-    const signature = `${world.width}x${world.height}:${JSON.stringify(platforms)}`;
-    if (state.background && state.backgroundSignature === signature) {
-      return state.background;
-    }
-
-    const buffer = document.createElement("canvas");
-    buffer.width = world.width;
-    buffer.height = world.height;
-    const bg = buffer.getContext("2d");
-    if (!bg) return null;
-
-    const sky = bg.createLinearGradient(0, 0, 0, world.height);
-    sky.addColorStop(0, "#102b33");
-    sky.addColorStop(0.46, "#173c3e");
-    sky.addColorStop(1, "#0a2225");
-    bg.fillStyle = sky;
-    bg.fillRect(0, 0, world.width, world.height);
-
-    const horizon = bg.createRadialGradient(
-      world.width * 0.5,
-      world.height * 0.38,
-      20,
-      world.width * 0.5,
-      world.height * 0.38,
-      world.width * 0.72
-    );
-    horizon.addColorStop(0, "rgba(90, 173, 153, 0.18)");
-    horizon.addColorStop(0.58, "rgba(33, 90, 85, 0.08)");
-    horizon.addColorStop(1, "rgba(0, 0, 0, 0)");
-    bg.fillStyle = horizon;
-    bg.fillRect(0, 0, world.width, world.height);
-
-    bg.save();
-    bg.strokeStyle = "rgba(143, 202, 188, 0.075)";
-    bg.lineWidth = 1;
-    for (let x = 0; x <= world.width; x += 80) {
-      bg.beginPath();
-      bg.moveTo(x, 0);
-      bg.lineTo(x, world.height);
-      bg.stroke();
-    }
-    for (let y = 0; y <= world.height; y += 80) {
-      bg.beginPath();
-      bg.moveTo(0, y);
-      bg.lineTo(world.width, y);
-      bg.stroke();
-    }
-    bg.restore();
-
-    // 远景灯柱与看台，保持低对比，避免干扰弹道判断。
-    bg.save();
-    for (let i = 0; i < 9; i++) {
-      const x = 70 + i * 145;
-      bg.fillStyle = "rgba(4, 20, 21, 0.34)";
-      bg.fillRect(x, 102, 4, 265);
-      bg.fillStyle = i % 2 === 0 ? "rgba(245, 191, 93, 0.18)" : "rgba(119, 205, 183, 0.14)";
-      bg.beginPath();
-      bg.arc(x + 2, 104, 6, 0, Math.PI * 2);
-      bg.fill();
-    }
-    bg.fillStyle = "rgba(7, 29, 29, 0.28)";
-    bg.fillRect(0, 330, world.width, 95);
-    bg.fillStyle = "rgba(176, 220, 207, 0.045)";
-    for (let i = 0; i < 28; i++) {
-      const x = 20 + (i % 14) * 93 + (Math.floor(i / 14) * 24);
-      const y = 365 + (i % 2) * 24;
-      bg.beginPath();
-      bg.arc(x, y, 8, 0, Math.PI * 2);
-      bg.fill();
-    }
-    bg.restore();
-
-    bg.save();
-    bg.textAlign = "center";
-    bg.fillStyle = "rgba(220, 238, 231, 0.09)";
-    bg.font = '700 44px "Microsoft YaHei", sans-serif';
-    bg.fillText("课堂平台训练场", world.width / 2, 206);
-    bg.fillStyle = "rgba(245, 191, 93, 0.18)";
-    bg.font = '600 13px "Cascadia Mono", Consolas, monospace';
-    bg.fillText("PLATFORM TRAINING   /   8 人训练室", world.width / 2, 235);
-    bg.restore();
-
-    for (const platform of platforms) {
-      bg.save();
-      bg.fillStyle = "rgba(5, 18, 19, 0.34)";
-      bg.fillRect(platform.x + 5, platform.y + 7, platform.w, platform.h);
-
-      const platformGradient = bg.createLinearGradient(
-        platform.x,
-        platform.y,
-        platform.x,
-        platform.y + platform.h
-      );
-      platformGradient.addColorStop(0, "#466b62");
-      platformGradient.addColorStop(0.18, "#2b4c47");
-      platformGradient.addColorStop(1, "#172e2d");
-      bg.fillStyle = platformGradient;
-      bg.fillRect(platform.x, platform.y, platform.w, platform.h);
-
-      bg.fillStyle = "rgba(175, 225, 211, 0.5)";
-      bg.fillRect(platform.x, platform.y, platform.w, 3);
-      bg.fillStyle = "rgba(245, 191, 93, 0.35)";
-      bg.fillRect(platform.x + 8, platform.y + 4, Math.max(22, platform.w * 0.18), 1);
-      bg.strokeStyle = "rgba(9, 30, 29, 0.55)";
-      bg.strokeRect(platform.x + 0.5, platform.y + 0.5, platform.w - 1, platform.h - 1);
-      bg.restore();
-    }
-
-    state.background = buffer;
-    state.backgroundSignature = signature;
-    return buffer;
-  }
-
-  function getRenderSnapshot(now) {
-    if (!state.snapshot) return null;
-    const frame = getInterpolationWindow(now);
-    if (!frame) return state.snapshot;
-    state.lastInterpolationWindow = frame;
-    const fromSnapshot = frame.from;
-    const toSnapshot = frame.to;
-    const alpha = frame.alpha;
-    const previousPlayers = new Map(
-      (fromSnapshot.players || []).map((player) => [player.userId, player])
-    );
-    const previousBullets = new Map(
-      (fromSnapshot.bullets || []).map((bullet) => [bullet.id, bullet])
-    );
-    const previousProjectiles = new Map(
-      (fromSnapshot.projectiles || []).map((projectile) => [
-        projectile.id,
-        projectile
-      ])
-    );
-
-    return {
-      ...toSnapshot,
-      serverNowMs: frame.targetServerNowMs,
-      snapshotServerNowMs: Number(toSnapshot.serverNowMs) || frame.targetServerNowMs,
-      players: (toSnapshot.players || []).map((player) => {
-        const previous = previousPlayers.get(player.userId);
-        if (!previous || toSnapshot.status === "ended") return player;
-        return {
-          ...player,
-          x: lerp(previous.x, player.x, alpha),
-          y: lerp(previous.y, player.y, alpha),
-          aimX: lerp(previous.aimX || 0, player.aimX || 0, alpha),
-          aimY: lerp(previous.aimY || 0, player.aimY || 0, alpha)
-        };
-      }),
-      bullets: (toSnapshot.bullets || []).map((bullet) => {
-        const previous = previousBullets.get(bullet.id);
-        if (!previous || toSnapshot.status === "ended") return bullet;
-        return {
-          ...bullet,
-          x: lerp(previous.x, bullet.x, alpha),
-          y: lerp(previous.y, bullet.y, alpha),
-          fromX: previous.x,
-          fromY: previous.y
-        };
-      }),
-      projectiles: (toSnapshot.projectiles || []).map((projectile) => {
-        const previous = previousProjectiles.get(projectile.id);
-        if (!previous || toSnapshot.status === "ended") return projectile;
-        return {
-          ...projectile,
-          x: lerp(previous.x, projectile.x, alpha),
-          y: lerp(previous.y, projectile.y, alpha),
-          fromX: previous.x,
-          fromY: previous.y
-        };
-      })
-    };
-  }
-
-  function roundRectPath(context, x, y, width, height, radius) {
-    const r = Math.min(radius, width / 2, height / 2);
-    context.beginPath();
-    context.moveTo(x + r, y);
-    context.lineTo(x + width - r, y);
-    context.quadraticCurveTo(x + width, y, x + width, y + r);
-    context.lineTo(x + width, y + height - r);
-    context.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-    context.lineTo(x + r, y + height);
-    context.quadraticCurveTo(x, y + height, x, y + height - r);
-    context.lineTo(x, y + r);
-    context.quadraticCurveTo(x, y, x + r, y);
-    context.closePath();
-  }
-
-  function drawArenaPlayer(player, now) {
-    if (!player.alive) return;
-    const centerX = player.x + player.w / 2;
-    const centerY = player.y + player.h / 2;
-    const isSelf = player.userId === state.selfUserId;
-    const aimX = Number(player.aimX) || 1;
-    const aimY = Number(player.aimY) || 0;
-    const flashUntil = state.flashUntilByPlayer.get(player.userId) || 0;
-    const flashed = !state.reducedMotion && now < flashUntil;
-
-    ctx.save();
-    ctx.globalAlpha = 0.34;
-    ctx.fillStyle = "#061515";
-    ctx.beginPath();
-    ctx.ellipse(centerX + 2, player.y + player.h + 5, 19, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(centerX, centerY);
-    ctx.rotate(Math.atan2(aimY, aimX));
-
-    const weaponType = player.weapon?.type || "basic";
-    if (weaponType === "rocket") {
-      ctx.fillStyle = "rgba(69, 36, 17, 0.94)";
-      roundRectPath(ctx, 3, -7, 37, 14, 6);
-      ctx.fill();
-      ctx.strokeStyle = flashed ? "#ffffff" : "#fb923c";
-      ctx.lineWidth = 2;
-      roundRectPath(ctx, 6, -5, 31, 10, 5);
-      ctx.stroke();
-      ctx.fillStyle = "#fdba74";
-      ctx.fillRect(33, -4, 9, 8);
-    } else if (weaponType === "machinegun") {
-      ctx.fillStyle = "rgba(7, 27, 28, 0.9)";
-      roundRectPath(ctx, 4, -5, 34, 10, 4);
-      ctx.fill();
-      ctx.strokeStyle = flashed ? "#ffffff" : "#67e8f9";
-      ctx.lineWidth = 2;
-      roundRectPath(ctx, 7, -3.5, 29, 7, 3.5);
-      ctx.stroke();
-      ctx.fillStyle = "#a5f3fc";
-      ctx.fillRect(31, -2, 12, 4);
-      ctx.fillStyle = "rgba(103, 232, 249, 0.65)";
-      ctx.fillRect(13, -8, 9, 3);
-    } else if (weaponType === "bomb") {
-      ctx.fillStyle = "rgba(7, 20, 20, 0.7)";
-      ctx.beginPath();
-      ctx.arc(19, 0, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = flashed ? "#ffffff" : "#f59e0b";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(19, 0, 8.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = "#fde68a";
-      ctx.fillRect(7, -2, 5, 4);
-    } else {
-      ctx.fillStyle = "rgba(7, 20, 20, 0.82)";
-      roundRectPath(ctx, 5, -5, 28, 10, 5);
-      ctx.fill();
-      ctx.strokeStyle = flashed ? "#ffffff" : "rgba(232, 246, 240, 0.62)";
-      ctx.lineWidth = 2;
-      roundRectPath(ctx, 8, -4, 25, 8, 4);
-      ctx.stroke();
-      ctx.fillStyle = flashed ? "#fff7d6" : player.color;
-      ctx.fillRect(29, -2, 9, 4);
-    }
-
-    ctx.rotate(-Math.atan2(aimY, aimX));
-    const bodyGradient = ctx.createLinearGradient(0, -21, 0, 21);
-    bodyGradient.addColorStop(0, flashed ? "#ffffff" : player.color);
-    bodyGradient.addColorStop(1, flashed ? "#fff7d6" : "#173133");
-    ctx.fillStyle = bodyGradient;
-    roundRectPath(ctx, -14, -18, 28, 36, 12);
-    ctx.fill();
-    ctx.strokeStyle = isSelf ? "#fbbf24" : "rgba(240, 250, 246, 0.4)";
-    ctx.lineWidth = isSelf ? 3 : 1.5;
-    roundRectPath(ctx, -14, -18, 28, 36, 12);
-    ctx.stroke();
-
-    ctx.fillStyle = flashed ? "#31413d" : "#eaf6f1";
-    ctx.beginPath();
-    ctx.ellipse(0, -5, 8.5, 6.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = flashed ? "#ffffff" : "#15312e";
-    ctx.fillRect(-6, -7, 12, 3);
-
-    ctx.fillStyle = "rgba(250, 252, 251, 0.8)";
-    ctx.font = '700 10px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = "center";
-    ctx.fillText(String(player.username || "同学").slice(0, 6), 0, 31);
-    ctx.restore();
-
-    const hpRatio = clamp(Number(player.hp) / 100, 0, 1);
-    const barWidth = 38;
-    const barX = centerX - barWidth / 2;
-    const barY = player.y - 12;
-    ctx.fillStyle = "rgba(5, 20, 20, 0.76)";
-    roundRectPath(ctx, barX, barY, barWidth, 5, 2.5);
-    ctx.fill();
-    ctx.fillStyle = hpRatio > 0.55 ? "#6ee7b7" : hpRatio > 0.25 ? "#fbbf24" : "#fb7185";
-    roundRectPath(ctx, barX + 1, barY + 1, (barWidth - 2) * hpRatio, 3, 1.5);
-    ctx.fill();
-
-    if (player.isInvincible) {
-      const pulse = 0.7 + Math.sin(now / 110) * 0.12;
-      ctx.save();
-      ctx.strokeStyle = `rgba(147, 233, 221, ${pulse})`;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 4]);
-      ctx.lineDashOffset = state.reducedMotion ? 0 : -now / 45;
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, 27, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  function drawArenaBullet(bullet) {
-    const x = Number(bullet.x);
-    const y = Number(bullet.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const isMachinegun = bullet.kind === "machinegun";
-    const color = isMachinegun
-      ? ARENA_BULLET_COLORS.machinegun
-      : ARENA_BULLET_COLORS.basic;
-    const hasOrigin = Number.isFinite(bullet.fromX) && Number.isFinite(bullet.fromY);
-    const dx = hasOrigin ? x - Number(bullet.fromX) : 1;
-    const dy = hasOrigin ? y - Number(bullet.fromY) : 0;
-    const len = Math.hypot(dx, dy);
-    const dirX = len > 0.5 ? dx / len : 1;
-    const dirY = len > 0.5 ? dy / len : 0;
-    const tailLen = Math.min(isMachinegun ? 24 : 28, Math.max(11, len));
-    const tailX = x - dirX * tailLen;
-    const tailY = y - dirY * tailLen;
-
-    ctx.save();
-    ctx.globalAlpha = 0.24;
-    ctx.fillStyle = color;
-    ctx.fillRect(Math.round(x - 5), Math.round(y - 5), 10, 10);
-
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.72;
-    ctx.lineWidth = isMachinegun ? 3 : 3.5;
-    ctx.lineCap = "butt";
-    ctx.beginPath();
-    ctx.moveTo(tailX, tailY);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-
-    ctx.strokeStyle = isMachinegun ? "#cffafe" : "#fffbeb";
-    ctx.globalAlpha = 0.95;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(x - dirX * (tailLen * 0.45), y - dirY * (tailLen * 0.45));
-    ctx.lineTo(x, y);
-    ctx.stroke();
-
-    ctx.translate(x, y);
-    ctx.rotate(Math.atan2(dirY, dirX));
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(-3, -1.5, 6, 3);
-    ctx.restore();
-  }
-
-  function drawArenaLootCrate(crate, now) {
-    const x = Number(crate.x);
-    const y = Number(crate.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const phase =
-      String(crate.id || "")
-        .split("")
-        .reduce((total, char) => total + char.charCodeAt(0), 0) % 17;
-    const bob = state.reducedMotion
-      ? 0
-      : Math.sin(now / 280 + phase) * 2.4;
-    const expiresInMs = Number(crate.expiresInMs || 0);
-    const warningAlpha =
-      !state.reducedMotion && expiresInMs > 0 && expiresInMs < 3200
-        ? 0.72 + Math.sin(now / 100) * 0.22
-        : 1;
-
-    ctx.save();
-    ctx.globalAlpha = warningAlpha;
-    ctx.fillStyle = "rgba(2, 13, 12, 0.34)";
-    ctx.beginPath();
-    ctx.ellipse(x, y + 15, 17, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (!state.reducedMotion) {
-      const shimmer = 0.14 + Math.sin(now / 240 + phase) * 0.06;
-      ctx.globalAlpha = warningAlpha * shimmer;
-      ctx.fillStyle = "#5eead4";
-      ctx.fillRect(Math.round(x - 10), Math.round(y - 34), 20, 48);
-      ctx.globalAlpha = warningAlpha * 0.85;
-      for (let i = 0; i < 3; i++) {
-        const orbit = now / 420 + phase + i * 2.1;
-        const gx = Math.round(x + Math.cos(orbit) * 19);
-        const gy = Math.round(y + bob + Math.sin(orbit * 1.4) * 11 - 2);
-        ctx.fillStyle = i === 0 ? "#ffffff" : "#fde68a";
-        ctx.fillRect(gx - 1, gy, 3, 1);
-        ctx.fillRect(gx, gy - 1, 1, 3);
+    btn.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      set.add(ev.pointerId);
+      btn.classList.add("is-pressed");
+      if (kind === "fire") setShootSource("touch", true);
+      else if (kind === "bomb") { state.pendingBombTap = true; publishInput(); }
+      else {
+        if (kind === "jump" && !state.input.jump) {
+          state.pendingJumpTap = true;
+          if (state.local) state.local._localJumpEdge = true;
+        }
+        if (kind === "down" && !state.input.down) {
+          state.pendingDownTap = true;
+          if (state.local) state.local._localDownEdge = true;
+        }
+        state.input[kind] = true;
+        publishInput();
       }
-      ctx.globalAlpha = warningAlpha;
-    }
-
-    ctx.translate(x, y + bob);
-    if (!state.lootCrateGradient) {
-      const grad = ctx.createLinearGradient(0, -13, 0, 13);
-      grad.addColorStop(0, "#1f6960");
-      grad.addColorStop(1, "#0d3b38");
-      state.lootCrateGradient = grad;
-    }
-    ctx.fillStyle = state.lootCrateGradient;
-    roundRectPath(ctx, -16, -12, 32, 24, 5);
-    ctx.fill();
-    ctx.strokeStyle = "#85d0c2";
-    ctx.lineWidth = 1.5;
-    roundRectPath(ctx, -15.5, -11.5, 31, 23, 5);
-    ctx.stroke();
-
-    ctx.fillStyle = "rgba(237, 248, 244, 0.22)";
-    ctx.fillRect(-11, -6, 22, 2);
-    ctx.fillStyle = "#fbbf24";
-    roundRectPath(ctx, -5, -14, 10, 7, 2);
-    ctx.fill();
-    ctx.fillStyle = "#7c2d12";
-    ctx.fillRect(-1.5, -4, 3, 7);
-
-    ctx.fillStyle = "#fff4cf";
-    ctx.font = '800 12px "Bahnschrift", "Microsoft YaHei", sans-serif';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("?", 0, 4);
-    ctx.restore();
-  }
-
-  function drawArenaProjectile(projectile, now) {
-    const x = Number(projectile.x);
-    const y = Number(projectile.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const vx = Number(projectile.vx) || 0;
-    const vy = Number(projectile.vy) || 0;
-    const angle = Math.atan2(vy, vx || 0.001);
-
-    if (projectile.kind === "bomb") {
-      const fuseLeft = Number(projectile.fuseInMs || 0);
-      const urgentBlink = !state.reducedMotion && fuseLeft > 0 && Math.sin(now / (fuseLeft < 600 ? 42 : 95)) > 0;
-      ctx.save();
-      ctx.fillStyle = "rgba(3, 16, 15, 0.3)";
-      ctx.beginPath();
-      ctx.ellipse(x, y + 9, 9, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = urgentBlink ? "#7c2d12" : "#3f2a1c";
-      ctx.beginPath();
-      ctx.arc(x, y, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = urgentBlink ? "#fde047" : "#f59e0b";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(x, y, 6.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = urgentBlink ? "#ffffff" : "#fb923c";
-      ctx.fillRect(Math.round(x - 2), Math.round(y - 2), 4, 4);
-      if (!state.reducedMotion) {
-        ctx.fillStyle = "#fde68a";
-        ctx.fillRect(Math.round(x + 3), Math.round(y - 9), 3, 3);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(Math.round(x + 4), Math.round(y - 8), 1, 1);
-      }
-      ctx.restore();
-      return;
-    }
-
-    const def = ARENA_VFX_DEFS.rocket_flight;
-    const frameIndex = Math.floor((now / 1000) * def.fps) % def.frames;
-    const drawnSheet = drawVfxSheetFrame("rocket_flight", frameIndex, x, y, {
-      angle,
-      scale: 0.72,
-      flipY: Math.cos(angle) < 0,
-      alpha: 0.98
+      try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
     });
-    if (drawnSheet) return;
-
-    ctx.save();
-    if (Number.isFinite(projectile.fromX) && Number.isFinite(projectile.fromY)) {
-      ctx.globalAlpha = 0.52;
-      ctx.strokeStyle = "#fb923c";
-      ctx.lineWidth = 3.5;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(projectile.fromX, projectile.fromY);
-      ctx.lineTo(x, y);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.fillStyle = "#9a3412";
-    roundRectPath(ctx, -10, -4, 20, 8, 4);
-    ctx.fill();
-    ctx.fillStyle = "#fb923c";
-    ctx.beginPath();
-    ctx.moveTo(8, -4);
-    ctx.lineTo(15, 0);
-    ctx.lineTo(8, 4);
-    ctx.closePath();
-    ctx.fill();
-    if (!state.reducedMotion) {
-      ctx.fillStyle = "#fde68a";
-      ctx.beginPath();
-      ctx.moveTo(-9, -2);
-      ctx.lineTo(-16 - Math.random() * 5, 0);
-      ctx.lineTo(-9, 2);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
+    btn.addEventListener("pointerup", release);
+    btn.addEventListener("pointercancel", release);
+    btn.addEventListener("lostpointercapture", release);
   }
 
-  function resetTransientVfxState() {
-    state.vfxInstances = [];
-    state.particles = [];
-    state.vfxTrauma = 0;
-    state.vfxShakeTime = 0;
-    state.shakeUntil = 0;
-    state.shakeStrength = 0;
-    state.prevBulletMap.clear();
-    state.prevProjectileMap.clear();
-    state.prevLootMap.clear();
-    state.prevPlayerStates.clear();
-    state.seenExplosionIds.clear();
-    state.projectileTrailAt.clear();
-  }
-
-  function preloadArenaVfxSheets() {
-    for (const [key, def] of Object.entries(ARENA_VFX_DEFS)) {
-      if (state.vfxSheets.has(key)) continue;
-      const entry = { img: null, loaded: false, failed: false };
-      state.vfxSheets.set(key, entry);
-      if (typeof Image !== "function") continue;
-      const img = new Image();
-      img.decoding = "async";
-      img.onload = () => {
-        entry.loaded = true;
-      };
-      img.onerror = () => {
-        entry.failed = true;
-      };
-      img.src = def.file;
-      entry.img = img;
-    }
-  }
-
-  function drawVfxSheetFrame(key, frameIndex, x, y, opts = {}) {
-    const def = ARENA_VFX_DEFS[key];
-    if (!def) return false;
-    const entry = state.vfxSheets.get(key);
-    if (!entry || !entry.loaded || !entry.img) return false;
-
-    const frame = clamp(Math.floor(frameIndex), 0, def.frames - 1);
-    const [fw, fh] = def.frameSize;
-    const sx = (frame % def.columns) * fw;
-    const sy = Math.floor(frame / def.columns) * fh;
-    const scale = Number(opts.scale) || 1;
-    const scaleX = opts.flipX ? -scale : scale;
-    const scaleY = opts.flipY ? -scale : scale;
-    const alpha = opts.alpha === undefined ? 1 : clamp(Number(opts.alpha), 0, 1);
-
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = alpha;
-    ctx.translate(x, y);
-    if (opts.angle) ctx.rotate(opts.angle);
-    if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
-    ctx.drawImage(entry.img, sx, sy, fw, fh, -def.pivot[0], -def.pivot[1], fw, fh);
-    ctx.restore();
-    return true;
-  }
-
-  function spawnArenaVfx(key, x, y, opts = {}) {
-    if (state.reducedMotion) return null;
-    const def = ARENA_VFX_DEFS[key];
-    if (!def) return null;
-    preloadArenaVfxSheets();
-    const duration = def.frames / def.fps;
-    const initialAge = clamp(Number(opts.startAgeSec || 0), 0, Math.max(0, duration - 0.01));
-    const item = {
-      key,
-      x: Number(x) || 0,
-      y: Number(y) || 0,
-      angle: Number(opts.angle || 0),
-      scale: Number(opts.scale || 1),
-      flipX: Boolean(opts.flipX),
-      flipY: Boolean(opts.flipY),
-      alpha: opts.alpha === undefined ? 1 : clamp(Number(opts.alpha), 0, 1),
-      layer: opts.layer === "back" ? "back" : "front",
-      elapsed: initialAge,
-      duration
-    };
-    state.vfxInstances.push(item);
-    if (state.vfxInstances.length > 64) {
-      state.vfxInstances.splice(0, state.vfxInstances.length - 64);
-    }
-    return item;
-  }
-
-  function stepArenaVfxInstances(dtSeconds) {
-    if (state.vfxInstances.length === 0) return;
-    const next = [];
-    for (const item of state.vfxInstances) {
-      item.elapsed += dtSeconds;
-      if (item.elapsed < item.duration) next.push(item);
-    }
-    state.vfxInstances = next;
-  }
-
-  function drawArenaVfxLayer(layer) {
-    if (state.vfxInstances.length === 0) return;
-    for (const item of state.vfxInstances) {
-      if (item.layer !== layer) continue;
-      const def = ARENA_VFX_DEFS[item.key];
-      if (!def) continue;
-      const frameIndex = Math.min(def.frames - 1, Math.floor(item.elapsed * def.fps));
-      drawVfxSheetFrame(item.key, frameIndex, item.x, item.y, item);
-    }
-  }
-
-  function getArenaExplosionSprite() {
-    if (state.explosionSprite) return state.explosionSprite;
-    const size = 192;
-    const sprite = document.createElement("canvas");
-    sprite.width = size;
-    sprite.height = size;
-    const spriteCtx = sprite.getContext("2d");
-    if (!spriteCtx) return null;
-    const center = size / 2;
-    const gradient = spriteCtx.createRadialGradient(
-      center,
-      center,
-      0,
-      center,
-      center,
-      center
-    );
-    gradient.addColorStop(0, "rgba(255, 246, 185, 1)");
-    gradient.addColorStop(0.3, "rgba(251, 146, 60, 0.82)");
-    gradient.addColorStop(0.72, "rgba(239, 68, 68, 0.3)");
-    gradient.addColorStop(1, "rgba(239, 68, 68, 0)");
-    spriteCtx.fillStyle = gradient;
-    spriteCtx.fillRect(0, 0, size, size);
-    state.explosionSprite = sprite;
-    return sprite;
-  }
-
-  function drawArenaExplosion(explosion, renderServerNowMs, snapshotServerNowMs) {
-    const key = explosion.kind === "bomb" ? "bomb_blast" : "rocket_blast";
-    if (state.seenExplosionIds.has(explosion.id) && state.vfxSheets.get(key)?.loaded) {
-      return;
-    }
-    const x = Number(explosion.x);
-    const y = Number(explosion.y);
-    const radius = Number(explosion.radius) || 0;
-    const duration = Math.max(1, Number(explosion.durationMs) || 320);
-    const renderNow = Number(renderServerNowMs);
-    const snapshotNow = Number(snapshotServerNowMs);
-    const elapsedSinceSnapshot =
-      Number.isFinite(renderNow) && Number.isFinite(snapshotNow)
-        ? renderNow - snapshotNow
-        : 0;
-    const age = clamp(
-      Number(explosion.ageMs || 0) + elapsedSinceSnapshot,
-      0,
-      duration
-    );
-    const ratio = age / duration;
-    if (!Number.isFinite(x) || !Number.isFinite(y) || radius <= 0) return;
-    const visibleRadius = state.reducedMotion
-      ? radius * 0.62
-      : radius * (0.24 + 0.76 * Math.sqrt(ratio));
-    const alpha = state.reducedMotion
-      ? 0.22 * (1 - ratio)
-      : 0.58 * (1 - ratio);
-
-    ctx.save();
-    const sprite = getArenaExplosionSprite();
-    if (sprite) {
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(
-        sprite,
-        x - visibleRadius,
-        y - visibleRadius,
-        visibleRadius * 2,
-        visibleRadius * 2
-      );
-      ctx.globalAlpha = 1;
-    }
-    ctx.strokeStyle = `rgba(255, 226, 152, ${Math.max(0, alpha * 1.2)})`;
-    ctx.lineWidth = state.reducedMotion ? 2 : 3;
-    ctx.beginPath();
-    ctx.arc(x, y, visibleRadius * 0.82, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function pushArenaPixelParticle(particle) {
-    if (state.reducedMotion) return;
-    state.particles.push(particle);
-    if (state.particles.length > 220) {
-      state.particles.splice(0, state.particles.length - 220);
-    }
-  }
-
-  function spawnArenaSparks(x, y, color, strength = 1, dirAngle = null) {
-    if (state.reducedMotion) return;
-    const count = Math.round(clamp(9 * strength, 4, 22));
-    for (let i = 0; i < count; i++) {
-      const spread = dirAngle === null ? Math.PI * 2 : 1.35;
-      const base = dirAngle === null ? 0 : dirAngle;
-      const angle = dirAngle === null ? Math.random() * Math.PI * 2 : base + (Math.random() - 0.5) * spread;
-      const speed = (65 + Math.random() * 145) * strength;
-      pushArenaPixelParticle({
-        kind: i % 3 === 0 ? "chip" : "spark",
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 22,
-        gravity: 240,
-        drag: 1.8,
-        bounce: 0.42,
-        life: 0.24 + Math.random() * 0.26,
-        maxLife: 0.50,
-        size: i % 4 === 0 ? 3 : 2,
-        color: Math.random() > 0.3 ? color : "#fff7d6"
-      });
-    }
-  }
-
-  function spawnArenaShellCasing(x, y, aimX, aimY) {
-    if (state.reducedMotion) return;
-    const backSign = aimX >= 0 ? -1 : 1;
-    pushArenaPixelParticle({
-      kind: "casing",
-      x: x + aimX * 10,
-      y: y + aimY * 10 - 3,
-      vx: backSign * (48 + Math.random() * 38) + (Math.random() - 0.5) * 20,
-      vy: -135 - Math.random() * 55,
-      gravity: 540,
-      drag: 0.6,
-      bounce: 0.48,
-      life: 0.85 + Math.random() * 0.35,
-      maxLife: 1.2,
-      size: 3,
-      color: "#fbbf24"
-    });
-  }
-
-  function spawnArenaDustPuffs(x, y, count = 5, vxScale = 1, vyBase = -28, color = "#a7d5c9") {
-    if (state.reducedMotion) return;
-    for (let i = 0; i < count; i++) {
-      const s = i % 2 === 0 ? 1 : -1;
-      pushArenaPixelParticle({
-        kind: "smoke",
-        x: x + (Math.random() - 0.5) * 10,
-        y: y - Math.random() * 4,
-        vx: s * (22 + Math.random() * 38) * vxScale,
-        vy: vyBase - Math.random() * 26,
-        gravity: -18,
-        drag: 3.4,
-        bounce: 0,
-        life: 0.22 + Math.random() * 0.16,
-        maxLife: 0.38,
-        size: 3 + Math.random() * 3,
-        color
-      });
-    }
-  }
-
-  function addArenaTrauma(amount) {
-    if (state.reducedMotion) return;
-    state.vfxTrauma = clamp(state.vfxTrauma + Number(amount || 0), 0, 1);
-  }
-
-  function triggerArenaShake(strength = 3, duration = 130) {
-    if (state.reducedMotion) return;
-    const mappedTrauma = clamp((Number(strength) || 3) / 7.5, 0.12, 0.85);
-    addArenaTrauma(mappedTrauma);
-    state.shakeUntil = performance.now() + duration;
-    state.shakeStrength = Math.max(state.shakeStrength, strength);
-  }
-
-  function updateAndDrawParticles(dtSeconds) {
-    if (state.particles.length === 0) return;
-    const platforms = Array.isArray(state.snapshot?.platforms)
-      ? state.snapshot.platforms
-      : state.cachedPlatforms;
-    const remaining = [];
-    ctx.save();
-    for (const particle of state.particles) {
-      particle.life -= dtSeconds;
-      if (particle.life <= 0) continue;
-      const drag = particle.drag || 0;
-      if (drag > 0) {
-        const damp = Math.max(0, 1 - drag * dtSeconds);
-        particle.vx *= damp;
-      }
-      particle.vy += (particle.gravity || 0) * dtSeconds;
-      const prevY = particle.y;
-      particle.x += particle.vx * dtSeconds;
-      particle.y += particle.vy * dtSeconds;
-
-      if (particle.bounce > 0 && particle.vy > 0 && Array.isArray(platforms)) {
-        for (let i = 0; i < platforms.length; i++) {
-          const plat = platforms[i];
-          if (
-            particle.x >= plat.x &&
-            particle.x <= plat.x + plat.w &&
-            prevY <= plat.y + 1 &&
-            particle.y >= plat.y
-          ) {
-            particle.y = plat.y - 0.5;
-            particle.vy = -particle.vy * particle.bounce;
-            particle.vx *= 0.72;
-            if (Math.abs(particle.vy) < 18) particle.vy = 0;
-            break;
-          }
-        }
-      }
-
-      const lifeRatio = clamp(particle.life / particle.maxLife, 0, 1);
-      ctx.globalAlpha = lifeRatio;
-      const px = Math.round(particle.x);
-      const py = Math.round(particle.y);
-      const sz = Math.max(1, Math.round(particle.size || 2));
-
-      if (particle.kind === "smoke") {
-        const r = Math.max(1.5, particle.size * (1.25 - lifeRatio * 0.45));
-        ctx.globalAlpha = lifeRatio * 0.58;
-        ctx.fillStyle = particle.color;
-        ctx.fillRect(Math.round(px - r), Math.round(py - r), Math.round(r * 2), Math.round(r * 2));
-        ctx.globalAlpha = lifeRatio * 0.35;
-        ctx.fillStyle = "#e2f1ed";
-        ctx.fillRect(Math.round(px - r * 0.65), Math.round(py - r * 0.65), Math.max(1, Math.round(r)), Math.max(1, Math.round(r * 0.8)));
-      } else if (particle.kind === "casing") {
-        ctx.fillStyle = "#b45309";
-        ctx.fillRect(px - 2, py - 1, 4, 2);
-        ctx.fillStyle = "#fef08a";
-        ctx.fillRect(px - 1, py - 1, 2, 1);
-      } else if (particle.kind === "spark") {
-        const tailScale = 0.016;
-        ctx.strokeStyle = particle.color;
-        ctx.lineWidth = sz >= 3 ? 2 : 1.5;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - particle.vx * tailScale, py - particle.vy * tailScale);
-        ctx.stroke();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(px, py, 1.5, 1.5);
-      } else {
-        ctx.fillStyle = particle.color;
-        ctx.fillRect(px - Math.floor(sz / 2), py - Math.floor(sz / 2), sz, sz);
-      }
-      remaining.push(particle);
-    }
-    ctx.restore();
-    state.particles = remaining;
-  }
-
-  function drawArenaCrosshair(world) {
-    if (!state.joined) return;
-    const self = getLatestSelfPlayer();
-    let x = state.pointerWorld.x;
-    let y = state.pointerWorld.y;
-    if (!state.pointerActive && self) {
-      x = self.x + self.w / 2 + (self.aimX || 1) * 110;
-      y = self.y + self.h / 2 + (self.aimY || 0) * 110;
-    }
-    x = clamp(x, 16, world.width - 16);
-    y = clamp(y, 16, world.height - 16);
-
-    ctx.save();
-    ctx.strokeStyle = "rgba(255, 248, 220, 0.9)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(x, y, 6, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x - 12, y);
-    ctx.lineTo(x - 4, y);
-    ctx.moveTo(x + 4, y);
-    ctx.lineTo(x + 12, y);
-    ctx.moveTo(x, y - 12);
-    ctx.lineTo(x, y - 4);
-    ctx.moveTo(x, y + 4);
-    ctx.lineTo(x, y + 12);
-    ctx.stroke();
-    ctx.fillStyle = "rgba(251, 191, 36, 0.9)";
-    ctx.beginPath();
-    ctx.arc(x, y, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function drawCanvasStatus(world, message, detail) {
-    ctx.save();
-    ctx.fillStyle = "rgba(5, 20, 20, 0.58)";
-    ctx.fillRect(0, 0, world.width, world.height);
-    const width = Math.min(510, world.width - 70);
-    const x = (world.width - width) / 2;
-    const y = world.height * 0.42;
-    ctx.fillStyle = "rgba(9, 34, 31, 0.92)";
-    roundRectPath(ctx, x, y, width, 116, 14);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(215, 239, 231, 0.18)";
-    ctx.lineWidth = 1;
-    roundRectPath(ctx, x + 0.5, y + 0.5, width - 1, 115, 14);
-    ctx.stroke();
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#f1f8f5";
-    ctx.font = '700 24px "Microsoft YaHei", sans-serif';
-    ctx.fillText(message, world.width / 2, y + 48);
-    ctx.fillStyle = "#a8c5ba";
-    ctx.font = '500 13px "Microsoft YaHei", sans-serif';
-    ctx.fillText(detail, world.width / 2, y + 78);
-    ctx.restore();
-  }
-
-  function recordArenaRenderDuration(startedAt) {
-    const durationMs = Math.max(0, performance.now() - startedAt);
-    state.lastRenderDurationMs = durationMs;
-    state.renderDurationSamples.push(durationMs);
-    if (state.renderDurationSamples.length > 300) {
-      state.renderDurationSamples.splice(
-        0,
-        state.renderDurationSamples.length - 300
-      );
-    }
-  }
-
-  function renderArenaFrame(now) {
-    state.renderFrameId = null;
-    if (!state.isOpen) return;
-    state.renderFrameId = window.requestAnimationFrame(renderArenaFrame);
-    state.renderCount += 1;
-    const renderStartedAt = performance.now();
-
-    const dtSeconds = state.lastFrameAt
-      ? clamp((now - state.lastFrameAt) / 1000, 0, 0.05)
-      : 1 / 60;
-    state.lastFrameAt = now;
-
-    const world = state.snapshot?.world || ARENA_WORLD_FALLBACK;
-    const platforms = Array.isArray(state.snapshot?.platforms) ? state.snapshot.platforms : state.cachedPlatforms;
-    const background = buildArenaBackground(world, platforms);
-
-    let shakeX = 0;
-    let shakeY = 0;
-    if (!state.reducedMotion && state.vfxTrauma > 0) {
-      state.vfxTrauma = Math.max(0, state.vfxTrauma - 2.4 * dtSeconds);
-      state.vfxShakeTime += dtSeconds * 48;
-      const shake = state.vfxTrauma * state.vfxTrauma * 15;
-      shakeX = shake * Math.sin(state.vfxShakeTime * 1.7);
-      shakeY = shake * Math.sin(state.vfxShakeTime * 2.3);
-    } else if (state.vfxTrauma !== 0) {
-      state.vfxTrauma = 0;
-    }
-
-    stepArenaVfxInstances(dtSeconds);
-
-    ctx.clearRect(0, 0, world.width, world.height);
-    ctx.save();
-    ctx.translate(shakeX, shakeY);
-    if (background) ctx.drawImage(background, 0, 0);
-
-    const renderSnapshot = getRenderSnapshot(now);
-    if (!renderSnapshot) {
-      drawCanvasStatus(world, "平台枪战", "待命");
-      ctx.restore();
-      recordArenaRenderDuration(renderStartedAt);
-      return;
-    }
-
-    drawArenaVfxLayer("back");
-    for (const crate of renderSnapshot.loot || []) {
-      drawArenaLootCrate(crate, now);
-    }
-    for (const projectile of renderSnapshot.projectiles || []) {
-      drawArenaProjectile(projectile, now);
-      if (!state.reducedMotion && projectile.id) {
-        const lastTrail = state.projectileTrailAt.get(projectile.id) || 0;
-        const interval = projectile.kind === "bomb" ? 45 : 36;
-        if (now - lastTrail >= interval) {
-          state.projectileTrailAt.set(projectile.id, now);
-          if (projectile.kind === "bomb") {
-            pushArenaPixelParticle({
-              kind: "spark",
-              x: Number(projectile.x) + 4,
-              y: Number(projectile.y) - 8,
-              vx: (Math.random() - 0.5) * 65,
-              vy: -45 - Math.random() * 55,
-              gravity: 190,
-              drag: 1.5,
-              bounce: 0.35,
-              life: 0.16 + Math.random() * 0.14,
-              maxLife: 0.3,
-              size: 1.5,
-              color: Math.random() > 0.4 ? "#fde047" : "#fb923c"
-            });
-          } else {
-            const pvx = Number(projectile.vx) || 0;
-            const pvy = Number(projectile.vy) || 0;
-            const pLen = Math.hypot(pvx, pvy) || 1;
-            const tx = Number(projectile.x) - (pvx / pLen) * 14;
-            const ty = Number(projectile.y) - (pvy / pLen) * 14;
-            pushArenaPixelParticle({
-              kind: "smoke",
-              x: tx + (Math.random() - 0.5) * 4,
-              y: ty + (Math.random() - 0.5) * 4,
-              vx: -(pvx / pLen) * 28 + (Math.random() - 0.5) * 18,
-              vy: -(pvy / pLen) * 28 - 12 + (Math.random() - 0.5) * 14,
-              gravity: -16,
-              drag: 3.2,
-              bounce: 0,
-              life: 0.28 + Math.random() * 0.18,
-              maxLife: 0.46,
-              size: 3.5 + Math.random() * 2.5,
-              color: "#64748b"
-            });
-          }
-        }
-      }
-    }
-    for (const bullet of renderSnapshot.bullets || []) {
-      drawArenaBullet(bullet);
-    }
-    for (const player of renderSnapshot.players || []) {
-      drawArenaPlayer(player, now);
-    }
-    for (const explosion of renderSnapshot.explosions || []) {
-      drawArenaExplosion(
-        explosion,
-        renderSnapshot.serverNowMs,
-        renderSnapshot.snapshotServerNowMs
-      );
-    }
-    drawArenaVfxLayer("front");
-    updateAndDrawParticles(dtSeconds);
-    drawArenaCrosshair(world);
-
-    if (!state.joined) {
-      const pausedAt = state.snapshot?.status === "ended" ? "结算" : "旁观";
-      drawCanvasStatus(world, pausedAt, "");
-    } else if (state.snapshot?.status === "waiting") {
-      drawCanvasStatus(world, "待命", "");
-    }
-    ctx.restore();
-    recordArenaRenderDuration(renderStartedAt);
-  }
-
-  function intersectArenaSegmentBox(x1, y1, x2, y2, box) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    let tMin = 0;
-    let tMax = 1;
-    let nx = 0;
-    let ny = 0;
-
-    if (Math.abs(dx) < 1e-6) {
-      if (x1 < box.x || x1 > box.x + box.w) return null;
-    } else {
-      const invDx = 1 / dx;
-      let t1 = (box.x - x1) * invDx;
-      let t2 = (box.x + box.w - x1) * invDx;
-      let sign = -1;
-      if (t1 > t2) {
-        const tmp = t1;
-        t1 = t2;
-        t2 = tmp;
-        sign = 1;
-      }
-      if (t1 > tMin) {
-        tMin = t1;
-        nx = sign;
-        ny = 0;
-      }
-      tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return null;
-    }
-
-    if (Math.abs(dy) < 1e-6) {
-      if (y1 < box.y || y1 > box.y + box.h) return null;
-    } else {
-      const invDy = 1 / dy;
-      let t1 = (box.y - y1) * invDy;
-      let t2 = (box.y + box.h - y1) * invDy;
-      let sign = -1;
-      if (t1 > t2) {
-        const tmp = t1;
-        t1 = t2;
-        t2 = tmp;
-        sign = 1;
-      }
-      if (t1 > tMin) {
-        tMin = t1;
-        nx = 0;
-        ny = sign;
-      }
-      tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return null;
-    }
-
-    if (nx === 0 && ny === 0) return null;
-    return { t: tMin, x: x1 + dx * tMin, y: y1 + dy * tMin, nx, ny };
-  }
-
-  function isPlayerStandingOnArenaSurface(player, platforms, world) {
-    const footY = Number(player.y) + Number(player.h);
-    if (footY >= world.height - 2) return true;
-    const left = Number(player.x) + 2;
-    const right = Number(player.x) + Number(player.w) - 2;
-    for (let i = 0; i < platforms.length; i++) {
-      const plat = platforms[i];
-      if (right > plat.x && left < plat.x + plat.w && Math.abs(footY - plat.y) <= 2.5) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function applyDamageAndKillEffects(previous, next) {
-    const previousPlayers = new Map(
-      (previous?.players || []).map((player) => [player.userId, player])
-    );
-    const damagedCenters = [];
-    for (const player of next.players || []) {
-      const old = previousPlayers.get(player.userId);
-      const cx = Number(player.x) + Number(player.w) / 2;
-      const cy = Number(player.y) + Number(player.h) / 2;
-      if (old && player.hp < old.hp) {
-        const damage = old.hp - player.hp;
-        damagedCenters.push({ x: cx, y: cy });
-        state.flashUntilByPlayer.set(player.userId, performance.now() + 115);
-
-        let hitAngle = (player.facing || 1) >= 0 ? Math.PI : 0;
-        state.prevBulletMap.forEach((b) => {
-          if (Math.hypot(b.x - cx, b.y - cy) < 56 && Math.hypot(b.vx, b.vy) > 0.5) {
-            hitAngle = Math.atan2(b.vy, b.vx);
-          }
-        });
-        spawnArenaVfx("hit_spark", cx, cy, { angle: hitAngle, scale: 1.05 });
-        if (damage >= 22 || (!player.alive && old.alive)) {
-          spawnArenaVfx("crit_hit", cx, cy, { scale: 0.95 });
-        }
-        spawnArenaSparks(cx, cy, player.color || "#fbbf24", damage >= 20 ? 1.2 : 0.85, hitAngle);
-        if (player.userId === state.selfUserId) {
-          addArenaTrauma(damage >= 25 ? 0.58 : 0.34);
-        }
-      }
-    }
-
-    const feed = Array.isArray(next.killFeed) ? next.killFeed : [];
-    const signature = feed.map((item) => `${item.at}:${item.killerName}:${item.victimName}`).join("|");
-    if (
-      previous &&
-      state.lastKillEffectSignature &&
-      signature &&
-      signature !== state.lastKillEffectSignature
-    ) {
-      const latest = feed[0];
-      const involvesSelf =
-        latest &&
-        (latest.killerName === myIdentity.username || latest.victimName === myIdentity.username);
-      if (involvesSelf) addArenaTrauma(0.32);
-    }
-    state.lastKillEffectSignature = signature;
-    return damagedCenters;
-  }
-
-  function applyArenaWeaponAndMovementEffects(previous, next, damagedCenters, emitEffects = true) {
-    const world = next.world || ARENA_WORLD_FALLBACK;
-    const platforms = Array.isArray(next.platforms) ? next.platforms : state.cachedPlatforms;
-    const nextPlayers = new Map((next.players || []).map((p) => [p.userId, p]));
-    const active = Boolean(emitEffects && previous && next.status === "running");
-
-    const nextBullets = new Map();
-    for (const bullet of next.bullets || []) {
-      const bx = Number(bullet.x);
-      const by = Number(bullet.y);
-      const old = state.prevBulletMap.get(bullet.id);
-      const vx = old ? bx - old.x : 0;
-      const vy = old ? by - old.y : 0;
-      nextBullets.set(bullet.id, { x: bx, y: by, vx, vy, kind: bullet.kind, ownerId: bullet.ownerId });
-
-      if (active && !old) {
-        const shooter = nextPlayers.get(bullet.ownerId);
-        if (shooter && shooter.alive) {
-          const sx = shooter.x + shooter.w / 2;
-          const sy = shooter.y + shooter.h / 2;
-          const aimX = Number(shooter.aimX) || 1;
-          const aimY = Number(shooter.aimY) || 0;
-          const isSmg = bullet.kind === "machinegun";
-          const muzzleDist = isSmg ? 42 : 37;
-          const angle = Math.atan2(aimY, aimX);
-          spawnArenaVfx(isSmg ? "muzzle_smg" : "muzzle_basic", sx + aimX * muzzleDist, sy + aimY * muzzleDist, {
-            angle,
-            scale: isSmg ? 1.05 : 1.0
-          });
-          spawnArenaShellCasing(sx, sy, aimX, aimY);
-          if (shooter.userId === state.selfUserId) {
-            addArenaTrauma(isSmg ? 0.05 : 0.07);
-          }
-        }
-      }
-    }
-
-    if (active) {
-      for (const [id, oldB] of state.prevBulletMap.entries()) {
-        if (nextBullets.has(id)) continue;
-        if (Math.hypot(oldB.vx, oldB.vy) < 2) continue;
-        const hitNearPlayer = damagedCenters.some((c) => Math.hypot(c.x - oldB.x, c.y - oldB.y) < 52);
-        if (hitNearPlayer) continue;
-        const rx2 = oldB.x + oldB.vx * 1.35;
-        const ry2 = oldB.y + oldB.vy * 1.35;
-        let bestHit = null;
-        for (const plat of platforms) {
-          const hit = intersectArenaSegmentBox(oldB.x, oldB.y, rx2, ry2, {
-            x: plat.x - 5,
-            y: plat.y - 5,
-            w: plat.w + 10,
-            h: plat.h + 10
-          });
-          if (hit && (!bestHit || hit.t < bestHit.t)) bestHit = hit;
-        }
-        if (bestHit) {
-          spawnArenaVfx("wall_impact", bestHit.x, bestHit.y, {
-            angle: Math.atan2(-bestHit.ny, -bestHit.nx),
-            scale: 0.95
-          });
-        }
-      }
-    }
-    state.prevBulletMap = nextBullets;
-
-    const nextProjectiles = new Map();
-    for (const proj of next.projectiles || []) {
-      const old = state.prevProjectileMap.get(proj.id);
-      const px = Number(proj.x);
-      const py = Number(proj.y);
-      const bounces = Number(proj.bounces || 0);
-      nextProjectiles.set(proj.id, { x: px, y: py, kind: proj.kind, bounces });
-
-      if (!active) continue;
-      if (!old && proj.kind === "rocket") {
-        const shooter = nextPlayers.get(proj.ownerId);
-        if (shooter && shooter.alive) {
-          const sx = shooter.x + shooter.w / 2;
-          const sy = shooter.y + shooter.h / 2;
-          const aimX = Number(shooter.aimX) || 1;
-          const aimY = Number(shooter.aimY) || 0;
-          spawnArenaVfx("muzzle_basic", sx + aimX * 42, sy + aimY * 42, {
-            angle: Math.atan2(aimY, aimX),
-            scale: 1.35
-          });
-          spawnArenaDustPuffs(sx - aimX * 14, sy - aimY * 14, 6, 1.4, -10, "#cbd5e1");
-          if (shooter.userId === state.selfUserId) addArenaTrauma(0.2);
-        }
-      } else if (old && proj.kind === "bomb" && bounces > old.bounces) {
-        spawnArenaSparks(px, py + 6, "#fbbf24", 0.7, -Math.PI / 2);
-        spawnArenaDustPuffs(px, py + 8, 4, 1.1, -18, "#94a3b8");
-      }
-    }
-    state.prevProjectileMap = nextProjectiles;
-    for (const key of state.projectileTrailAt.keys()) {
-      if (!nextProjectiles.has(key)) state.projectileTrailAt.delete(key);
-    }
-
-    const nextPlayerStates = new Map();
-    for (const pl of next.players || []) {
-      const old = state.prevPlayerStates.get(pl.userId);
-      const onGround = pl.alive ? isPlayerStandingOnArenaSurface(pl, platforms, world) : false;
-      const cx = Number(pl.x) + Number(pl.w) / 2;
-      const footY = Number(pl.y) + Number(pl.h);
-
-      if (active && old) {
-        if (old.alive && !pl.alive) {
-          spawnArenaVfx("death_poof", old.x + pl.w / 2, old.y + pl.h / 2, { scale: 1.15 });
-          spawnArenaSparks(old.x + pl.w / 2, old.y + pl.h / 2, pl.color || "#6ee7b7", 1.15);
-        } else if (!old.alive && pl.alive) {
-          spawnArenaVfx("respawn_beam", cx, footY, { scale: 1.05, layer: "back" });
-        } else if (old.alive && pl.alive) {
-          const dy = Number(pl.y) - old.y;
-          if (!old.onGround && onGround && dy >= 5) {
-            spawnArenaVfx("landing_dust", cx, footY, { scale: 0.92, layer: "back" });
-          } else if (old.onGround && !onGround && dy <= -5) {
-            spawnArenaDustPuffs(cx, old.y + pl.h, 5, 0.9, -22, "#a7d5c9");
-          }
-        }
-      }
-      nextPlayerStates.set(pl.userId, { x: Number(pl.x), y: Number(pl.y), alive: !!pl.alive, onGround });
-    }
-    state.prevPlayerStates = nextPlayerStates;
-  }
-
-  function applyArenaLootAndExplosionEffects(previous, next) {
-    const previousExplosionIds = new Set(
-      (previous?.explosions || []).map((explosion) => explosion.id)
-    );
-    for (const explosion of next.explosions || []) {
-      if (previousExplosionIds.has(explosion.id) || state.seenExplosionIds.has(explosion.id)) continue;
-      state.seenExplosionIds.add(explosion.id);
-      const ex = Number(explosion.x) || 0;
-      const ey = Number(explosion.y) || 0;
-      const isBomb = explosion.kind === "bomb";
-      const radius = Math.max(48, Number(explosion.radius) || (isBomb ? 115 : 85));
-      const sheetKey = isBomb ? "bomb_blast" : "rocket_blast";
-      const frameBase = isBomb ? 132 : 108;
-      spawnArenaVfx(sheetKey, ex, ey, {
-        scale: clamp((radius * 2.15) / frameBase, 0.85, 1.75),
-        flipX: Math.random() < 0.5,
-        startAgeSec: Math.max(0, Number(explosion.ageMs || 0) / 1000)
-      });
-      spawnArenaSparks(ex, ey, isBomb ? "#fb923c" : "#fbbf24", isBomb ? 1.85 : 1.35);
-      addArenaTrauma(isBomb ? 0.72 : 0.48);
-    }
-    if (state.seenExplosionIds.size > 60) {
-      state.seenExplosionIds = new Set(Array.from(state.seenExplosionIds).slice(-30));
-    }
-
-    const removedCrates = [];
-    const nextLootMap = new Map();
-    for (const crate of next.loot || []) {
-      const cx = Number(crate.x);
-      const cy = Number(crate.y);
-      nextLootMap.set(crate.id, { x: cx, y: cy });
-      if (previous && !state.prevLootMap.has(crate.id)) {
-        spawnArenaSparks(cx, cy, "#5eead4", 0.7, -Math.PI / 2);
-      }
-    }
-    for (const [id, oldPos] of state.prevLootMap.entries()) {
-      if (!nextLootMap.has(id)) removedCrates.push(oldPos);
-    }
-    state.prevLootMap = nextLootMap;
-
-    const nextPlayers = new Map((next.players || []).map((p) => [p.userId, p]));
-    for (const event of next.lootEvents || []) {
-      if (!event?.id || state.lastLootEventIds.has(event.id)) continue;
-      state.lastLootEventIds.add(event.id);
-      if (previous) {
-        const collector = nextPlayers.get(event.userId);
-        let burstX = collector ? collector.x + collector.w / 2 : 0;
-        let burstY = collector ? collector.y + collector.h / 2 : 0;
-        if (collector && removedCrates.length > 0) {
-          let bestDist = Infinity;
-          for (const rc of removedCrates) {
-            const d = Math.hypot(rc.x - burstX, rc.y - burstY);
-            if (d < bestDist && d < 85) {
-              bestDist = d;
-              burstX = rc.x;
-              burstY = rc.y;
-            }
-          }
-        }
-        if (burstX > 0 && burstY > 0) {
-          const lootKey = event.type === "rocket"
-            ? "loot_rocket"
-            : event.type === "bomb"
-              ? "loot_bomb"
-              : "loot_machinegun";
-          spawnArenaVfx(lootKey, burstX, burstY, { scale: 1.0 });
-        }
-      }
-      if (event.userId === state.selfUserId) {
-        const label = ARENA_WEAPON_LABELS[event.type] || "补给武器";
-        showArenaLootToast(`开出：${label} · 已装备`);
-      } else {
-        showOtherArenaLootEvent(event);
-      }
-    }
-    if (state.lastLootEventIds.size > 80) {
-      state.lastLootEventIds = new Set(
-        Array.from(state.lastLootEventIds).slice(-40)
-      );
-    }
-  }
-
-  function recordArenaServerClock(payload, receivedAt) {
-    const serverNowMs = Number(payload?.serverNowMs);
-    if (!Number.isFinite(serverNowMs)) return;
-    state.serverClockOffsetSamples.push(serverNowMs - receivedAt);
-    if (state.serverClockOffsetSamples.length > ARENA_CLOCK_SAMPLE_LIMIT) {
-      state.serverClockOffsetSamples.splice(
-        0,
-        state.serverClockOffsetSamples.length - ARENA_CLOCK_SAMPLE_LIMIT
-      );
-    }
-    const sorted = state.serverClockOffsetSamples.slice().sort((a, b) => a - b);
-    state.serverClockOffsetMs = sorted[Math.floor((sorted.length - 1) / 2)] || 0;
-  }
-
-  function applyArenaSnapshot(payload) {
+  function applySnapshot(payload) {
     if (!payload || payload.roomId !== ARENA_ROOM_ID || !state.isOpen) return;
-
-    const receivedAt = performance.now();
-    const previous = state.snapshot;
-    const seqGap =
-      previous && Number.isFinite(Number(payload.seq))
-        ? Number(payload.seq) - Number(previous.seq || 0)
-        : 1;
-    if (previous && seqGap <= 0) return;
-    state.snapshotCount += 1;
-    recordArenaServerClock(payload, receivedAt);
-    if (state.snapshotReceivedAt > 0) {
-      const elapsed = receivedAt - state.snapshotReceivedAt;
-      if (elapsed >= 20 && elapsed <= 220) {
-        state.snapshotIntervalMs = state.snapshotIntervalMs * 0.72 + elapsed * 0.28;
-      }
+    if (state.snapshot && Number(payload.seq) <= Number(state.snapshot.seq || 0) && Number(payload.round) === Number(state.snapshot.round)) {
+      return;
     }
-
-    const roundChanged =
-      previous && Number(previous.round || 0) !== Number(payload.round || 0);
-    state.previousSnapshot =
-      previous && !roundChanged && seqGap > 0 && seqGap <= 2
-        ? previous
-        : null;
-    if (Array.isArray(payload.platforms)) {
-      state.cachedPlatforms = payload.platforms;
-    }
+    const roundChanged = state.snapshot && Number(state.snapshot.round) !== Number(payload.round);
     state.snapshot = payload;
-    if (roundChanged || !previous || seqGap > 2) state.snapshotHistory = [];
-    state.snapshotHistory.push(payload);
-    if (state.snapshotHistory.length > ARENA_INTERPOLATION_HISTORY_LIMIT) {
-      state.snapshotHistory.splice(
-        0,
-        state.snapshotHistory.length - ARENA_INTERPOLATION_HISTORY_LIMIT
-      );
-    }
-    state.snapshotReceivedAt = receivedAt;
-    if (roundChanged) {
-      resetTransientVfxState();
-    }
-    const emitEffects = Boolean(previous && !roundChanged && seqGap <= 2 && payload.status === "running");
-    const damagedCenters = applyDamageAndKillEffects(previous, payload);
-    applyArenaWeaponAndMovementEffects(previous, payload, damagedCenters, emitEffects);
-    applyArenaLootAndExplosionEffects(previous, payload);
+    state.snapshotReceivedAt = performance.now();
+    state.snapshotCount += 1;
 
-    const self = payload.players?.find((player) => player.userId === state.selfUserId);
-    if (state.joined && state.selfUserId && !self) {
+    if (roundChanged) {
+      resetVisualEffects();
+      state.local = null;
+    }
+
+    const selfSrv = (payload.players || []).find((p) => p.userId === state.selfUserId) || null;
+    syncLocalFromServer(selfSrv);
+    processServerEvents(payload.events);
+    updateHud();
+  }
+
+  function handleArenaMessage(data) {
+    if (!data || typeof data.type !== "string") return;
+    if (data.type === "arena_joined_ack") {
+      if (!state.isOpen) {
+        sendMessage("arena_leave", { roomId: ARENA_ROOM_ID, controlToken: data.payload?.controlToken || state.controlToken });
+        return;
+      }
+      rememberToken(data.payload?.controlToken);
+      state.joined = true;
+      state.wantsJoin = true;
+      state.joining = false;
+      state.selfUserId = String(data.payload?.selfUserId || (typeof myIdentity !== "undefined" ? myIdentity.userId : "") || "");
+      clearJoinWatchdog();
+      updateHud();
+      return;
+    }
+    if (data.type === "arena_join_rejected") {
+      if (!state.isOpen) return;
       state.joined = false;
       state.wantsJoin = false;
       state.joining = false;
-      state.selfUserId = "";
-      resetHeldInput(false);
       clearJoinWatchdog();
-    }
-    if (self && !self.alive && state.joined) {
-      if (state.input.left || state.input.right || state.input.jump || state.input.shoot) {
-        resetHeldInput(false);
-      }
-    }
-
-    updateArenaChrome();
-    updateArenaLeaderboard(payload);
-    updateArenaKillFeed(payload.killFeed);
-    updateArenaRoundOverlay(payload);
-    updateArenaRespawnOverlay(payload, self);
-  }
-
-  function formatClock(ms) {
-    const totalSeconds = Math.max(0, Math.ceil(Number(ms || 0) / 1000));
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  }
-
-  function updateArenaWeaponHud(self) {
-    const weapon = self?.weapon || {
-      type: "basic",
-      ammo: -1,
-      maxAmmo: -1,
-      expiresInMs: 0
-    };
-    const type = ARENA_WEAPON_LABELS[weapon.type] ? weapon.type : "basic";
-    const label = ARENA_WEAPON_LABELS[type];
-    const isBasic = type === "basic";
-    const ammoText = isBasic
-      ? "无限弹药"
-      : `${Math.max(0, Number(weapon.ammo) || 0)} / ${
-          Math.max(0, Number(weapon.maxAmmo) || 0)
-        } 发`;
-    const timerRatio = isBasic
-      ? 0
-      : clamp(
-          Number(weapon.expiresInMs || 0) /
-            Math.max(1, ARENA_WEAPON_DURATIONS[type] || 1),
-          0,
-          1
-        );
-    const signature = `${type}|${ammoText}|${Math.round(timerRatio * 100)}`;
-    if (signature !== state.lastWeaponSignature) {
-      state.lastWeaponSignature = signature;
-      setText(ui.weaponName, label);
-      setText(ui.weaponAmmo, ammoText);
-      if (ui.weaponTimerFill) {
-        ui.weaponTimerFill.style.width = `${Math.round(timerRatio * 100)}%`;
-      }
-      if (ui.weaponTimer) {
-        ui.weaponTimer.setAttribute(
-          "aria-valuenow",
-          String(Math.round(timerRatio * 100))
-        );
-      }
-      if (ui.weaponHud) {
-        ui.weaponHud.dataset.weapon = type;
-        const remainingSeconds = Math.max(
-          0,
-          Math.ceil(Number(weapon.expiresInMs || 0) / 1000)
-        );
-        ui.weaponHud.setAttribute(
-          "aria-label",
-          isBasic
-            ? `当前武器：${label}，${ammoText}`
-            : `当前武器：${label}，${ammoText}，剩余 ${remainingSeconds} 秒`
-        );
-      }
-      const fireLabel =
-        type === "rocket" ? "火箭" : type === "bomb" ? "投弹" : type === "machinegun" ? "机枪" : "射击";
-      setText(ui.touchFire, fireLabel);
-      if (ui.touchFire) {
-        ui.touchFire.setAttribute("aria-label", `按住使用${label}`);
-      }
-    }
-  }
-
-  function updateArenaCompactScore(self) {
-    const text = `${Number(self?.score) || 0}分 · 返场 ${
-      Number(self?.deaths) || 0
-    }`;
-    if (text === state.lastCompactScoreSignature) return;
-    state.lastCompactScoreSignature = text;
-    setText(ui.compactScore, text);
-  }
-
-  function updateArenaChrome() {
-    const snapshot = state.snapshot;
-    const players = snapshot?.players || [];
-    const aliveCount = players.filter((player) => player.alive).length;
-    const self = getLatestSelfPlayer();
-    const unavailable = isArenaUnavailable();
-    const socketReady = hasOpenSocket();
-    stage.classList.toggle("is-joined", state.joined);
-
-    const compactHud = window.matchMedia
-      ? window.matchMedia("(max-width: 560px)").matches
-      : window.innerWidth <= 560;
-    updateArenaWeaponHud(self);
-    updateArenaCompactScore(self);
-    setText(
-      ui.alivePill,
-      compactHud
-        ? `${aliveCount}人 · ${self?.score || 0}分`
-        : (players.length === 0 ? "0 人训练" : `${aliveCount} 人训练`)
-    );
-    setText(
-      ui.scorePill,
-      `得分 ${self?.score || 0} · 返场 ${self?.deaths || 0}`
-    );
-
-    if (snapshot?.status === "running") {
-      setText(ui.timePill, formatClock(snapshot.timeLeftMs));
-      ui.timePill?.classList.toggle("is-urgent", Number(snapshot.timeLeftMs) <= 15000);
-    } else if (snapshot?.status === "ended") {
-      setText(ui.timePill, "结算");
-      ui.timePill?.classList.remove("is-urgent");
-    } else {
-      setText(ui.timePill, "02:30");
-      ui.timePill?.classList.remove("is-urgent");
-    }
-
-    let promptRole = "待命";
-    let promptTip = "";
-    if (unavailable) {
-      promptRole = "已锁定";
-    } else if (!socketReady) {
-      promptRole = "重连";
-    } else if (!state.joined) {
-      promptRole = "旁观";
-    } else if (snapshot?.status === "ended") {
-      promptRole = snapshot.winner ? `${snapshot.winner.username} +${snapshot.winner.score}` : "结束";
-    } else if (self && !self.alive) {
-      promptRole = `${Math.max(0, Number(self.respawnInMs || 0) / 1000).toFixed(1)}s`;
-    } else if (self && self.isInvincible) {
-      promptRole = "无敌";
-    } else if (state.joined) {
-      promptRole = "对战";
-    }
-
-    const promptKey = `${promptRole}|${promptTip}`;
-    if (promptKey !== state.lastPromptKey) {
-      state.lastPromptKey = promptKey;
-      setText(ui.promptRole, promptRole);
-      setText(ui.promptTip, promptTip);
-      if (ui.promptTip) ui.promptTip.style.display = promptTip ? "inline" : "none";
-    }
-
-    const roundNumber = Math.max(1, Number(snapshot?.round || 1));
-    setText(ui.roundLabel, `R${roundNumber}`);
-    setText(ui.rankGoal, "先到 10");
-
-    let joinLabel = "加入训练";
-    let joinDisabled = false;
-    if (state.joined) {
-      joinLabel = "已加入训练";
-      joinDisabled = true;
-    } else if (state.joining) {
-      joinLabel = "正在加入";
-      joinDisabled = true;
-    } else if (unavailable) {
-      joinLabel = "暂停加入";
-      joinDisabled = true;
-    } else if (!socketReady) {
-      joinLabel = "连接中";
-      joinDisabled = true;
-    }
-    const joinKey = `${joinLabel}|${joinDisabled}`;
-    if (joinKey !== state.lastJoinButtonKey) {
-      state.lastJoinButtonKey = joinKey;
-      setText(ui.joinBtn, joinLabel);
-      if (ui.joinBtn) ui.joinBtn.disabled = joinDisabled;
-    }
-  }
-
-  function updateArenaLeaderboard(snapshot) {
-    if (!ui.leaderboard) return;
-    const rows = Array.isArray(snapshot.leaderboard) ? snapshot.leaderboard : [];
-    const signature = rows
-      .map((row) => `${row.userId}:${row.score}:${row.deaths}:${row.alive ? 1 : 0}`)
-      .join("|");
-    if (signature === state.lastLeaderboardSignature) return;
-    state.lastLeaderboardSignature = signature;
-    ui.leaderboard.textContent = "";
-
-    if (rows.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "arena-scoreboard-empty";
-      empty.textContent = "等待同学加入训练";
-      ui.leaderboard.appendChild(empty);
+      updateHud();
+      if (typeof showToast === "function") showToast(String(data.payload?.message || "无法加入混乱大枪战"), "info", 2800);
       return;
     }
-
-    rows.slice(0, 8).forEach((entry, index) => {
-      const row = document.createElement("div");
-      row.className = "arena-rank-row";
-      if (entry.userId === state.selfUserId) row.classList.add("is-self");
-
-      const rank = document.createElement("span");
-      rank.className = "arena-rank-number";
-      rank.textContent = String(index + 1).padStart(2, "0");
-
-      const name = document.createElement("span");
-      name.className = "arena-rank-name";
-      name.textContent = entry.username || "同学";
-      name.title = entry.username || "同学";
-
-      const score = document.createElement("span");
-      score.className = "arena-rank-score";
-      score.textContent = `${entry.score || 0}分`;
-
-      row.appendChild(rank);
-      row.appendChild(name);
-      row.appendChild(score);
-      ui.leaderboard.appendChild(row);
-    });
-  }
-
-  function updateArenaKillFeed(items) {
-    if (!ui.killFeed) return;
-    const now = Date.now();
-    const rows = (Array.isArray(items) ? items : [])
-      .filter((item) => !item.at || now - Number(item.at) <= 5500)
-      .slice(0, 3);
-    const signature = rows.map((item) => `${item.at}:${item.killerName}:${item.victimName}`).join("|");
-    if (signature === state.lastKillFeedSignature) return;
-    state.lastKillFeedSignature = signature;
-    ui.killFeed.textContent = "";
-
-    rows.forEach((item) => {
-      const entry = document.createElement("div");
-      entry.className = "arena-kill-entry";
-      const killer = document.createElement("b");
-      killer.textContent = item.killerName || "同学";
-      entry.appendChild(killer);
-      entry.appendChild(document.createTextNode(" 令 "));
-      const victim = document.createElement("b");
-      victim.textContent = item.victimName || "同学";
-      entry.appendChild(victim);
-      entry.appendChild(document.createTextNode(" 返回补给点"));
-      ui.killFeed.appendChild(entry);
-    });
-  }
-
-  function updateArenaRespawnOverlay(snapshot, self) {
-    if (!ui.respawnOverlay) return;
-    const show =
-      state.joined &&
-      snapshot?.status === "running" &&
-      self &&
-      !self.alive;
-    ui.respawnOverlay.style.display = show ? "flex" : "none";
-    if (!show) return;
-    setText(ui.respawnTitle, "正在重新整备");
-    setText(
-      ui.respawnCountdown,
-      `${Math.max(0, Number(self.respawnInMs || 0) / 1000).toFixed(1)} 秒后重新加入`
-    );
-  }
-
-  function updateArenaRoundOverlay(snapshot) {
-    if (!ui.roundOverlay) return;
-    const show = snapshot?.status === "ended";
-    if (!show) {
-      ui.roundOverlay.style.display = "none";
-      state.lastRoundSignature = "";
-      return;
+    if (data.type === "arena_tick") {
+      applySnapshot(data.payload);
     }
-
-    ui.roundOverlay.style.display = "flex";
-    const leaderboard = Array.isArray(snapshot.leaderboard) ? snapshot.leaderboard.slice(0, 5) : [];
-    const signature = `${snapshot.round}:${snapshot.winner?.userId || ""}:${leaderboard
-      .map((row) => `${row.userId}:${row.score}:${row.deaths}`)
-      .join("|")}`;
-
-    if (signature !== state.lastRoundSignature) {
-      state.lastRoundSignature = signature;
-      setText(ui.roundKicker, `第 ${Math.max(1, Number(snapshot.round || 1))} 局结束`);
-      setText(
-        ui.roundTitle,
-        snapshot.winner
-          ? `${snapshot.winner.username} 获得第一`
-          : "本局训练结束"
-      );
-      ui.roundScoreboard.textContent = "";
-
-      if (leaderboard.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "arena-scoreboard-empty";
-        empty.textContent = "本局暂无得分记录";
-        ui.roundScoreboard.appendChild(empty);
-      } else {
-        leaderboard.forEach((entry, index) => {
-          const row = document.createElement("div");
-          row.className = "arena-round-row";
-          if (snapshot.winner?.userId === entry.userId) row.classList.add("is-winner");
-
-          const rank = document.createElement("span");
-          rank.className = "arena-rank-number";
-          rank.textContent = String(index + 1).padStart(2, "0");
-
-          const name = document.createElement("strong");
-          name.textContent = entry.username || "同学";
-
-          const score = document.createElement("span");
-          score.className = "arena-rank-score";
-          score.textContent = `${entry.score || 0}分`;
-
-          row.appendChild(rank);
-          row.appendChild(name);
-          row.appendChild(score);
-          ui.roundScoreboard.appendChild(row);
-        });
-      }
-    }
-
-    const seconds = Math.max(0, Math.ceil(Number(snapshot.restartInMs || 0) / 1000));
-    setText(ui.restartTip, `${seconds} 秒后自动开始下一局`);
   }
 
-  function handleArenaJoined(payload) {
-    if (!payload || payload.roomId !== ARENA_ROOM_ID) return;
-    if (!state.isOpen) {
-      sendMessage("arena_leave", {
-        roomId: ARENA_ROOM_ID,
-        controlToken: payload.controlToken || state.controlToken
-      });
-      return;
-    }
-    rememberArenaControlToken(payload.controlToken);
-    state.joined = true;
-    state.wantsJoin = true;
-    state.joining = false;
-    state.selfUserId = String(payload.selfUserId || myIdentity.userId || "");
-    clearJoinWatchdog();
-    updateArenaChrome();
-  }
-
-  function handleArenaJoinRejected(payload) {
+  function handleArenaAuthAck() {
     if (!state.isOpen) return;
-    const message = String(payload?.message || "暂时无法加入平台枪战。");
-    state.joined = false;
-    state.wantsJoin = false;
-    state.joining = false;
-    state.selfUserId = "";
-    clearJoinWatchdog();
-    resetHeldInput(false);
-    updateArenaChrome();
-    showToast(message, "info", 3200);
+    sendMessage("arena_sync", { roomId: ARENA_ROOM_ID });
+    if (state.wantsJoin || !isArenaUnavailable()) joinArena();
   }
 
   function handleArenaDisconnect() {
@@ -2557,101 +2349,93 @@
     state.joining = false;
     clearJoinWatchdog();
     resetHeldInput(false);
-    updateArenaChrome();
+    updateHud();
   }
 
-  function handleArenaMessage(data) {
-    if (!data || typeof data.type !== "string") return;
-    if (data.type === "arena_joined_ack") {
-      handleArenaJoined(data.payload);
-      return;
-    }
-    if (data.type === "arena_join_rejected") {
-      handleArenaJoinRejected(data.payload);
-      return;
-    }
-    if (data.type === "arena_tick") {
-      applyArenaSnapshot(data.payload);
-    }
-  }
-
-  function handleArenaAuthAck() {
-    if (!state.isOpen) return;
-    if (state.wantsJoin) {
-      state.joined = false;
-      state.joining = true;
-      resetHeldInput(false);
-    }
-    sendMessage("arena_sync", { roomId: ARENA_ROOM_ID });
-    if (state.wantsJoin) {
-      sendMessage("arena_join", {
-        roomId: ARENA_ROOM_ID,
-        controlToken: state.controlToken
-      });
-    }
-    updateArenaChrome();
-  }
-
+  // 事件绑定
   if (ui.railBtn) ui.railBtn.addEventListener("click", toggleArenaStage);
   if (ui.headerBtn) ui.headerBtn.addEventListener("click", toggleArenaStage);
   if (ui.toolbarBtn) ui.toolbarBtn.addEventListener("click", toggleArenaStage);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeArenaStage);
   if (ui.joinBtn) ui.joinBtn.addEventListener("click", joinArena);
 
-  if (ui.channelCard) {
-    const openArenaFromChannel = () => {
-      if (typeof switchSession === "function") {
-        switchSession(
-          "group",
-          ARENA_ROOM_ID,
-          "平台枪战",
-          "战",
-          ""
-        );
+  if (ui.mapBtn) {
+    ui.mapBtn.addEventListener("click", () => {
+      const curIdx = Math.max(0, MAP_ORDER.indexOf(state.snapshot?.mapId || MAP_ORDER[0]));
+      const nextId = MAP_ORDER[(curIdx + 1) % MAP_ORDER.length];
+      sendMessage("arena_select_map", { roomId: ARENA_ROOM_ID, mapId: nextId });
+      canvas.focus();
+    });
+  }
+  if (ui.hatBtn) {
+    ui.hatBtn.addEventListener("click", () => {
+      const curH = Math.max(0, HATS.findIndex((h) => h.id === state.myHat));
+      state.myHat = HATS[(curH + 1) % HATS.length].id;
+      state.myPaletteIdx = (state.myPaletteIdx + 1) % BODY_PALETTES.length;
+      saveLook(state.myHat, state.myPaletteIdx);
+      if (state.local) {
+        state.local.hat = state.myHat;
+        state.local.paletteIdx = state.myPaletteIdx;
       }
-      openArenaStage();
-      if (typeof closeSidebar === "function") closeSidebar();
-      sound.playPop();
-    };
-    ui.channelCard.addEventListener("click", openArenaFromChannel);
-    ui.channelCard.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      openArenaFromChannel();
+      sendMessage("arena_customize", { roomId: ARENA_ROOM_ID, hat: state.myHat, paletteIdx: state.myPaletteIdx });
+      updateHud();
+      canvas.focus();
+    });
+  }
+  if (ui.botsBtn) {
+    ui.botsBtn.addEventListener("click", () => {
+      sendMessage("arena_toggle_bots", { roomId: ARENA_ROOM_ID });
+      canvas.focus();
+    });
+  }
+  if (ui.muteBtn) {
+    ui.muteBtn.addEventListener("click", () => {
+      const m = sfx.toggleMute();
+      setText(ui.muteBtn, m ? "🔇" : "🔊");
+      canvas.focus();
     });
   }
 
-  canvas.addEventListener("pointerdown", handleCanvasPointerDown);
-  canvas.addEventListener("pointermove", handleCanvasPointerMove);
-  canvas.addEventListener("pointerleave", () => {
-    if (!state.input.shoot) state.pointerActive = false;
+  if (ui.channelCard) {
+    const openFromCard = () => {
+      if (typeof switchSession === "function") switchSession("group", ARENA_ROOM_ID, "混乱大枪战", "爆", "");
+      openArenaStage();
+      if (typeof closeSidebar === "function") closeSidebar();
+    };
+    ui.channelCard.addEventListener("click", openFromCard);
+    ui.channelCard.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openFromCard(); }
+    });
+  }
+
+  // 鼠标点画布也可快捷开火（左键）/ 扔手雷（右键），仍保持纯横版朝向
+  canvas.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    try { canvas.focus({ preventScroll: true }); } catch (_) {}
+    if (!state.joined || state.snapshot?.status !== "running") return;
+    if (ev.button === 2) {
+      state.pendingBombTap = true;
+      publishInput();
+    } else if (ev.button === 0 && ev.pointerType !== "touch") {
+      setShootSource("mouse", true);
+    }
   });
-  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
-  window.addEventListener("pointerup", releaseCanvasPointer);
-  window.addEventListener("pointercancel", releaseCanvasPointer);
+  canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  window.addEventListener("pointerup", () => { if (state.shootSources.has("mouse")) setShootSource("mouse", false); });
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
   window.addEventListener("blur", () => resetHeldInput(true));
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) resetHeldInput(true);
-  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) resetHeldInput(true); });
 
-  bindTouchButton(ui.touchLeft, "left");
-  bindTouchButton(ui.touchRight, "right");
-  bindTouchButton(ui.touchJump, "jump");
-  bindTouchButton(ui.touchFire, "shoot", "fire");
+  bindTouch(ui.touchLeft, "left");
+  bindTouch(ui.touchRight, "right");
+  bindTouch(ui.touchDown, "down");
+  bindTouch(ui.touchJump, "jump");
+  bindTouch(ui.touchFire, "fire");
+  bindTouch(ui.touchBomb, "bomb");
 
-  if (reducedMotionQuery?.addEventListener) {
-    reducedMotionQuery.addEventListener("change", (event) => {
-      state.reducedMotion = !!event.matches;
-      if (state.reducedMotion) {
-        resetTransientVfxState();
-      }
-    });
-  }
-
-  setEntryButtonsActive(false);
-  updateArenaChrome();
+  setEntryActive(false);
+  updateHud();
 
   window.openArenaStage = openArenaStage;
   window.closeArenaStage = closeArenaStage;
@@ -2659,65 +2443,24 @@
   window.handleArenaAuthAck = handleArenaAuthAck;
   window.handleArenaDisconnect = handleArenaDisconnect;
   window.__arenaDebug = {
-    get isOpen() {
-      return state.isOpen;
-    },
-    get joined() {
-      return state.joined;
-    },
-    get renderCount() {
-      return state.renderCount;
-    },
-    get selfUserId() {
-      return state.selfUserId;
-    },
-    get snapshot() {
-      return state.snapshot;
-    },
-    get inputSendCount() {
-      return state.inputSendCount;
-    },
-    get snapshotCount() {
-      return state.snapshotCount;
-    },
-    get interpolation() {
-      const frame = state.lastInterpolationWindow;
-      if (!frame) return null;
-      const latest = state.snapshotHistory[state.snapshotHistory.length - 1];
-      return {
-        fromSeq: Number(frame.from?.seq) || 0,
-        toSeq: Number(frame.to?.seq) || 0,
-        alpha: frame.alpha,
-        targetServerNowMs: frame.targetServerNowMs,
-        bufferMs:
-          (Number(latest?.serverNowMs) || 0) - frame.targetServerNowMs,
-        historyLength: state.snapshotHistory.length
-      };
-    },
-    get renderDurations() {
-      return state.renderDurationSamples.slice();
-    },
-    get vfxCount() {
-      return state.vfxInstances.length;
-    },
-    get vfxKeys() {
-      return state.vfxInstances.map((v) => v.key);
-    },
-    get particleCount() {
-      return state.particles.length;
-    },
+    get isOpen() { return state.isOpen; },
+    get joined() { return state.joined; },
+    get renderCount() { return state.renderCount; },
+    get selfUserId() { return state.selfUserId; },
+    get snapshot() { return state.snapshot; },
+    get local() { return state.local; },
+    get inputSendCount() { return state.inputSendCount; },
+    get snapshotCount() { return state.snapshotCount; },
+    get vfxCount() { return state.vfxInstances.length; },
+    get vfxKeys() { return state.vfxInstances.map((v) => v.key); },
+    get particleCount() { return state.particles.length; },
     get vfxSheetsLoaded() {
-      let count = 0;
-      state.vfxSheets.forEach((entry) => {
-        if (entry?.loaded) count += 1;
-      });
-      return count;
+      let c = 0;
+      state.vfxSheets.forEach((e) => { if (e?.loaded) c += 1; });
+      return c;
     },
-    get vfxDefKeys() {
-      return Object.keys(ARENA_VFX_DEFS);
-    },
-    get input() {
-      return { ...state.input };
-    }
+    get vfxDefKeys() { return Object.keys(GM_VFX_DEFS); },
+    get renderDurations() { return state.renderDurationSamples.slice(); },
+    get input() { return { ...state.input }; }
   };
 })();
