@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=molotov1_gm2">
+  <link rel="stylesheet" href="style.css?v=molotov1_gm4">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -1222,6 +1222,36 @@
               <span class="arena-status-kicker">出界 K.O.</span>
               <strong id="arena-respawn-title">准备空降复活</strong>
               <span id="arena-respawn-countdown" aria-hidden="true">1.4 秒后传送归队</span>
+            </div>
+          </div>
+
+          <div class="arena-status-overlay arena-entry-overlay" id="arena-entry-overlay" role="dialog" aria-label="混乱大枪战加载与开始界面" style="display:none;">
+            <div class="arena-status-card arena-entry-card">
+              <span class="arena-status-kicker">GUN MAYHEM · 5 回合悬空淘汰赛</span>
+              <strong class="arena-entry-title">💥 混乱大枪战</strong>
+
+              <div class="arena-loading-view" id="arena-loading-view">
+                <p class="arena-loading-sub">正在预载 25 套像素战斗特效与 3 张浮空地图，确保全程 60FPS 零卡顿…</p>
+                <div class="arena-load-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="arena-load-bar">
+                  <span class="arena-load-bar-fill" id="arena-load-fill"></span>
+                </div>
+                <span class="arena-load-text" id="arena-load-text">加载进度 0 / 25 (0%)</span>
+              </div>
+
+              <div class="arena-start-view" id="arena-start-view" style="display:none;">
+                <div class="arena-lobby-status" id="arena-lobby-status">🟢 全部美术资源已就绪 · 当前战局空闲</div>
+                <div class="arena-start-actions">
+                  <button type="button" class="game-btn game-btn-secondary arena-start-hat-btn" id="arena-start-hat-btn">🤠 牛仔帽 · 切换造型</button>
+                  <button type="button" class="game-btn game-btn-action arena-start-play-btn" id="arena-start-play-btn">🚀 开始游戏</button>
+                </div>
+                <div class="arena-start-tips">
+                  <span><kbd>A</kbd><kbd>D</kbd> 移动</span>
+                  <span><kbd>W</kbd>/<kbd>Space</kbd> 二段跳</span>
+                  <span><kbd>S</kbd> 穿台</span>
+                  <span><kbd>J</kbd> 开火</span>
+                  <span><kbd>K</kbd> 炸弹</span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -2863,7 +2893,7 @@
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1"></script>
   <script src="game-fullscreen.js?v=magepk1"></script>
-  <script src="app.js?v=gm3"></script>
+  <script src="app.js?v=gm4"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
@@ -2871,7 +2901,7 @@
   <script src="pvz-stage.js?v=pvz2"></script>
   <script src="magepk-stage.js?v=8"></script>
   <script src="gun-mayhem-shared.js?v=gm2"></script>
-  <script src="arena.js?v=gm3"></script>
+  <script src="arena.js?v=gm4"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
     <div class="im-modal-card cases-center-card">

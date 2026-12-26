@@ -101,6 +101,15 @@
     restartTip: document.getElementById("arena-restart-tip"),
     spectatorBanner: document.getElementById("arena-spectator-banner"),
     spectatorText: document.getElementById("arena-spectator-text"),
+    entryOverlay: document.getElementById("arena-entry-overlay"),
+    loadingView: document.getElementById("arena-loading-view"),
+    loadBar: document.getElementById("arena-load-bar"),
+    loadFill: document.getElementById("arena-load-fill"),
+    loadText: document.getElementById("arena-load-text"),
+    startView: document.getElementById("arena-start-view"),
+    lobbyStatus: document.getElementById("arena-lobby-status"),
+    startHatBtn: document.getElementById("arena-start-hat-btn"),
+    startPlayBtn: document.getElementById("arena-start-play-btn"),
     railBtn: document.getElementById("rail-arena-btn"),
     headerBtn: document.getElementById("header-toggle-arena-btn"),
     toolbarBtn: document.getElementById("btn-toggle-arena"),
@@ -320,8 +329,12 @@
     shootSources: new Set(),
     touchPointers: { left: new Set(), right: new Set(), down: new Set(), jump: new Set(), fire: new Set(), bomb: new Set() },
 
-    // 特效、粒子、浮字、顿帧、震屏
+    // 特效、粒子、浮字、顿帧、震屏 & 资源加载进度
     vfxSheets: new Map(),
+    assetsTotal: Object.keys(GM_VFX_DEFS).length,
+    assetsDone: 0,
+    assetsReady: false,
+    assetsSafetyTimer: null,
     vfxInstances: [],
     particles: [],
     popTexts: [],
@@ -411,13 +424,43 @@
   }
 
   /* ========================================================================
-   * 3. 25 套 PixelFX 精灵表：分级异步预载 + createImageBitmap GPU 加速
+   * 3. 25 套 PixelFX 精灵表：全量预载进度 + createImageBitmap GPU 加速
    * ======================================================================== */
+  function updateAssetLoadProgress() {
+    let done = 0;
+    state.vfxSheets.forEach((entry) => {
+      if (entry.loaded || entry.failed) done += 1;
+    });
+    state.assetsDone = done;
+    const total = Math.max(1, state.assetsTotal);
+    const pct = state.assetsReady ? 100 : Math.min(100, Math.round((done / total) * 100));
+
+    if (!state.assetsReady && done >= total) {
+      // 全部精灵表加载完成后，顺手把 3 张悬空地图静态画布一次性预烘焙完成！
+      for (const mid of MAP_ORDER) getMapBackground(mid);
+      state.assetsReady = true;
+      if (state.assetsSafetyTimer) {
+        clearTimeout(state.assetsSafetyTimer);
+        state.assetsSafetyTimer = null;
+      }
+    }
+
+    if (ui.loadFill) ui.loadFill.style.width = `${state.assetsReady ? 100 : pct}%`;
+    if (ui.loadBar) ui.loadBar.setAttribute("aria-valuenow", String(state.assetsReady ? 100 : pct));
+    setText(ui.loadText, state.assetsReady ? `全部美术资源加载完成 (${total}/${total})` : `加载进度 ${done} / ${total} (${pct}%)`);
+    if (state.assetsReady) updateHud();
+    else updateEntryOverlay();
+  }
+
   function loadSingleSheet(key, def) {
     if (state.vfxSheets.has(key)) return;
     const entry = { img: null, bitmap: null, loaded: false, failed: false };
     state.vfxSheets.set(key, entry);
-    if (typeof Image !== "function") return;
+    if (typeof Image !== "function") {
+      entry.loaded = true;
+      updateAssetLoadProgress();
+      return;
+    }
     const img = new Image();
     img.decoding = "async";
     img.onload = () => {
@@ -428,23 +471,33 @@
           entry.bitmap = bmp;
         }).catch(() => {});
       }
+      updateAssetLoadProgress();
     };
-    img.onerror = () => { entry.failed = true; };
+    img.onerror = () => {
+      entry.failed = true;
+      updateAssetLoadProgress();
+    };
     img.src = `${def.file}?v=${GM_VFX_VERSION}`;
     entry.img = img;
   }
 
   function preloadVfxSheets() {
     const entries = Object.entries(GM_VFX_DEFS);
-    // Priority 1 immediately (core gameplay), Priority 2 after 120ms (heavy explosions)
     for (const [k, def] of entries) {
-      if (def.priority === 1) loadSingleSheet(k, def);
+      loadSingleSheet(k, def);
     }
-    window.setTimeout(() => {
-      for (const [k, def] of entries) {
-        if (def.priority !== 1) loadSingleSheet(k, def);
-      }
-    }, 120);
+    if (!state.assetsReady && !state.assetsSafetyTimer) {
+      // 极端弱网兜底：最多等待 6 秒自动解锁开始按钮，绝不卡死在加载页
+      state.assetsSafetyTimer = window.setTimeout(() => {
+        state.assetsSafetyTimer = null;
+        if (!state.assetsReady) {
+          for (const mid of MAP_ORDER) getMapBackground(mid);
+          state.assetsReady = true;
+          updateAssetLoadProgress();
+        }
+      }, 6000);
+    }
+    updateAssetLoadProgress();
   }
 
   function drawSheetFrame(key, frameIndex, x, y, opts = {}) {
@@ -1881,10 +1934,6 @@
     drawParticles();
     drawPopTexts();
 
-    if (!state.joined && snap.status !== "round_end" && snap.status !== "match_end") {
-      drawCanvasNotice("混乱大枪战 · 旁观", "点击右上角「加入混战」参与 5 回合总决战！");
-    }
-
     ctx.restore();
     recordRenderMs(t0);
   }
@@ -1930,6 +1979,46 @@
   function formatClock(ms) {
     const s = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
     return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function updateEntryOverlay() {
+    if (!ui.entryOverlay) return;
+    const showEntry = state.isOpen && !state.joined;
+    ui.entryOverlay.style.display = showEntry ? "flex" : "none";
+    if (!showEntry) return;
+
+    const ready = state.assetsReady;
+    if (ui.loadingView) ui.loadingView.style.display = ready ? "none" : "flex";
+    if (ui.startView) ui.startView.style.display = ready ? "flex" : "none";
+    if (!ready) return;
+
+    const snap = state.snapshot;
+    const unavailable = isArenaUnavailable();
+    const socketReady = hasOpenSocket();
+    const humans = Number(snap?.humanCount ?? (snap?.players || []).filter((p) => !p.isBot).length);
+    const isLive = snap && snap.status !== "waiting" && humans > 0;
+
+    if (ui.lobbyStatus) {
+      ui.lobbyStatus.classList.toggle("is-live", Boolean(isLive));
+      if (unavailable) {
+        setText(ui.lobbyStatus, "🔒 管理员老师已暂停混乱大枪战");
+      } else if (!socketReady) {
+        setText(ui.lobbyStatus, "⏳ 正在连接聊天室服务器...");
+      } else if (isLive) {
+        setText(ui.lobbyStatus, `🔥 战局运行中 · ${humans} 位同学正在第 ${snap.round || 1}/${snap.totalRounds || 5} 回合激战`);
+      } else {
+        setText(ui.lobbyStatus, "🟢 美术资源加载完成 · 当前战场空闲，点击开始即刻开战");
+      }
+    }
+
+    const hatObj = HATS.find((h) => h.id === state.myHat) || HATS[0];
+    if (ui.startHatBtn) {
+      setText(ui.startHatBtn, `${hatObj.badge} ${hatObj.name} · 切换造型`);
+    }
+    if (ui.startPlayBtn) {
+      ui.startPlayBtn.disabled = !ready || unavailable || !socketReady || state.joining;
+      setText(ui.startPlayBtn, state.joining ? "正在进入..." : (isLive ? "⚔️ 加入当前战局" : "🚀 开始游戏"));
+    }
   }
 
   function updateHud() {
@@ -2020,19 +2109,21 @@
       }
     }
 
-    // 加入按钮
-    let jLabel = "加入混战";
+    // 加入/退出按钮（未参战时需等资源加载完成；参战中点击可退出回开始界面）
+    let jLabel = "开始游戏";
     let jDis = false;
-    if (state.joined) { jLabel = self?.eliminated ? "观战中" : "激战中"; jDis = true; }
-    else if (state.joining) { jLabel = "跳伞中..."; jDis = true; }
+    if (state.joined) { jLabel = "退出本局"; jDis = false; }
+    else if (state.joining) { jLabel = "进入中..."; jDis = true; }
+    else if (!state.assetsReady) { jLabel = "加载资源中"; jDis = true; }
     else if (unavailable) { jLabel = "暂停加入"; jDis = true; }
     else if (!socketReady) { jLabel = "连接中"; jDis = true; }
-    const jKey = `${jLabel}|${jDis}`;
+    const jKey = `${jLabel}|${jDis}|${state.joined ? 1 : 0}`;
     if (jKey !== state.lastJoinKey) {
       state.lastJoinKey = jKey;
       setText(ui.joinBtn, jLabel);
       if (ui.joinBtn) ui.joinBtn.disabled = jDis;
     }
+    updateEntryOverlay();
 
     // 复活遮罩（仅在本回合还有剩余命数时短暂显示，淘汰出局后绝不遮挡观战画面！）
     if (ui.respawnOverlay) {
@@ -2107,11 +2198,11 @@
       }
     }
 
-    // 回合结束 & 5 回合总决赛 MVP 颁奖遮罩
+    // 回合结束 & 5 回合总决赛 MVP 颁奖遮罩（仅在已进入游戏时展示，开始界面不被覆盖）
     if (ui.roundOverlay && snap) {
       const isRoundEnd = snap.status === "round_end";
       const isMatchEnd = snap.status === "match_end";
-      const showEnd = isRoundEnd || isMatchEnd;
+      const showEnd = state.joined && (isRoundEnd || isMatchEnd);
       ui.roundOverlay.style.display = showEnd ? "flex" : "none";
       ui.roundOverlay.classList.toggle("is-mvp-finale", isMatchEnd);
       if (showEnd) {
@@ -2233,6 +2324,10 @@
   }
 
   function joinArena() {
+    if (!state.assetsReady) {
+      if (typeof showToast === "function") showToast("美术资源还在加载中，请稍候片刻！", "info", 1800);
+      return;
+    }
     if (!hasOpenSocket()) {
       if (typeof showToast === "function") showToast("聊天室连接中，请稍候。", "info", 2200);
       return;
@@ -2261,6 +2356,24 @@
     }, 2600);
   }
 
+  function leaveArenaToLobby() {
+    if (!state.joined && !state.joining) return;
+    state.joined = false;
+    state.wantsJoin = false;
+    state.joining = false;
+    state.local = null;
+    clearJoinWatchdog();
+    resetHeldInput(false);
+    resetVisualEffects();
+    if (ui.respawnOverlay) ui.respawnOverlay.style.display = "none";
+    if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
+    if (ui.spectatorBanner) ui.spectatorBanner.style.display = "none";
+    if (hasOpenSocket()) {
+      sendMessage("arena_leave", { roomId: ARENA_ROOM_ID, controlToken: state.controlToken });
+    }
+    updateHud();
+  }
+
   function openArenaStage() {
     if (!stage) return;
     const activeEl = document.activeElement;
@@ -2277,20 +2390,16 @@
       state.local = null;
       resetVisualEffects();
     }
-    preloadVfxSheets();
     stage.style.display = "flex";
     state.isOpen = true;
     setEntryActive(true);
+    preloadVfxSheets();
     if (!state.renderFrameId) state.renderFrameId = window.requestAnimationFrame(renderFrame);
     if (!state.inputTimer) state.inputTimer = window.setInterval(publishInput, INPUT_SEND_MS);
     updateHud();
 
+    // 仅同步房间状态展示在开始界面，等美术资源加载完毕并由玩家点击「开始游戏」才启动/加入！
     sendMessage("arena_sync", { roomId: ARENA_ROOM_ID });
-    // 打开即自动加入混战（无需多点一次按钮！）
-    if (!isArenaUnavailable() && hasOpenSocket() && !state.joined) {
-      joinArena();
-    }
-    try { canvas.focus({ preventScroll: true }); } catch (_) { canvas.focus(); }
   }
 
   function closeArenaStage() {
@@ -2312,6 +2421,7 @@
     if (ui.respawnOverlay) ui.respawnOverlay.style.display = "none";
     if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
     if (ui.spectatorBanner) ui.spectatorBanner.style.display = "none";
+    if (ui.entryOverlay) ui.entryOverlay.style.display = "none";
     if (wasOpen && hasOpenSocket()) {
       sendMessage("arena_leave", { roomId: ARENA_ROOM_ID, controlToken: state.controlToken });
       sendMessage("arena_unwatch", { roomId: ARENA_ROOM_ID });
@@ -2477,6 +2587,7 @@
       state.selfUserId = String(data.payload?.selfUserId || (typeof myIdentity !== "undefined" ? myIdentity.userId : "") || "");
       clearJoinWatchdog();
       updateHud();
+      try { canvas.focus({ preventScroll: true }); } catch (_) { canvas.focus(); }
       return;
     }
     if (data.type === "arena_join_rejected") {
@@ -2497,7 +2608,7 @@
   function handleArenaAuthAck() {
     if (!state.isOpen) return;
     sendMessage("arena_sync", { roomId: ARENA_ROOM_ID });
-    if (state.wantsJoin || !isArenaUnavailable()) joinArena();
+    if (state.wantsJoin && state.assetsReady && !isArenaUnavailable()) joinArena();
   }
 
   function handleArenaDisconnect() {
@@ -2514,7 +2625,32 @@
   if (ui.headerBtn) ui.headerBtn.addEventListener("click", toggleArenaStage);
   if (ui.toolbarBtn) ui.toolbarBtn.addEventListener("click", toggleArenaStage);
   if (ui.closeBtn) ui.closeBtn.addEventListener("click", closeArenaStage);
-  if (ui.joinBtn) ui.joinBtn.addEventListener("click", joinArena);
+  if (ui.joinBtn) {
+    ui.joinBtn.addEventListener("click", () => {
+      if (state.joined) leaveArenaToLobby();
+      else joinArena();
+    });
+  }
+  if (ui.startPlayBtn) {
+    ui.startPlayBtn.addEventListener("click", () => {
+      joinArena();
+    });
+  }
+  function cycleMyLook() {
+    const curH = Math.max(0, HATS.findIndex((h) => h.id === state.myHat));
+    state.myHat = HATS[(curH + 1) % HATS.length].id;
+    state.myPaletteIdx = (state.myPaletteIdx + 1) % BODY_PALETTES.length;
+    saveLook(state.myHat, state.myPaletteIdx);
+    if (state.local) {
+      state.local.hat = state.myHat;
+      state.local.paletteIdx = state.myPaletteIdx;
+    }
+    if (state.joined) {
+      sendMessage("arena_customize", { roomId: ARENA_ROOM_ID, hat: state.myHat, paletteIdx: state.myPaletteIdx });
+    }
+    updateHud();
+  }
+  if (ui.startHatBtn) ui.startHatBtn.addEventListener("click", cycleMyLook);
 
   if (ui.mapBtn) {
     ui.mapBtn.addEventListener("click", () => {
@@ -2526,16 +2662,7 @@
   }
   if (ui.hatBtn) {
     ui.hatBtn.addEventListener("click", () => {
-      const curH = Math.max(0, HATS.findIndex((h) => h.id === state.myHat));
-      state.myHat = HATS[(curH + 1) % HATS.length].id;
-      state.myPaletteIdx = (state.myPaletteIdx + 1) % BODY_PALETTES.length;
-      saveLook(state.myHat, state.myPaletteIdx);
-      if (state.local) {
-        state.local.hat = state.myHat;
-        state.local.paletteIdx = state.myPaletteIdx;
-      }
-      sendMessage("arena_customize", { roomId: ARENA_ROOM_ID, hat: state.myHat, paletteIdx: state.myPaletteIdx });
-      updateHud();
+      cycleMyLook();
       canvas.focus();
     });
   }
@@ -2617,6 +2744,9 @@
       return c;
     },
     get vfxDefKeys() { return Object.keys(GM_VFX_DEFS); },
+    get assetsReady() { return state.assetsReady; },
+    get assetsDone() { return state.assetsDone; },
+    get assetsTotal() { return state.assetsTotal; },
     get renderDurations() { return state.renderDurationSamples.slice(); },
     get input() { return { ...state.input }; }
   };

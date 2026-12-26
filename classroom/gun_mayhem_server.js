@@ -602,26 +602,34 @@ function createGunMayhemEngine(deps = {}) {
     room.timer = setInterval(() => pumpRoom(room), TICK_MS);
   }
 
-  function stopLoopIfNoHumans(room) {
-    let anyHuman = false;
-    room.players.forEach((p) => { if (!p.isBot) anyHuman = true; });
-    if (!anyHuman) {
-      room.players.clear();
-      if (room.timer) {
-        clearInterval(room.timer);
-        room.timer = null;
-      }
-      room.status = "waiting";
-      room.round = 0;
-      room.bullets = [];
-      room.projectiles = [];
-      room.crates = [];
-      room.events = [];
-      room.killFeed = [];
-      room.roundWinner = null;
-      room.mvp = null;
-      room.matchAwards = [];
+  function stopLoopIfNoHumans(room, options = {}) {
+    if (countHumans(room) > 0) return false;
+    room.players.forEach((p) => {
+      if (p.controllerSocket) socketPlayer.delete(p.controllerSocket);
+    });
+    room.players.clear();
+    if (room.timer) {
+      clearInterval(room.timer);
+      room.timer = null;
     }
+    room.status = "waiting";
+    room.round = 0;
+    room.suddenDeath = false;
+    room.roundEndsAt = 0;
+    room.restartAt = 0;
+    room.bullets = [];
+    room.projectiles = [];
+    room.crates = [];
+    room.events = [];
+    room.killFeed = [];
+    room.roundWinner = null;
+    room.mvp = null;
+    room.matchAwards = [];
+    room.seq += 1;
+    const groups = typeof getGroups === "function" ? getGroups() : null;
+    groups?.get(ARENA_ROOM_ID)?.members?.clear();
+    if (options.broadcast !== false) broadcastSnapshot(room, { forceAll: true });
+    return true;
   }
 
   function applyKnockback(room, target, owner, kx, ky, weaponId, hitX, hitY) {
@@ -1403,6 +1411,7 @@ function createGunMayhemEngine(deps = {}) {
         mode: "gun_mayhem",
         roomId: room.roomId,
         status: room.status,
+        humanCount: countHumans(room),
         matchNumber: room.matchNumber,
         round: room.round,
         totalRounds: room.totalRounds,
@@ -1480,10 +1489,10 @@ function createGunMayhemEngine(deps = {}) {
     queueSnapshot(ws, JSON.stringify(buildSnapshot(room)));
   }
 
-  function broadcastSnapshot(room) {
+  function broadcastSnapshot(room, options = {}) {
     if (!room.viewers || room.viewers.size === 0) return;
     const serialized = JSON.stringify(buildSnapshot(room));
-    const spectatorTick = room.simTick % 2 === 0;
+    const spectatorTick = options.forceAll || room.simTick % 2 === 0;
     room.viewers.forEach((ws) => {
       const binding = socketPlayer.get(ws);
       const isParticipant = binding && binding.roomId === room.roomId &&
@@ -1520,7 +1529,8 @@ function createGunMayhemEngine(deps = {}) {
     groups?.get(ARENA_ROOM_ID)?.members?.delete(userId);
 
     if (countHumans(room) === 0) {
-      stopLoopIfNoHumans(room);
+      stopLoopIfNoHumans(room, { broadcast: options.broadcast !== false });
+      return;
     } else {
       syncBots(room);
       if (room.status === "running") {
@@ -1564,7 +1574,11 @@ function createGunMayhemEngine(deps = {}) {
     player.connected = false;
     player.disconnectedAt = wallNow;
     player.seatGraceUntil = wallNow + SEAT_GRACE_MS;
-    broadcastSnapshot(room);
+    if (countHumans(room) === 0) {
+      stopLoopIfNoHumans(room, { broadcast: true });
+      return;
+    }
+    broadcastSnapshot(room, { forceAll: true });
   }
 
   function tokenMatches(supplied, expected) {

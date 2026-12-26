@@ -87,7 +87,7 @@ test("Gun Mayhem 25 optimized pixelfx sheets match manifest, PNG headers, <=2048
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
   assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm2"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm3"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm4"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 25);
@@ -207,11 +207,19 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
     getGameConfig() { return { arenaEnabled: true }; }
   });
 
-  // 1. Solo student joins -> gets ONLY 1 practice AI bot (2 total)
+  // 0. Viewer opens Start Screen (arena_sync only): 0 humans -> game stays waiting & stopped!
+  const wsViewer = makeSocket({ userId: "viewer0", username: "观战同学" });
+  engine.handleMessage(wsViewer, { type: "arena_sync", payload: { roomId: "arena_lobby" } });
+  const room = engine.getOrCreateRoom("arena_lobby");
+  assert.equal(room.status, "waiting");
+  assert.equal(room.timer, null);
+  assert.equal(room.players.size, 0);
+
+  // 1. Solo student clicks Start (arena_join) -> runs with 1 human + 1 practice AI (2 total)
   const ws1 = makeSocket({ userId: "u1", username: "小明" });
   engine.handleMessage(ws1, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "crown" } });
-  const room = engine.getOrCreateRoom("arena_lobby");
   assert.equal(room.status, "running");
+  assert.ok(room.timer !== null);
   assert.equal(room.round, 1);
   assert.equal(room.totalRounds, 5);
   assert.equal(room.players.size, 2, "solo room should have exactly 1 human + 1 practice AI");
@@ -298,6 +306,18 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   assert.equal(u1.matchPoints, 0);
   assert.equal(u1.roundWins, 0);
 
+  // 9. When all human players leave/disconnect -> game immediately stops (waiting, timer=null, 0 bots)
+  engine.handleDisconnect(ws1);
+  engine.handleDisconnect(ws2);
+  assert.equal(room.status, "running", "still 1 human (u3) left -> game continues");
+  engine.handleDisconnect(ws3);
+  assert.equal(room.status, "waiting", "0 humans left -> game immediately stops");
+  assert.equal(room.timer, null);
+  assert.equal(room.players.size, 0);
+  const lastBroadcast = sent.filter((m) => m.type === "arena_tick").pop();
+  assert.equal(lastBroadcast?.payload?.status, "waiting");
+  assert.equal(lastBroadcast?.payload?.humanCount, 0);
+
   engine.shutdownAllRooms();
 });
 
@@ -317,11 +337,13 @@ test("Gun Mayhem client loads all 25 VFX sheets, runs local prediction, and play
   let nowCounter = 1000;
   const scheduledTimeouts = [];
   const loadedImages = [];
+  const pendingImageLoads = [];
+  const sentMessages = [];
   class MockImage {
     set src(value) {
       this._src = value;
       loadedImages.push(value);
-      if (this.onload) this.onload();
+      pendingImageLoads.push(this);
     }
     get src() { return this._src || ""; }
   }
@@ -336,7 +358,7 @@ test("Gun Mayhem client loads all 25 VFX sheets, runs local prediction, and play
     gameConfig: { arenaEnabled: true },
     pendingGameShutdowns: { arena: 0 },
     WebSocket: { OPEN: 1 },
-    ws: { readyState: 1, send() {} },
+    ws: { readyState: 1, send(raw) { sentMessages.push(JSON.parse(raw)); } },
     showToast() {},
     document: {
       activeElement: null,
@@ -380,10 +402,25 @@ test("Gun Mayhem client loads all 25 VFX sheets, runs local prediction, and play
   assert.equal(dbg.vfxDefKeys.length, 25);
 
   sandbox.window.openArenaStage();
-  // Trigger deferred priority-2 sheet preloader
-  for (const fn of scheduledTimeouts.splice(0)) fn();
+  // Before assets finish loading: loading screen visible, start screen hidden, NO arena_join sent!
+  assert.equal(dbg.assetsReady, false);
+  assert.equal(elements.get("arena-entry-overlay").style.display, "flex");
+  assert.equal(elements.get("arena-loading-view").style.display, "flex");
+  assert.equal(elements.get("arena-start-view").style.display, "none");
+  assert.equal(sentMessages.some((m) => m.type === "arena_join"), false);
+
+  // Finish loading all 25 sprite sheets -> flips cleanly to Start button screen!
+  for (const img of pendingImageLoads.splice(0)) { if (img.onload) img.onload(); }
+  assert.equal(dbg.assetsReady, true);
   assert.equal(dbg.vfxSheetsLoaded, 25);
   assert.equal(loadedImages.length, 25);
+  assert.equal(elements.get("arena-loading-view").style.display, "none");
+  assert.equal(elements.get("arena-start-view").style.display, "flex");
+  assert.equal(sentMessages.some((m) => m.type === "arena_join"), false, "must wait for explicit Start button click");
+
+  // Click Start Play button -> sends arena_join!
+  elements.get("arena-start-play-btn").dispatch("click");
+  assert.equal(sentMessages.some((m) => m.type === "arena_join"), true);
 
   sandbox.window.handleArenaMessage({
     type: "arena_joined_ack",
