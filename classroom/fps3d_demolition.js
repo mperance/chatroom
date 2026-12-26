@@ -208,6 +208,7 @@ function createDemolitionEngine(deps = {}) {
 
     room.grenades = [];
     room.smokes = [];
+    room.fires = [];
     room.tracers = [];
     room.poseHistory = [];
 

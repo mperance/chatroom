@@ -1116,9 +1116,10 @@ function createPveEngine(deps) {
     pve.railgunCooldownUntil = now + PVE_RAILGUN_COOLDOWN_MS;
   }
 
-  function pushTracer(room, team, weaponId, sx, sy, sz, ex, ey, ez, headshot, hitSomething, now, lifeMs = 75) {
+  function pushTracer(room, team, weaponId, sx, sy, sz, ex, ey, ez, headshot, hitSomething, now, lifeMs = 75, ownerId = "") {
     room.tracers.push({
       id: room.nextTracerId++,
+      ownerId: ownerId || "",
       team,
       weaponId,
       sx,
@@ -1296,7 +1297,7 @@ function createPveEngine(deps) {
           bestAlly.hp += heal;
           shooter.healingDone = (shooter.healingDone || 0) + heal;
         }
-        pushTracer(room, "cyan", "medgun_heal", ox, oy - 0.1, oz, ox + dx * bestAllyDist, oy + dy * bestAllyDist, oz + dz * bestAllyDist, false, true, now, 160);
+        pushTracer(room, "cyan", "medgun_heal", ox, oy - 0.1, oz, ox + dx * bestAllyDist, oy + dy * bestAllyDist, oz + dz * bestAllyDist, false, true, now, 160, shooter.userId);
         if (shooter.ammo[shooter.activeSlot] <= 0) handleReload(room, shooter, weapon, now);
         return true;
       }
@@ -1320,7 +1321,7 @@ function createPveEngine(deps) {
           hitBossKind = bHit.hitKind;
         }
       }
-      pushTracer(room, "cyan", "medgun_beam", ox, oy - 0.1, oz, ox + dx * bestDist, oy + dy * bestDist, oz + dz * bestDist, false, Boolean(hitMob || hitBossKind), now, 160);
+      pushTracer(room, "cyan", "medgun_beam", ox, oy - 0.1, oz, ox + dx * bestDist, oy + dy * bestDist, oz + dz * bestDist, false, Boolean(hitMob || hitBossKind), now, 160, shooter.userId);
       if (hitMob) {
         shooter.shotsHit = (shooter.shotsHit || 0) + 1;
         applyMobDamage(room, hitMob, shooter, 12, false, now, { slowMs: 2000, slowPct: 0.35, noHeadshotMult: true });
@@ -1384,19 +1385,23 @@ function createPveEngine(deps) {
         }
       }
 
+      const pveMuzzleFwd = weapon.type === "sniper" ? 0.88 : (weapon.type === "rifle" || weapon.type === "shotgun" ? 0.78 : 0.42);
+      const pveMuzzleDist = Math.max(0, Math.min(pveMuzzleFwd, bestDist * 0.6));
       pushTracer(
         room,
         weapon.id === "arc_rifle_pve" ? "cyan" : shooter.team,
         weapon.id,
-        ox + Math.cos(shooter.yaw) * 0.16,
-        oy - 0.1,
-        oz - Math.sin(shooter.yaw) * 0.16,
+        ox + dx * pveMuzzleDist + Math.cos(shooter.yaw) * 0.16,
+        oy + dy * pveMuzzleDist - 0.1,
+        oz + dz * pveMuzzleDist - Math.sin(shooter.yaw) * 0.16,
         ox + dx * bestDist,
         oy + dy * bestDist,
         oz + dz * bestDist,
         hitHead,
         Boolean(hitMob || hitBossKind),
-        now
+        now,
+        75,
+        shooter.userId
       );
 
       if (hitMob) {
@@ -1513,6 +1518,32 @@ function createPveEngine(deps) {
           p.smokeHiddenUntil = Math.max(p.smokeHiddenUntil || 0, now + 8000);
         }
       }
+      if (Array.isArray(room.fires)) {
+        room.fires = room.fires.filter((f) =>
+          !(Math.hypot(f.x - g.x, f.z - g.z) <= r + (f.radius || 3.6) * 0.5 && Math.abs(f.y - g.y) <= 2.8)
+        );
+      }
+    } else if (g.kind === "molotov") {
+      const r = wDef.fireRadius || 3.6;
+      const durationMs = wDef.fireDurationMs || 7000;
+      if (!Array.isArray(room.fires)) room.fires = [];
+      const gy = SHARED.getSupportingGroundY(g.x, g.y + 0.35, g.z, 0.2, room.mapId);
+      room.fires.push({
+        id: `f_${g.id}`,
+        ownerId: g.ownerId,
+        ownerName: g.ownerName,
+        ownerTeam: g.ownerTeam,
+        x: round2(g.x),
+        y: round2(Math.max(0, gy)),
+        z: round2(g.z),
+        radius: r,
+        startedAt: now,
+        durationMs,
+        expiresAt: now + durationMs,
+        tickMs: wDef.fireTickMs || 250,
+        damagePerTick: wDef.fireDamagePerTick || 9,
+        nextTickAt: now + 180
+      });
     } else if (g.kind === "flashbang") {
       const boss = pve.boss;
       if (boss && boss.hp > 0 && boss.skill === "overload_pulse" && boss.shield > 0) {
@@ -2499,6 +2530,7 @@ function createPveEngine(deps) {
     room.tracers = [];
     room.grenades = [];
     room.smokes = [];
+    room.fires = [];
     pve.orbs = [];
     pve.projectiles = [];
 

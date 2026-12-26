@@ -306,6 +306,7 @@ function createFps3dEngine(deps) {
         tracers: [],
         grenades: [],
         smokes: [],
+        fires: [],
         killFeed: [],
         killFeedBroadcastRemaining: 0,
         poseHistory: [],
@@ -430,7 +431,7 @@ function createFps3dEngine(deps) {
     player.fireCooldownUntil = 0;
     player.recoilHeat = 0;
     player.streak = 0;
-    player.grenades = { hegrenade: 1, smokegrenade: 1, flashbang: 1 };
+    player.grenades = { hegrenade: 1, smokegrenade: 1, flashbang: 1, molotov: 1 };
     if (room.mode === "demolition") {
       player.c4PickupCooldownUntil = 0;
       player.input.forward = false;
@@ -529,7 +530,7 @@ function createFps3dEngine(deps) {
       skins,
       skinMeta,
       activeGrenade: "hegrenade",
-      grenades: { hegrenade: 1, smokegrenade: 1, flashbang: 1 },
+      grenades: { hegrenade: 1, smokegrenade: 1, flashbang: 1, molotov: 1 },
       activeSlot: 1,
       ammo: { 1: pDef.magSize, 2: sDef.magSize, 3: 0, 4: 1 },
       reloadingUntil: 0,
@@ -584,6 +585,7 @@ function createFps3dEngine(deps) {
     room.tracers = [];
     room.grenades = [];
     room.smokes = [];
+    room.fires = [];
     room.killFeed = [];
     room.killFeedBroadcastRemaining = 2;
     room.poseHistory = [];
@@ -634,6 +636,7 @@ function createFps3dEngine(deps) {
     room.tracers = [];
     room.grenades = [];
     room.smokes = [];
+    room.fires = [];
     room.players.forEach((player) => {
       player.alive = false;
       player.adsLevel = 0;
@@ -659,6 +662,7 @@ function createFps3dEngine(deps) {
       room.tracers = [];
       room.grenades = [];
       room.smokes = [];
+      room.fires = [];
       if (room.mode === "duel" && room.viewers.size === 0) {
         rooms.delete(room.roomId);
       }
@@ -933,12 +937,16 @@ function createFps3dEngine(deps) {
     const eyeH = shooter.crouch ? SHARED.CROUCH_EYE_HEIGHT : SHARED.EYE_HEIGHT;
     const cosPitch = Math.cos(shooter.pitch);
     const dx = -Math.sin(shooter.yaw) * cosPitch;
-    const dy = Math.sin(shooter.pitch) + 0.18;
+    const dy = Math.sin(shooter.pitch) + 0.16;
     const dz = -Math.cos(shooter.yaw) * cosPitch;
     const dLen = Math.hypot(dx, dy, dz) || 1;
     const speed = isLob ? weapon.lobSpeed : weapon.throwSpeed;
 
     const isSmoke = weapon.id === "smokegrenade";
+    const isMolotov = weapon.id === "molotov";
+    const maxFlight = isSmoke
+      ? (weapon.smokeMaxFlightMs || 12000)
+      : (isMolotov ? (weapon.molotovMaxFlightMs || 2200) : (weapon.fuseMs || 1550));
     room.grenades.push({
       id: `g_${room.nextGrenadeId++}`,
       kind: weapon.id,
@@ -952,11 +960,12 @@ function createFps3dEngine(deps) {
       vy: (dy / dLen) * speed,
       vz: (dz / dLen) * speed,
       detonateOnSettle: isSmoke,
+      detonateOnGround: isMolotov,
       settleSpeed: isSmoke ? (weapon.smokeSettleSpeed || 0.72) : 0,
       settleDelayMs: isSmoke ? (weapon.smokeSettleDelayMs || 260) : 0,
       settleAt: 0,
       bounces: 0,
-      detonateAt: now + (isSmoke ? (weapon.smokeMaxFlightMs || 12000) : (weapon.fuseMs || 1500))
+      detonateAt: now + maxFlight
     });
 
     // Cycle to next available grenade or back to primary weapon
@@ -968,12 +977,12 @@ function createFps3dEngine(deps) {
     }
   }
 
-  function detonateGrenade(room, g, now) {
+  function broadcastGrenadeEvent(room, g, kind) {
     const evtPacket = JSON.stringify({
       type: "fps3d_grenade_event",
       payload: {
         id: g.id,
-        kind: g.kind,
+        kind,
         x: Number(g.x.toFixed(2)),
         y: Number(g.y.toFixed(2)),
         z: Number(g.z.toFixed(2))
@@ -984,14 +993,64 @@ function createFps3dEngine(deps) {
         safeSend(viewerWs, evtPacket, true);
       }
     });
+  }
 
+  function extinguishFiresNear(room, x, y, z, smokeRadius) {
+    if (!Array.isArray(room.fires) || room.fires.length === 0) return;
+    room.fires = room.fires.filter((f) => {
+      const dist = Math.hypot(f.x - x, f.z - z);
+      const extinguished = dist <= smokeRadius + (f.radius || 3.6) * 0.5 && Math.abs(f.y - y) <= 2.8;
+      if (extinguished) {
+        broadcastGrenadeEvent(room, { id: f.id, x: f.x, y: f.y + 0.2, z: f.z }, "molotov_extinguished");
+      }
+      return !extinguished;
+    });
+  }
+
+  function detonateGrenade(room, g, now) {
     const owner = room.players.get(g.ownerId) || null;
     const wDef = getWeaponDef(g.kind);
 
     if (room.mode === "pve_boss") {
+      broadcastGrenadeEvent(room, g, g.kind);
       pveEngine.handlePveGrenadeDetonate(room, g, now);
       return;
     }
+
+    if (g.kind === "molotov") {
+      const smokeBlocks = room.smokes.some((s) =>
+        Math.hypot(g.x - s.x, g.z - s.z) <= (s.radius || 6.4) * 0.95 &&
+        Math.abs(g.y - s.y) <= 3.2
+      );
+      if (smokeBlocks) {
+        broadcastGrenadeEvent(room, g, "molotov_extinguished");
+        return;
+      }
+      broadcastGrenadeEvent(room, g, "molotov");
+      const groundY = getSupportingGroundY(g.x, g.y + 0.35, g.z, 0.2, room.mapId);
+      const durationMs = wDef.fireDurationMs || 7000;
+      const tickMs = wDef.fireTickMs || 250;
+      if (!Array.isArray(room.fires)) room.fires = [];
+      room.fires.push({
+        id: `f_${g.id}`,
+        ownerId: g.ownerId,
+        ownerName: g.ownerName,
+        ownerTeam: g.ownerTeam,
+        x: Number(g.x.toFixed(2)),
+        y: Number(Math.max(0, groundY).toFixed(2)),
+        z: Number(g.z.toFixed(2)),
+        radius: wDef.fireRadius || 3.6,
+        startedAt: now,
+        durationMs,
+        expiresAt: now + durationMs,
+        tickMs,
+        damagePerTick: wDef.fireDamagePerTick || 9,
+        nextTickAt: now + 180
+      });
+      return;
+    }
+
+    broadcastGrenadeEvent(room, g, g.kind);
 
     if (g.kind === "hegrenade") {
       const radius = wDef.radius || 7.2;
@@ -1025,18 +1084,23 @@ function createFps3dEngine(deps) {
       }
     } else if (g.kind === "smokegrenade") {
       const durationMs = wDef.smokeDurationMs || 18000;
+      const radius = wDef.smokeRadius || 6.4;
+      const sx = Number(g.x.toFixed(2));
+      const sy = Number(Math.max(0, g.y).toFixed(2));
+      const sz = Number(g.z.toFixed(2));
       room.smokes.push({
         id: g.id,
-        x: Number(g.x.toFixed(2)),
-        y: Number(Math.max(0, g.y).toFixed(2)),
-        z: Number(g.z.toFixed(2)),
-        radius: wDef.smokeRadius || 6.4,
+        x: sx,
+        y: sy,
+        z: sz,
+        radius,
         startedAt: now,
         durationMs,
         expiresAt: now + durationMs
       });
+      extinguishFiresNear(room, sx, sy, sz, radius);
     } else if (g.kind === "flashbang") {
-      const maxR = wDef.flashRadius || 24.0;
+      const maxR = wDef.flashRadius || 72.0;
       const maxMs = wDef.maxFlashMs || 3200;
       for (const target of room.players.values()) {
         if (!target.alive || !target.controllerSocket) continue;
@@ -1060,12 +1124,18 @@ function createFps3dEngine(deps) {
         const lookY = Math.sin(target.pitch);
         const lookZ = -Math.cos(target.yaw) * cosP;
         const dot = (lookX * vx + lookY * vy + lookZ * vz) / (dist || 1);
-        const distScale = clamp(1 - dist / (maxR + 4), 0.55, 1.0);
-        const facing = dot > 0.35;
-        const durationMs = facing
-          ? Math.max(2000, Math.round(maxMs * distScale))
-          : Math.round(950 * distScale);
-        const intensity = facing ? clamp(0.85 + dot * 0.15, 0.85, 1.0) : 0.48;
+        const distScale = clamp(1 - Math.max(0, dist - 18) / Math.max(1, maxR - 14), 0.52, 1.0);
+        const directView = dot > 0.35;
+        const peripheralView = !directView && dot > 0.0;
+        const durationMs = directView
+          ? Math.max(1600, Math.round(maxMs * distScale))
+          : (peripheralView
+            ? Math.max(1000, Math.round(maxMs * 0.68 * distScale))
+            : Math.round(950 * distScale));
+        const rangeFade = clamp(1 - Math.max(0, dist - 30) / 80, 0.72, 1.0);
+        const intensity = directView
+          ? clamp((0.84 + dot * 0.16) * rangeFade, 0.68, 1.0)
+          : (peripheralView ? clamp(0.78 * rangeFade, 0.56, 0.85) : clamp(0.48 * rangeFade, 0.34, 0.52));
 
         safeSend(target.controllerSocket, {
           type: "fps3d_flash",
@@ -1080,8 +1150,9 @@ function createFps3dEngine(deps) {
     const mapCfg = SHARED.getMapConfig(room.mapId);
     const solids = mapCfg.solidBlocks;
     const bounds = mapCfg.bounds;
+    const grav = SHARED.GRENADE_GRAVITY || 13.5;
     for (const g of room.grenades) {
-      g.vy -= 18.0 * dtSec;
+      g.vy -= grav * dtSec;
       let nx = g.x + g.vx * dtSec;
       let ny = g.y + g.vy * dtSec;
       let nz = g.z + g.vz * dtSec;
@@ -1154,7 +1225,9 @@ function createFps3dEngine(deps) {
       g.z = clamp(nz, bounds.minZ + r, bounds.maxZ - r);
 
       let shouldDetonate = false;
-      if (g.detonateOnSettle) {
+      if (g.detonateOnGround) {
+        shouldDetonate = onGround || now >= g.detonateAt;
+      } else if (g.detonateOnSettle) {
         const horizSpeed = Math.hypot(g.vx, g.vz);
         const isResting = onGround && Math.abs(g.vy) <= 0.45 && horizSpeed <= (g.settleSpeed || 0.72);
         if (isResting) {
@@ -1177,6 +1250,27 @@ function createFps3dEngine(deps) {
     }
     room.grenades = remaining;
     room.smokes = room.smokes.filter((s) => s.expiresAt > now);
+    if (!Array.isArray(room.fires)) room.fires = [];
+    room.fires = room.fires.filter((f) => f.expiresAt > now);
+    for (const f of room.fires) {
+      if (now < f.nextTickAt) continue;
+      f.nextTickAt = now + (f.tickMs || 250);
+      const fireOwner = room.players.get(f.ownerId) || null;
+      const fireRadius = f.radius || 3.6;
+      for (const target of room.players.values()) {
+        if (!target.alive) continue;
+        if (target.team === f.ownerTeam && target.userId !== f.ownerId) continue;
+        if (Math.hypot(target.x - f.x, target.z - f.z) > fireRadius) continue;
+        if (Math.abs(target.y - f.y) > 1.35) continue;
+        let dmg = f.damagePerTick || 9;
+        if (target.userId === f.ownerId) dmg = Math.max(2, Math.round(dmg * 0.5));
+        applyDamageToPlayer(room, fireOwner, target, dmg, "燃烧弹", "molotov", false, now, {
+          grenade: true,
+          sourceX: f.x,
+          sourceZ: f.z
+        });
+      }
+    }
   }
 
   function processPlayerShot(room, shooter, now, isHeavy = false) {
@@ -1292,13 +1386,21 @@ function createFps3dEngine(deps) {
       const endY = oy + dy * hitDist;
       const endZ = oz + dz * hitDist;
 
+      const muzzleForward = weapon.type === "sniper" ? 0.88
+        : (weapon.type === "rifle" || weapon.type === "shotgun" ? 0.78
+          : (weapon.id === "usp" ? 0.45 : 0.36));
+      const rightX = Math.cos(shooter.yaw);
+      const rightZ = -Math.sin(shooter.yaw);
+      const muzzleDist = Math.max(0, Math.min(muzzleForward, hitDist * 0.6));
+
       room.tracers.push({
         id: room.nextTracerId++,
+        ownerId: shooter.userId,
         team: shooter.team,
         weaponId: weapon.id,
-        sx: ox + Math.cos(shooter.yaw) * 0.16,
-        sy: oy - 0.1,
-        sz: oz - Math.sin(shooter.yaw) * 0.16,
+        sx: ox + dx * muzzleDist + rightX * 0.16,
+        sy: oy + dy * muzzleDist - 0.1,
+        sz: oz + dz * muzzleDist + rightZ * 0.16,
         ex: endX,
         ey: endY,
         ez: endZ,
@@ -1636,6 +1738,7 @@ function createFps3dEngine(deps) {
       players,
       tracers: room.tracers.map((tr) => ({
         id: tr.id,
+        ownerId: tr.ownerId || "",
         team: tr.team,
         weaponId: tr.weaponId,
         sx: round2(tr.sx),
@@ -1663,6 +1766,16 @@ function createFps3dEngine(deps) {
         durationMs: s.durationMs || 18000,
         ageMs: Math.max(0, now - (s.startedAt || now)),
         remainingMs: Math.max(0, s.expiresAt - now)
+      })),
+      fires: (room.fires || []).map((f) => ({
+        id: f.id,
+        x: f.x,
+        y: f.y,
+        z: f.z,
+        radius: f.radius,
+        durationMs: f.durationMs || 7000,
+        ageMs: Math.max(0, now - (f.startedAt || now)),
+        remainingMs: Math.max(0, f.expiresAt - now)
       }))
     };
     if (includeKillFeed) {
@@ -2323,6 +2436,7 @@ function createFps3dEngine(deps) {
       room.tracers = [];
       room.grenades = [];
       room.smokes = [];
+      room.fires = [];
       room.players.clear();
       room.killFeed = [];
       room.seq += 1;
@@ -2350,6 +2464,7 @@ function createFps3dEngine(deps) {
     room.tracers = [];
     room.grenades = [];
     room.smokes = [];
+    room.fires = [];
     room.players.forEach((p) => {
       if (p.controllerSocket) socketToPlayer.delete(p.controllerSocket);
     });

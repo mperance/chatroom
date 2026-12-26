@@ -254,6 +254,7 @@
     utilHe: document.getElementById("util-he"),
     utilSmoke: document.getElementById("util-smoke"),
     utilFlash: document.getElementById("util-flash"),
+    utilMolotov: document.getElementById("util-molotov"),
     utilStim: document.getElementById("util-stim"),
     crosshair: document.getElementById("fps3d-crosshair"),
     hitmarker: document.getElementById("fps3d-hitmarker"),
@@ -266,6 +267,7 @@
     topHud: playfield?.querySelector(".fps3d-top-hud") || null,
     scopeOverlay: document.getElementById("fps3d-scope-overlay"),
     scopeZoom: document.getElementById("fps3d-scope-zoom"),
+    fireOverlay: document.getElementById("fps3d-fire-overlay"),
     smokeOverlay: document.getElementById("fps3d-smoke-overlay"),
     flashOverlay: document.getElementById("fps3d-flash-overlay"),
     lockPrompt: document.getElementById("fps3d-lock-prompt"),
@@ -471,6 +473,16 @@
     nextClientShotAt: 0,
     walkPhase: 0,
     muzzleFlashUntil: 0,
+    grenadeHoldBtn: "",
+    grenadeHoldWeaponId: "",
+    grenadeHoldStartedAt: 0,
+    grenadeHoldLit: false,
+    grenadeHoldSparked: false,
+    grenadeThrowAt: 0,
+    grenadeThrowIsLob: false,
+    grenadeThrowDuration: 360,
+    molotovPostLitUntil: 0,
+    debugHoldElapsed: -1,
     activeWeaponId: "ak47",
     lastRenderedWeaponId: "",
     selectedTeam: "red",
@@ -611,6 +623,49 @@
     playGrenadeEvent(kind) {
       const ctx = this.getCtx();
       if (!ctx) return;
+      if (kind === "molotov" || kind === "molotov_extinguished") {
+        try {
+          const isExt = kind === "molotov_extinguished";
+          const t = ctx.currentTime;
+          const dur = isExt ? 0.55 : 0.68;
+          const bufLen = Math.max(1, Math.floor(ctx.sampleRate * dur));
+          const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+          const ch = buf.getChannelData(0);
+          for (let i = 0; i < bufLen; i++) {
+            const env = Math.pow(1 - i / bufLen, isExt ? 1.5 : 1.1);
+            ch[i] = (Math.random() * 2 - 1) * env;
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = isExt ? "highpass" : "bandpass";
+          filter.frequency.setValueAtTime(isExt ? 1900 : 720, t);
+          if (!isExt) filter.frequency.exponentialRampToValueAtTime(280, t + dur);
+          filter.Q.setValueAtTime(isExt ? 1.2 : 0.9, t);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(isExt ? 0.24 : 0.36, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(t);
+          if (!isExt) {
+            // Crisp glass clink on shatter
+            const osc = ctx.createOscillator();
+            const cg = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(2150, t);
+            osc.frequency.exponentialRampToValueAtTime(680, t + 0.08);
+            cg.gain.setValueAtTime(0.14, t);
+            cg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+            osc.connect(cg);
+            cg.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.1);
+          }
+        } catch (_) {}
+        return;
+      }
       const bank = window.FPS3D_AUDIO_BANK;
       const isHe = kind === "he" || kind === "hegrenade";
       const isFlash = kind === "flash" || kind === "flashbang";
@@ -653,6 +708,87 @@
       bank.fadeOutTag(ctx, "knife_draw", fadeSec);
       bank.fadeOutTag(ctx, "knife_inspect", fadeSec);
       bank.fadeOutTag(ctx, "knife_loop", fadeSec);
+    },
+    playGrenadePrime(kind) {
+      const ctx = this.getCtx();
+      if (!ctx) return;
+      try {
+        const t = ctx.currentTime;
+        if (kind === "molotov") {
+          const bufLen = Math.max(1, Math.floor(ctx.sampleRate * 0.09));
+          const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+          const ch = buf.getChannelData(0);
+          for (let i = 0; i < bufLen; i++) {
+            ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufLen, 2.2);
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const hp = ctx.createBiquadFilter();
+          hp.type = "bandpass";
+          hp.frequency.setValueAtTime(3600, t);
+          hp.Q.setValueAtTime(1.8, t);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.24, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+          src.connect(hp);
+          hp.connect(g);
+          g.connect(ctx.destination);
+          src.start(t);
+
+          const click = ctx.createOscillator();
+          const cg = ctx.createGain();
+          click.type = "triangle";
+          click.frequency.setValueAtTime(2400, t);
+          click.frequency.exponentialRampToValueAtTime(1100, t + 0.025);
+          cg.gain.setValueAtTime(0.11, t);
+          cg.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+          click.connect(cg);
+          cg.connect(ctx.destination);
+          click.start(t);
+          click.stop(t + 0.035);
+        } else {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(1950, t);
+          osc.frequency.exponentialRampToValueAtTime(3250, t + 0.06);
+          g.gain.setValueAtTime(0.1, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.12);
+        }
+      } catch (_) {}
+    },
+    playMolotovIgnite() {
+      const ctx = this.getCtx();
+      if (!ctx) return;
+      try {
+        const t = ctx.currentTime;
+        const dur = 0.28;
+        const bufLen = Math.max(1, Math.floor(ctx.sampleRate * dur));
+        const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < bufLen; i++) {
+          const p = i / bufLen;
+          ch[i] = (Math.random() * 2 - 1) * Math.sin(p * Math.PI) * (1 - p * 0.45);
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(460, t);
+        bp.frequency.exponentialRampToValueAtTime(1180, t + dur * 0.6);
+        bp.Q.setValueAtTime(1.1, t);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.26, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        src.start(t);
+      } catch (_) {}
     },
     playMeleeSlash(heavy) {
       const ctx = this.getCtx();
@@ -1016,6 +1152,7 @@
   const activeParticles = [];
   const grenadeMeshes = new Map();
   const smokeCloudMeshes = new Map();
+  const firePatchMeshes = new Map();
   const explosionEffects = [];
   let resizeObserver = null;
   let previewRenderer = null;
@@ -1068,6 +1205,7 @@
   const frameSeenIds = new Set();
   const frameSeenGrenades = new Set();
   const frameSeenSmokes = new Set();
+  const frameSeenFires = new Set();
   const hudCache = Object.create(null);
 
   function getSharedBoxGeo(w, h, d) {
@@ -1206,6 +1344,11 @@
       "M55 5 L65 5 L65 9 L55 9 Z",
       "M65 7 L74 10 L75 22 L72 22 L71 12 L65 10 Z"
     ],
+    molotov: [
+      "M52 16 L68 16 L70 32 L50 32 Z",
+      "M56 9 L64 9 L66 16 L54 16 Z",
+      "M58 2 L64 5 L61 9 L56 6 Z"
+    ],
     m249_pve: [
       "M6 14 L24 14 L24 23 L14 25 L6 25 Z",
       "M24 11 L66 11 L66 19 L55 19 L55 31 L36 31 L36 19 L24 19 Z",
@@ -1281,6 +1424,7 @@
     hegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     smokegrenade: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
     flashbang: { pos: [0.21, -0.17, -0.32], rot: [0.05, -0.1, 0] },
+    molotov: { pos: [0.165, -0.140, -0.34], rot: [0.06, -0.14, -0.04] },
     m249_pve: { pos: [0.23, -0.22, -0.45], rot: [0.02, -0.04, 0] },
     aa12_pve: { pos: [0.22, -0.21, -0.44], rot: [0.02, -0.04, 0] },
     mgl_pve: { pos: [0.22, -0.22, -0.42], rot: [0.02, -0.04, 0] },
@@ -1318,9 +1462,10 @@
     m9: { right: [-0.014, -0.016, 0.024], rightRotX: -0.18, rightRotZ: 0.14, rightShoulder: [0.28, -0.23, 0.23], rightPole: [0.58, -0.58, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     skeleton: { right: [-0.012, -0.010, 0.040], rightRotX: -0.10, rightRotZ: 0.34, rightShoulder: [0.27, -0.21, 0.22], rightPole: [0.54, -0.55, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
     stiletto: { right: [-0.016, -0.012, 0.042], rightRotX: -0.08, rightRotZ: 0.08, rightShoulder: [0.265, -0.21, 0.20], rightPole: [0.52, -0.54, 0.12], left: [-0.45, -0.20, 0.06], leftPose: "ready" },
-    hegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
-    smokegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
-    flashbang: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.40, -0.16, 0.04], leftPose: "ready" },
+    hegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.42, -0.24, 0.04], leftPose: "ready" },
+    smokegrenade: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.42, -0.24, 0.04], leftPose: "ready" },
+    flashbang: { right: [0, -0.004, 0.012], rightRotX: 0.0, left: [-0.42, -0.24, 0.04], leftPose: "ready" },
+    molotov: { right: [0.006, -0.026, 0.012], rightRotX: 0.0, left: [-0.42, -0.24, 0.04], leftPose: "ready" },
     m249_pve: { right: [0, 0.014, 0.068], rightRotX: -0.30, left: [0, 0.022, -0.31], leftPose: "cradle", magGrip: [0, -0.030, -0.10], rackGrip: [0.036, 0.092, -0.04] },
     aa12_pve: { right: [0, 0.014, 0.064], rightRotX: -0.28, left: [0, 0.014, -0.25], leftPose: "foregrip", magGrip: [0, -0.030, -0.11], rackGrip: [0.032, 0.095, -0.02] },
     mgl_pve: { right: [0, 0.012, 0.062], rightRotX: -0.28, left: [0, 0.004, -0.26], leftPose: "foregrip", magGrip: [0, 0.040, -0.09], rackGrip: [0, 0.088, -0.09] },
@@ -3671,6 +3816,35 @@
     leftSupportGroup.add(snapshotFingerRest(lThumb).root);
     leftFingers.thumb = lThumb;
 
+    // Flip-open voxel lighter attached to left hand (visible only during Molotov ignition!)
+    const lighterGroup = new THREE.Group();
+    const lighterBodyMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
+    const lighterSteelMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+    const lighterFlameOuterMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92, depthWrite: false });
+    const lighterFlameInnerMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.96, depthWrite: false });
+    const lBody = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.044, 0.014), lighterBodyMat);
+    const lLid = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.022, 0.014), lighterSteelMat);
+    lLid.position.set(-0.013, 0.028, 0);
+    lLid.rotation.z = 0.85;
+    const lWheel = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.009), lighterSteelMat);
+    lWheel.position.set(0.006, 0.025, 0);
+    const lChimney = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.011, 0.010), lighterSteelMat);
+    lChimney.position.set(-0.001, 0.026, 0);
+    const lighterFlame = new THREE.Group();
+    lighterFlame.position.set(-0.001, 0.038, 0);
+    const lfOuter = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.018, 0.009), lighterFlameOuterMat);
+    const lfTip = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.008, 0.005), lighterFlameOuterMat);
+    lfTip.position.y = 0.011;
+    const lfInner = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.010, 0.005), lighterFlameInnerMat);
+    lfInner.position.y = -0.003;
+    lighterFlame.add(lfOuter, lfTip, lfInner);
+    lighterFlame.visible = false;
+    lighterGroup.add(lBody, lLid, lWheel, lChimney, lighterFlame);
+    lighterGroup.position.set(-0.028, 0.022, -0.030);
+    lighterGroup.rotation.set(0, 0, Math.PI * 0.5);
+    lighterGroup.visible = false;
+    leftSupportGroup.add(lighterGroup);
+
     // ------------------------------------------------------------------
     // Continuous Two-Bone Voxel Arm Chains (Chunky Pixel Forearm + Elbow + Sleeve)
     // ------------------------------------------------------------------
@@ -3711,7 +3885,9 @@
       leftWristSocket: new THREE.Vector3(0, -0.018, 0.038),
       sleeveMat,
       gloveMat,
-      armorMat
+      armorMat,
+      lighterGroup,
+      lighterFlame
     };
     return root;
   }
@@ -4845,6 +5021,120 @@
       g.fillTorus("z", -0.020, 0.064, 0, 0.0105, 0.0028, flashCyanMat);
       g.buildIntoGroup(root);
       muzzlePos = [0, 0, -0.1];
+    } else if (id === "molotov") {
+      // High-Density 2.5mm Micro-Voxel Molotov Cocktail (matches HE / Smoke / Flashbang voxel style):
+      // Hollow translucent voxel glass bottle shell, visible sloshing voxel amber fuel,
+      // cream/crimson label band, unlit stuffed rag wick, and stepped voxel flame group.
+      usesVoxelGrid = true;
+      const molotovGlassMat = new THREE.MeshLambertMaterial({
+        color: 0xbce3d2,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const molotovHighlightMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false
+      });
+      const molotovLiquidMat = new THREE.MeshLambertMaterial({
+        color: 0xea580c,
+        emissive: 0x7c2d12,
+        emissiveIntensity: 0.28,
+        transparent: true,
+        opacity: 0.90
+      });
+      const molotovMeniscusMat = new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.94
+      });
+      const labelMat = new THREE.MeshLambertMaterial({ color: 0xe7dec8 });
+      const stripeMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
+      const ragMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+      const charMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+
+      // 1. Hollow stepped 2.5mm micro-voxel translucent glass bottle shell
+      const glassGrid = createVoxelGrid(0.0025);
+      glassGrid.fillCylinder("y", 0, 0, -0.072, -0.064, 0.0285, molotovGlassMat);
+      glassGrid.fillCylinder("y", 0, 0, -0.064, 0.016, 0.0305, molotovGlassMat);
+      glassGrid.fillCylinder("y", 0, 0, 0.016, 0.030, 0.0285, molotovGlassMat);
+      glassGrid.fillCylinder("y", 0, 0, 0.030, 0.044, 0.0225, molotovGlassMat);
+      glassGrid.fillCylinder("y", 0, 0, 0.044, 0.056, 0.0160, molotovGlassMat);
+      glassGrid.fillCylinder("y", 0, 0, 0.056, 0.088, 0.0125, molotovGlassMat);
+      glassGrid.fillCylinder("y", 0, 0, 0.088, 0.095, 0.0150, molotovGlassMat);
+      // Carve hollow interior cavity so internal amber fuel shines cleanly through translucent voxel walls
+      glassGrid.carveCylinder("y", 0, 0, -0.064, 0.018, 0.0265);
+      glassGrid.carveCylinder("y", 0, 0, 0.018, 0.032, 0.0235);
+      glassGrid.carveCylinder("y", 0, 0, 0.032, 0.046, 0.0175);
+      glassGrid.carveCylinder("y", 0, 0, 0.046, 0.096, 0.0085);
+      // Crisp vertical voxel glass specular highlight strips
+      glassGrid.fillBox(-0.020, -0.024, 0.024, 0.005, 0.066, 0.003, molotovHighlightMat);
+      glassGrid.fillBox(-0.015, 0.030, 0.020, 0.005, 0.016, 0.003, molotovHighlightMat);
+      const glassGroup = new THREE.Group();
+      glassGrid.buildIntoGroup(glassGroup);
+      glassGroup.traverse((o) => { if (o.isMesh) o.renderOrder = 3; });
+      root.add(glassGroup);
+
+      // 2. Internal sloshing 2.5mm micro-voxel amber fuel liquid + golden meniscus top
+      const liquidGroup = new THREE.Group();
+      liquidGroup.position.set(0, -0.032, 0);
+      const liqGrid = createVoxelGrid(0.0025);
+      liqGrid.fillCylinder("y", 0, 0, -0.031, 0.025, 0.0250, molotovLiquidMat);
+      liqGrid.fillCylinder("y", 0, 0, 0.025, 0.030, 0.0250, molotovMeniscusMat);
+      liqGrid.buildIntoGroup(liquidGroup);
+      liquidGroup.traverse((o) => { if (o.isMesh) o.renderOrder = 1; });
+      root.add(liquidGroup);
+
+      // 3. Opaque micro-voxel label wrap, crimson stripe & stuffed unlit cloth rag wick
+      const g = createVoxelGrid(0.0025);
+      g.fillCylinder("y", 0, 0, -0.044, -0.018, 0.0325, labelMat);
+      g.fillCylinder("y", 0, 0, -0.028, -0.022, 0.0332, stripeMat);
+      g.fillCylinder("y", 0, 0, 0.064, 0.092, 0.0082, ragMat);
+      g.fillSweptCurve([
+        { x: 0.004, y: 0.092, z: -0.002, w: 0.013, h: 0.010, d: 0.011 },
+        { x: 0.012, y: 0.104, z: -0.006, w: 0.012, h: 0.010, d: 0.010 },
+        { x: 0.020, y: 0.115, z: -0.009, w: 0.011, h: 0.010, d: 0.010 }
+      ], ragMat);
+      g.fillBox(0.024, 0.120, -0.011, 0.011, 0.008, 0.010, charMat);
+      g.buildIntoGroup(root);
+
+      // 4. Stepped micro-voxel dynamic flame group (unlit at rest; ignited by lighter!)
+      // Use separate voxel layers so inner yellow core & outer halo never overwrite outer orange voxels.
+      const flameGroup = new THREE.Group();
+      flameGroup.position.set(0.024, 0.120, -0.011);
+      const fHaloMat = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.22, depthWrite: false });
+      const fOuterMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.94, depthWrite: false });
+      const fInnerMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.98, depthWrite: false });
+      const flameGrid = createVoxelGrid(0.0025);
+      flameGrid.fillBox(0, 0.012, 0, 0.022, 0.024, 0.022, fOuterMat);
+      flameGrid.fillBox(0, 0.028, 0, 0.016, 0.016, 0.016, fOuterMat);
+      flameGrid.fillBox(0, 0.041, 0, 0.010, 0.012, 0.010, fOuterMat);
+      flameGrid.fillBox(0, 0.050, 0, 0.005, 0.008, 0.005, fOuterMat);
+      flameGrid.buildIntoGroup(flameGroup);
+      flameGroup.traverse((o) => { if (o.isMesh) o.renderOrder = 5; });
+      const fInnerA = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.020, 0.012), fInnerMat);
+      fInnerA.position.y = 0.012;
+      fInnerA.renderOrder = 6;
+      const fInnerB = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.012, 0.008), fInnerMat);
+      fInnerB.position.y = 0.026;
+      fInnerB.renderOrder = 6;
+      const fHalo = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.044, 0.032), fHaloMat);
+      fHalo.position.y = 0.022;
+      fHalo.renderOrder = 4;
+      flameGroup.add(fInnerA, fInnerB, fHalo);
+      const flameLight = new THREE.PointLight(0xf97316, 0, 1.4);
+      flameLight.position.set(0, 0.03, 0);
+      flameGroup.add(flameLight);
+      flameGroup.visible = false;
+      root.add(flameGroup);
+
+      root.userData.molotovFlame = flameGroup;
+      root.userData.molotovFlameLight = flameLight;
+      root.userData.molotovLiquid = liquidGroup;
+      muzzlePos = [0.024, 0.125, -0.01];
     } else if (id === "m249_pve") {
       // Authentic M249 SAW / Para LMG (3mm Micro-Voxel):
       // Long stamped receiver + hinged top feed cover w/ picatinny & rear aperture (y=0.144) + offset side wire carry handle + folded tubular bipod + Para twin-rod sliding stock + 200-rd SAW box & linked brass belt
@@ -5202,7 +5492,7 @@
 
     const boltRestPos = boltPart ? [boltPart.position.x, boltPart.position.y, boltPart.position.z] : [0, 0, 0];
     const boltRestRot = boltPart ? [boltPart.rotation.x, boltPart.rotation.y, boltPart.rotation.z] : [0, 0, 0];
-    return { root, magGroup, boltPart, boltRestPos, boltRestRot, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, drumPivot, arcSpinPart, muzzlePos, ejectPos, bladeTipAnchor: root.userData?.bladeTipAnchor || null, baliPoseGroup: root.userData?.baliPoseGroup || null, baliSpinInner: root.userData?.baliSpinInner || null, skelPoseGroup: root.userData?.skelPoseGroup || null };
+    return { root, magGroup, boltPart, boltRestPos, boltRestRot, slidePart, pumpPart, handleA, handleB, bladePivot, spinPivot, drumPivot, arcSpinPart, muzzlePos, ejectPos, bladeTipAnchor: root.userData?.bladeTipAnchor || null, baliPoseGroup: root.userData?.baliPoseGroup || null, baliSpinInner: root.userData?.baliSpinInner || null, skelPoseGroup: root.userData?.skelPoseGroup || null, molotovFlame: root.userData?.molotovFlame || null, molotovFlameLight: root.userData?.molotovFlameLight || null, molotovLiquid: root.userData?.molotovLiquid || null };
   }
 
   function getRemoteWeaponTemplate(wId) {
@@ -5234,20 +5524,23 @@
         parts.push({ geometry: mergedGeo, material: bucket.material, skinRole: bucket.skinRole });
       }
     });
-    remoteWeaponTemplateCache.set(wId, parts);
-    return parts;
+    const muzzlePos = Array.isArray(rig.muzzlePos) ? rig.muzzlePos.slice() : [0, 0.1, -0.78];
+    const tpl = { parts, muzzlePos };
+    remoteWeaponTemplateCache.set(wId, tpl);
+    return tpl;
   }
 
   function instantiateRemoteWeaponRig(wId) {
     const root = new THREE.Group();
-    const parts = getRemoteWeaponTemplate(wId);
+    const tpl = getRemoteWeaponTemplate(wId);
+    const parts = tpl.parts;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const m = new THREE.Mesh(part.geometry, part.material);
       if (part.skinRole) m.userData.skinRole = part.skinRole;
       root.add(m);
     }
-    return { root };
+    return { root, muzzlePos: tpl.muzzlePos };
   }
 
   function disposeGroupChildren(grp) {
@@ -7072,11 +7365,68 @@
 
   function inspectLocalToWorld(vec) {
     if (!vec || !inspectGroup || !camera) return vec;
-    inspectGroup.updateMatrixWorld(true);
+    if (weaponAnchor) weaponAnchor.updateMatrixWorld(true);
+    else inspectGroup.updateMatrixWorld(true);
     inspectGroup.localToWorld(vec);
-    camera.updateMatrixWorld();
+    camera.updateMatrixWorld(true);
     vec.applyMatrix4(camera.matrixWorld);
     return vec;
+  }
+
+  const _tracerTmpDir = THREE ? new THREE.Vector3() : null;
+  const _tracerSrvDir = THREE ? new THREE.Vector3() : null;
+  const _tracerCamFwd = THREE ? new THREE.Vector3() : null;
+
+  function resolveTracerStart(tr, outStart, endVec) {
+    outStart.set(tr.sx, tr.sy, tr.sz);
+    if (!tr.ownerId) return;
+
+    if (tr.ownerId === state.selfUserId) {
+      const rig = weaponRigs.get(state.activeWeaponId);
+      if (
+        rig?.root &&
+        Array.isArray(rig.muzzlePos) &&
+        state.activeWeaponId === tr.weaponId &&
+        weaponAnchor &&
+        weaponAnchor.visible &&
+        camera &&
+        _tracerTmpDir &&
+        _tracerCamFwd
+      ) {
+        _muzzleWorldVec.set(rig.muzzlePos[0], rig.muzzlePos[1], rig.muzzlePos[2]);
+        weaponAnchor.updateMatrixWorld(true);
+        rig.root.localToWorld(_muzzleWorldVec);
+        camera.updateMatrixWorld(true);
+        _muzzleWorldVec.applyMatrix4(camera.matrixWorld);
+        _tracerCamFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        _tracerTmpDir.subVectors(endVec, _muzzleWorldVec);
+        if (_tracerTmpDir.dot(_tracerCamFwd) > 0.08) {
+          outStart.copy(_muzzleWorldVec);
+        }
+      }
+      return;
+    }
+
+    const remoteMesh = remotePlayerMeshes.get(tr.ownerId);
+    const heldRig = remoteMesh?.userData?.heldRig;
+    if (
+      remoteMesh &&
+      remoteMesh.visible &&
+      heldRig?.root &&
+      Array.isArray(heldRig.muzzlePos) &&
+      remoteMesh.userData.heldWeaponId === tr.weaponId &&
+      _tracerTmpDir &&
+      _tracerSrvDir
+    ) {
+      remoteMesh.updateMatrixWorld(true);
+      _muzzleWorldVec.set(heldRig.muzzlePos[0], heldRig.muzzlePos[1], heldRig.muzzlePos[2]);
+      heldRig.root.localToWorld(_muzzleWorldVec);
+      _tracerTmpDir.subVectors(endVec, _muzzleWorldVec);
+      _tracerSrvDir.subVectors(endVec, outStart);
+      if (_tracerTmpDir.lengthSq() >= 0.015 && _tracerTmpDir.dot(_tracerSrvDir) > 0) {
+        outStart.copy(_muzzleWorldVec);
+      }
+    }
   }
 
   function spawnShellCasing(wDef, rig) {
@@ -7129,8 +7479,8 @@
 
   function spawnTracerMesh(tr) {
     if (!scene || !THREE) return;
-    _tracerStart.set(tr.sx, tr.sy, tr.sz);
     _tracerEnd.set(tr.ex, tr.ey, tr.ez);
+    resolveTracerStart(tr, _tracerStart, _tracerEnd);
     const len = Math.max(0.08, _tracerStart.distanceTo(_tracerEnd));
     const color = tr.headshot ? 0xfbbf24 : (tr.team === "red" ? 0xfca5a5 : 0x93c5fd);
 
@@ -7257,7 +7607,121 @@
         gravity: -1.4,
         ttl: 950
       });
+    } else if (kind === "molotov") {
+      const shockBox = obtainShockBoxMesh(0xf97316, 0.84);
+      shockBox.scale.setScalar(0.8);
+      shockBox.position.set(x, y + 0.28, z);
+      const flashLight = claimExplosionLight(x, y + 0.65, z, 0xfb923c, 3.2, 14);
+      explosionEffects.push({ mesh: shockBox, light: flashLight, peakIntensity: 3.2, baseScale: 0.8, startedAt: now, duration: 360, maxScale: 4.5 });
+
+      spawnVoxelParticles(x, y + 0.28, z, 24, {
+        colors: [0xfef08a, 0xf97316, 0xdc2626, 0x92400e],
+        sizeMin: 0.12,
+        sizeMax: 0.28,
+        speed: 6.4,
+        gravity: 8.5,
+        ttl: 650
+      });
+    } else if (kind === "molotov_extinguished") {
+      spawnVoxelParticles(x, y + 0.35, z, 18, {
+        colors: [0xf8fafc, 0xcbd5e1, 0x94a3b8],
+        sizeMin: 0.18,
+        sizeMax: 0.42,
+        speed: 3.8,
+        gravity: -2.6,
+        ttl: 780
+      });
     }
+  }
+
+  let sharedFireScorchGeo = null;
+  let sharedFireOuterGeo = null;
+  let sharedFireInnerGeo = null;
+
+  function createFirePatchMesh(f) {
+    if (!sharedFireScorchGeo) {
+      sharedFireScorchGeo = new THREE.CircleGeometry(1, 20);
+      sharedFireScorchGeo.rotateX(-Math.PI / 2);
+
+      const outerEntries = [];
+      const innerEntries = [];
+      const dummyMat = new THREE.MeshBasicMaterial();
+      const unitFlame = new THREE.BoxGeometry(1, 1, 1);
+      const outerOffsets = [
+        [0, 0.22, 0, 0.42, 0.44, 0.42],
+        [-0.45, 0.16, 0.26, 0.32, 0.34, 0.32], [0.46, 0.17, -0.24, 0.32, 0.36, 0.32],
+        [-0.24, 0.15, -0.46, 0.30, 0.30, 0.30], [0.28, 0.16, 0.45, 0.30, 0.32, 0.30],
+        [-0.72, 0.12, -0.10, 0.26, 0.24, 0.26], [0.72, 0.12, 0.14, 0.26, 0.24, 0.26],
+        [0.04, 0.12, -0.74, 0.26, 0.24, 0.26], [-0.08, 0.12, 0.74, 0.26, 0.24, 0.26],
+        [-0.58, 0.11, -0.56, 0.24, 0.22, 0.24], [0.58, 0.11, 0.56, 0.24, 0.22, 0.24],
+        [-0.56, 0.11, 0.58, 0.24, 0.22, 0.24], [0.56, 0.11, -0.58, 0.24, 0.22, 0.24]
+      ];
+      const innerOffsets = [
+        [0, 0.14, 0, 0.30, 0.32, 0.30],
+        [-0.36, 0.11, 0.18, 0.24, 0.24, 0.24], [0.36, 0.11, -0.18, 0.24, 0.24, 0.24],
+        [-0.16, 0.10, -0.36, 0.22, 0.22, 0.22], [0.20, 0.10, 0.36, 0.22, 0.22, 0.22],
+        [-0.60, 0.08, -0.02, 0.18, 0.18, 0.18], [0.60, 0.08, 0.08, 0.18, 0.18, 0.18]
+      ];
+      outerOffsets.forEach(([ox, oy, oz, sx, sy, sz], i) => {
+        const m = new THREE.Mesh(unitFlame, dummyMat);
+        m.scale.set(sx, sy, sz);
+        m.position.set(ox, oy, oz);
+        m.rotation.y = i * 0.5;
+        m.updateMatrix();
+        outerEntries.push({ mesh: m, matrix: m.matrix });
+      });
+      innerOffsets.forEach(([ox, oy, oz, sx, sy, sz], i) => {
+        const m = new THREE.Mesh(unitFlame, dummyMat);
+        m.scale.set(sx, sy, sz);
+        m.position.set(ox, oy, oz);
+        m.rotation.y = i * 0.7;
+        m.updateMatrix();
+        innerEntries.push({ mesh: m, matrix: m.matrix });
+      });
+      sharedFireOuterGeo = mergeMeshEntriesToGeometry(outerEntries) || unitFlame;
+      sharedFireInnerGeo = mergeMeshEntriesToGeometry(innerEntries) || unitFlame;
+      dummyMat.dispose();
+    }
+
+    const group = new THREE.Group();
+    const scorchMat = new THREE.MeshBasicMaterial({
+      color: 0x7c2d12,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const scorchMesh = new THREE.Mesh(sharedFireScorchGeo, scorchMat);
+    scorchMesh.position.y = 0.035;
+    const outerMesh = new THREE.Mesh(sharedFireOuterGeo, outerMat);
+    const innerMesh = new THREE.Mesh(sharedFireInnerGeo, innerMat);
+    group.add(scorchMesh, outerMesh, innerMesh);
+    group.position.set(f.x, f.y, f.z);
+    group.userData = {
+      scorchMat,
+      outerMat,
+      innerMat,
+      outerMesh,
+      innerMesh,
+      radius: Math.max(1.5, Number(f.radius) || 3.6),
+      createdAt: performance.now() - Math.max(0, Number(f.ageMs) || 0)
+    };
+    scene.add(group);
+    return group;
   }
 
   function buildSmokeLayerGeometry(offsets) {
@@ -8702,6 +9166,30 @@
     return 0;
   }
 
+  function applyAnatomicalLeftHandFingers(lf, curl, splay, thumb, breath = 0) {
+    if (!lf) return;
+    const lNames = ["index", "middle", "ring", "pinky"];
+    const lX = [-0.019, -0.006, 0.007, 0.020];
+    for (let i = 0; i < 4; i++) {
+      const f = lf[lNames[i]];
+      if (!f) continue;
+      f.root.position.set(lX[i], -0.014, -0.028);
+      f.root.rotation.set(0, (1.5 - i) * splay, 0);
+      if (f.cmc) f.cmc.rotation.set(0, 0, 0);
+      f.mcp.rotation.set(curl[0] + i * 0.03 + breath, 0, 0);
+      f.pip.rotation.set(curl[1] + i * 0.03, 0, 0);
+      f.dip.rotation.set(curl[2] + i * 0.02, 0, 0);
+    }
+    if (lf.thumb) {
+      lf.thumb.root.position.set(-0.025, -0.015, 0.004);
+      lf.thumb.root.rotation.set(0, 0.56, 0);
+      if (lf.thumb.cmc) lf.thumb.cmc.rotation.set(0, 0.14, 0);
+      lf.thumb.mcp.rotation.set(thumb[0], 0, 0);
+      lf.thumb.pip.rotation.set(thumb[1], 0, 0);
+      lf.thumb.dip.rotation.set(thumb[2], 0, 0);
+    }
+  }
+
   function applySkeletalFingerAnimations(ud, wDef, nowMs, isMelee) {
     const rf = ud.rightFingers;
     const lf = ud.leftFingers;
@@ -8715,29 +9203,36 @@
     // CS:GO Left Guard Hand fingers (anatomical dorsal-UP layout when leftHand.rotation.z ≈ PI):
     // local -X flips to +X (right/knife side: index & thumb!), local +X flips to -X (left/outer side: pinky!)
     const leftGuard = isMelee && wDef?.id ? MELEE_LEFT_HAND[wDef.id] : null;
-    if (leftGuard && lf) {
-      const lNames = ["index", "middle", "ring", "pinky"];
-      const lX = [-0.019, -0.006, 0.007, 0.020];
-      const lBreath = Math.sin(nowMs * 0.0024 + 0.8) * 0.022;
-      for (let i = 0; i < 4; i++) {
-        const f = lf[lNames[i]];
-        if (!f) continue;
-        f.root.position.set(lX[i], -0.014, -0.028);
-        f.root.rotation.set(0, (1.5 - i) * leftGuard.splay, 0);
-        f.cmc.rotation.set(0, 0, 0);
-        // Positive X rotates -Z toward local +Y (palm inner face = DOWN toward ground under rz≈PI!)
-        f.mcp.rotation.set(leftGuard.curl[0] + i * 0.03 + lBreath, 0, 0);
-        f.pip.rotation.set(leftGuard.curl[1] + i * 0.03, 0, 0);
-        f.dip.rotation.set(leftGuard.curl[2] + i * 0.02, 0, 0);
+    const lBreath = Math.sin(nowMs * 0.0024 + 0.8) * 0.022;
+    if (wDef?.type === "grenade" && state.grenadeHoldBtn && state.grenadeHoldWeaponId === wDef.id) {
+      const holdSec = state.debugHoldElapsed >= 0
+        ? state.debugHoldElapsed
+        : Math.max(0, (nowMs - state.grenadeHoldStartedAt) / 1000);
+      const isMol = wDef.id === "molotov";
+      // Right hand squeezes firmly around bottle/canister while priming
+      if (rf.index) poseFingerDelta(rf.index, 0.42, 0.56, 0.34, -0.04, 0);
+      if (rf.middle) poseFingerDelta(rf.middle, 0.46, 0.62, 0.38, 0, 0);
+      if (rf.ring) poseFingerDelta(rf.ring, 0.48, 0.64, 0.40, 0, 0);
+      if (rf.pinky) poseFingerDelta(rf.pinky, 0.46, 0.60, 0.36, 0, 0);
+      if (rf.thumb) poseFingerDelta(rf.thumb, 0.34, 0.28, 0.22, -0.14, 0);
+      if (isMol && holdSec < 0.50) {
+        // Left hand grips flip-lighter in upright anatomical fist; thumb flicks spark wheel down!
+        const flick = holdSec > 0.16 && holdSec < 0.32 ? Math.sin(((holdSec - 0.16) / 0.16) * Math.PI) : 0;
+        applyAnatomicalLeftHandFingers(lf, [0.92, 1.15, 0.82], 0.01, [0.36 + flick * 0.42, 0.42 + flick * 0.35, 0.28], 0);
+      } else if (!isMol && holdSec < 0.34) {
+        // Left hand hooks index finger through safety pin ring in dorsal-UP orientation
+        applyAnatomicalLeftHandFingers(lf, [0.76, 0.94, 0.66], 0.02, [0.44, 0.48, 0.28], 0);
+        if (lf.index) {
+          lf.index.mcp.rotation.set(0.42, 0, 0);
+          lf.index.pip.rotation.set(0.82, 0, 0);
+          lf.index.dip.rotation.set(0.62, 0, 0);
+        }
+      } else {
+        // Relaxed CS left balance hand (dorsal-UP, matching MELEE_LEFT_HAND anatomy!)
+        applyAnatomicalLeftHandFingers(lf, [0.36, 0.48, 0.34], 0.06, [0.28, 0.30, 0.18], lBreath);
       }
-      if (lf.thumb) {
-        lf.thumb.root.position.set(-0.025, -0.015, 0.004);
-        lf.thumb.root.rotation.set(0, 0.56, 0);
-        lf.thumb.cmc.rotation.set(0, 0.14, 0);
-        lf.thumb.mcp.rotation.set(leftGuard.thumb[0], 0, 0);
-        lf.thumb.pip.rotation.set(leftGuard.thumb[1], 0, 0);
-        lf.thumb.dip.rotation.set(leftGuard.thumb[2], 0, 0);
-      }
+    } else if (leftGuard && lf) {
+      applyAnatomicalLeftHandFingers(lf, leftGuard.curl, leftGuard.splay, leftGuard.thumb, lBreath);
     }
 
     // Subtle idle breathing micro-motion so skeletal fingers never look frozen
@@ -8951,6 +9446,14 @@
     const rightHand = handsRig?.userData.rightHand;
     const leftHand = handsRig?.userData.leftHand;
     const leftSupportGroup = handsRig?.userData.leftSupportGroup;
+    const lighterGroup = handsRig?.userData.lighterGroup;
+    const lighterFlame = handsRig?.userData.lighterFlame;
+    if (lighterGroup) lighterGroup.visible = false;
+    if (lighterFlame) lighterFlame.visible = false;
+    if (rig.molotovFlame) {
+      rig.molotovFlame.visible = false;
+      if (rig.molotovFlameLight) rig.molotovFlameLight.intensity = 0;
+    }
 
     if (rightHand && leftHand && leftSupportGroup) {
       rightHand.position.set(anchorCfg.right[0], anchorCfg.right[1], anchorCfg.right[2]);
@@ -8977,6 +9480,7 @@
     const bobX = Math.cos(state.walkPhase) * 0.0065 * (1 - state.adsBlend * 0.78);
     const bobY = Math.abs(Math.sin(state.walkPhase)) * 0.0085 * (1 - state.adsBlend * 0.78);
 
+    let grenadeLeftCamOverride = null;
     let px = hip.pos[0] + (ads.pos[0] - hip.pos[0]) * state.adsBlend + bobX;
     let py = hip.pos[1] + (ads.pos[1] - hip.pos[1]) * state.adsBlend - bobY;
     let pz = hip.pos[2] + (ads.pos[2] - hip.pos[2]) * state.adsBlend;
@@ -9224,15 +9728,192 @@
       updateBladeTrail(rig, state.meleeFsm.trailActive && !hitstopped, effDt);
     } else {
       updateBladeTrail(null, false, dt);
-      if (isGrenade && state.meleeSwingAt > 0) {
-        const elapsed = nowMs - state.meleeSwingAt;
-        if (elapsed < state.meleeSwingDuration) {
-          const swing = Math.sin((elapsed / state.meleeSwingDuration) * Math.PI);
-          pz += swing * 0.18;
-          py -= swing * 0.08;
-          rx += swing * 0.82;
-        } else {
-          state.meleeSwingAt = 0;
+      if (isGrenade) {
+        const isHolding = Boolean(state.grenadeHoldBtn && state.grenadeHoldWeaponId === wDef?.id);
+        const isMol = wDef?.id === "molotov";
+        const holdElapsed = isHolding
+          ? (state.debugHoldElapsed >= 0 ? state.debugHoldElapsed : Math.max(0, (nowMs - state.grenadeHoldStartedAt) / 1000))
+          : 0;
+
+        if (isMol && rig.molotovLiquid) {
+          const sloshZ = clamp(-rz * 0.65 - bobX * 5.0 + Math.sin(nowMs * 0.004) * 0.035, -0.36, 0.36);
+          const sloshX = clamp(-rx * 0.55 + Math.cos(nowMs * 0.003) * 0.025, -0.32, 0.32);
+          rig.molotovLiquid.rotation.set(sloshX, 0, sloshZ);
+        }
+
+        if (isHolding) {
+          const isLobHold = state.grenadeHoldBtn === "right";
+          const tension = Math.sin(nowMs * 0.0085) * 0.0045;
+          if (isMol) {
+            if (holdElapsed >= 0.20 && !state.grenadeHoldSparked) {
+              state.grenadeHoldSparked = true;
+              fpsAudio.playGrenadePrime("molotov");
+              if (camera && rig.root) {
+                _muzzleWorldVec.set(0.024, 0.125, -0.01);
+                weaponAnchor.updateMatrixWorld(true);
+                rig.root.localToWorld(_muzzleWorldVec);
+                camera.updateMatrixWorld(true);
+                _muzzleWorldVec.applyMatrix4(camera.matrixWorld);
+                spawnVoxelParticles(_muzzleWorldVec.x, _muzzleWorldVec.y, _muzzleWorldVec.z, 5, {
+                  colors: [0xfef08a, 0xf97316, 0xffffff],
+                  sizeMin: 0.012, sizeMax: 0.028, speed: 1.8, gravity: 4.5, ttl: 190
+                });
+              }
+            }
+            if (holdElapsed >= 0.30 && !state.grenadeHoldLit) {
+              state.grenadeHoldLit = true;
+              fpsAudio.playMolotovIgnite();
+            }
+
+            if (holdElapsed < 0.50 && leftHand && leftSupportGroup && lighterGroup) {
+              const bringIn = holdElapsed < 0.14
+                ? smoothStep(holdElapsed / 0.14)
+                : (holdElapsed > 0.36 ? 1 - smoothStep((holdElapsed - 0.36) / 0.14) : 1);
+              // Hold bottle upright and centered-right so player watches the lighter touch the rag wick!
+              px -= bringIn * 0.095;
+              py -= bringIn * 0.010;
+              ry += bringIn * 0.24;
+              rz += bringIn * 0.18;
+              // Place upright anatomical left fist (knuckles LEFT, thumb UP, palm RIGHT) carrying flip-lighter in camera space!
+              leftSupportGroup.rotation.set(0, 0, 0);
+              const strikeBob = holdElapsed >= 0.18 && holdElapsed <= 0.32 ? Math.sin(((holdElapsed - 0.18) / 0.14) * Math.PI) * 0.008 : 0;
+              grenadeLeftCamOverride = {
+                pos: [
+                  -0.21 + bringIn * 0.208,
+                  -0.22 + bringIn * 0.148 - strikeBob,
+                  -0.28 - bringIn * 0.052
+                ],
+                rot: [0.06, -0.22, -Math.PI * 0.52],
+                vis: true
+              };
+              lighterGroup.visible = bringIn > 0.12;
+              if (lighterFlame) {
+                const lOn = holdElapsed >= 0.18 && holdElapsed <= 0.44;
+                lighterFlame.visible = lOn;
+                if (lOn) {
+                  const lf = 0.85 + 0.32 * Math.sin(nowMs * 0.055);
+                  lighterFlame.scale.set(lf, 0.9 + 0.4 * Math.cos(nowMs * 0.07), lf);
+                }
+              }
+            }
+
+            // Transition cleanly into well-framed cocked overhand / underhand throw hold after ignition
+            const cockT = holdElapsed < 0.34 ? 0 : smoothStep(Math.min(1, (holdElapsed - 0.34) / 0.20));
+            if (isLobHold) {
+              px -= cockT * 0.035;
+              py += cockT * 0.012 + tension * 0.5;
+              pz += cockT * 0.015;
+              rx -= cockT * 0.12;
+              rz += cockT * 0.10;
+            } else {
+              px -= cockT * 0.015;
+              py += cockT * 0.032 + tension;
+              pz += cockT * 0.025;
+              rx += cockT * 0.20;
+              ry += cockT * 0.14;
+              rz += cockT * 0.16;
+            }
+            if (holdElapsed >= 0.50 && leftHand && leftSupportGroup) {
+              leftSupportGroup.rotation.set(0, 0, 0);
+              grenadeLeftCamOverride = {
+                pos: [-0.195, isLobHold ? -0.188 : -0.172, -0.33],
+                rot: [0.08, -0.34, Math.PI - 0.22],
+                vis: true
+              };
+            }
+          } else {
+            if (holdElapsed >= 0.12 && !state.grenadeHoldSparked) {
+              state.grenadeHoldSparked = true;
+              state.grenadeHoldLit = true;
+              fpsAudio.playGrenadePrime(wDef.id);
+            }
+            if (holdElapsed < 0.34 && leftHand && leftSupportGroup) {
+              const reach = holdElapsed < 0.14
+                ? smoothStep(holdElapsed / 0.14)
+                : 1;
+              const pullOut = holdElapsed >= 0.14 ? smoothStep(Math.min(1, (holdElapsed - 0.14) / 0.18)) : 0;
+              const inv = 1 - pullOut * 0.55;
+              px -= reach * 0.075 * inv;
+              py += reach * 0.024 * inv;
+              ry += reach * 0.18 * inv;
+              rz += reach * 0.16 * inv;
+              leftSupportGroup.rotation.set(0, 0, 0);
+              grenadeLeftCamOverride = {
+                pos: [
+                  -0.19 + reach * 0.245 - pullOut * 0.16,
+                  -0.22 + reach * 0.105 - pullOut * 0.04,
+                  -0.31 - reach * 0.025 + pullOut * 0.02
+                ],
+                rot: [0.06, -0.32, Math.PI - 0.32],
+                vis: true
+              };
+            }
+            const cockT = holdElapsed < 0.20 ? 0 : smoothStep(Math.min(1, (holdElapsed - 0.20) / 0.18));
+            if (isLobHold) {
+              px -= cockT * 0.032;
+              py += cockT * 0.015 + tension * 0.5;
+              pz += cockT * 0.020;
+              rx -= cockT * 0.16;
+              rz += cockT * 0.08;
+            } else {
+              px -= cockT * 0.012;
+              py += cockT * 0.042 + tension;
+              pz += cockT * 0.028;
+              rx += cockT * 0.24;
+              ry += cockT * 0.12;
+              rz += cockT * 0.14;
+            }
+            if (holdElapsed >= 0.34 && leftHand && leftSupportGroup) {
+              leftSupportGroup.rotation.set(0, 0, 0);
+              grenadeLeftCamOverride = {
+                pos: [-0.195, isLobHold ? -0.188 : -0.172, -0.33],
+                rot: [0.08, -0.34, Math.PI - 0.22],
+                vis: true
+              };
+            }
+          }
+        } else if (state.grenadeThrowAt > 0) {
+          const elapsed = nowMs - state.grenadeThrowAt;
+          if (elapsed < state.grenadeThrowDuration) {
+            const p = elapsed / state.grenadeThrowDuration;
+            const swing = Math.sin(p * Math.PI);
+            if (state.grenadeThrowIsLob) {
+              pz -= swing * 0.18;
+              py += swing * 0.13;
+              rx += swing * 0.58;
+            } else {
+              pz -= swing * 0.24;
+              py -= swing * 0.10;
+              rx -= swing * 0.88;
+              rz -= swing * 0.14;
+            }
+          } else {
+            state.grenadeThrowAt = 0;
+          }
+        } else if (state.meleeSwingAt > 0) {
+          const elapsed = nowMs - state.meleeSwingAt;
+          if (elapsed < state.meleeSwingDuration) {
+            const swing = Math.sin((elapsed / state.meleeSwingDuration) * Math.PI);
+            pz += swing * 0.18;
+            py -= swing * 0.08;
+            rx += swing * 0.82;
+          } else {
+            state.meleeSwingAt = 0;
+          }
+        }
+
+        if (isMol && rig.molotovFlame) {
+          const showMolFlame = Boolean((isHolding && state.grenadeHoldLit) || nowMs < (state.molotovPostLitUntil || 0));
+          rig.molotovFlame.visible = showMolFlame;
+          if (showMolFlame) {
+            const f1 = 0.82 + 0.30 * Math.sin(nowMs * 0.036);
+            const f2 = 0.88 + 0.28 * Math.cos(nowMs * 0.049);
+            rig.molotovFlame.scale.set(f1, f2 * 1.12, f1);
+            rig.molotovFlame.rotation.z = Math.sin(nowMs * 0.028) * 0.18;
+            if (rig.molotovFlameLight) rig.molotovFlameLight.intensity = 1.6 + 0.65 * Math.sin(nowMs * 0.041);
+          } else if (rig.molotovFlameLight) {
+            rig.molotovFlameLight.intensity = 0;
+          }
         }
       }
 
@@ -9264,6 +9945,21 @@
 
     weaponAnchor.position.set(px, py, pz);
     weaponAnchor.rotation.set(rx, ry, rz);
+
+    // Apply grenade left balance hand in viewmodel-camera space so cocking right hand never sweeps left arm across crosshair!
+    if (isGrenade && grenadeLeftCamOverride && leftHand) {
+      weaponAnchor.updateMatrix();
+      inspectGroup.updateMatrix();
+      _tmpLeftPos.set(grenadeLeftCamOverride.pos[0], grenadeLeftCamOverride.pos[1], grenadeLeftCamOverride.pos[2]);
+      _tmpLeftEuler.set(grenadeLeftCamOverride.rot[0], grenadeLeftCamOverride.rot[1], grenadeLeftCamOverride.rot[2]);
+      _tmpLeftQuat.setFromEuler(_tmpLeftEuler);
+      _tmpLeftScale.set(1, 1, 1);
+      _tmpLeftCamMat.compose(_tmpLeftPos, _tmpLeftQuat, _tmpLeftScale);
+      _tmpLeftParentMat.multiplyMatrices(weaponAnchor.matrix, inspectGroup.matrix).invert();
+      _tmpLeftLocalMat.multiplyMatrices(_tmpLeftParentMat, _tmpLeftCamMat);
+      _tmpLeftLocalMat.decompose(leftHand.position, leftHand.quaternion, _tmpLeftScale);
+      leftHand.visible = grenadeLeftCamOverride.vis;
+    }
 
     // Position melee left guard hand in viewmodel-camera space (independent of right-hand knife spin!),
     // dipping smoothly below screen edge during inspect/draw sweeps just like CS:GO ref BV1Wi4y1874S.
@@ -10284,14 +10980,26 @@
         if (!gm) {
           let bodyMat = grenadeMatByKind.get(g.kind);
           if (!bodyMat) {
-            const color = g.kind === "hegrenade" ? 0x4d7c0f : (g.kind === "flashbang" ? 0xe2e8f0 : 0x64748b);
-            bodyMat = new THREE.MeshLambertMaterial({ color });
+            if (g.kind === "molotov") {
+              bodyMat = new THREE.MeshPhongMaterial({ color: 0xd97706, specular: 0xffffff, shininess: 110, transparent: true, opacity: 0.78 });
+            } else {
+              const color = g.kind === "hegrenade" ? 0x4d7c0f : (g.kind === "flashbang" ? 0xe2e8f0 : 0x64748b);
+              bodyMat = new THREE.MeshLambertMaterial({ color });
+            }
             grenadeMatByKind.set(g.kind, bodyMat);
           }
           gm = new THREE.Mesh(sharedGrenadeGeo, bodyMat);
           const cap = new THREE.Mesh(sharedGrenadeCapGeo, sharedGrenadeCapMat);
           cap.position.y = 0.14;
           gm.add(cap);
+          if (g.kind === "molotov") {
+            const pFlame = new THREE.Mesh(
+              new THREE.BoxGeometry(0.11, 0.16, 0.11),
+              new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92 })
+            );
+            pFlame.position.y = 0.24;
+            gm.add(pFlame);
+          }
           const gShadow = createBlobShadowMesh(0.36);
           gm.userData.shadowMesh = gShadow;
           scene.add(gm);
@@ -10382,6 +11090,56 @@
         if (sm.userData?.coreMat) sm.userData.coreMat.dispose();
         if (sm.userData?.outerMat) sm.userData.outerMat.dispose();
         smokeCloudMeshes.delete(sid);
+      }
+    }
+
+    // Active Ground Molotov Fire Patches + Heat Vignette
+    frameSeenFires.clear();
+    let maxFireHeat = 0;
+    if (snap && Array.isArray(snap.fires)) {
+      for (let i = 0; i < snap.fires.length; i++) {
+        const f = snap.fires[i];
+        frameSeenFires.add(f.id);
+        let fm = firePatchMeshes.get(f.id);
+        if (!fm) {
+          fm = createFirePatchMesh(f);
+          firePatchMeshes.set(f.id, fm);
+        }
+        const radius = Math.max(1.5, Number(f.radius) || fm.userData.radius || 3.6);
+        const ageSec = Math.max(0, (nowMs - fm.userData.createdAt) / 1000);
+        const grow = clamp(ageSec / 0.3, 0.25, 1);
+        const fade = f.remainingMs < 700 ? clamp(f.remainingMs / 700, 0, 1) : 1;
+        const flicker = 0.85 + 0.28 * Math.sin(nowMs * 0.022 + i * 2.1);
+        fm.scale.set(radius * grow, radius * grow * 0.65 * (0.9 + 0.2 * flicker), radius * grow);
+        if (fm.userData.outerMesh) fm.userData.outerMesh.rotation.y += dt * 1.4;
+        if (fm.userData.innerMesh) fm.userData.innerMesh.rotation.y -= dt * 2.1;
+        if (fm.userData.scorchMat) fm.userData.scorchMat.opacity = 0.72 * fade;
+        if (fm.userData.outerMat) fm.userData.outerMat.opacity = (0.78 + 0.14 * flicker) * fade;
+        if (fm.userData.innerMat) fm.userData.innerMat.opacity = (0.85 + 0.12 * flicker) * fade;
+
+        if (
+          Math.hypot(camX - f.x, camZ - f.z) <= radius * 1.05 &&
+          camY >= f.y - 0.5 &&
+          camY <= f.y + 2.8
+        ) {
+          const heat = clamp((0.68 + 0.18 * Math.sin(nowMs * 0.018)) * fade, 0, 0.9);
+          if (heat > maxFireHeat) maxFireHeat = heat;
+        }
+      }
+    }
+    if (ui.fireOverlay) {
+      const fStr = maxFireHeat > 0.005 ? maxFireHeat.toFixed(3) : "0";
+      if (ui.fireOverlay.style.opacity !== fStr) {
+        ui.fireOverlay.style.opacity = fStr;
+      }
+    }
+    for (const [fid, fm] of firePatchMeshes.entries()) {
+      if (!frameSeenFires.has(fid)) {
+        scene.remove(fm);
+        if (fm.userData?.scorchMat) fm.userData.scorchMat.dispose();
+        if (fm.userData?.outerMat) fm.userData.outerMat.dispose();
+        if (fm.userData?.innerMat) fm.userData.innerMat.dispose();
+        firePatchMeshes.delete(fid);
       }
     }
 
@@ -10980,6 +11738,9 @@
 
   function syncActiveViewmodelWeapon(weaponId) {
     const targetId = weaponId && ensureWeaponRig(weaponId) ? weaponId : "";
+    if (state.grenadeHoldBtn && targetId !== state.grenadeHoldWeaponId) {
+      cancelGrenadePrime();
+    }
     weaponRigs.forEach((rig, wId) => {
       if (rig && rig.root) {
         rig.root.visible = Boolean(targetId && wId === targetId);
@@ -11383,6 +12144,10 @@
       setClassCached(ui.utilSmoke, "smokeClass", `util-chip${me.weaponId === "smokegrenade" ? " active" : ""}${!gr.smokegrenade ? " empty" : ""}`);
       setTextCached(ui.utilFlash, "flashText", `闪×${gr.flashbang || 0}`);
       setClassCached(ui.utilFlash, "flashClass", `util-chip${me.weaponId === "flashbang" ? " active" : ""}${!gr.flashbang ? " empty" : ""}`);
+      if (ui.utilMolotov) {
+        setTextCached(ui.utilMolotov, "molotovText", `火×${gr.molotov || 0}`);
+        setClassCached(ui.utilMolotov, "molotovClass", `util-chip${me.weaponId === "molotov" ? " active" : ""}${!gr.molotov ? " empty" : ""}`);
+      }
       if (ui.utilC4) {
         const isDemoMode = Boolean((snap?.mode || state.activeMode) === "demolition");
         const hasC4 = Boolean(
@@ -12239,7 +13004,7 @@
 
     const slots = [1, 2, 3];
     const hasGrenade = Boolean(
-      me.grenades && ((me.grenades.hegrenade || 0) + (me.grenades.smokegrenade || 0) + (me.grenades.flashbang || 0) > 0)
+      me.grenades && ((me.grenades.hegrenade || 0) + (me.grenades.smokegrenade || 0) + (me.grenades.flashbang || 0) + (me.grenades.molotov || 0) > 0)
     );
     if (hasGrenade) slots.push(4);
     if (
@@ -12261,6 +13026,68 @@
     }
   }
 
+  function cancelGrenadePrime() {
+    state.grenadeHoldBtn = "";
+    state.grenadeHoldWeaponId = "";
+    state.grenadeHoldStartedAt = 0;
+    state.grenadeHoldLit = false;
+    state.grenadeHoldSparked = false;
+    state.molotovPostLitUntil = 0;
+    state.debugHoldElapsed = -1;
+  }
+
+  function startGrenadePrime(btn, wDef, now = performance.now()) {
+    const me = getSelfPlayer();
+    if (!state.joined || !me || !me.alive || me.downed || me.operatingTurretId) return false;
+    if (!wDef || wDef.type !== "grenade" || me.ammo <= 0) return false;
+    if (state.buyOpen || state.settingsOpen) return false;
+    if (now < state.nextClientShotAt) return false;
+    if (state.grenadeHoldBtn) return false;
+    cancelInspect();
+    state.grenadeHoldBtn = btn;
+    state.grenadeHoldWeaponId = wDef.id;
+    state.grenadeHoldStartedAt = now;
+    state.grenadeHoldLit = false;
+    state.grenadeHoldSparked = false;
+    state.debugHoldElapsed = -1;
+    return true;
+  }
+
+  function releaseGrenadeThrow(btn, now = performance.now()) {
+    if (!state.grenadeHoldBtn || state.grenadeHoldBtn !== btn) return false;
+    const heldId = state.grenadeHoldWeaponId;
+    const wasLit = state.grenadeHoldLit;
+    const wDef = SHARED?.WEAPONS[heldId];
+    const me = getSelfPlayer();
+    cancelGrenadePrime();
+    if (!state.joined || !me || !me.alive || me.downed || !wDef || state.activeWeaponId !== heldId || me.ammo <= 0) {
+      return false;
+    }
+    if (heldId === "molotov") {
+      if (!wasLit) fpsAudio.playGrenadePrime("molotov");
+      state.molotovPostLitUntil = now + 220;
+    }
+    const isLob = btn === "right";
+    state.grenadeThrowAt = now;
+    state.grenadeThrowIsLob = isLob;
+    state.grenadeThrowDuration = isLob ? 320 : 380;
+    state.nextClientShotAt = now + (wDef.fireIntervalMs || 600);
+    fpsAudio.playMeleeSlash(!isLob);
+
+    if (isLob) {
+      state.input.heavyMelee = true;
+      publishInput();
+      state.input.heavyMelee = false;
+      publishInput();
+    } else {
+      state.input.shoot = true;
+      publishInput();
+      state.input.shoot = false;
+      publishInput();
+    }
+    return true;
+  }
+
   function toggleAdsOrSecondaryAction(isPress = true) {
     const me = getSelfPlayer();
     if (!state.joined || !me || !me.alive || me.downed || me.operatingTurretId) return;
@@ -12279,21 +13106,18 @@
       }
       return;
     }
-    if (wDef.type === "melee" || wDef.type === "grenade") {
+    if (wDef.type === "grenade") {
+      if (isPress) startGrenadePrime("right", wDef);
+      else releaseGrenadeThrow("right");
+      return;
+    }
+    if (wDef.type === "melee") {
       if (!isPress) return;
       const now = performance.now();
       if (now < state.nextClientShotAt) return;
-      if (wDef.type === "grenade" && me.ammo <= 0) return;
       state.nextClientShotAt = now + (wDef.heavyIntervalMs || wDef.fireIntervalMs || 900);
-      if (wDef.type === "melee") {
-        const isBackstab = isClientLookingAtEnemyBack(me, wDef);
-        triggerKnifeState(wDef.id, isBackstab ? "backstab" : "heavy", { force: true });
-      } else {
-        state.meleeSwingAt = now;
-        state.meleeSwingDuration = 320;
-        state.meleeSwingHeavy = true;
-        fpsAudio.playMeleeSlash(true);
-      }
+      const isBackstab = isClientLookingAtEnemyBack(me, wDef);
+      triggerKnifeState(wDef.id, isBackstab ? "backstab" : "heavy", { force: true });
       state.input.heavyMelee = true;
       publishInput();
       state.input.heavyMelee = false;
@@ -12429,6 +13253,7 @@
     Object.keys(state.input).forEach((k) => { state.input[k] = false; });
     state.draggingLook = false;
     state.holdingAds = false;
+    cancelGrenadePrime();
     cancelDemolitionInteract();
     if (state.settings.adsMode === "hold" && state.adsLevel > 0) {
       state.adsLevel = 0;
@@ -13260,6 +14085,11 @@
       state.draggingLook = true;
       state.lastMouseX = e.clientX;
       state.lastMouseY = e.clientY;
+      const activeDef = SHARED?.WEAPONS[state.activeWeaponId];
+      if (activeDef?.type === "grenade") {
+        startGrenadePrime("left", activeDef);
+        return;
+      }
       state.input.shoot = true;
       triggerClientShotFeedback();
       publishInput();
@@ -13273,13 +14103,22 @@
   }, { passive: false });
 
   window.addEventListener("mouseup", (e) => {
-    if (e.button === 2 && state.holdingAds) {
-      toggleAdsOrSecondaryAction(false);
+    if (e.button === 2) {
+      if (state.grenadeHoldBtn === "right") {
+        releaseGrenadeThrow("right");
+      } else if (state.holdingAds) {
+        toggleAdsOrSecondaryAction(false);
+      }
     }
-    if (e.button === 0 && state.input.shoot) {
-      state.input.shoot = false;
-      state.draggingLook = false;
-      publishInput();
+    if (e.button === 0) {
+      if (state.grenadeHoldBtn === "left") {
+        releaseGrenadeThrow("left");
+        state.draggingLook = false;
+      } else if (state.input.shoot) {
+        state.input.shoot = false;
+        state.draggingLook = false;
+        publishInput();
+      }
     }
   });
 
@@ -14784,6 +15623,26 @@
       state.flashStartedAt = now;
       state.flashUntil = now + durationMs;
       state.flashIntensity = 1.0;
+    },
+    getGrenadeHoldState() {
+      return {
+        btn: state.grenadeHoldBtn,
+        weaponId: state.grenadeHoldWeaponId,
+        lit: state.grenadeHoldLit,
+        sparked: state.grenadeHoldSparked,
+        elapsedMs: state.grenadeHoldBtn ? Math.max(0, performance.now() - state.grenadeHoldStartedAt) : 0
+      };
+    },
+    setGrenadeHoldFrame(btn, elapsedSec) {
+      const wDef = SHARED?.WEAPONS[state.activeWeaponId];
+      if (!wDef || wDef.type !== "grenade") return false;
+      state.grenadeHoldBtn = btn || "left";
+      state.grenadeHoldWeaponId = wDef.id;
+      state.grenadeHoldStartedAt = performance.now() - elapsedSec * 1000;
+      state.debugHoldElapsed = elapsedSec;
+      state.grenadeHoldSparked = elapsedSec >= (wDef.id === "molotov" ? 0.20 : 0.12);
+      state.grenadeHoldLit = elapsedSec >= (wDef.id === "molotov" ? 0.30 : 0.12);
+      return true;
     },
     toggleAds: toggleAdsOrSecondaryAction,
     startInspect,

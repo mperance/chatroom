@@ -24,8 +24,13 @@ test("fps3d-map exposes valid bounds, player dimensions, weapons, and skins", ()
       if (w.id === "smokegrenade") {
         assert.ok(w.smokeSettleSpeed > 0 && w.smokeSettleDelayMs > 0 && w.smokeMaxFlightMs > 0);
         assert.ok(w.smokeDurationMs >= 18000 && w.smokeRadius >= 6.0);
+        assert.ok(w.throwSpeed >= 23);
+      } else if (w.id === "molotov") {
+        assert.ok(w.molotovMaxFlightMs >= 2000 && w.fireDurationMs >= 7000 && w.fireRadius >= 3.2);
+        assert.ok(w.fireTickMs > 0 && w.fireDamagePerTick > 0 && w.throwSpeed >= 22);
       } else {
         assert.ok(w.fuseMs > 0);
+        assert.ok(w.throwSpeed >= 23);
       }
     } else if (w.type === "c4") {
       assert.ok(w.plantDurationMs > 0 && w.defuseDurationMs > 0 && w.fuseMs > 0);

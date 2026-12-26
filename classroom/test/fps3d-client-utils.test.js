@@ -813,3 +813,49 @@ test("enhanced CS-style smoke configures settle detonation, larger radius/durati
   assert.match(fps3dSrc, /side:\s*THREE\.DoubleSide/);
   assert.match(fps3dSrc, /const activeRadius = radius \* grow;/);
 });
+
+test("tracers anchor to local viewmodel muzzle and remote held weapon muzzle with safe fallbacks", () => {
+  const fps3dSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d.js"), "utf8");
+  const serverSrc = fs.readFileSync(path.join(__dirname, "../fps3d_server.js"), "utf8");
+
+  assert.match(serverSrc, /ownerId:\s*shooter\.userId/);
+  assert.match(serverSrc, /ownerId:\s*tr\.ownerId \|\| ""/);
+  assert.match(serverSrc, /ox \+ dx \* muzzleDist \+ rightX \* 0\.16/);
+
+  assert.match(fps3dSrc, /return \{ root, muzzlePos: tpl\.muzzlePos \};/);
+  assert.match(fps3dSrc, /function resolveTracerStart\(tr, outStart, endVec\)/);
+  assert.match(fps3dSrc, /weaponAnchor\.updateMatrixWorld\(true\);/);
+  assert.match(fps3dSrc, /rig\.root\.localToWorld\(_muzzleWorldVec\);/);
+  assert.match(fps3dSrc, /heldRig\.root\.localToWorld\(_muzzleWorldVec\);/);
+  assert.match(fps3dSrc, /resolveTracerStart\(tr, _tracerStart, _tracerEnd\);/);
+});
+
+test("molotov utility and upgraded CS throw gravity wire cleanly into client HUD, viewmodel, and fire renderer", () => {
+  const mapSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d-map.js"), "utf8");
+  const fps3dSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  const styleCss = fs.readFileSync(path.join(__dirname, "../public/style.css"), "utf8");
+
+  assert.match(mapSrc, /GRENADE_GRAVITY\s*=\s*13\.5/);
+  assert.match(mapSrc, /GRENADE_ORDER\s*=\s*\["hegrenade",\s*"smokegrenade",\s*"flashbang",\s*"molotov"\]/);
+  assert.match(indexHtml, /id="util-molotov"/);
+  assert.match(indexHtml, /id="fps3d-fire-overlay"/);
+  assert.match(indexHtml, /data-weapon="molotov"/);
+  assert.match(styleCss, /\.fps3d-fire-overlay\s*\{/);
+  assert.match(fps3dSrc, /utilMolotov:\s*document\.getElementById\("util-molotov"\)/);
+  assert.match(fps3dSrc, /function createFirePatchMesh\(f\)/);
+  assert.match(fps3dSrc, /molotov_extinguished/);
+
+  // Rebuilt hollow micro-voxel translucent glass Molotov, lighter ignition, and hold-to-prime release-to-throw
+  assert.match(fps3dSrc, /const glassGrid = createVoxelGrid\(0\.0025\);/);
+  assert.match(fps3dSrc, /glassGrid\.carveCylinder\("y", 0, 0, -0\.064, 0\.018, 0\.0265\);/);
+  assert.match(fps3dSrc, /const liqGrid = createVoxelGrid\(0\.0025\);/);
+  assert.match(fps3dSrc, /const flameGrid = createVoxelGrid\(0\.0025\);/);
+  assert.match(fps3dSrc, /molotovLiquid/);
+  assert.match(fps3dSrc, /molotovFlame/);
+  assert.match(fps3dSrc, /lighterGroup/);
+  assert.match(fps3dSrc, /function startGrenadePrime\(btn, wDef/);
+  assert.match(fps3dSrc, /function releaseGrenadeThrow\(btn/);
+  assert.match(fps3dSrc, /function cancelGrenadePrime\(\)/);
+  assert.match(fps3dSrc, /playMolotovIgnite\(\)/);
+});

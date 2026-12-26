@@ -226,6 +226,16 @@ test("combat hitscan, armor absorption, shotgun pellets, reload, and lag compens
     payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: 0 }
   }, profA);
   assert.equal(room.tracers.length, 8);
+  // Every tracer exposes ownerId and starts forward along the shooter's barrel axis, not beside the head
+  for (const tr of room.tracers) {
+    assert.equal(tr.ownerId, pA.userId);
+    const distFromEye = Math.hypot(tr.sx - pA.x, tr.sz - pA.z);
+    assert.ok(distFromEye > 0.55 && distFromEye < 1.1, `expected forward muzzle start, got ${distFromEye}`);
+  }
+  const tickWithTracers = h.lastMsg(wsA, "fps3d_tick");
+  if (tickWithTracers?.payload?.tracers?.length) {
+    assert.equal(tickWithTracers.payload.tracers[0].ownerId, pA.userId);
+  }
   assert.equal(pA.ammo[1], 5);
 
   // Manual reload restores full magazine after reloadMs (1900ms for Nova)
@@ -281,7 +291,7 @@ test("melee heavy/light and HE/Smoke/Flashbang grenades behave authoritatively",
     payload: { controlToken: tokA, heavyMelee: true, yaw: 0, pitch: -0.25 }
   }, profA);
   assert.equal(pA.grenades.flashbang, 0);
-  advanceMs(t, 1500); // > 1350ms fuseMs
+  advanceMs(t, 1700); // > 1550ms fuseMs
   const flashMsg = h.lastMsg(wsB, "fps3d_flash");
   assert.ok(flashMsg && flashMsg.payload.durationMs >= 2000, "facing flashbang must blind >= 2000ms");
 
@@ -319,7 +329,7 @@ test("melee heavy/light and HE/Smoke/Flashbang grenades behave authoritatively",
     type: "fps3d_input",
     payload: { controlToken: tokA, shoot: true, yaw: 0, pitch: -0.25 }
   }, profA);
-  advanceMs(t, 1800);
+  advanceMs(t, 2000); // > 1850ms fuseMs
   assert.ok(pB.hp < 100, "HE grenade should damage enemy");
 
   h.engine.shutdown();
@@ -1146,6 +1156,165 @@ test("smoke grenade uses CS-style settle detonation instead of fixed countdown",
   assert.equal(room.smokes.length, 0, "moving smoke must not pop before safety timeout");
   advanceMs(t, 300);
   assert.equal(room.smokes.length, 1, "stuck smoke must still pop at safety max-flight timeout");
+
+  h.engine.shutdown();
+});
+
+test("upgraded CS grenade arc travels far enough for executes, molotov burns enemies and smoke extinguishes fire", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.11.1.1");
+  const wsAlly = h.makeSocket("10.11.1.2");
+  const wsB = h.makeSocket("10.11.1.3");
+  const profA = { userId: "u_mol_a", username: "ExecT" };
+  const profAlly = { userId: "u_mol_ally", username: "AllyT" };
+  const profB = { userId: "u_mol_b", username: "HoldCT" };
+
+  h.engine.handleMessage(wsA, { type: "fps3d_join", payload: { mapId: "dust2", team: "red" } }, profA);
+  h.engine.handleMessage(wsAlly, { type: "fps3d_join", payload: { mapId: "dust2", team: "red" } }, profAlly);
+  h.engine.handleMessage(wsB, { type: "fps3d_join", payload: { mapId: "dust2", team: "blue" } }, profB);
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pA = room.players.get("u_mol_a");
+  const pAlly = room.players.get("u_mol_ally");
+  const pB = room.players.get("u_mol_b");
+  pA.spawnShieldUntil = 0; pAlly.spawnShieldUntil = 0; pB.spawnShieldUntil = 0;
+
+  // 1) Upgraded parabolic arc carries a throw > 25m across open lane (old range capped ~17m)
+  pA.x = -25; pA.y = 0; pA.z = 29; pA.yaw = -Math.PI / 2; pA.pitch = 0.52;
+  pA.grenades.smokegrenade = 1;
+  h.engine.handleMessage(wsA, { type: "fps3d_select_weapon", payload: { controlToken: tokA, weaponId: "smokegrenade" } }, profA);
+  advanceMs(t, 650);
+  pA.prevShoot = false;
+  h.engine.handleMessage(wsA, { type: "fps3d_input", payload: { controlToken: tokA, shoot: true, yaw: -Math.PI / 2, pitch: 0.52 } }, profA);
+  let ticks = 0;
+  while (room.smokes.length === 0 && ticks < 160) {
+    advanceMs(t, 50);
+    ticks++;
+  }
+  assert.equal(room.smokes.length, 1);
+  const smokeDist = Math.hypot(room.smokes[0].x - pA.x, room.smokes[0].z - pA.z);
+  assert.ok(smokeDist >= 25, `upgraded throw arc must cover >= 25m for executes, got ${smokeDist.toFixed(1)}m`);
+
+  // 2) Molotov shatters on floor contact, burns enemy, spares teammate, and is extinguished by smoke
+  room.smokes = [];
+  room.grenades = [];
+  room.fires = [];
+  pA.x = 0; pA.y = 0; pA.z = 18; pA.yaw = 0; pA.pitch = -0.25;
+  pA.grenades.molotov = 2;
+  pAlly.x = 0.5; pAlly.y = 0; pAlly.z = 11.5; pAlly.hp = 100; pAlly.armor = 0; pAlly.alive = true;
+  pB.x = 0; pB.y = 0; pB.z = 11.5; pB.hp = 100; pB.armor = 0; pB.alive = true;
+
+  h.engine.handleMessage(wsA, { type: "fps3d_select_weapon", payload: { controlToken: tokA, weaponId: "molotov" } }, profA);
+  advanceMs(t, 650);
+  pA.prevHeavyMelee = false;
+  h.engine.handleMessage(wsA, { type: "fps3d_input", payload: { controlToken: tokA, heavyMelee: true, yaw: 0, pitch: -0.25 } }, profA);
+  let mTicks = 0;
+  while (room.fires.length === 0 && mTicks < 60) {
+    advanceMs(t, 50);
+    mTicks++;
+  }
+  assert.equal(room.fires.length, 1, "molotov must ignite on ground contact");
+  const fire = room.fires[0];
+  pB.x = fire.x; pB.z = fire.z; pB.y = fire.y;
+  pAlly.x = fire.x; pAlly.z = fire.z; pAlly.y = fire.y;
+  advanceMs(t, 1200);
+  assert.ok(pB.hp < 80, `enemy standing in molotov fire must take burn damage, hp=${pB.hp}`);
+  assert.equal(pAlly.hp, 100, "teammate must not take molotov friendly fire");
+
+  // Smoke blooming onto active fire extinguishes it
+  room.grenades.push({
+    id: "g_ext_smoke",
+    kind: "smokegrenade",
+    ownerId: "u_mol_b",
+    ownerName: "HoldCT",
+    ownerTeam: "blue",
+    x: fire.x, y: fire.y + 0.16, z: fire.z,
+    vx: 0, vy: 0, vz: 0,
+    detonateOnSettle: true,
+    settleSpeed: 0.72,
+    settleDelayMs: 260,
+    settleAt: 0,
+    bounces: 0,
+    detonateAt: room.logicalNowMs + 5000
+  });
+  advanceMs(t, 400);
+  assert.equal(room.smokes.length, 1);
+  assert.equal(room.fires.length, 0, "smoke blooming on fire must extinguish molotov");
+
+  // 3) Molotov landing inside active smoke fizzles without spawning fire
+  const sm = room.smokes[0];
+  room.grenades.push({
+    id: "g_fizzle_mol",
+    kind: "molotov",
+    ownerId: "u_mol_a",
+    ownerName: "ExecT",
+    ownerTeam: "red",
+    x: sm.x, y: sm.y + 0.4, z: sm.z,
+    vx: 0, vy: -5, vz: 0,
+    detonateOnGround: true,
+    detonateAt: room.logicalNowMs + 2200
+  });
+  advanceMs(t, 300);
+  assert.equal(room.fires.length, 0, "molotov hitting active smoke must not ignite");
+  const extMsg = h.lastMsg(wsA, "fps3d_grenade_event");
+  assert.equal(extMsg?.payload?.kind, "molotov_extinguished");
+
+  // 4) Sky-high molotov airbursts at max flight cap without staying airborne forever
+  room.smokes = [];
+  room.grenades = [{
+    id: "g_sky_mol",
+    kind: "molotov",
+    ownerId: "u_mol_a",
+    ownerName: "ExecT",
+    ownerTeam: "red",
+    x: 0, y: 20, z: 0,
+    vx: 0, vy: 40, vz: 0,
+    detonateOnGround: true,
+    detonateAt: room.logicalNowMs + 600
+  }];
+  advanceMs(t, 700);
+  assert.equal(room.grenades.length, 0, "sky-high molotov must airburst at max flight cap");
+
+  h.engine.shutdown();
+});
+
+test("flashbang blinds unobstructed targets at long CS sightlines while rewarding turning away", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.12.1.1");
+  const wsFar = h.makeSocket("10.12.1.2");
+  const wsBack = h.makeSocket("10.12.1.3");
+  const profA = { userId: "u_fl_a", username: "Flasher" };
+  const profFar = { userId: "u_fl_far", username: "FarLook" };
+  const profBack = { userId: "u_fl_back", username: "TurnedAway" };
+
+  h.engine.handleMessage(wsA, { type: "fps3d_join", payload: { mapId: "dust2", team: "red" } }, profA);
+  h.engine.handleMessage(wsFar, { type: "fps3d_join", payload: { mapId: "dust2", team: "blue" } }, profFar);
+  h.engine.handleMessage(wsBack, { type: "fps3d_join", payload: { mapId: "dust2", team: "blue" } }, profBack);
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const pFar = room.players.get("u_fl_far");
+  const pBack = room.players.get("u_fl_back");
+
+  // Unobstructed open southern lane (z = 29): flash 42m away (past old 24m cap!)
+  pFar.x = 24; pFar.y = 0; pFar.z = 29; pFar.yaw = Math.PI / 2; pFar.pitch = 0; pFar.alive = true; // looking -X toward flash
+  pBack.x = 24; pBack.y = 0; pBack.z = 29; pBack.yaw = -Math.PI / 2; pBack.pitch = 0; pBack.alive = true; // looking +X away
+  room.grenades.push({
+    id: "g_long_flash",
+    kind: "flashbang",
+    ownerId: "u_fl_a",
+    ownerName: "Flasher",
+    ownerTeam: "red",
+    x: -18, y: 2.2, z: 29,
+    vx: 0, vy: 0, vz: 0,
+    detonateAt: room.logicalNowMs + 50
+  });
+  advanceMs(t, 100);
+  const farMsg = h.lastMsg(wsFar, "fps3d_flash");
+  const backMsg = h.lastMsg(wsBack, "fps3d_flash");
+  assert.ok(farMsg && farMsg.payload.durationMs >= 1600, `42m unobstructed facing flash must blind, got ${JSON.stringify(farMsg)}`);
+  assert.ok(backMsg && backMsg.payload.durationMs < farMsg.payload.durationMs, "turning away must reduce flash duration");
+  assert.ok(farMsg.payload.intensity > backMsg.payload.intensity, "turning away must reduce flash intensity");
 
   h.engine.shutdown();
 });

@@ -302,15 +302,15 @@
       fireIntervalMs: 600,
       magSize: 1,
       reloadMs: 0,
-      fuseMs: 1650,
+      fuseMs: 1850,
       radius: 7.2,
       maxDamage: 98,
-      throwSpeed: 17.5,
-      lobSpeed: 9.5,
+      throwSpeed: 24.5,
+      lobSpeed: 12.2,
       adsType: "grenade",
       adsFovs: [75],
       speedMult: 1.12,
-      range: 30
+      range: 48
     },
     smokegrenade: {
       id: "smokegrenade",
@@ -328,12 +328,12 @@
       smokeMaxFlightMs: 12000,
       smokeDurationMs: 18000,
       smokeRadius: 6.4,
-      throwSpeed: 16.5,
-      lobSpeed: 9.0,
+      throwSpeed: 24.0,
+      lobSpeed: 12.0,
       adsType: "grenade",
       adsFovs: [75],
       speedMult: 1.12,
-      range: 30
+      range: 48
     },
     flashbang: {
       id: "flashbang",
@@ -345,15 +345,38 @@
       fireIntervalMs: 600,
       magSize: 1,
       reloadMs: 0,
-      fuseMs: 1350,
-      flashRadius: 24.0,
+      fuseMs: 1550,
+      flashRadius: 72.0,
       maxFlashMs: 3200,
-      throwSpeed: 17.2,
-      lobSpeed: 9.4,
+      throwSpeed: 24.8,
+      lobSpeed: 12.5,
       adsType: "grenade",
       adsFovs: [75],
       speedMult: 1.12,
-      range: 30
+      range: 48
+    },
+    molotov: {
+      id: "molotov",
+      slot: 4,
+      name: "燃烧弹 · Molotov",
+      shortName: "燃烧弹",
+      type: "grenade",
+      auto: false,
+      fireIntervalMs: 600,
+      magSize: 1,
+      reloadMs: 0,
+      fuseMs: 0,
+      molotovMaxFlightMs: 2200,
+      fireDurationMs: 7000,
+      fireRadius: 3.6,
+      fireTickMs: 250,
+      fireDamagePerTick: 9,
+      throwSpeed: 23.0,
+      lobSpeed: 12.0,
+      adsType: "grenade",
+      adsFovs: [75],
+      speedMult: 1.12,
+      range: 45
     },
     m249_pve: {
       id: "m249_pve",
@@ -925,7 +948,8 @@
     return Math.max(10, Math.round(base * (1 + wearBonus + stBonus)));
   }
 
-  const GRENADE_ORDER = ["hegrenade", "smokegrenade", "flashbang"];
+  const GRENADE_GRAVITY = 13.5;
+  const GRENADE_ORDER = ["hegrenade", "smokegrenade", "flashbang", "molotov"];
 
   const DUST2_BLOCKS = [
     // --- Outer Perimeter Walls (Height 8m) ---
@@ -2308,6 +2332,7 @@
     DEFAULT_KEY_PRICE_POINTS,
     DEFAULT_CASE_PRICE_POINTS,
     CASES: FPS3D_CASES,
+    GRENADE_GRAVITY,
     GRENADE_ORDER,
     BLOCKS: DUST2_BLOCKS,
     SOLID_BLOCKS,
