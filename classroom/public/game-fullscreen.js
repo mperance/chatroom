@@ -50,12 +50,6 @@
       canvas: () => null
     },
     {
-      stage: document.getElementById("pvz-game-stage"),
-      button: document.getElementById("pvz-fullscreen-btn"),
-      content: () => document.querySelector("#pvz-game-stage .spire-playfield"),
-      canvas: () => null
-    },
-    {
       stage: document.getElementById("magepk-game-stage"),
       button: document.getElementById("magepk-fullscreen-btn"),
       content: () => document.querySelector("#magepk-game-stage .spire-playfield"),

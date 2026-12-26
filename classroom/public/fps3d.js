@@ -14499,6 +14499,9 @@
       const teamChanged = Boolean(prevMe && me && prevMe.team !== me.team);
       const demoFreezeEntered = Boolean(p.mode === "demolition" && prev?.demolition?.phase !== "freeze" && p.demolition?.phase === "freeze");
 
+      if (p && p.roomCounts === undefined && prev?.roomCounts) {
+        p.roomCounts = prev.roomCounts;
+      }
       state.prevSnapshot = prev;
       state.snapshot = p;
       state.snapshotAt = receivedAt;

@@ -253,15 +253,33 @@
     if (caseCountPill) caseCountPill.textContent = String(totalCases);
   }
 
+  let marketDirty = true;
+  let marketRefreshTimer = null;
+
+  function isMarketTabVisible() {
+    const modal = getEl("cases-center-modal");
+    return Boolean(modal && modal.classList.contains("active") && activeTab === "market");
+  }
+
+  function scheduleMarketRefresh(jitter = true) {
+    if (marketRefreshTimer) clearTimeout(marketRefreshTimer);
+    const delay = jitter ? (350 + Math.floor(Math.random() * 650)) : 0;
+    marketRefreshTimer = setTimeout(() => {
+      marketRefreshTimer = null;
+      if (isMarketTabVisible()) refreshMarketState();
+      else marketDirty = true;
+    }, delay);
+  }
+
   async function refreshMarketState() {
     try {
+      marketDirty = false;
       const res = await apiFetch("/api/economy/market");
       const data = await readJsonSafe(res);
       if (res.ok && data.status === "ok" && data.market) {
         marketState = data.market;
         updateTopBadges();
-        const modal = getEl("cases-center-modal");
-        if (modal && modal.classList.contains("active") && activeTab === "market") {
+        if (isMarketTabVisible()) {
           renderMarketTab();
         }
       }
@@ -324,6 +342,9 @@
     });
     if (caseStageViewer) {
       caseStageViewer.setActive(tabName === "cases");
+    }
+    if (tabName === "market" && (marketDirty || !marketState)) {
+      refreshMarketState();
     }
     renderActiveTab();
   }
@@ -1992,7 +2013,11 @@
     lastStageCaseId = "";
     modal.classList.add("active");
     switchCasesTab(activeTab);
-    await Promise.all([refreshEconomyMe(), refreshMarketState()]);
+    if (activeTab === "market") {
+      await Promise.all([refreshEconomyMe(), refreshMarketState()]);
+    } else {
+      await refreshEconomyMe();
+    }
   }
 
   function closeCasesModal() {
@@ -2309,7 +2334,19 @@
       return true;
     }
     if (data.type === "economy_market_update") {
-      refreshMarketState();
+      if (typeof data.payload?.totalCount === "number") {
+        if (!marketState) marketState = { listings: [], history: [], stats: { totalCount: data.payload.totalCount } };
+        else {
+          if (!marketState.stats) marketState.stats = {};
+          marketState.stats.totalCount = data.payload.totalCount;
+        }
+        updateTopBadges();
+      }
+      if (isMarketTabVisible()) {
+        scheduleMarketRefresh(true);
+      } else {
+        marketDirty = true;
+      }
       return true;
     }
     if (data.type === "economy_stattrak_tick") {

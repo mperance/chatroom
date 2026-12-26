@@ -1315,21 +1315,34 @@ function createGunMayhemEngine(deps = {}) {
     let steps = Math.floor(room.simAccumulatorMs / TICK_MS);
     if (steps > 3) { steps = 3; room.simAccumulatorMs = 0; }
     else { room.simAccumulatorMs -= steps * TICK_MS; }
+    const prevEventId = room.nextEventId;
+    const prevStatus = room.status;
     for (let i = 0; i < steps; i++) {
       room.simTick += 1;
       room.logicalNowMs += TICK_MS;
       room.seq += 1;
       updateRoom(room);
     }
-    if (steps > 0) broadcastSnapshot(room);
+    if (steps > 0) {
+      const hasNewEvent = room.nextEventId !== prevEventId;
+      const statusChanged = room.status !== prevStatus;
+      if (hasNewEvent || statusChanged || room.status !== "running" || room.simTick % 2 === 0) {
+        broadcastSnapshot(room, {
+          forceAll: statusChanged,
+          hasNewEvent: hasNewEvent || statusChanged
+        });
+      }
+    }
   }
 
-  function buildSnapshot(room) {
+  function buildSnapshot(room, options = {}) {
     const now = room.logicalNowMs;
     const map = getMap(room.mapId);
     const nextMap = getMap(MAP_ORDER[(room.mapCursor + 1) % MAP_ORDER.length]);
+    const includeLeaderboard = options.includeLeaderboard !== false;
+    const includeKillFeed = options.includeKillFeed !== false;
     const players = [];
-    const leaderboard = [];
+    const leaderboard = includeLeaderboard ? [] : null;
 
     room.players.forEach((p) => {
       if (!p.connected) return;
@@ -1379,77 +1392,83 @@ function createGunMayhemEngine(deps = {}) {
         knockSeq: p.knockSeq,
         lastKnock: p.lastKnock
       });
-      leaderboard.push({
-        userId: p.userId,
-        username: p.username,
-        isBot: p.isBot,
-        paletteIdx: p.paletteIdx,
-        color: p.color,
-        hat: p.hat,
-        lives: p.lives,
-        eliminated: p.eliminated,
-        waitingNextRound: p.waitingNextRound,
-        alive: p.alive,
-        roundKo: p.roundKo,
-        koCount: p.totalKo,
-        totalKo: p.totalKo,
-        matchPoints: p.matchPoints,
-        roundWins: p.roundWins,
-        deaths: p.totalDeaths
-      });
+      if (leaderboard) {
+        leaderboard.push({
+          userId: p.userId,
+          username: p.username,
+          isBot: p.isBot,
+          paletteIdx: p.paletteIdx,
+          color: p.color,
+          hat: p.hat,
+          lives: p.lives,
+          eliminated: p.eliminated,
+          waitingNextRound: p.waitingNextRound,
+          alive: p.alive,
+          roundKo: p.roundKo,
+          koCount: p.totalKo,
+          totalKo: p.totalKo,
+          matchPoints: p.matchPoints,
+          roundWins: p.roundWins,
+          deaths: p.totalDeaths
+        });
+      }
     });
 
-    if (room.status === "running") {
-      leaderboard.sort(compareRoundRank);
-    } else {
-      leaderboard.sort(compareMatchRank);
+    if (leaderboard) {
+      if (room.status === "running") {
+        leaderboard.sort(compareRoundRank);
+      } else {
+        leaderboard.sort(compareMatchRank);
+      }
     }
+
+    const payload = {
+      mode: "gun_mayhem",
+      roomId: room.roomId,
+      status: room.status,
+      humanCount: countHumans(room),
+      matchNumber: room.matchNumber,
+      round: room.round,
+      totalRounds: room.totalRounds,
+      mapId: map.id,
+      mapName: map.name,
+      nextMapName: nextMap.name,
+      botsEnabled: room.botsEnabled,
+      suddenDeath: room.suddenDeath,
+      seq: room.seq,
+      serverNowMs: Date.now(),
+      logicalNowMs: now,
+      timeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
+      restartInMs: (room.status === "round_end" || room.status === "match_end") ? Math.max(0, room.restartAt - now) : 0,
+      tickMs: TICK_MS,
+      world: { width: WORLD.width, height: WORLD.height },
+      players,
+      bullets: room.bullets.map((b) => ({
+        id: b.id, ownerId: b.ownerId, weaponId: b.weaponId, kind: b.kind, color: b.color,
+        x: Math.round(b.x), y: Math.round(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy)
+      })),
+      projectiles: room.projectiles.map((pr) => ({
+        id: pr.id, ownerId: pr.ownerId, kind: pr.kind, weaponId: pr.weaponId,
+        x: Math.round(pr.x), y: Math.round(pr.y), vx: Math.round(pr.vx), vy: Math.round(pr.vy),
+        fuseInMs: pr.kind === "grenade" ? Math.max(0, pr.fuseAt - now) : 0
+      })),
+      crates: room.crates.map((cr) => ({
+        id: cr.id, crateKind: cr.crateKind, itemId: cr.itemId,
+        x: Math.round(cr.x), targetY: Math.round(cr.targetY),
+        ageMs: Math.max(0, now - cr.spawnedAt), fallMs: CRATE_FALL_MS,
+        expiresInMs: Math.max(0, cr.expiresAt - now)
+      })),
+      events: room.events,
+      winner: room.roundWinner,
+      mvp: room.mvp,
+      matchAwards: room.matchAwards
+    };
+    if (leaderboard) payload.leaderboard = leaderboard.slice(0, MAX_PLAYERS);
+    if (includeKillFeed) payload.killFeed = room.killFeed.slice(0, 4);
 
     return {
       type: "arena_tick",
-      payload: {
-        mode: "gun_mayhem",
-        roomId: room.roomId,
-        status: room.status,
-        humanCount: countHumans(room),
-        matchNumber: room.matchNumber,
-        round: room.round,
-        totalRounds: room.totalRounds,
-        mapId: map.id,
-        mapName: map.name,
-        nextMapName: nextMap.name,
-        botsEnabled: room.botsEnabled,
-        suddenDeath: room.suddenDeath,
-        seq: room.seq,
-        serverNowMs: Date.now(),
-        logicalNowMs: now,
-        timeLeftMs: room.status === "running" ? Math.max(0, room.roundEndsAt - now) : 0,
-        restartInMs: (room.status === "round_end" || room.status === "match_end") ? Math.max(0, room.restartAt - now) : 0,
-        tickMs: TICK_MS,
-        world: { width: WORLD.width, height: WORLD.height },
-        players,
-        bullets: room.bullets.map((b) => ({
-          id: b.id, ownerId: b.ownerId, weaponId: b.weaponId, kind: b.kind, color: b.color,
-          x: Math.round(b.x), y: Math.round(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy)
-        })),
-        projectiles: room.projectiles.map((pr) => ({
-          id: pr.id, ownerId: pr.ownerId, kind: pr.kind, weaponId: pr.weaponId,
-          x: Math.round(pr.x), y: Math.round(pr.y), vx: Math.round(pr.vx), vy: Math.round(pr.vy),
-          fuseInMs: pr.kind === "grenade" ? Math.max(0, pr.fuseAt - now) : 0
-        })),
-        crates: room.crates.map((cr) => ({
-          id: cr.id, crateKind: cr.crateKind, itemId: cr.itemId,
-          x: Math.round(cr.x), targetY: Math.round(cr.targetY),
-          ageMs: Math.max(0, now - cr.spawnedAt), fallMs: CRATE_FALL_MS,
-          expiresInMs: Math.max(0, cr.expiresAt - now)
-        })),
-        events: room.events,
-        leaderboard: leaderboard.slice(0, MAX_PLAYERS),
-        killFeed: room.killFeed.slice(0, 4),
-        winner: room.roundWinner,
-        mvp: room.mvp,
-        matchAwards: room.matchAwards
-      }
+      payload
     };
   }
 
@@ -1491,8 +1510,12 @@ function createGunMayhemEngine(deps = {}) {
 
   function broadcastSnapshot(room, options = {}) {
     if (!room.viewers || room.viewers.size === 0) return;
-    const serialized = JSON.stringify(buildSnapshot(room));
-    const spectatorTick = options.forceAll || room.simTick % 2 === 0;
+    const includeMeta = Boolean(options.forceAll || options.hasNewEvent || room.status !== "running" || room.simTick % 15 === 0);
+    const serialized = JSON.stringify(buildSnapshot(room, {
+      includeLeaderboard: includeMeta,
+      includeKillFeed: includeMeta
+    }));
+    const spectatorTick = options.forceAll || room.simTick % 4 === 0;
     room.viewers.forEach((ws) => {
       const binding = socketPlayer.get(ws);
       const isParticipant = binding && binding.roomId === room.roomId &&

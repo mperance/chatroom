@@ -13,7 +13,7 @@ const MAX_BF_PLAYERS = 8;
 const BF_ROOM_ID = "royal_battlefield";
 const ROUND_TIME_SEC = 120;
 
-function createMagePkEngine({ safeSend, isEnabled }) {
+function createMagePkEngine({ safeSend, isEnabled, preSerialize = false }) {
   const rooms = new Map();        // 1v1 私人单挑房
   const userRoom = new Map();     // userId -> roomId (含 BF_ROOM_ID)
   const subscribers = new Map();
@@ -22,6 +22,7 @@ function createMagePkEngine({ safeSend, isEnabled }) {
   let nextRoomNum = 1;
   let tickTimer = null;
   let lastTickAt = 0;
+  let tickSeq = 0;
 
   // 常驻多人大战场实例
   const battlefield = {
@@ -65,25 +66,26 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       .slice(0, 12);
   }
 
-  function sendToUser(userId, packet) {
+  function sendToUser(userId, packet, volatile = false) {
     const set = userSockets.get(userId);
     if (!set) return;
-    for (const ws of set) safeSend(ws, packet);
+    for (const ws of set) safeSend(ws, packet, volatile);
   }
 
-  function sendToRoom(room, packet) {
+  function sendToRoom(room, packet, volatile = false) {
+    const out = preSerialize && typeof packet !== "string" ? JSON.stringify(packet) : packet;
     const sent = new Set();
     if (room.mode === "battlefield") {
       for (const f of room.battle.fighters) {
-        if (f && !sent.has(f.userId)) { sent.add(f.userId); sendToUser(f.userId, packet); }
+        if (f && !sent.has(f.userId)) { sent.add(f.userId); sendToUser(f.userId, out, volatile); }
       }
     } else {
       for (const slot of [room.p1, room.p2]) {
-        if (slot && !sent.has(slot.userId)) { sent.add(slot.userId); sendToUser(slot.userId, packet); }
+        if (slot && !sent.has(slot.userId)) { sent.add(slot.userId); sendToUser(slot.userId, out, volatile); }
       }
     }
     for (const uid of room.spectators) {
-      if (!sent.has(uid)) { sent.add(uid); sendToUser(uid, packet); }
+      if (!sent.has(uid)) { sent.add(uid); sendToUser(uid, out, volatile); }
     }
   }
 
@@ -115,9 +117,11 @@ function createMagePkEngine({ safeSend, isEnabled }) {
   }
 
   function broadcastLobby() {
+    if (subscribers.size === 0) return;
     const packet = { type: "magepk_lobby_state", payload: buildLobbySnapshot() };
+    const out = preSerialize ? JSON.stringify(packet) : packet;
     for (const set of subscribers.values()) {
-      for (const ws of set) safeSend(ws, packet);
+      for (const ws of set) safeSend(ws, out, true);
     }
   }
 
@@ -217,24 +221,28 @@ function createMagePkEngine({ safeSend, isEnabled }) {
     };
   }
 
-  function serializeRoom(room) {
+  function serializeRoom(room, options = {}) {
     if (room.mode === "battlefield") {
       const fighters = room.battle.fighters.map(serializeFighter);
-      const scores = [...room.battle.fighters]
-        .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths))
-        .map((f) => ({ userId: f.userId, username: f.username, element: f.element, kills: f.kills, deaths: f.deaths }));
-      return {
+      const out = {
         roomId: BF_ROOM_ID,
         mode: "battlefield",
         title: room.title,
         status: "fighting",
         fighters,
-        scores,
         ...serializeEntities(room.battle),
         spectatorCount: room.spectators.size
       };
+      if (options.includeScores !== false) {
+        out.scores = [...room.battle.fighters]
+          .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths))
+          .map((f) => ({ userId: f.userId, username: f.username, element: f.element, kills: f.kills, deaths: f.deaths }));
+      }
+      return out;
     }
 
+    const p1 = serializeFighter(room.p1);
+    const p2 = serializeFighter(room.p2);
     return {
       roomId: room.roomId,
       mode: "duel",
@@ -244,9 +252,8 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       timeLeft: Math.max(0, Math.ceil(room.timeLeft)),
       winnerSide: room.winnerSide,
       winnerName: room.winnerName,
-      p1: serializeFighter(room.p1),
-      p2: serializeFighter(room.p2),
-      fighters: [serializeFighter(room.p1), serializeFighter(room.p2)].filter(Boolean),
+      p1,
+      p2,
       ...serializeEntities(room.battle),
       spectatorCount: room.spectators.size
     };
@@ -391,26 +398,42 @@ function createMagePkEngine({ safeSend, isEnabled }) {
     const now = Date.now();
     const dt = lastTickAt > 0 ? Math.min(0.06, Math.max(0.015, (now - lastTickAt) / 1000)) : (TICK_MS / 1000);
     lastTickAt = now;
+    tickSeq += 1;
+    const isSyncTick = tickSeq % 2 === 0;
+    const isScoreTick = tickSeq % 15 === 0;
 
     // 1) 步进常驻多人大战场（最多 8 人）
     if (battlefield.battle.fighters.length > 0) {
       SIM.stepBattleMany(battlefield.battle, consumeInput, dt);
+      const hadEvents = battlefield.battle.events.length > 0;
+      let hadKill = false;
       for (const ev of battlefield.battle.events) {
         if (ev.kind === "bf_kill" && ev.killerId) {
+          hadKill = true;
           const killer = battlefield.battle.fighters.find((f) => f.userId === ev.killerId);
           if (killer) recordBfKill(killer);
         }
         sendToRoom(battlefield, { type: "magepk_event", payload: { roomId: BF_ROOM_ID, ...ev } });
       }
       battlefield.battle.events.length = 0;
-      sendToRoom(battlefield, { type: "magepk_room_state", payload: serializeRoom(battlefield) });
+      if (hadEvents || isSyncTick) {
+        sendToRoom(
+          battlefield,
+          { type: "magepk_room_state", payload: serializeRoom(battlefield, { includeScores: hadKill || isScoreTick }) },
+          !hadEvents
+        );
+      }
     }
 
     // 2) 步进各 1v1 私人单挑房
     for (const room of rooms.values()) {
       if (room.status === "countdown") {
+        const prevSec = Math.ceil(room.countdown);
         room.countdown -= dt;
+        const nextSec = Math.ceil(room.countdown);
+        let started = false;
         if (room.countdown <= 0) {
+          started = true;
           room.status = "fighting";
           room.timeLeft = ROUND_TIME_SEC;
           room.battle = SIM.createBattleState(room.p1, room.p2);
@@ -419,7 +442,9 @@ function createMagePkEngine({ safeSend, isEnabled }) {
             payload: { roomId: room.roomId, kind: "fight_start", text: "⚔️ 贵族魔法决斗开始！" }
           });
         }
-        sendToRoom(room, { type: "magepk_room_state", payload: serializeRoom(room) });
+        if (started || nextSec !== prevSec) {
+          sendToRoom(room, { type: "magepk_room_state", payload: serializeRoom(room) });
+        }
         continue;
       }
 
@@ -428,6 +453,7 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       room.timeLeft -= dt;
       SIM.stepBattle(room.battle, consumeInput(room.p1), consumeInput(room.p2), dt);
 
+      const hadEvents = room.battle.events.length > 0;
       for (const ev of room.battle.events) {
         sendToRoom(room, { type: "magepk_event", payload: { roomId: room.roomId, ...ev } });
       }
@@ -445,7 +471,9 @@ function createMagePkEngine({ safeSend, isEnabled }) {
         continue;
       }
 
-      sendToRoom(room, { type: "magepk_room_state", payload: serializeRoom(room) });
+      if (hadEvents || isSyncTick) {
+        sendToRoom(room, { type: "magepk_room_state", payload: serializeRoom(room) }, !hadEvents);
+      }
     }
   }
 

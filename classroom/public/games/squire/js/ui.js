@@ -735,9 +735,15 @@
     } else if (msg.type === "SQUIRE_GAME_LOCKED") {
       engine.setTeacherLocked(!!msg.locked);
     } else if (msg.type === "SQUIRE_SET_ACTIVE") {
-      engine.cloud.stageActive = msg.active !== false;
-      engine.paused = !engine.cloud.stageActive;
-      audio.setForceMuted(!engine.cloud.stageActive || engine.cloud.gameLocked);
+      const nextActive = msg.active !== false;
+      const wasActive = engine.cloud.stageActive !== false;
+      if (wasActive && !nextActive && !engine.cloud.gameLocked) {
+        engine.syncProfileToCloud();
+      }
+      engine.cloud.stageActive = nextActive;
+      engine.paused = !nextActive;
+      audio.setForceMuted(!nextActive || engine.cloud.gameLocked);
+      syncRenderLoop();
     } else if (msg.type === "SQUIRE_SET_MUTE") {
       audio.setForceMuted(!!msg.sfxMuted || !!msg.bgmMuted || engine.cloud.gameLocked);
     } else if (msg.type === "SQUIRE_LOGOUT") {
@@ -763,6 +769,7 @@
   }
 
   setInterval(async () => {
+    if (engine.cloud.stageActive === false || document.hidden) return;
     try {
       const res = await fetch("/api/squire/profile?optional=1", { method: "GET", credentials: "same-origin" });
       if (res.ok) {
@@ -770,19 +777,47 @@
         if (typeof data.gameEnabled === "boolean") engine.setTeacherLocked(data.gameEnabled === false);
       }
     } catch (_) {}
-  }, 8000);
+  }, 15000);
 
   setInterval(() => {
+    if (engine.cloud.stageActive === false || document.hidden) return;
     if (!engine.cloud.gameLocked) engine.syncProfileToCloud();
-  }, 10000);
+  }, 15000);
 
   // =========================================================================
-  // 启动主渲染循环
+  // 启动主渲染循环（舞台隐藏或标签不可见时彻底停止 rAF 与 WebGL 渲染，避免多开卡顿）
   // =========================================================================
   let lastTs = performance.now();
   let hudTick = 0;
+  let rafId = 0;
+
+  function shouldRunLoop() {
+    return engine.cloud.stageActive !== false && !document.hidden;
+  }
+
+  function stopRenderLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  function syncRenderLoop() {
+    if (shouldRunLoop()) {
+      if (!rafId) {
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+    } else {
+      stopRenderLoop();
+    }
+  }
+
+  document.addEventListener("visibilitychange", syncRenderLoop);
 
   function loop(ts) {
+    rafId = 0;
+    if (!shouldRunLoop()) return;
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
     lastTs = ts;
 
@@ -798,12 +833,14 @@
       hudTick = 0;
       updateBottomStats();
     }
-    requestAnimationFrame(loop);
+    if (shouldRunLoop()) {
+      rafId = requestAnimationFrame(loop);
+    }
   }
 
   if (window.SQUIRE_IS_EMBED) {
     window.parent.postMessage({ type: "SQUIRE_READY" }, window.location.origin);
   }
   engine.loadCloudProfile();
-  requestAnimationFrame(loop);
+  syncRenderLoop();
 })();

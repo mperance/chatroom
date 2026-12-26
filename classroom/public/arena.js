@@ -2558,6 +2558,13 @@
       Number(state.snapshot.round) !== Number(payload.round) ||
       Number(state.snapshot.matchNumber || 0) !== Number(payload.matchNumber || 0)
     );
+    const prevSnap = state.snapshot;
+    if (payload.leaderboard === undefined && prevSnap?.leaderboard) {
+      payload.leaderboard = prevSnap.leaderboard;
+    }
+    if (payload.killFeed === undefined && prevSnap?.killFeed) {
+      payload.killFeed = prevSnap.killFeed;
+    }
     state.snapshot = payload;
     state.snapshotReceivedAt = performance.now();
     state.snapshotCount += 1;

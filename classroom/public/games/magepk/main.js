@@ -572,6 +572,9 @@ function handleServerWsMessage(msg) {
   if (type === "magepk_room_state") {
     const switchedRoom = !onlineRoom || onlineRoom.roomId !== payload.roomId;
     if (switchedRoom) resetOnlineSmoothing();
+    if (!switchedRoom && payload.scores === undefined && onlineRoom?.scores) {
+      payload.scores = onlineRoom.scores;
+    }
     onlineRoom = payload;
     gameMode = "online";
     if (payload.mode === "battlefield") {
@@ -608,6 +611,7 @@ function setLocked(locked, msg) {
     onlineRoom = null; myOnlineSide = 0;
     resetOnlineSmoothing();
   }
+  syncRenderLoop();
 }
 
 function autoEnterBattlefieldIfReady() {
@@ -644,6 +648,7 @@ window.addEventListener("message", (event) => {
       resetOnlineSmoothing();
       userChosePractice = false;
     }
+    syncRenderLoop();
   } else if (data.type === "MAGEPK_SET_MUTE") {
     muted = !!data.muted;
   }
@@ -1210,7 +1215,35 @@ function drawFighterToFrame(p, f, seed) {
 }
 
 let lastTs = 0;
+let rafId = 0;
+
+function shouldRunLoop() {
+  return isActive && !isLocked && !document.hidden;
+}
+
+function stopRenderLoop() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+}
+
+function syncRenderLoop() {
+  if (shouldRunLoop()) {
+    if (!rafId) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(loop);
+    }
+  } else {
+    stopRenderLoop();
+  }
+}
+
+document.addEventListener("visibilitychange", syncRenderLoop);
+
 function loop(ts) {
+  rafId = 0;
+  if (!shouldRunLoop()) return;
   if (!lastTs) lastTs = ts;
   const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
   lastTs = ts;
@@ -1500,7 +1533,9 @@ function loop(ts) {
             : "准备中";
     }
   }
-  requestAnimationFrame(loop);
+  if (shouldRunLoop()) {
+    rafId = requestAnimationFrame(loop);
+  }
 }
 
 preloadElementSpells("fire");
@@ -1509,4 +1544,4 @@ refreshSkillBar();
 if (window.parent && window.parent !== window) {
   window.parent.postMessage({ type: "MAGEPK_READY" }, window.location.origin);
 }
-requestAnimationFrame(loop);
+syncRenderLoop();

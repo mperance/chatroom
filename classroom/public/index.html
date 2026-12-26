@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=molotov1_gm4">
+  <link rel="stylesheet" href="style.css?v=perf1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -87,9 +87,6 @@
           </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-squire-btn" title="点击开关再派见习骑士来服务">
             <span class="pill-label" id="hub-admin-squire-text">骑士运行中</span>
-          </button>
-          <button type="button" class="admin-pill-btn active-success" id="hub-admin-pvz-btn" title="点击开关三界昼夜防线服务">
-            <span class="pill-label" id="hub-admin-pvz-text">三界运行中</span>
           </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-magepk-btn" title="点击开关贵族魔法PK场服务">
             <span class="pill-label" id="hub-admin-magepk-text">魔法PK运行中</span>
@@ -541,25 +538,6 @@
           </div>
         </button>
 
-        <button type="button" class="game-hub-card tone-snake spatial-tilt-card" id="game-hub-card-pvz" data-game-route="pvz" data-tilt="true">
-          <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="/games/pvz/assets/ui/Surface.jpg" alt="">
-            <div class="cartridge-scrim"></div>
-          </div>
-          <div class="cartridge-content">
-            <div class="game-hub-card-top">
-              <span class="game-hub-icon"><img class="portal-feature-img" src="/games/pvz/assets/ui/Sun.gif" alt="三界昼夜防线图标"></span>
-              <span class="game-hub-state is-running" id="game-hub-state-pvz">运行中</span>
-            </div>
-            <h3>三界昼夜防线 · 植物大战僵尸</h3>
-            <p>屋顶 · 草地 · 水池三线同步 · 滚轮无缝切图 · 每3波昼夜双向休眠 · 不停战实时换卡</p>
-            <div class="game-hub-card-foot">
-              <span id="game-hub-meta-pvz">免登录直进 · 战绩与卡组云端同步</span>
-              <span class="game-hub-play">开始游戏 →</span>
-            </div>
-          </div>
-        </button>
-
         <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-magepk" data-game-route="magepk" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true" style="background:radial-gradient(circle at 72% 30%, rgba(140,82,255,0.45), rgba(16,22,42,0.95) 68%);">
             <div class="cartridge-scrim"></div>
@@ -780,10 +758,6 @@
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-squire-btn" title="点击开关再派见习骑士来服务">
                 <svg class="ui-icon pill-icon" id="admin-squire-icon" aria-hidden="true"><use href="assets/icons.svg#icon-shield-check"></use></svg>
                 <span class="pill-label" id="admin-squire-text">骑士运行中</span>
-              </button>
-              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-pvz-btn" title="点击开关三界昼夜防线服务">
-                <svg class="ui-icon pill-icon" id="admin-pvz-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-                <span class="pill-label" id="admin-pvz-text">三界运行中</span>
               </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-magepk-btn" title="点击开关贵族魔法PK场服务">
                 <svg class="ui-icon pill-icon" id="admin-magepk-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
@@ -1370,36 +1344,7 @@
             id="squire-game-frame"
             title="再派见习骑士来！像素挂机策略小游戏"
             allow="autoplay; clipboard-write"
-            data-src="/games/squire/index.html?embed=chatroom&v=2d5_6"
-          ></iframe>
-        </div>
-      </section>
-
-      <!-- 🌻 三界昼夜防线 (PvZ Tri-Realm) iframe 舞台（免二次登录、账号云同步、教师热暂停） -->
-      <section id="pvz-game-stage" class="spire-game-stage" style="display:none;" aria-label="三界昼夜防线">
-        <div class="game-stage-header spire-stage-header">
-          <div class="game-info-left">
-            <span class="game-badge-round">🌻 三界昼夜防线</span>
-            <span class="game-category-tag" id="pvz-stage-status">屋顶 · 草地 · 水池 三线同步昼夜防线</span>
-          </div>
-          <div class="game-info-right">
-            <button type="button" class="game-btn game-btn-secondary" id="pvz-back-games-btn">返回游戏中心</button>
-            <button type="button" class="game-btn game-btn-fullscreen" id="pvz-fullscreen-btn" title="全屏" aria-pressed="false">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
-              <span class="fullscreen-label">全屏</span>
-            </button>
-            <button type="button" class="game-btn game-btn-close" id="pvz-close-btn" title="收起">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
-              收起
-            </button>
-          </div>
-        </div>
-        <div class="spire-playfield" id="pvz-playfield">
-          <iframe
-            id="pvz-game-frame"
-            title="三界昼夜防线 · Tri-Realm Day-Night Siege"
-            allow="autoplay; clipboard-write"
-            data-src="/games/pvz/index.html?embed=chatroom&v=pvz2"
+            data-src="/games/squire/index.html?embed=chatroom&v=perf1"
           ></iframe>
         </div>
       </section>
@@ -1429,7 +1374,7 @@
             title="贵族魔法 PK 场 · 像素即时格斗"
             allow="autoplay"
             style="display:block;width:100%;height:100%;border:0;"
-            data-src="/games/magepk/index.html?embed=chatroom&v=8"
+            data-src="/games/magepk/index.html?embed=chatroom&v=perf1"
           ></iframe>
         </div>
       </section>
@@ -2892,16 +2837,15 @@
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1"></script>
-  <script src="game-fullscreen.js?v=magepk1"></script>
-  <script src="app.js?v=gm4"></script>
+  <script src="game-fullscreen.js?v=perf1"></script>
+  <script src="app.js?v=perf1"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
-  <script src="squire-stage.js?v=2d5_6"></script>
-  <script src="pvz-stage.js?v=pvz2"></script>
-  <script src="magepk-stage.js?v=8"></script>
+  <script src="squire-stage.js?v=perf1"></script>
+  <script src="magepk-stage.js?v=perf1"></script>
   <script src="gun-mayhem-shared.js?v=gm2"></script>
-  <script src="arena.js?v=gm4"></script>
+  <script src="arena.js?v=perf1"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
     <div class="im-modal-card cases-center-card">
@@ -3257,21 +3201,6 @@
 
           <article class="changelog-card">
             <div class="changelog-card-media">
-              <img src="assets/changelog/pvz.webp" alt="三界昼夜防线草地水池屋顶概念图" loading="lazy">
-              <span class="changelog-tag is-game">全新游戏</span>
-            </div>
-            <div class="changelog-card-content">
-              <h4>三界昼夜防线 · 植物大战僵尸</h4>
-              <ul>
-                <li>屋顶、草地、水池三线同步实时演算，滚轮上下无缝切图，右侧雷达实时监控战况。</li>
-                <li>每 3 波切换昼夜并解锁 1 次实时不暂停换卡，共享阳光池与咖啡豆唤醒机制。</li>
-                <li>接入云课堂账号，历史战绩与卡组自动云端同步。</li>
-              </ul>
-            </div>
-          </article>
-
-          <article class="changelog-card">
-            <div class="changelog-card-media">
               <img src="assets/changelog/demolition.webp" alt="爆破模式 C4 攻防实机画面" loading="lazy">
               <span class="changelog-tag is-mode">全新模式</span>
             </div>
@@ -3359,7 +3288,7 @@
   </div>
 
   <script src="fps3d-boss-model.js"></script>
-  <script src="fps3d.js?v=molotov_lh2"></script>
-  <script src="cases.js?v=cases_preview1"></script>
+  <script src="fps3d.js?v=perf1"></script>
+  <script src="cases.js?v=perf1"></script>
 </body>
 </html>

@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-26-gunmayhem-v4";
+const LOCAL_CLIENT_VERSION = "2026-12-26-perf-v1";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -312,7 +312,7 @@ function maybeAutoReloadForHotUpdate(serverVersion) {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, pvzEnabled: true, magepkEnabled: true, vibeEnabled: true };
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, magepkEnabled: true, vibeEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -321,7 +321,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, pvz: 0, magepk: 0, vibe: 0 };
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, magepk: 0, vibe: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -554,8 +554,7 @@ function handleIncomingMessage(data) {
     if (typeof window.closeSpireStage === "function") window.closeSpireStage();
     if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
     if (typeof window.handleSquireLogout === "function") window.handleSquireLogout();
-    if (typeof window.handlePvzLogout === "function") window.handlePvzLogout();
-  if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
+    if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
     if (typeof closeSnakeStage === "function") closeSnakeStage();
     if (typeof closeGameStage === "function") closeGameStage();
     resetLocalSessionState();
@@ -609,7 +608,6 @@ function handleIncomingMessage(data) {
       pendingGameShutdowns.spire = payload.gameShutdowns.spire?.active ? payload.gameShutdowns.spire.endsAt : 0;
       pendingGameShutdowns.knowledgeDuel = payload.gameShutdowns.knowledgeDuel?.active ? payload.gameShutdowns.knowledgeDuel.endsAt : 0;
       pendingGameShutdowns.squire = payload.gameShutdowns.squire?.active ? payload.gameShutdowns.squire.endsAt : 0;
-      pendingGameShutdowns.pvz = payload.gameShutdowns.pvz?.active ? payload.gameShutdowns.pvz.endsAt : 0;
       pendingGameShutdowns.magepk = payload.gameShutdowns.magepk?.active ? payload.gameShutdowns.magepk.endsAt : 0;
     }
     if (typeof payload.globalMuteUndoUntil === "number") {
@@ -677,9 +675,6 @@ function handleIncomingMessage(data) {
     }
     if (typeof window.handleSquireAuthAck === "function") {
       window.handleSquireAuthAck();
-    }
-    if (typeof window.handlePvzAuthAck === "function") {
-      window.handlePvzAuthAck();
     }
     if (typeof window.handleMagepkAuthAck === "function") {
       window.handleMagepkAuthAck();
@@ -765,9 +760,6 @@ function handleIncomingMessage(data) {
         if (game === "squire" && typeof window.handleSquireGameConfig === "function") {
           window.handleSquireGameConfig(true);
         }
-        if (game === "pvz" && typeof window.handlePvzGameConfig === "function") {
-          window.handlePvzGameConfig(true);
-        }
         if (game === "magepk" && typeof window.handleMagepkGameConfig === "function") {
           window.handleMagepkGameConfig(true);
         }
@@ -780,8 +772,6 @@ function handleIncomingMessage(data) {
         else if (game === "knowledgeDuel" && typeof window.closeKnowledgeDuelStage === "function") window.closeKnowledgeDuelStage();
         else if (game === "squire" && typeof window.handleSquireGameConfig === "function") window.handleSquireGameConfig(false);
         else if (game === "squire" && typeof window.closeSquireStage === "function") window.closeSquireStage();
-        else if (game === "pvz" && typeof window.handlePvzGameConfig === "function") window.handlePvzGameConfig(false);
-        else if (game === "pvz" && typeof window.closePvzStage === "function") window.closePvzStage();
         else if (game === "magepk" && typeof window.handleMagepkGameConfig === "function") window.handleMagepkGameConfig(false);
         else if (game === "magepk" && typeof window.closeMagepkStage === "function") window.closeMagepkStage();
         else if (game === "vibe") {
@@ -797,7 +787,7 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_phased_shutdown") {
     const game = data.payload?.game;
-    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "pvz" || game === "magepk") {
+    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "magepk") {
       pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
       showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
       updateGameControlsUI();
@@ -3417,7 +3407,6 @@ async function fetchServerInfo() {
         pendingGameShutdowns.spire = data.gameShutdowns.spire?.active ? data.gameShutdowns.spire.endsAt : 0;
         pendingGameShutdowns.knowledgeDuel = data.gameShutdowns.knowledgeDuel?.active ? data.gameShutdowns.knowledgeDuel.endsAt : 0;
         pendingGameShutdowns.squire = data.gameShutdowns.squire?.active ? data.gameShutdowns.squire.endsAt : 0;
-        pendingGameShutdowns.pvz = data.gameShutdowns.pvz?.active ? data.gameShutdowns.pvz.endsAt : 0;
         pendingGameShutdowns.magepk = data.gameShutdowns.magepk?.active ? data.gameShutdowns.magepk.endsAt : 0;
       }
       if (typeof data.globalMuteUndoUntil === "number") {
@@ -3657,7 +3646,6 @@ async function performLogout() {
   if (typeof closeGameStage === "function") closeGameStage();
   if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
   if (typeof window.handleSquireLogout === "function") window.handleSquireLogout();
-  if (typeof window.handlePvzLogout === "function") window.handlePvzLogout();
   if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
   const wasHost = !!(currentServerInfo && currentServerInfo.isHost);
   try {
@@ -4054,6 +4042,9 @@ function handleSnakeDied(payload) {
 function handleSnakeTick(payload) {
   if (payload && payload.foods === undefined && snakeCurrentFrame?.foods) {
     payload.foods = snakeCurrentFrame.foods;
+  }
+  if (payload && payload.leaderboard === undefined && snakeCurrentFrame?.leaderboard) {
+    payload.leaderboard = snakeCurrentFrame.leaderboard;
   }
   latestSnakeTickData = payload;
   const receivedAt = performance.now();
@@ -4539,7 +4530,7 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
 
   const gameName = game === "snake"
     ? "贪吃蛇大作战"
-    : (game === "arena" ? "混乱大枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : (game === "squire" ? "再派见习骑士来" : (game === "pvz" ? "三界昼夜防线" : (game === "magepk" ? "贵族魔法PK场" : "你画我猜"))))));
+    : (game === "arena" ? "混乱大枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : (game === "squire" ? "再派见习骑士来" : (game === "magepk" ? "贵族魔法PK场" : "你画我猜")))));
   overlay.classList.add("show");
 
   if (phase === "countdown") {
@@ -4709,21 +4700,6 @@ function updateAdminUI() {
       squireText.textContent = "骑士已关闭";
     }
   }
-  const pvzBtn = document.getElementById("admin-toggle-pvz-btn");
-  const pvzText = document.getElementById("admin-pvz-text");
-  if (pvzBtn && pvzText) {
-    const pending = pendingGameShutdowns.pvz > Date.now();
-    if (pending) {
-      pvzBtn.className = "admin-pill-btn active-danger";
-      pvzText.textContent = "三界封盘中";
-    } else if (gameConfig.pvzEnabled !== false) {
-      pvzBtn.className = "admin-pill-btn active-success";
-      pvzText.textContent = "三界运行中";
-    } else {
-      pvzBtn.className = "admin-pill-btn active-danger";
-      pvzText.textContent = "三界已关闭";
-    }
-  }
   const magepkBtn = document.getElementById("admin-toggle-magepk-btn");
   const magepkText = document.getElementById("admin-magepk-text");
   if (magepkBtn && magepkText) {
@@ -4866,10 +4842,6 @@ function updateGameControlsUI() {
   if (gameConfig.squireEnabled === false && !squirePending && typeof window.handleSquireGameConfig === "function") {
     window.handleSquireGameConfig(false);
   }
-  const pvzPending = pendingGameShutdowns.pvz > Date.now();
-  if (gameConfig.pvzEnabled === false && !pvzPending && typeof window.handlePvzGameConfig === "function") {
-    window.handlePvzGameConfig(false);
-  }
   const magepkPending = pendingGameShutdowns.magepk > Date.now();
   if (gameConfig.magepkEnabled === false && !magepkPending && typeof window.handleMagepkGameConfig === "function") {
     window.handleMagepkGameConfig(false);
@@ -4888,7 +4860,6 @@ const adminToggleFps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
 const adminTogglePveBtn = document.getElementById("admin-toggle-pve-btn");
 const adminToggleKdBtn = document.getElementById("admin-toggle-kd-btn");
 const adminToggleSquireBtn = document.getElementById("admin-toggle-squire-btn");
-const adminTogglePvzBtn = document.getElementById("admin-toggle-pvz-btn");
 const adminToggleMagepkBtn = document.getElementById("admin-toggle-magepk-btn");
 const adminToggleVibeBtn = document.getElementById("admin-toggle-vibe-btn");
 const adminPanelToggle = document.getElementById("admin-panel-toggle");
@@ -5044,24 +5015,6 @@ if (adminToggleSquireBtn) {
         type: "admin_toggle_game",
         payload: {
           game: "squire",
-          enable: currentlyUnavailable
-        }
-      }));
-      sound.playPop();
-    }
-  });
-}
-
-if (adminTogglePvzBtn) {
-  adminTogglePvzBtn.addEventListener("click", () => {
-    if (!myIdentity.isAdmin) return;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      const currentlyUnavailable =
-        gameConfig.pvzEnabled === false || pendingGameShutdowns.pvz > Date.now();
-      ws.send(JSON.stringify({
-        type: "admin_toggle_game",
-        payload: {
-          game: "pvz",
           enable: currentlyUnavailable
         }
       }));
@@ -7103,7 +7056,7 @@ if (reviewTaskDeleteBtn) {
 // 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
 // ======================================================================
 window.AppRouter = (() => {
-  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire", "knowledge-duel", "squire", "pvz", "magepk"]);
+  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire", "knowledge-duel", "squire", "magepk"]);
   let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
   let hasAppliedInitialRoute = false;
   let currentRoute = "hub";
@@ -7330,7 +7283,6 @@ window.AppRouter = (() => {
     if (gameId === "spire") return !gameConfig.spireEnabled || pendingGameShutdowns.spire > Date.now();
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false || pendingGameShutdowns.knowledgeDuel > Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false || pendingGameShutdowns.squire > Date.now();
-    if (gameId === "pvz") return gameConfig.pvzEnabled === false || pendingGameShutdowns.pvz > Date.now();
     if (gameId === "magepk") return gameConfig.magepkEnabled === false || pendingGameShutdowns.magepk > Date.now();
     return false;
   }
@@ -7343,7 +7295,6 @@ window.AppRouter = (() => {
     if (gameId === "spire") return !gameConfig.spireEnabled && pendingGameShutdowns.spire <= Date.now();
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false && pendingGameShutdowns.knowledgeDuel <= Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false && pendingGameShutdowns.squire <= Date.now();
-    if (gameId === "pvz") return gameConfig.pvzEnabled === false && pendingGameShutdowns.pvz <= Date.now();
     if (gameId === "magepk") return gameConfig.magepkEnabled === false && pendingGameShutdowns.magepk <= Date.now();
     return false;
   }
@@ -7362,7 +7313,6 @@ window.AppRouter = (() => {
       if (typeof window.closeSpireStage === "function") window.closeSpireStage();
       if (typeof window.closeKnowledgeDuelStage === "function") window.closeKnowledgeDuelStage();
       if (typeof window.closeSquireStage === "function") window.closeSquireStage();
-      if (typeof window.closePvzStage === "function") window.closePvzStage();
       if (typeof window.closeMagepkStage === "function") window.closeMagepkStage();
     } finally {
       isRoutingTransition = false;
@@ -7382,8 +7332,6 @@ window.AppRouter = (() => {
       window.openKnowledgeDuelStage();
     } else if (gameId === "squire" && typeof window.openSquireStage === "function") {
       window.openSquireStage();
-    } else if (gameId === "pvz" && typeof window.openPvzStage === "function") {
-      window.openPvzStage();
     } else if (gameId === "magepk" && typeof window.openMagepkStage === "function") {
       window.openMagepkStage();
     } else if (gameId === "draw" && typeof openGameStage === "function") {
@@ -7704,7 +7652,6 @@ window.AppRouter = (() => {
     syncAdminBtnPair("hub-admin-arena-btn", "hub-admin-arena-text", "admin-toggle-arena-btn", "admin-arena-text");
     syncAdminBtnPair("hub-admin-kd-btn", "hub-admin-kd-text", "admin-toggle-kd-btn", "admin-kd-text");
     syncAdminBtnPair("hub-admin-squire-btn", "hub-admin-squire-text", "admin-toggle-squire-btn", "admin-squire-text");
-    syncAdminBtnPair("hub-admin-pvz-btn", "hub-admin-pvz-text", "admin-toggle-pvz-btn", "admin-pvz-text");
     syncAdminBtnPair("hub-admin-magepk-btn", "hub-admin-magepk-text", "admin-toggle-magepk-btn", "admin-magepk-text");
     syncAdminBtnPair("hub-admin-vibe-btn", "hub-admin-vibe-text", "admin-toggle-vibe-btn", "admin-vibe-text");
 
@@ -7775,15 +7722,6 @@ window.AppRouter = (() => {
         "2.5D 立体 · 军团推图",
         gameConfig.squireEnabled !== false
           ? "免登录直进 · 4大连续区域救国王"
-          : "老师已暂停该游戏"
-      ],
-      [
-        "pvz",
-        gameConfig.pvzEnabled !== false,
-        pendingGameShutdowns.pvz > Date.now(),
-        "三线同步 · 昼夜换卡",
-        gameConfig.pvzEnabled !== false
-          ? "免登录直进 · 战绩与卡组云端同步"
           : "老师已暂停该游戏"
       ],
       [
@@ -8003,7 +7941,6 @@ window.AppRouter = (() => {
     bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
     bindProxyClick("hub-admin-kd-btn", "admin-toggle-kd-btn");
     bindProxyClick("hub-admin-squire-btn", "admin-toggle-squire-btn");
-    bindProxyClick("hub-admin-pvz-btn", "admin-toggle-pvz-btn");
     bindProxyClick("hub-admin-magepk-btn", "admin-toggle-magepk-btn");
     bindProxyClick("hub-admin-vibe-btn", "admin-toggle-vibe-btn");
     bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");

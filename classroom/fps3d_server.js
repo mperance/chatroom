@@ -1621,7 +1621,7 @@ function createFps3dEngine(deps) {
     };
   }
 
-  function buildSnapshot(room, includeKillFeed = true, viewerUserId = "") {
+  function buildSnapshot(room, includeKillFeed = true, viewerUserId = "", includeRoomCounts = true) {
     const now = room.logicalNowMs;
     const isEnded = room.status === "ended";
     const isPve = room.mode === "pve_boss";
@@ -1733,7 +1733,7 @@ function createFps3dEngine(deps) {
       killTarget: room.killTarget || FPS3D_KILL_TARGET,
       teamScores: { ...room.teamScores },
       teamCounts: getTeamCounts(room),
-      roomCounts: buildLobbyRoomCounts(),
+      ...(includeRoomCounts ? { roomCounts: buildLobbyRoomCounts() } : {}),
       winnerTeam: room.winnerTeam,
       players,
       tracers: room.tracers.map((tr) => ({
@@ -1799,7 +1799,8 @@ function createFps3dEngine(deps) {
     if (room.viewers.size === 0) return;
     const includeKillFeed = room.killFeedBroadcastRemaining > 0;
     if (includeKillFeed) room.killFeedBroadcastRemaining -= 1;
-    const serialized = JSON.stringify(buildSnapshot(room, includeKillFeed));
+    const includeRoomCounts = room.status !== "running" || room.seq <= 2 || room.seq % 10 === 0;
+    const serialized = JSON.stringify(buildSnapshot(room, includeKillFeed, "", includeRoomCounts));
     const isEvenTick = room.seq % 2 === 0;
     room.viewers.forEach((meta, ws) => {
       if (ws.readyState !== 1) return;

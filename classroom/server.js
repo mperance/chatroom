@@ -22,7 +22,6 @@ const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const { createKdProfileStore } = require("./kd_profile_store");
 const { createSquireProfileStore } = require("./squire_profile_store");
-const { createPvzProfileStore } = require("./pvz_profile_store");
 const { createVibeStore } = require("./vibe_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
@@ -57,9 +56,6 @@ const kdProfileStore = createKdProfileStore({
 const squireProfileStore = createSquireProfileStore({
   dataDir: CHAT_DATA_DIR
 });
-const pvzProfileStore = createPvzProfileStore({
-  dataDir: CHAT_DATA_DIR
-});
 const vibeStore = createVibeStore({
   dataDir: CHAT_DATA_DIR
 });
@@ -73,7 +69,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-26-gunmayhem-v4";
+const CLIENT_BUILD_VERSION = "2026-12-26-perf-v1";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -89,7 +85,6 @@ const gameConfig = {
   spireEnabled: true,
   knowledgeDuelEnabled: true,
   squireEnabled: true,
-  pvzEnabled: true,
   magepkEnabled: true,
   vibeEnabled: true
 };
@@ -105,7 +100,6 @@ const gameGraceTimers = {
   spire: null,
   knowledgeDuel: null,
   squire: null,
-  pvz: null,
   magepk: null,
   vibe: null
 };
@@ -118,7 +112,6 @@ const gameShutdownGenerations = {
   spire: 0,
   knowledgeDuel: 0,
   squire: 0,
-  pvz: 0,
   magepk: 0,
   vibe: 0
 };
@@ -131,7 +124,6 @@ const gameShutdownEndsAt = {
   spire: 0,
   knowledgeDuel: 0,
   squire: 0,
-  pvz: 0,
   magepk: 0,
   vibe: 0
 };
@@ -144,7 +136,6 @@ const gameArchives = {
   spire: null,
   knowledgeDuel: null,
   squire: null,
-  pvz: null,
   magepk: null,
   vibe: null
 };
@@ -157,7 +148,6 @@ const GAME_CONFIG_KEYS = {
   spire: "spireEnabled",
   knowledgeDuel: "knowledgeDuelEnabled",
   squire: "squireEnabled",
-  pvz: "pvzEnabled",
   magepk: "magepkEnabled",
   vibe: "vibeEnabled"
 };
@@ -170,14 +160,13 @@ const GAME_DISPLAY_NAMES = {
   spire: "深渊尖塔",
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
-  pvz: "三界昼夜防线",
   magepk: "贵族魔法PK场",
   vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
 const spireRelay = createSpireRelay({ safeSend });
-const magepkEngine = createMagePkEngine({ safeSend, isEnabled: () => !!gameConfig.magepkEnabled });
+const magepkEngine = createMagePkEngine({ safeSend, isEnabled: () => !!gameConfig.magepkEnabled, preSerialize: true });
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -694,10 +683,6 @@ function getGameShutdownSnapshot() {
     squire: {
       active: !!gameGraceTimers.squire,
       endsAt: gameShutdownEndsAt.squire || 0
-    },
-    pvz: {
-      active: !!gameGraceTimers.pvz,
-      endsAt: gameShutdownEndsAt.pvz || 0
     },
     magepk: {
       active: !!gameGraceTimers.magepk,
@@ -1476,9 +1461,10 @@ function updateSnakeRoom(room) {
 
 function buildSnakeSnapshot(room, options = {}) {
   const snakesData = [];
-  const leaderboard = [];
-  const now = Date.now();
   const includeFoods = options.includeFoods !== false;
+  const includeLeaderboard = options.includeLeaderboard !== false;
+  const leaderboard = includeLeaderboard ? [] : null;
+  const now = Date.now();
 
   for (const s of room.snakes.values()) {
     const isInvincible = now < (s.invincibleUntil || 0);
@@ -1498,17 +1484,17 @@ function buildSnakeSnapshot(room, options = {}) {
         invincibleRemainingMs
       });
     }
-    leaderboard.push({
-      userId: s.userId,
-      username: s.username,
-      score: s.score,
-      length: s.length,
-      isAlive: s.isAlive,
-      isInvincible
-    });
+    if (leaderboard) {
+      leaderboard.push({
+        userId: s.userId,
+        username: s.username,
+        score: s.score,
+        length: s.length,
+        isAlive: s.isAlive,
+        isInvincible
+      });
+    }
   }
-
-  leaderboard.sort((a, b) => b.score - a.score);
 
   const payload = {
     roomId: room.roomId,
@@ -1518,10 +1504,13 @@ function buildSnakeSnapshot(room, options = {}) {
     gridRows: SNAKE_GRID_ROWS,
     foodsVersion: room.foodsVersion || 1,
     snakes: snakesData,
-    leaderboard: leaderboard.slice(0, 8),
     aliveCount: snakesData.length,
     tickMs: SNAKE_TICK_MS
   };
+  if (leaderboard) {
+    leaderboard.sort((a, b) => b.score - a.score);
+    payload.leaderboard = leaderboard.slice(0, 8);
+  }
   if (includeFoods) {
     payload.foods = room.foods;
   }
@@ -1534,14 +1523,19 @@ function buildSnakeSnapshot(room, options = {}) {
 
 function sendSnakeSnapshot(room, ws) {
   if (!ws) return;
-  safeSend(ws, JSON.stringify(buildSnakeSnapshot(room, { includeFoods: true })), true);
+  safeSend(ws, JSON.stringify(buildSnakeSnapshot(room, { includeFoods: true, includeLeaderboard: true })), true);
 }
 
 function broadcastSnakeSnapshot(room) {
   if (!room.viewers || room.viewers.size === 0) return;
-  const includeFoods = Boolean(room.foodsDirty) || (room.tickSeq % 20 === 0);
-  if (includeFoods) room.foodsDirty = false;
-  const tickMsg = JSON.stringify(buildSnakeSnapshot(room, { includeFoods }));
+  const sinceFoods = (room.tickSeq || 0) - (room.lastFoodsBroadcastTick || 0);
+  const includeFoods = (Boolean(room.foodsDirty) && sinceFoods >= 4) || (room.tickSeq % 40 === 0);
+  if (includeFoods) {
+    room.foodsDirty = false;
+    room.lastFoodsBroadcastTick = room.tickSeq || 0;
+  }
+  const includeLeaderboard = (room.tickSeq % 10 === 0) || room.tickSeq <= 2;
+  const tickMsg = JSON.stringify(buildSnakeSnapshot(room, { includeFoods, includeLeaderboard }));
   room.viewers.forEach((ws) => safeSend(ws, tickMsg, true));
 }
 
@@ -1601,16 +1595,40 @@ app.use(
   })
 );
 app.use(
-  "/games/pvz/assets",
-  express.static(path.join(PUBLIC_DIR, "games", "pvz", "assets"), {
+  "/assets",
+  express.static(path.join(PUBLIC_DIR, "assets"), {
+    maxAge: "7d"
+  })
+);
+app.use(
+  "/vendor",
+  express.static(path.join(PUBLIC_DIR, "vendor"), {
+    maxAge: "30d"
+  })
+);
+app.use(
+  "/uploads/images",
+  express.static(CHAT_IMAGES_DIR, {
     maxAge: "7d"
   })
 );
 const KNOWLEDGE_DUEL_DIR = path.resolve(__dirname, "..", "knowledge-duel");
 if (fs.existsSync(KNOWLEDGE_DUEL_DIR)) {
-  app.use("/knowledge-duel", express.static(KNOWLEDGE_DUEL_DIR));
+  app.use("/knowledge-duel", express.static(KNOWLEDGE_DUEL_DIR, { maxAge: "1h" }));
 }
-app.use(express.static(PUBLIC_DIR));
+app.use(
+  express.static(PUBLIC_DIR, {
+    setHeaders: (res, filePath) => {
+      if (/\.html?$/i.test(filePath)) {
+        res.setHeader("Cache-Control", "no-cache");
+      } else if (res.req && res.req.query && res.req.query.v) {
+        res.setHeader("Cache-Control", "public, max-age=604800");
+      } else {
+        res.setHeader("Cache-Control", "public, max-age=3600");
+      }
+    }
+  })
+);
 
 const CHAT_SESSION_COOKIE = "chat_session_token";
 
@@ -2329,72 +2347,6 @@ function handleSaveSquireProfile(req, res) {
 app.put("/api/squire/profile", handleSaveSquireProfile);
 app.post("/api/squire/profile", handleSaveSquireProfile);
 
-// ============================================================================
-// 《三界昼夜防线》(PvZ Tri-Realm) 云端档案 API（战绩与三界卡组自动同步，不发 CS 积分）
-// ============================================================================
-app.get("/api/pvz/profile", (req, res) => {
-  res.set("Cache-Control", "no-store, private");
-  const token = extractSessionTokenAllowCookie(req);
-  const auth = authStore.verifySessionToken(token);
-  if (!auth) {
-    if (req.query && String(req.query.optional || "") === "1") {
-      return res.json({
-        status: "guest",
-        authenticated: false,
-        self: null,
-        profile: null,
-        gameEnabled: !!gameConfig.pvzEnabled
-      });
-    }
-    return res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
-  }
-  setChatSessionCookie(res, auth.session.token, req);
-  syncUserCache(auth.account);
-  const isTeacher = isAdminRole(auth.account.role);
-  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
-  const self = serializeUser(auth.account, {
-    isAdmin: isTeacher,
-    isSuperAdmin
-  });
-  return res.json({
-    status: "ok",
-    authenticated: true,
-    self: { ...self, isTeacher, isSuperAdmin },
-    profile: pvzProfileStore.getProfile(auth.account.userId),
-    gameEnabled: !!gameConfig.pvzEnabled
-  });
-});
-
-function handleSavePvzProfile(req, res) {
-  res.set("Cache-Control", "no-store, private");
-  const auth = requireAuthSessionAllowCookie(req, res);
-  if (!auth) return;
-  if (req.body && req.body.reset === true) {
-    const fresh = pvzProfileStore.resetProfile(auth.account.userId);
-    return res.json({
-      status: "ok",
-      reset: true,
-      profile: fresh,
-      updatedAt: fresh.updatedAt
-    });
-  }
-  const payload = (req.body && req.body.profile && typeof req.body.profile === "object")
-    ? req.body.profile
-    : req.body;
-  const saved = pvzProfileStore.saveProfile(auth.account.userId, payload);
-  if (!saved) {
-    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "三界防线存档格式无效" });
-  }
-  return res.json({
-    status: "ok",
-    profile: saved,
-    updatedAt: saved.updatedAt
-  });
-}
-
-app.put("/api/pvz/profile", handleSavePvzProfile);
-app.post("/api/pvz/profile", handleSavePvzProfile);
-
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
@@ -2628,7 +2580,6 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
   economyStore.deleteUserEconomy(targetUserId);
   kdProfileStore.deleteProfile(targetUserId);
   squireProfileStore.deleteProfile(targetUserId);
-  pvzProfileStore.deleteProfile(targetUserId);
   mutedUsers.delete(targetUserId);
   if (muteCoolingTimers.has(targetUserId)) {
     clearTimeout(muteCoolingTimers.get(targetUserId));
@@ -2957,12 +2908,14 @@ app.post("/api/economy/market/list", (req, res) => {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
   if (activeWss) {
+    const totalCount = economyStore.getMarketSnapshot()?.stats?.totalCount ?? 0;
     safeBroadcastAuthenticated(activeWss, {
       type: "economy_market_update",
       payload: {
         action: "listed",
         listingId: result.listing.listingId,
-        sellerId: auth.account.userId
+        sellerId: auth.account.userId,
+        totalCount
       }
     });
   }
@@ -2978,12 +2931,14 @@ app.post("/api/economy/market/reprice", (req, res) => {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
   if (activeWss) {
+    const totalCount = economyStore.getMarketSnapshot()?.stats?.totalCount ?? 0;
     safeBroadcastAuthenticated(activeWss, {
       type: "economy_market_update",
       payload: {
         action: "repriced",
         listingId: result.listing.listingId,
-        sellerId: auth.account.userId
+        sellerId: auth.account.userId,
+        totalCount
       }
     });
   }
@@ -3011,12 +2966,14 @@ app.post("/api/economy/market/cancel", (req, res) => {
     });
   }
   if (activeWss) {
+    const totalCount = economyStore.getMarketSnapshot()?.stats?.totalCount ?? 0;
     safeBroadcastAuthenticated(activeWss, {
       type: "economy_market_update",
       payload: {
         action: "cancelled",
         listingId,
-        sellerId: result.sellerId
+        sellerId: result.sellerId,
+        totalCount
       }
     });
   }
@@ -3048,6 +3005,7 @@ app.post("/api/economy/market/buy", (req, res) => {
     }
   });
   if (activeWss) {
+    const totalCount = economyStore.getMarketSnapshot()?.stats?.totalCount ?? 0;
     safeBroadcastAuthenticated(activeWss, {
       type: "economy_market_update",
       payload: {
@@ -3055,7 +3013,8 @@ app.post("/api/economy/market/buy", (req, res) => {
         listingId,
         sellerId: result.sellerId,
         buyerId: auth.account.userId,
-        trade: result.trade
+        trade: result.trade,
+        totalCount
       }
     });
   }
@@ -4526,22 +4485,6 @@ function finalizeSquireShutdown(wss, generation) {
   });
 }
 
-function finalizePvzShutdown(wss, generation) {
-  if (generation !== gameShutdownGenerations.pvz || gameConfig.pvzEnabled) return;
-  gameGraceTimers.pvz = null;
-  gameShutdownEndsAt.pvz = 0;
-  gameArchives.pvz = { game: "pvz", archivedAt: Date.now() };
-  safeBroadcastAll(wss, {
-    type: "admin_game_config_update",
-    payload: {
-      gameConfig: { ...gameConfig },
-      game: "pvz",
-      phase: "locked",
-      archive: gameArchives.pvz
-    }
-  });
-}
-
 function finalizeMagepkShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.magepk || gameConfig.magepkEnabled) return;
   gameGraceTimers.magepk = null;
@@ -4585,7 +4528,6 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     spire: finalizeSpireShutdown,
     knowledgeDuel: finalizeKnowledgeDuelShutdown,
     squire: finalizeSquireShutdown,
-    pvz: finalizePvzShutdown,
     magepk: finalizeMagepkShutdown,
     vibe: finalizeVibeShutdown
   };
@@ -4669,7 +4611,19 @@ function startServer(port, remainingAttempts) {
   const server = http.createServer(app);
 
   // 普通聊天仍限制 16KB；仅深渊尖塔房主快照允许最大 1.5MB。
-  const wss = new WebSocketServer({ server, maxPayload: 1600 * 1024 });
+  // 开启轻量 perMessageDeflate（>512B 才压缩、level=1 极低 CPU、NoContextTakeover 零连接常驻内存），大幅压低实时游戏快照公网带宽。
+  const wss = new WebSocketServer({
+    server,
+    maxPayload: 1600 * 1024,
+    perMessageDeflate: {
+      threshold: 512,
+      zlibDeflateOptions: { level: 1, memLevel: 7, chunkSize: 4096 },
+      zlibInflateOptions: { chunkSize: 4096 },
+      serverNoContextTakeover: true,
+      clientNoContextTakeover: true,
+      concurrencyLimit: 10
+    }
+  });
   activeWss = wss;
   wss.on("error", () => {});
 
@@ -6186,7 +6140,6 @@ function gracefulFlush() {
     taskStore.flushSync();
     kdProfileStore.flushSync();
     squireProfileStore.flushSync();
-    pvzProfileStore.flushSync();
     vibeStore.flushSync();
   } catch (_) {}
 }
@@ -6216,7 +6169,6 @@ module.exports = {
   taskStore,
   kdProfileStore,
   squireProfileStore,
-  pvzProfileStore,
   vibeStore,
   fps3dEngine,
   spireRelay,

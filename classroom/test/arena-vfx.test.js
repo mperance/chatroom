@@ -87,7 +87,7 @@ test("Gun Mayhem 25 optimized pixelfx sheets match manifest, PNG headers, <=2048
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
   assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm2"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm4"/);
+  assert.match(indexHtml, /src="arena\.js\?v=perf1"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 25);

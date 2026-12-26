@@ -10956,11 +10956,7 @@ body[data-app-route="games"][data-active-game="knowledge-duel"] #emoji-sticker-p
 body[data-app-route="games"][data-active-game="squire"] .messages-container,
 body[data-app-route="games"][data-active-game="squire"] .composer-shell,
 body[data-app-route="games"][data-active-game="squire"] .input-panel,
-body[data-app-route="games"][data-active-game="squire"] #emoji-sticker-popover,
-body[data-app-route="games"][data-active-game="pvz"] .messages-container,
-body[data-app-route="games"][data-active-game="pvz"] .composer-shell,
-body[data-app-route="games"][data-active-game="pvz"] .input-panel,
-body[data-app-route="games"][data-active-game="pvz"] #emoji-sticker-popover {
+body[data-app-route="games"][data-active-game="squire"] #emoji-sticker-popover {
   display: none !important;
 }
 
@@ -14085,7 +14081,6 @@ body[data-app-route="chat"] .feishu-input::placeholder {
 #spire-game-frame,
 #kd-game-frame,
 #squire-game-frame,
-#pvz-game-frame,
 #magepk-game-frame {
   display: block;
   width: 100%;

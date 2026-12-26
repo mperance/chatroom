@@ -781,7 +781,6 @@ test("demolition client snaps survivors on sub-round/team/freeze transitions and
   const changelogDir = path.join(__dirname, "../public/assets/changelog");
   for (const file of [
     "magepk.webp",
-    "pvz.webp",
     "demolition.webp",
     "inferno.webp",
     "skeleton_hole.webp",
