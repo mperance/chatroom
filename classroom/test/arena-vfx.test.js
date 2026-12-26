@@ -80,18 +80,18 @@ function createCanvas2dStub() {
   };
 }
 
-test("Gun Mayhem v7 46 optimized pixelfx sheets (16 weapons + transitions) match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
+test("Gun Mayhem v8 49 optimized pixelfx sheets (17 weapons + trap awakening + Final KO + transitions) match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
   const manifestPath = path.join(ROOT, "public", "assets", "vfx-gm", "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   assert.equal(manifest.generator, "pixelfx-gun-mayhem-optimized");
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm7"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm7"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm8"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm8"/);
 
   const keys = Object.keys(manifest.effects);
-  assert.equal(keys.length, 46);
+  assert.equal(keys.length, 49);
 
   // Instant muzzle flashes must be snappy and never linger on the battlefield!
   assert.ok(manifest.effects.muzzle_smg.frames / manifest.effects.muzzle_smg.fps <= 0.14, "SMG muzzle flash must vanish within 140ms");
@@ -103,9 +103,10 @@ test("Gun Mayhem v7 46 optimized pixelfx sheets (16 weapons + transitions) match
     "flamer_inferno", "hit_crit", "hit_pow", "hit_zap", "burn_aura", "wall_slam", "shatter_wood", "shatter_ice", "blast_barrel",
     "trans_slash", "trans_shatter",
     "proj_saw", "proj_icelance", "blast_frost", "beam_lightning", "blast_thunder",
-    "proj_blackhole", "blast_void", "proj_fireball", "proj_arcane", "blast_arcane"
+    "proj_blackhole", "blast_void", "proj_fireball", "proj_arcane", "blast_arcane",
+    "trap_unlock", "trap_emp", "ko_impact"
   ]) {
-    assert.ok(manifest.effects[newKey], `missing v7 VFX/transition ${newKey}`);
+    assert.ok(manifest.effects[newKey], `missing v8 VFX/transition ${newKey}`);
   }
 
   for (const key of keys) {
@@ -126,17 +127,27 @@ test("Gun Mayhem v7 46 optimized pixelfx sheets (16 weapons + transitions) match
   }
 });
 
-test("Gun Mayhem v5 shared physics supports 1600x900 5 maps, destructible platforms, slam bounce, and 4-edge OOB KO", () => {
+test("Gun Mayhem v8 shared physics supports 1600x900 5 maps, 17 weapons (incl. grenade), 10s delayed trap awakening, 2D opposite recoil flight, destructible platforms, slam bounce, and 4-edge OOB KO", () => {
   assert.equal(Shared.WORLD.width, 1600);
   assert.equal(Shared.WORLD.height, 900);
   assert.equal(Shared.PHYSICS.maxLives, 1);
+  assert.equal(Shared.PHYSICS.minFighters, 4);
+  assert.equal(Shared.PHYSICS.trapDelayMs, 10000);
+  assert.equal(Shared.PHYSICS.grenadeMax, 0);
   assert.equal(Shared.MAP_ORDER.length, 5);
-  assert.equal(Object.keys(Shared.WEAPONS).length, 16);
-  for (const wid of ["sawgun", "frostgun", "railgun", "blackhole", "meteor", "arcane"]) {
-    assert.ok(Shared.WEAPONS[wid], `missing v7 weapon ${wid}`);
+  assert.equal(Object.keys(Shared.WEAPONS).length, 17);
+  for (const wid of ["sawgun", "frostgun", "railgun", "blackhole", "meteor", "arcane", "grenade"]) {
+    assert.ok(Shared.WEAPONS[wid], `missing v8 weapon ${wid}`);
   }
   assert.equal(Shared.HATS.length, 8);
   assert.equal(Shared.WEAPONS.flamer.muzzleVfx, "flamer_inferno");
+
+  // 2D opposite recoil propulsion: shooting straight down with heavy weapon launches fighter upward off the ground!
+  const recoilTester = { kvx: 0, vy: 0, grounded: true, onIce: false, ridingPlatId: "p1", facing: 1 };
+  Shared.apply2DRecoil(recoilTester, Math.PI / 2, 420);
+  assert.equal(recoilTester.grounded, false, "downward heavy shot must lift fighter off ground");
+  assert.ok(recoilTester.vy < -250, `downward shot must impart strong upward velocity, got ${recoilTester.vy}`);
+  assert.ok(Math.abs(recoilTester.kvx) < 5, "straight-down shot should not impart horizontal recoil");
 
   // Every map has destructible platforms, explosive barrels, AND anti-stalemate large contraptions + moving rides!
   for (const mapId of Shared.MAP_ORDER) {
@@ -144,18 +155,29 @@ test("Gun Mayhem v5 shared physics supports 1600x900 5 maps, destructible platfo
     const destPlats = m.platforms.filter((pl) => pl.destructible);
     assert.ok(destPlats.length >= 2, `map ${mapId} must have >=2 destructible platforms`);
     assert.ok(Array.isArray(m.barrels) && m.barrels.length >= 2, `map ${mapId} must have >=2 TNT barrels`);
-    const ct = Shared.computeMapContraptions(m, 1500, false);
-    assert.ok(ct.movingPlats.length >= 1, `map ${mapId} must have >=1 moving shuttle/ferry to prevent stalemates`);
-    const hazardTotal = ct.pendulums.length + ct.sawblades.length + ct.crushers.length + ct.geysers.length + ct.lasers.length;
+    const ctDormant = Shared.computeMapContraptions(m, 3000, false);
+    assert.equal(ctDormant.trapPhase, "dormant");
+    assert.equal(ctDormant.trapsActive, false);
+    assert.ok(ctDormant.movingPlats.length >= 1, `map ${mapId} must have >=1 moving shuttle/ferry active at 0s`);
+    const ctArming = Shared.computeMapContraptions(m, 8500, false);
+    assert.equal(ctArming.trapPhase, "arming");
+    assert.equal(ctArming.trapsActive, false);
+    const ctActive = Shared.computeMapContraptions(m, 11500, false);
+    assert.equal(ctActive.trapPhase, "active");
+    assert.equal(ctActive.trapsActive, true);
+    const hazardTotal = ctActive.pendulums.length + ctActive.sawblades.length + ctActive.crushers.length + ctActive.geysers.length + ctActive.lasers.length;
     assert.ok(hazardTotal >= 1, `map ${mapId} must have >=1 large signature contraption`);
   }
 
-  // Verify sky_island giant central pendulum swings dynamically and moving ferry carries standing rider!
+  // Verify sky_island giant central pendulum stays locked during 0..7s and swings dynamically after 10s, while ferry moves at 0s!
   const sky = Shared.getMap("sky_island");
   const ct0 = Shared.computeMapContraptions(sky, 0, false);
-  const ct1 = Shared.computeMapContraptions(sky, 900, false);
+  const ct5 = Shared.computeMapContraptions(sky, 5000, false);
+  const ct11 = Shared.computeMapContraptions(sky, 11200, false);
   assert.equal(ct0.pendulums.length, 1);
-  assert.notEqual(Math.round(ct0.pendulums[0].bx), Math.round(ct1.pendulums[0].bx), "pendulum must swing across center");
+  assert.equal(Math.round(ct0.pendulums[0].bx), Math.round(ct5.pendulums[0].bx), "pendulum must stay locked during first 7s");
+  assert.notEqual(Math.round(ct0.pendulums[0].bx), Math.round(ct11.pendulums[0].bx), "pendulum must swing across center after 10s unlock");
+  const ct1 = Shared.computeMapContraptions(sky, 900, false);
   const ferry = ct1.movingPlats[0];
   const rider = {
     x: ferry.x + 20, y: ferry.y - Shared.PHYSICS.playerH, vx: 0, vy: 0, kvx: 0,
@@ -255,7 +277,7 @@ test("Gun Mayhem v5 shared physics supports 1600x900 5 maps, destructible platfo
   assert.equal(Shared.detectOutOfBounds({ x: 1450, y: 400 }), null);
 });
 
-test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based spectating, and 5-round MVP finale", () => {
+test("Gun Mayhem v8 enforces 4-fighter auto-fill (3..0 AI bots), 10s delayed traps, 360 aim pass-through indestructible plats, and 5-round MVP finale", () => {
   const sent = [];
   const wsMap = new Map();
   const makeSocket = (user) => {
@@ -283,32 +305,47 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   assert.equal(room.timer, null);
   assert.equal(room.players.size, 0);
 
-  // 1. Solo student clicks Start (arena_join) -> runs with 1 human + 1 practice AI (2 total)
+  // 1. Solo student clicks Start (arena_join) -> runs with 1 human + 3 AI bots (4 total fighters!)
   const ws1 = makeSocket({ userId: "u1", username: "小明" });
   engine.handleMessage(ws1, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "crown" } });
   assert.equal(room.status, "running");
   assert.ok(room.timer !== null);
   assert.equal(room.round, 1);
   assert.equal(room.totalRounds, 5);
-  assert.equal(room.players.size, 2, "solo room should have exactly 1 human + 1 practice AI");
+  assert.equal(room.players.size, 4, "1 human should auto-fill 3 AI bots to reach 4 fighters");
+  assert.equal(Array.from(room.players.values()).filter((p) => p.isBot).length, 3);
   assert.equal(room.players.get("u1").lives, 1, "Stick Fight mode: 1 life per map!");
 
-  // 2. Second student joins -> practice AI disappears immediately and fresh Round 1/5 starts!
+  // 2. Second student joins -> 2 humans + 2 AI bots (still 4 fighters!)
   const ws2 = makeSocket({ userId: "u2", username: "小红" });
   engine.handleMessage(ws2, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "ninja" } });
-  assert.equal(room.players.size, 2, "2 humans should have 0 AI bots");
-  assert.equal(Array.from(room.players.values()).some((p) => p.isBot), false);
+  assert.equal(room.players.size, 4, "2 humans should have 2 AI bots (4 total)");
+  assert.equal(Array.from(room.players.values()).filter((p) => p.isBot).length, 2);
   assert.equal(room.round, 1);
 
-  // 3. Third student joins mid-round -> enters spectator seat (waitingNextRound) until next round!
+  // 3. Third student joins mid-round -> 3 humans + 1 AI bot (u3 enters waitingNextRound until next round)
   const ws3 = makeSocket({ userId: "u3", username: "小刚" });
   engine.handleMessage(ws3, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "viking" } });
   const u3 = room.players.get("u3");
   assert.equal(u3.waitingNextRound, true);
   assert.equal(u3.eliminated, true);
   assert.equal(u3.alive, false);
+  assert.equal(Array.from(room.players.values()).filter((p) => p.isBot).length, 1, "3 humans should leave 1 AI bot");
 
-  // 4. Shield block + knockback + elemental burn/zap + destructible platform + TNT barrel + body-slam domino
+  // 4. Fourth student joins -> 4 humans + 0 AI bots!
+  const ws4 = makeSocket({ userId: "u4", username: "小美" });
+  engine.handleMessage(ws4, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "tophat" } });
+  assert.equal(Array.from(room.players.values()).filter((p) => p.isBot).length, 0, "4 humans must have 0 AI bots");
+  // Disconnect u4 & u3 temporarily for focused 1v1 physics tests (restores bots to keep 4 total -> toggle bots off for clean 1v1 deterministic math)
+  engine.handleDisconnect(ws4);
+  room.botsEnabled = false;
+  engine.handleMessage(ws1, { type: "arena_toggle_bots", payload: { roomId: "arena_lobby" } }); // toggles back on -> verify toggle
+  assert.equal(room.botsEnabled, true);
+  engine.handleMessage(ws1, { type: "arena_toggle_bots", payload: { roomId: "arena_lobby" } }); // off -> 0 bots during deterministic physics checks
+  assert.equal(room.botsEnabled, false);
+  assert.equal(Array.from(room.players.values()).filter((p) => p.isBot).length, 0);
+
+  // 4b. Shield block + knockback + elemental burn/zap + destructible platform + TNT barrel + body-slam domino
   const u1 = room.players.get("u1");
   const u2 = room.players.get("u2");
   u1.spawnShieldUntil = 0;
@@ -319,6 +356,20 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   assert.equal(engine._test.applyKnockback(room, u1, u2, 700, -250, "sniper", u1.x, u1.y), true);
   assert.ok(u1.kvx >= 600);
 
+  // 360-degree diagonal shot passes through indestructible platform while still shattering destructible platform!
+  room.mapId = "sky_island";
+  const skyMap = Shared.getMap("sky_island");
+  const solidPlat = skyMap.platforms.find((pl) => !pl.destructible);
+  const destPl = skyMap.platforms.find((pl) => pl.destructible);
+  assert.ok(solidPlat && destPl);
+  room.bullets = [{
+    id: "test_solid_pass", ownerId: "u1", weaponId: "pistol", kind: "bullet", color: "#fde68a",
+    x: solidPlat.x + solidPlat.w / 2, y: solidPlat.y - 4, vx: 0, vy: 600,
+    knockX: 400, knockY: -150, platDmg: 25, expiresAt: room.logicalNowMs + 2000
+  }];
+  engine._test.updateRoom(room);
+  assert.ok(room.bullets.some((b) => b.id === "test_solid_pass"), "360° bullet must pass cleanly through indestructible platform");
+
   // Elemental hit states: flamer ignites, laser zaps, frostgun freezes
   engine._test.applyKnockback(room, u2, u1, 300, -100, "flamer", u2.x, u2.y);
   assert.ok(u2.burnUntil > room.logicalNowMs, "flamer must ignite victim");
@@ -327,8 +378,16 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   engine._test.applyKnockback(room, u2, u1, 300, -100, "frostgun", u2.x, u2.y);
   assert.ok(u2.freezeUntil > room.logicalNowMs, "frostgun must freeze victim");
 
-  // New v7 blackhole suction pull + sawdisc bounce + railgun chain lightning
-  u1.weaponId = "blackhole"; u1.ammo = 3; u1.fireCooldownUntil = 0; u1.facing = 1;
+  // Pickupable grenade weapon launches along 360° aimAngle!
+  u1.weaponId = "grenade"; u1.ammo = 6; u1.fireCooldownUntil = 0; u1.aimAngle = -Math.PI / 4;
+  u1.x = 500; u1.y = 500; u1.input.shoot = true;
+  engine._test.updateRoom(room);
+  assert.ok(room.projectiles.some((pr) => pr.kind === "grenade"), "pickupable grenade weapon must spawn bouncy grenade projectile");
+  u1.input.shoot = false;
+  room.projectiles = [];
+
+  // Blackhole suction pull
+  u1.weaponId = "blackhole"; u1.ammo = 3; u1.fireCooldownUntil = 0; u1.aimAngle = 0; u1.facing = 1;
   u1.x = 500; u1.y = 500; u1.input.shoot = true;
   u2.x = 680; u2.y = 500; u2.kvx = 0; u2.alive = true; u2.eliminated = false;
   engine._test.updateRoom(room);
@@ -340,9 +399,6 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   room.projectiles = [];
 
   // Destructible platform damage & shatter
-  const curMap = Shared.getMap(room.mapId);
-  const destPl = curMap.platforms.find((pl) => pl.destructible);
-  assert.ok(destPl, "active map must have destructible platform");
   const brokeFirst = engine._test.damagePlatform(room, destPl, 10, destPl.x + 30, destPl.y);
   assert.equal(brokeFirst, false);
   assert.ok(room.platHp.get(destPl.id) < destPl.maxHp);
@@ -368,17 +424,28 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   engine._test.updateRoom(room);
   assert.ok(u2.kvx > 400, "flying fighter must domino-slam stationary fighter");
 
-  // Large contraption collision: giant pendulum smashes fighter standing in its wrecking-ball arc!
-  const skyMap = Shared.getMap("sky_island");
-  room.mapId = "sky_island";
-  const ctPend = Shared.computeMapContraptions(skyMap, 400, false);
+  // 10s Delayed Traps: at 3s (dormant) pendulum deals ZERO knockback; at 10.5s (active) emits traps_activate AND blasts fighter!
+  room.trapsActivated = false;
+  const ctEarly = Shared.computeMapContraptions(skyMap, 3000, false);
+  const pdEarly = ctEarly.pendulums[0];
+  u1.x = pdEarly.bx - u1.w / 2;
+  u1.y = pdEarly.by - u1.h / 2;
+  u1.kvx = 0;
+  u1.vy = 0;
+  engine._test.updateContraptions(room, ctEarly);
+  assert.equal(u1.kvx, 0, "dormant pendulum before 10s must deal zero knockback");
+  assert.equal(room.trapsActivated, false);
+
+  const ctPend = Shared.computeMapContraptions(skyMap, 10800, false);
   const pd = ctPend.pendulums[0];
   u1.x = pd.bx - u1.w / 2;
   u1.y = pd.by - u1.h / 2;
   u1.kvx = 0;
   u1.vy = 0;
   engine._test.updateContraptions(room, ctPend);
-  assert.ok(Math.abs(u1.kvx) > 900, "giant central pendulum must blast fighter with huge knockback");
+  assert.equal(room.trapsActivated, true, "first active tick after 10s must unlock traps");
+  assert.ok(room.events.some((ev) => ev.kind === "traps_activate"), "must emit traps_activate event at 10s");
+  assert.ok(Math.abs(u1.kvx) > 900, "active giant central pendulum after 10s must blast fighter with huge knockback");
   assert.ok(room.events.some((ev) => ev.kind === "hazard_hit" && ev.hazardType === "pendulum"));
 
   const seqBefore = u1.forcePosSeq;
@@ -394,13 +461,14 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   engine._test.updateRoom(room);
   assert.equal(u1.forcePosSeq, seqBefore + 1);
 
-  // 5. Eliminate u2 in Round 1 (1 life -> instant KO round_end!) and awards u1 +4 pts & 1 win
+  // 5. Eliminate u2 in Round 1 (1 life -> instant KO round_end + finalKo:true!) and awards u1 +4 pts & 1 win
   u2.lastHitBy = "u1";
   u2.lastHitAt = room.logicalNowMs;
   u2.lives = 1;
   engine._test.handleOutOfBoundsKO(room, u2, { edge: "bottom", x: 800, y: 1030 });
   assert.equal(room.status, "round_end");
   assert.equal(room.roundWinner.userId, "u1");
+  assert.ok(room.events.some((ev) => ev.kind === "ko" && ev.finalKo === true), "round-winning KO must set finalKo:true");
   assert.equal(u1.roundWins, 1);
   assert.equal(u1.matchPoints, 4); // +1 KO +3 round win
 
@@ -529,7 +597,7 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
 
   vm.runInNewContext(arenaSrc, sandbox, { filename: "arena.js" });
   const dbg = sandbox.window.__arenaDebug;
-  assert.equal(dbg.vfxDefKeys.length, 46);
+  assert.equal(dbg.vfxDefKeys.length, 49);
 
   sandbox.window.openArenaStage();
   // Before assets finish loading: loading screen visible, start screen hidden, NO arena_join sent!
@@ -539,11 +607,11 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
   assert.equal(elements.get("arena-start-view").style.display, "none");
   assert.equal(sentMessages.some((m) => m.type === "arena_join"), false);
 
-  // Finish loading all 46 sprite sheets -> flips cleanly to Start button screen!
+  // Finish loading all 49 sprite sheets -> flips cleanly to Start button screen!
   for (const img of pendingImageLoads.splice(0)) { if (img.onload) img.onload(); }
   assert.equal(dbg.assetsReady, true);
-  assert.equal(dbg.vfxSheetsLoaded, 46);
-  assert.equal(loadedImages.length, 46);
+  assert.equal(dbg.vfxSheetsLoaded, 49);
+  assert.equal(loadedImages.length, 49);
   assert.equal(elements.get("arena-loading-view").style.display, "none");
   assert.equal(elements.get("arena-start-view").style.display, "flex");
   assert.equal(sentMessages.some((m) => m.type === "arena_join"), false, "must wait for explicit Start button click");
@@ -616,7 +684,9 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
         { id: 17, kind: "blast", kindTag: "frost", x: 820, y: 440, radius: 132 },
         { id: 18, kind: "blast", kindTag: "thunder", x: 520, y: 460, radius: 155 },
         { id: 19, kind: "blast", kindTag: "void", x: 960, y: 460, radius: 248 },
-        { id: 20, kind: "blast", kindTag: "arcane", x: 680, y: 360, radius: 112 }
+        { id: 20, kind: "blast", kindTag: "arcane", x: 680, y: 360, radius: 112 },
+        { id: 21, kind: "traps_activate", mapId: "sky_island", points: [{ x: 800, y: 420, kind: "unlock" }, { x: 400, y: 500, kind: "emp" }] },
+        { id: 22, kind: "ko", victimId: "bot_ninja", victimName: "暗影忍者", killerId: "u1", killerName: "小明", edge: "bottom", x: 800, y: 894, livesLeft: 0, eliminated: true, streak: 2, finalKo: true }
       ],
       leaderboard: [],
       killFeed: []
@@ -627,16 +697,22 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
     "beam_sniper", "beam_lightning", "hit_spark", "hit_knockback", "hit_crit", "hit_zap", "hit_pow",
     "flamer_inferno", "wall_slam", "shatter_wood", "blast_barrel",
     "blast_frost", "blast_thunder", "blast_void", "blast_arcane",
+    "trap_unlock", "trap_emp",
     "blast_nuke", "ko_beam", "respawn_beam", "loot_flash", "move_doublejump"
   ]) {
     assert.ok(dbg.vfxKeys.includes(expected), `expected VFX ${expected}, got ${dbg.vfxKeys.join(",")}`);
   }
+  assert.equal(dbg.slowMoActive, true, "finalKo event must trigger slow-motion window");
 
-  // Advance animation frames past hitstop + longest effect duration -> clean up to 0
+  // Mouse pointermove updates 360° aimAngle accurately
+  canvasEl.dispatch("pointermove", { pointerType: "mouse", clientX: 640, clientY: 680 });
+  assert.ok(dbg.aimAngle > 0.3 && dbg.aimAngle < 2.8, `downward mouse move must aim downward, got ${dbg.aimAngle}`);
+
+  // Advance animation frames past slow-mo + hitstop + longest effect duration -> clean up to 0
   nowCounter = 1060;
   rafCallback(nowCounter);
   assert.ok(canvasCtx.calls.length > 0);
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 160; i++) {
     nowCounter += 33;
     rafCallback(nowCounter);
   }

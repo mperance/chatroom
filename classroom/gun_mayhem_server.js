@@ -20,6 +20,7 @@ const {
   clamp,
   getMap,
   getWeapon,
+  apply2DRecoil,
   computeMapContraptions,
   stepFighterPhysics,
   detectOutOfBounds
@@ -31,9 +32,10 @@ const TICK_DT = TICK_MS / 1000;
 const TOTAL_ROUNDS = PHYSICS.totalRounds || 5;
 const ROUND_LIVES = PHYSICS.maxLives || 1;
 const MAX_BONUS_LIVES = PHYSICS.maxBonusLives || 2;
+const MIN_FIGHTERS = PHYSICS.minFighters || 4;
 const ROUND_MS = Math.max(10000, Number(process.env.ARENA_ROUND_MS) || 75000);
 const SUDDEN_DEATH_AT_MS = 40000;
-const ROUND_INTERMISSION_MS = Math.max(1200, Number(process.env.ARENA_ROUND_RESTART_MS) || 2350);
+const ROUND_INTERMISSION_MS = Math.max(1200, Number(process.env.ARENA_ROUND_RESTART_MS) || 2750);
 const MATCH_FINALE_MS = Math.max(2000, Number(process.env.ARENA_MATCH_FINALE_MS) || 9000);
 const INPUT_TTL_MS = Math.max(200, Math.min(2000, Number(process.env.ARENA_INPUT_TTL_MS) || 450));
 const SEAT_GRACE_MS = Math.max(1000, Math.min(30000, Number(process.env.ARENA_SEAT_GRACE_MS) || 7000));
@@ -58,13 +60,12 @@ const MAX_PROJECTILES = 36;
 const MAX_EVENTS = 42;
 const EVENT_TTL_MS = 750;
 
-// 仅单人时补 1 个陪练 AI；2 名及以上同学自动清零 AI，纯学生互打！
-const SOLO_BOT_PROFILE = Object.freeze({
-  id: "bot_cowboy",
-  name: "陪练牛仔AI",
-  hat: "cowboy",
-  paletteIdx: 0
-});
+// 每局至少 4 人：真人不足 4 人时按顺序自动补足不同造型的 AI（互相混战），满 4 名真人则自动清零 AI！
+const BOT_PROFILES = Object.freeze([
+  { id: "bot_cowboy", name: "荒野牛仔AI", hat: "cowboy", paletteIdx: 0 },
+  { id: "bot_ninja",  name: "暗影忍者AI", hat: "ninja",  paletteIdx: 1 },
+  { id: "bot_viking", name: "狂暴维京AI", hat: "viking", paletteIdx: 2 }
+]);
 
 const DROP_WEAPONS = Object.values(WEAPONS).filter((w) => w.weight > 0);
 const TOTAL_WEAPON_WEIGHT = DROP_WEAPONS.reduce((sum, w) => sum + w.weight, 0);
@@ -142,6 +143,7 @@ function createGunMayhemEngine(deps = {}) {
         nextCrateId: 1,
         nextEventId: 1,
         nextCrateAt: 0,
+        trapsActivated: false,
         contraptionHitCooldowns: new Map(),
         crusherLastSlamAt: new Map(),
         rngState: crypto.randomInt(1, 0x7fffffff),
@@ -207,6 +209,7 @@ function createGunMayhemEngine(deps = {}) {
       vy: 0,
       kvx: 0,
       facing: idx % 2 === 0 ? 1 : -1,
+      aimAngle: idx % 2 === 0 ? 0 : Math.PI,
       grounded: false,
       onIce: false,
       coyoteMs: 0,
@@ -225,6 +228,8 @@ function createGunMayhemEngine(deps = {}) {
       eliminationOrder: 0,
       alive: true,
       roundKo: 0,
+      roundStreak: 0,
+      lastKillAt: 0,
       // 5 回合锦标赛累计战绩
       matchPoints: 0,
       roundWins: 0,
@@ -327,6 +332,7 @@ function createGunMayhemEngine(deps = {}) {
     player.bounceImmune = false;
     player.stunMs = 0;
     player.facing = sp.x < WORLD.width / 2 ? 1 : -1;
+    player.aimAngle = player.facing >= 0 ? 0 : Math.PI;
     player.alive = true;
     player.respawnAt = 0;
     player.spawnShieldUntil = now + SPAWN_SHIELD_MS;
@@ -359,6 +365,8 @@ function createGunMayhemEngine(deps = {}) {
       player.waitingNextRound = false;
       player.eliminationOrder = 0;
       player.roundKo = 0;
+      player.roundStreak = 0;
+      player.lastKillAt = 0;
     }
 
     const map = getMap(room.mapId);
@@ -392,31 +400,39 @@ function createGunMayhemEngine(deps = {}) {
   }
 
   /**
-   * 单人房间只补 1 个陪练 AI；一旦有 >= 2 名学生同场，立刻撤掉 AI，纯学生互打！
+   * 至少 4 人同台大乱斗：1~3 名真人时自动补足 3~1 个不同性格 AI，满 4 名学生自动清空全部 AI；0 真人时 0 AI！
    */
   function syncBots(room) {
     const humans = countHumans(room);
-    const needSoloBot = room.botsEnabled && humans === 1;
-    const existingBot = room.players.get(SOLO_BOT_PROFILE.id);
+    const targetBots = (room.botsEnabled && humans >= 1)
+      ? Math.max(0, Math.min(BOT_PROFILES.length, MIN_FIGHTERS - humans))
+      : 0;
 
-    if (!needSoloBot && existingBot) {
-      room.players.delete(SOLO_BOT_PROFILE.id);
-      clearOwnedObjects(room, SOLO_BOT_PROFILE.id);
-    } else if (needSoloBot && !existingBot) {
-      const bot = createFighter(
-        { userId: SOLO_BOT_PROFILE.id, username: SOLO_BOT_PROFILE.name, avatar: "" },
-        0,
-        { isBot: true, hat: SOLO_BOT_PROFILE.hat, paletteIdx: SOLO_BOT_PROFILE.paletteIdx }
-      );
-      room.players.set(bot.userId, bot);
-      if (room.status === "running") {
-        spawnFighter(room, bot, { resetRound: true });
+    for (let i = 0; i < BOT_PROFILES.length; i++) {
+      const bp = BOT_PROFILES[i];
+      const existing = room.players.get(bp.id);
+      if (i < targetBots) {
+        if (!existing) {
+          const bot = createFighter(
+            { userId: bp.id, username: bp.name, avatar: "" },
+            i,
+            { isBot: true, hat: bp.hat, paletteIdx: bp.paletteIdx }
+          );
+          room.players.set(bot.userId, bot);
+          if (room.status === "running") {
+            spawnFighter(room, bot, { resetRound: true });
+          }
+        }
+      } else if (existing) {
+        room.players.delete(bp.id);
+        clearOwnedObjects(room, bp.id);
       }
     }
   }
 
   function initMapInteractables(room) {
     const map = getMap(room.mapId);
+    room.trapsActivated = false;
     room.platHp.clear();
     room.brokenPlatIds.clear();
     room.bodySlamCooldowns.clear();
@@ -866,12 +882,7 @@ function createGunMayhemEngine(deps = {}) {
   }
 
   function applyRecoil(player, recoil) {
-    if (!recoil) return;
-    player.kvx = clamp(player.kvx - player.facing * recoil, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
-    // 强后坐力武器在空中开火时微幅托举（火柴人大乱斗经典喷射飞行手感！）
-    if (!player.grounded && recoil >= 210) {
-      player.vy = Math.min(player.vy, Math.max(-320, player.vy - Math.min(130, recoil * 0.28)));
-    }
+    apply2DRecoil(player, player.aimAngle, recoil);
   }
 
   function triggerExplosion(room, owner, kindTag, x, y, radius, knockX, knockY, platDmg = 85) {
@@ -931,9 +942,15 @@ function createGunMayhemEngine(deps = {}) {
       w = WEAPONS.pistol;
     }
 
-    const dir = player.facing >= 0 ? 1 : -1;
-    const muzzleX = player.x + player.w / 2 + dir * 20;
-    const muzzleY = player.y + 20;
+    const aimAngle = Number.isFinite(player.aimAngle) ? player.aimAngle : (player.facing >= 0 ? 0 : Math.PI);
+    const cosA = Math.cos(aimAngle);
+    const sinA = Math.sin(aimAngle);
+    const dir = cosA >= 0 ? 1 : -1;
+    player.facing = dir;
+    const shoulderX = player.x + player.w / 2;
+    const shoulderY = player.y + 20;
+    const muzzleX = shoulderX + cosA * 22;
+    const muzzleY = shoulderY + sinA * 22;
 
     player.fireCooldownUntil = now + w.cooldownMs;
     if (w.id !== "pistol") {
@@ -947,48 +964,52 @@ function createGunMayhemEngine(deps = {}) {
     applyRecoil(player, w.recoil);
 
     if (w.kind === "hitscan") {
-      const endX = clamp(muzzleX + dir * w.range, 0, WORLD.width);
-      const minX = Math.min(muzzleX, endX);
-      const maxX = Math.max(muzzleX, endX);
+      const endX = clamp(muzzleX + cosA * w.range, -40, WORLD.width + 40);
+      const endY = clamp(muzzleY + sinA * w.range, -40, WORLD.height + 40);
       const map = getMap(room.mapId);
-      // 巴雷特穿甲弹同时穿透敌人、引爆沿途红桶并轰碎可破坏平台！
+      // 360° 巴雷特穿甲射线：穿透不可破坏平台，粉碎沿途可破坏平台、引爆红桶并轰飞敌人！
       for (const pl of map.platforms) {
         if (!pl.destructible || !pl.id || room.brokenPlatIds.has(pl.id)) continue;
-        if (pl.x + pl.w >= minX && pl.x <= maxX && muzzleY >= pl.y - 10 && muzzleY <= pl.y + pl.h + 10) {
-          damagePlatform(room, pl, w.platDmg || 65, clamp(muzzleX, pl.x, pl.x + pl.w), muzzleY);
+        const pcx = pl.x + pl.w / 2;
+        const pcy = pl.y + pl.h / 2;
+        if (pointToSegmentDistSq(pcx, pcy, muzzleX, muzzleY, endX, endY) <= (Math.max(26, pl.w * 0.34)) ** 2) {
+          damagePlatform(room, pl, w.platDmg || 75, pcx, pcy);
         }
       }
       for (const b of room.barrels) {
         if (!b.alive) continue;
-        if (b.x >= minX - 18 && b.x <= maxX + 18 && muzzleY >= b.y - 44 && muzzleY <= b.y + 8) {
-          damageBarrel(room, b, w.platDmg || 65, player);
+        if (pointToSegmentDistSq(b.x, b.y - 18, muzzleX, muzzleY, endX, endY) <= 26 * 26) {
+          damageBarrel(room, b, w.platDmg || 75, player);
         }
       }
       room.players.forEach((target) => {
         if (target.userId === player.userId || !target.connected || !target.alive || target.eliminated) return;
         const tx = target.x + target.w / 2;
-        if (tx < minX - 16 || tx > maxX + 16) return;
-        if (muzzleY < target.y - 14 || muzzleY > target.y + target.h + 14) return;
-        applyKnockback(room, target, player, dir * w.knockX, w.knockY, w.id, tx, muzzleY);
+        const ty = target.y + target.h / 2;
+        if (pointToSegmentDistSq(tx, ty, muzzleX, muzzleY, endX, endY) > 25 * 25) return;
+        const kx = cosA * w.knockX;
+        const ky = clamp(sinA * w.knockX * 0.58 + w.knockY * 0.65, -720, 420);
+        applyKnockback(room, target, player, kx, ky, w.id, tx, ty);
       });
-      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, endX: Math.round(endX) });
+      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, angle: Math.round(aimAngle * 1000) / 1000, endX: Math.round(endX), endY: Math.round(endY) });
       return;
     }
 
     if (w.kind === "chain_lightning") {
-      const endX = clamp(muzzleX + dir * w.range, 0, WORLD.width);
-      const minX = Math.min(muzzleX, endX);
-      const maxX = Math.max(muzzleX, endX);
+      const endX = clamp(muzzleX + cosA * w.range, -40, WORLD.width + 40);
+      const endY = clamp(muzzleY + sinA * w.range, -40, WORLD.height + 40);
       const map = getMap(room.mapId);
       for (const pl of map.platforms) {
         if (!pl.destructible || !pl.id || room.brokenPlatIds.has(pl.id)) continue;
-        if (pl.x + pl.w >= minX && pl.x <= maxX && muzzleY >= pl.y - 12 && muzzleY <= pl.y + pl.h + 12) {
-          damagePlatform(room, pl, w.platDmg || 82, clamp(muzzleX, pl.x, pl.x + pl.w), muzzleY);
+        const pcx = pl.x + pl.w / 2;
+        const pcy = pl.y + pl.h / 2;
+        if (pointToSegmentDistSq(pcx, pcy, muzzleX, muzzleY, endX, endY) <= (Math.max(26, pl.w * 0.34)) ** 2) {
+          damagePlatform(room, pl, w.platDmg || 82, pcx, pcy);
         }
       }
       for (const b of room.barrels) {
         if (!b.alive) continue;
-        if (b.x >= minX - 20 && b.x <= maxX + 20 && muzzleY >= b.y - 46 && muzzleY <= b.y + 8) {
+        if (pointToSegmentDistSq(b.x, b.y - 18, muzzleX, muzzleY, endX, endY) <= 28 * 28) {
           damageBarrel(room, b, w.platDmg || 82, player);
         }
       }
@@ -996,19 +1017,21 @@ function createGunMayhemEngine(deps = {}) {
       room.players.forEach((target) => {
         if (target.userId === player.userId || !target.connected || !target.alive || target.eliminated) return;
         const tx = target.x + target.w / 2;
-        if (tx < minX - 18 || tx > maxX + 18) return;
-        if (muzzleY < target.y - 18 || muzzleY > target.y + target.h + 18) return;
-        hitList.push(target);
+        const ty = target.y + target.h / 2;
+        if (pointToSegmentDistSq(tx, ty, muzzleX, muzzleY, endX, endY) <= 28 * 28) {
+          hitList.push(target);
+        }
       });
-      hitList.sort((a, b) => Math.abs((a.x + a.w / 2) - muzzleX) - Math.abs((b.x + b.w / 2) - muzzleX));
+      hitList.sort((a, b) => Math.hypot((a.x + a.w / 2) - muzzleX, (a.y + a.h / 2) - muzzleY) - Math.hypot((b.x + b.w / 2) - muzzleX, (b.y + b.h / 2) - muzzleY));
       let impactX = endX;
-      let impactY = muzzleY;
+      let impactY = endY;
       if (hitList.length > 0) {
         const primary = hitList[0];
         impactX = primary.x + primary.w / 2;
         impactY = primary.y + primary.h / 2;
-        applyKnockback(room, primary, player, dir * w.knockX, w.knockY, w.id, impactX, impactY);
-        // 链式电弧：自动跳跃电击 320px 内最多 2 个邻近敌人与红桶 + 引爆雷暴震波！
+        const kx = cosA * w.knockX;
+        const ky = clamp(sinA * w.knockX * 0.55 + w.knockY * 0.65, -720, 420);
+        applyKnockback(room, primary, player, kx, ky, w.id, impactX, impactY);
         const chainR = w.chainRadius || 320;
         let chains = 0;
         room.players.forEach((other) => {
@@ -1032,7 +1055,33 @@ function createGunMayhemEngine(deps = {}) {
         }
         triggerExplosion(room, player, "thunder", impactX, impactY, w.blastRadius || 155, Math.round(w.knockX * 0.55), -320, 48);
       }
-      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, endX: Math.round(impactX) });
+      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, angle: Math.round(aimAngle * 1000) / 1000, endX: Math.round(impactX), endY: Math.round(impactY) });
+      return;
+    }
+
+    if (w.kind === "grenade") {
+      if (room.projectiles.length < MAX_PROJECTILES) {
+        const fuseMs = w.fuseMs || PHYSICS.grenadeFuseMs || 960;
+        room.projectiles.push({
+          id: `gm_pr_${room.nextProjectileId++}`,
+          ownerId: player.userId,
+          kind: "grenade",
+          weaponId: "grenade",
+          x: muzzleX,
+          y: muzzleY,
+          vx: cosA * w.speed + player.vx * 0.22,
+          vy: sinA * w.speed - 95,
+          bounces: 0,
+          radius: w.blastRadius || PHYSICS.grenadeRadius,
+          knockX: w.knockX || PHYSICS.grenadeKnockX,
+          knockY: w.knockY || PHYSICS.grenadeKnockY,
+          platDmg: w.platDmg || PHYSICS.grenadePlatDmg,
+          fuseAt: now + fuseMs,
+          spawnedAt: now,
+          expiresAt: now + fuseMs + 50
+        });
+      }
+      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, angle: Math.round(aimAngle * 1000) / 1000 });
       return;
     }
 
@@ -1049,11 +1098,11 @@ function createGunMayhemEngine(deps = {}) {
           weaponId: w.id,
           x: muzzleX,
           y: muzzleY,
-          vx: dir * w.speed,
-          vy: w.launchVy || 0,
+          vx: cosA * w.speed,
+          vy: sinA * w.speed + (w.kind === "fireball" ? -115 : 0),
           bounces: 0,
           maxBounces: w.maxBounces || 0,
-          gravity: w.gravity || (w.kind === "sawdisc" ? 160 : 0),
+          gravity: w.gravity || (w.kind === "sawdisc" ? 140 : 0),
           pullRadius: w.pullRadius || 0,
           homingAccel: w.homingAccel || 0,
           speed: w.speed,
@@ -1065,7 +1114,7 @@ function createGunMayhemEngine(deps = {}) {
           expiresAt: now + w.lifetimeMs
         });
       }
-      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir });
+      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, angle: Math.round(aimAngle * 1000) / 1000 });
       return;
     }
 
@@ -1075,6 +1124,7 @@ function createGunMayhemEngine(deps = {}) {
       const spreadAngle = pellets > 1
         ? ((i / (pellets - 1)) - 0.5) * w.spread + (nextRand(room) - 0.5) * 0.06
         : (nextRand(room) - 0.5) * (w.spread || 0);
+      const fireAng = aimAngle + spreadAngle;
       const speed = w.speed * (pellets > 1 ? (0.88 + nextRand(room) * 0.24) : 1);
       room.bullets.push({
         id: `gm_b_${room.nextBulletId++}`,
@@ -1083,49 +1133,20 @@ function createGunMayhemEngine(deps = {}) {
         kind: w.kind,
         color: w.color,
         x: muzzleX,
-        y: muzzleY + (pellets > 1 ? (nextRand(room) - 0.5) * 14 : 0),
-        vx: Math.cos(spreadAngle) * speed * dir,
-        vy: Math.sin(spreadAngle) * speed,
+        y: muzzleY,
+        vx: Math.cos(fireAng) * speed,
+        vy: Math.sin(fireAng) * speed,
         knockX: w.knockX,
         knockY: w.knockY,
         platDmg: w.platDmg || 14,
         expiresAt: now + w.lifetimeMs
       });
     }
-    pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir });
+    pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, angle: Math.round(aimAngle * 1000) / 1000 });
   }
 
-  function tryThrowGrenade(room, player) {
-    const now = room.logicalNowMs;
-    if (!player.alive || player.eliminated || !player.connected) return;
-    if (!player.input.bombPressed) return;
-    player.input.bombPressed = false;
-    if (player.grenades <= 0 || now < player.bombCooldownUntil) return;
-    if (room.projectiles.length >= MAX_PROJECTILES) return;
-
-    const dir = player.facing >= 0 ? 1 : -1;
-    player.grenades -= 1;
-    player.bombCooldownUntil = now + PHYSICS.grenadeCooldownMs;
-    if (player.grenades < PHYSICS.grenadeMax && !player.grenadeRegenAt) {
-      player.grenadeRegenAt = now + PHYSICS.grenadeRegenMs;
-    }
-
-    room.projectiles.push({
-      id: `gm_pr_${room.nextProjectileId++}`,
-      ownerId: player.userId,
-      kind: "grenade",
-      weaponId: "grenade",
-      x: player.x + player.w / 2 + dir * 16,
-      y: player.y + 14,
-      vx: dir * PHYSICS.grenadeSpeedX + player.vx * 0.35,
-      vy: PHYSICS.grenadeSpeedY,
-      bounces: 0,
-      radius: PHYSICS.grenadeRadius,
-      knockX: PHYSICS.grenadeKnockX,
-      knockY: PHYSICS.grenadeKnockY,
-      fuseAt: now + PHYSICS.grenadeFuseMs,
-      expiresAt: now + PHYSICS.grenadeFuseMs + 50
-    });
+  function tryThrowGrenade() {
+    // 手雷已改为地图可拾取武器，取消独立丢雷按键
   }
 
   function handleOutOfBoundsKO(room, victim, edgeInfo) {
@@ -1152,6 +1173,8 @@ function createGunMayhemEngine(deps = {}) {
       killer.totalKo += 1;
       killer.koCount = killer.totalKo;
       killer.matchPoints += 1;
+      killer.roundStreak = (killer.roundStreak || 0) + 1;
+      killer.lastKillAt = now;
     }
 
     if (victim.lives <= 0) {
@@ -1162,11 +1185,16 @@ function createGunMayhemEngine(deps = {}) {
       victim.respawnAt = now + RESPAWN_MS;
     }
 
+    const activeParticipants = Array.from(room.players.values()).filter((p) => p.connected && !p.waitingNextRound);
+    const survivors = activeParticipants.filter((p) => !p.eliminated);
+    const isFinalKo = activeParticipants.length >= 2 && survivors.length <= 1;
+
     room.killFeed.unshift({
       killerName: killer ? killer.username : "",
       victimName: victim.username,
       eliminated: victim.eliminated,
       livesLeft: victim.lives,
+      streak: killer ? killer.roundStreak : 0,
       at: Date.now()
     });
     if (room.killFeed.length > 4) room.killFeed.length = 4;
@@ -1181,17 +1209,17 @@ function createGunMayhemEngine(deps = {}) {
       x: Math.round(edgeInfo.x),
       y: Math.round(edgeInfo.y),
       livesLeft: victim.lives,
-      eliminated: victim.eliminated
+      eliminated: victim.eliminated,
+      streak: killer ? killer.roundStreak : 0,
+      finalKo: isFinalKo
     });
 
-    const activeParticipants = Array.from(room.players.values()).filter((p) => p.connected && !p.waitingNextRound);
-    const survivors = activeParticipants.filter((p) => !p.eliminated);
-    if (activeParticipants.length >= 2 && survivors.length <= 1) {
+    if (isFinalKo) {
       endRound(room, survivors[0] || killer || null);
     }
   }
 
-  function stepBotAI(room, bot) {
+  function stepBotAI(room, bot, contraptions = null) {
     const now = room.logicalNowMs;
     const map = getMap(room.mapId);
     const cx = bot.x + bot.w / 2;
@@ -1199,53 +1227,83 @@ function createGunMayhemEngine(deps = {}) {
     const inp = { left: false, right: false, down: false, jump: false, shoot: false, jumpPressed: false, downPressed: false, bombPressed: false };
 
     const activePlatforms = map.platforms.filter((pl) => !(pl.id && room.brokenPlatIds.has(pl.id)));
-    const lowestPlatY = activePlatforms.reduce((m, pl) => Math.max(m, pl.y), 0);
-    const hasPlatformBelow = activePlatforms.some(
-      (pl) => cx >= pl.x + 14 && cx <= pl.x + pl.w - 14 && pl.y >= bot.y + bot.h - 8
+    const movingPlats = (contraptions && contraptions.movingPlats) || [];
+    const rideables = activePlatforms.concat(movingPlats);
+    const lowestPlatY = rideables.reduce((m, pl) => Math.max(m, pl.y), 0);
+    const hasPlatformBelow = rideables.some(
+      (pl) => cx >= pl.x + 12 && cx <= pl.x + pl.w - 12 && pl.y >= bot.y + bot.h - 10
     );
     const inDanger = !hasPlatformBelow || cx < 130 || cx > WORLD.width - 130 || cy > lowestPlatY - 12 || Math.abs(bot.kvx) > 380;
 
-    if (inDanger && activePlatforms.length > 0) {
-      let safePlat = activePlatforms[0];
+    if (inDanger && rideables.length > 0) {
+      let safePlat = rideables[0];
       let bestScore = Infinity;
-      for (const pl of activePlatforms) {
+      for (const pl of rideables) {
         const px = pl.x + pl.w / 2;
         const score = Math.hypot(px - cx, pl.y - cy);
         if (score < bestScore) { bestScore = score; safePlat = pl; }
       }
-      const targetX = clamp(cx, safePlat.x + 42, safePlat.x + safePlat.w - 42);
+      const targetX = clamp(cx, safePlat.x + 36, safePlat.x + safePlat.w - 36);
       if (cx < targetX - 10) inp.right = true;
       else if (cx > targetX + 10) inp.left = true;
-      if ((!bot.grounded && bot.vy > 40) || (bot.grounded && cy > safePlat.y + 10)) {
+      if ((!bot.grounded && bot.vy > 30) || (bot.grounded && cy > safePlat.y + 10)) {
         inp.jump = true;
         inp.jumpPressed = true;
+      }
+      // 掉崖险境中如果拿着大后坐力武器，朝下斜射利用反向冲击力自救！
+      const bw = getWeapon(bot.weaponId);
+      if (!bot.grounded && bot.vy > 180 && (bw.recoil || 0) >= 240) {
+        bot.aimAngle = Math.PI * 0.5 + (cx < WORLD.width / 2 ? 0.35 : -0.35);
+        inp.shoot = true;
       }
       bot.input = inp;
       return;
     }
 
+    // 主动躲避已激活的大机关（摆锤/寒冰巨锯/冲压锤/喷泉/死光）
+    if (contraptions && contraptions.trapsActive) {
+      for (const sw of contraptions.sawblades) {
+        if (Math.abs(sw.y - cy) < 55 && Math.abs(sw.x - cx) < 130) {
+          if (bot.grounded) { inp.jump = true; inp.jumpPressed = true; }
+          if (sw.x > cx) inp.left = true; else inp.right = true;
+        }
+      }
+      for (const pd of contraptions.pendulums) {
+        if (Math.hypot(pd.bx - cx, pd.by - cy) < pd.radius + 105) {
+          if (pd.bx > cx) inp.left = true; else inp.right = true;
+          if (bot.grounded && cy > pd.by - 40) { inp.jump = true; inp.jumpPressed = true; }
+        }
+      }
+      for (const cr of contraptions.crushers) {
+        if ((cr.warning || cr.slamming) && cx >= cr.x - 16 && cx <= cr.x + cr.w + 16) {
+          if (cx < WORLD.width / 2) inp.right = true; else inp.left = true;
+        }
+      }
+    }
+
+    // 自由混战选目标：优先锁定距离最近的存活者（AI 之间也会互相猛攻，不集火欺负单个学生！）
     if (now >= bot.aiNextThinkAt) {
-      bot.aiNextThinkAt = now + randInt(room, 190, 340);
+      bot.aiNextThinkAt = now + randInt(room, 220, 420);
       let nearest = null;
-      let bestD = Infinity;
+      let bestScore = Infinity;
       room.players.forEach((other) => {
         if (other.userId === bot.userId || !other.connected || !other.alive || other.eliminated) return;
-        const d = Math.hypot(other.x - bot.x, other.y - bot.y);
-        if (d < bestD) { bestD = d; nearest = other; }
+        const d = Math.hypot(other.x - bot.x, other.y - bot.y) * (0.85 + nextRand(room) * 0.3);
+        if (d < bestScore) { bestScore = d; nearest = other; }
       });
       bot.aiTargetId = nearest ? nearest.userId : "";
     }
 
     let targetCrate = null;
     if (room.crates.length > 0) {
-      let bestD = bot.weaponId === "pistol" ? 540 : 240;
+      let bestD = bot.weaponId === "pistol" ? 560 : 280;
       for (const cr of room.crates) {
         if (now < cr.landAt) continue;
         const d = Math.hypot(cr.x - cx, cr.targetY - cy);
         if (d < bestD) { bestD = d; targetCrate = cr; }
       }
     }
-    if (targetCrate) {
+    if (targetCrate && !inp.left && !inp.right) {
       if (cx < targetCrate.x - 16) inp.right = true;
       else if (cx > targetCrate.x + 16) inp.left = true;
       if (targetCrate.targetY < cy - 50 && (bot.grounded || bot.vy > 40)) {
@@ -1261,27 +1319,26 @@ function createGunMayhemEngine(deps = {}) {
       const ty = target.y + target.h / 2;
       const dx = tx - cx;
       const dy = ty - cy;
-      const absDx = Math.abs(dx);
-      const absDy = Math.abs(dy);
+      const dist = Math.hypot(dx, dy);
 
-      if (!targetCrate) {
-        const prefDist = bot.weaponId === "shotgun" || bot.weaponId === "flamer" ? 130 : 280;
-        if (absDx > prefDist + 50) { if (dx > 0) inp.right = true; else inp.left = true; }
-        else if (absDx < prefDist - 70) { if (dx > 0) inp.left = true; else inp.right = true; }
-        if (dy < -65 && bot.grounded && nextRand(room) < 0.14) { inp.jump = true; inp.jumpPressed = true; }
-        else if (dy > 75 && bot.grounded && nextRand(room) < 0.08) { inp.down = true; inp.downPressed = true; }
+      if (!targetCrate && !inp.left && !inp.right) {
+        const prefDist = bot.weaponId === "shotgun" || bot.weaponId === "flamer" ? 170 : 340;
+        if (Math.abs(dx) > prefDist + 60) { if (dx > 0) inp.right = true; else inp.left = true; }
+        else if (Math.abs(dx) < prefDist - 80) { if (dx > 0) inp.left = true; else inp.right = true; }
+        if (dy < -75 && bot.grounded && nextRand(room) < 0.12) { inp.jump = true; inp.jumpPressed = true; }
+        else if (dy > 85 && bot.grounded && nextRand(room) < 0.08) { inp.down = true; inp.downPressed = true; }
       }
 
-      if (absDy < 54 && absDx < (bot.weaponId === "flamer" ? 240 : 620)) {
+      // 360° 任意方向瞄准对手（带轻微拟人抖动，既能跨层对射又不过度锁头！）
+      const maxRange = bot.weaponId === "flamer" ? 310 : (bot.weaponId === "shotgun" ? 440 : 940);
+      if (dist < maxRange) {
+        const aimJitter = (nextRand(room) - 0.5) * 0.16;
+        bot.aimAngle = Math.atan2(dy, dx) + aimJitter;
         bot.facing = dx >= 0 ? 1 : -1;
-        if (now > bot.aiShootBurstUntil && nextRand(room) < 0.34) {
-          bot.aiShootBurstUntil = now + randInt(room, 180, 400);
+        if (now > bot.aiShootBurstUntil && nextRand(room) < 0.28) {
+          bot.aiShootBurstUntil = now + randInt(room, 160, 360);
         }
         if (now <= bot.aiShootBurstUntil) inp.shoot = true;
-      }
-      if (bot.grenades > 0 && absDx > 140 && absDx < 430 && absDy < 95 && nextRand(room) < 0.015) {
-        bot.facing = dx >= 0 ? 1 : -1;
-        inp.bombPressed = true;
       }
     }
     bot.input = inp;
@@ -1315,9 +1372,13 @@ function createGunMayhemEngine(deps = {}) {
 
       if (hitTarget) {
         const owner = room.players.get(b.ownerId) || null;
-        const dir = b.vx >= 0 ? 1 : -1;
+        const spd = Math.max(1, Math.hypot(b.vx, b.vy));
+        const ux = b.vx / spd;
+        const uy = b.vy / spd;
+        const kx = ux * b.knockX;
+        const ky = clamp(uy * b.knockX * 0.52 + b.knockY * 0.72, -680, 380);
         applyKnockback(
-          room, hitTarget, owner, dir * b.knockX, b.knockY, b.weaponId,
+          room, hitTarget, owner, kx, ky, b.weaponId,
           hitTarget.x + hitTarget.w / 2, clamp(y2, hitTarget.y + 4, hitTarget.y + hitTarget.h - 4)
         );
         // 喷火巨浪穿透继续灼烧后方敌人与平台！
@@ -1337,9 +1398,10 @@ function createGunMayhemEngine(deps = {}) {
       }
       if (hitBarrel && b.kind !== "flame") continue;
 
+      // 360° 射击穿透不可破坏平台，但精准命中并轰碎可破坏木/冰/玻璃平台！
       let hitPlat = null;
       for (const pl of map.platforms) {
-        if (pl.id && room.brokenPlatIds.has(pl.id)) continue;
+        if (!pl.destructible || (pl.id && room.brokenPlatIds.has(pl.id))) continue;
         const hitPadY = b.kind === "flame" ? 12 : 0;
         if (x2 >= pl.x && x2 <= pl.x + pl.w && y2 >= pl.y - hitPadY && y2 <= pl.y + pl.h + hitPadY) {
           hitPlat = pl;
@@ -1347,9 +1409,7 @@ function createGunMayhemEngine(deps = {}) {
         }
       }
       if (hitPlat) {
-        if (hitPlat.destructible) {
-          damagePlatform(room, hitPlat, b.platDmg || 14, x2, y2);
-        }
+        damagePlatform(room, hitPlat, b.platDmg || 14, x2, y2);
         if (b.kind !== "flame") {
           pushEvent(room, { kind: "ricochet", x: Math.round(x2), y: Math.round(y2), dir: b.vx >= 0 ? -1 : 1 });
           continue;
@@ -1578,7 +1638,8 @@ function createGunMayhemEngine(deps = {}) {
       }
       if (!impacted) {
         for (const pl of map.platforms) {
-          if (pl.id && room.brokenPlatIds.has(pl.id)) continue;
+          // 直射飞弹穿透不可破坏平台，命中并引爆可破坏平台！
+          if (!pl.destructible || (pl.id && room.brokenPlatIds.has(pl.id))) continue;
           if (x2 >= pl.x && x2 <= pl.x + pl.w && y2 >= pl.y && y2 <= pl.y + pl.h) { impacted = true; break; }
         }
       }
@@ -1759,8 +1820,25 @@ function createGunMayhemEngine(deps = {}) {
 
   function updateContraptions(room, contraptions) {
     if (!contraptions) return;
+    // 前 10 秒所有伤害机关处于休眠/充能锁死期，杜绝开局一秒满屏爆炸！
+    if (!contraptions.trapsActive) return;
     const now = room.logicalNowMs;
     const map = getMap(room.mapId);
+
+    // 刚好满 10 秒首次解锁时广播破锁启动事件，客户端同步播放 pixelfx 爆发火花与警报音效！
+    if (!room.trapsActivated) {
+      room.trapsActivated = true;
+      const points = [];
+      for (const pd of contraptions.pendulums) {
+        points.push({ x: Math.round(pd.pivotX), y: Math.round(pd.pivotY + 18), kind: "unlock" });
+        points.push({ x: Math.round(pd.bx), y: Math.round(pd.by), kind: "unlock" });
+      }
+      for (const sw of contraptions.sawblades) points.push({ x: Math.round(sw.x), y: Math.round(sw.y), kind: "emp" });
+      for (const cr of contraptions.crushers) points.push({ x: Math.round(cr.x + cr.w / 2), y: Math.round(cr.y + cr.h / 2), kind: "unlock" });
+      for (const gy of contraptions.geysers) points.push({ x: Math.round(gy.x), y: Math.round(gy.baseY - 40), kind: "unlock" });
+      for (const ls of contraptions.lasers) points.push({ x: Math.round(ls.cx), y: Math.round(ls.cy), kind: "emp" });
+      pushEvent(room, { kind: "traps_activate", mapId: map.id, points });
+    }
     const alivePlayers = [];
     room.players.forEach((p) => {
       if (p.connected && p.alive && !p.eliminated) alivePlayers.push(p);
@@ -1969,7 +2047,7 @@ function createGunMayhemEngine(deps = {}) {
         }
 
         if (p.isBot) {
-          stepBotAI(room, p);
+          stepBotAI(room, p, contraptions);
           const ev = stepFighterPhysics(p, p.input, map, TICK_DT, room.brokenPlatIds, contraptions);
           if (ev.doubleJumped) pushEvent(room, { kind: "doublejump", userId: p.userId, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
           if (ev.bounced) pushEvent(room, { kind: "bounce", userId: p.userId, padId: ev.bounced, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
@@ -2097,6 +2175,7 @@ function createGunMayhemEngine(deps = {}) {
         vy: Math.round(p.vy),
         kvx: Math.round(p.kvx),
         facing: p.facing,
+        aimAngle: Math.round((Number.isFinite(p.aimAngle) ? p.aimAngle : (p.facing >= 0 ? 0 : Math.PI)) * 1000) / 1000,
         grounded: p.grounded,
         airJumpsLeft: p.airJumpsLeft,
         stunMs: Math.round(p.stunMs),
@@ -2433,20 +2512,21 @@ function createGunMayhemEngine(deps = {}) {
         room.players.set(player.userId, player);
         bindController(ws, room, player);
 
-        const hadBotBefore = room.players.has(SOLO_BOT_PROFILE.id);
+        const hadBotBefore = BOT_PROFILES.some((bp) => room.players.has(bp.id));
         if (room.status === "waiting") {
           startNewMatch(room);
         } else if (prevHumans === 1 && hadBotBefore) {
-          // 第二个真人进房！撤掉陪练 AI，立刻开启正规 5 回合学生对决第 1 回合！
+          // 第二个真人进房！立即调整 AI 补位数并开启正规 5 回合第 1 回合！
           startNewMatch(room);
         } else if (room.status === "running") {
-          // 纯回合制：已有 2+ 真人激战中，新加入同学先观战本回合，下一回合自动参战！
+          // 纯回合制：已有 2+ 真人激战中，减少多余 AI 并让新同学观战本回合、下回合自动参战！
+          syncBots(room);
           player.alive = false;
           player.eliminated = true;
           player.waitingNextRound = true;
           player.lives = 0;
         } else {
-          // 处于 round_end / match_end 间歇，下一回合自动登场
+          syncBots(room);
           player.alive = false;
           player.eliminated = true;
           player.waitingNextRound = true;
@@ -2506,6 +2586,10 @@ function createGunMayhemEngine(deps = {}) {
       if (p.downTap) player.input.downPressed = true;
       if (p.bombTap) player.input.bombPressed = true;
       if (p.facing === 1 || p.facing === -1) player.facing = p.facing;
+      if (Number.isFinite(Number(p.aimAngle))) {
+        player.aimAngle = Number(p.aimAngle);
+        player.facing = Math.cos(player.aimAngle) >= 0 ? 1 : -1;
+      }
       if (Number.isFinite(Number(p.seq))) player.lastInputSeq = Number(p.seq);
       player.inputExpiresAt = Date.now() + INPUT_TTL_MS;
 

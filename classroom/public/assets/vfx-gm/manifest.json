@@ -967,6 +967,69 @@
       ],
       "renderScale": 1,
       "priority": 1
+    },
+    "trap_unlock": {
+      "file": "assets/vfx-gm/gm_trap_unlock.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 14,
+      "frameSize": [
+        272,
+        184
+      ],
+      "columns": 4,
+      "sheetSize": [
+        1088,
+        736
+      ],
+      "pivot": [
+        124,
+        148
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "trap_emp": {
+      "file": "assets/vfx-gm/gm_trap_emp.png",
+      "fps": 32,
+      "loop": false,
+      "frames": 20,
+      "frameSize": [
+        152,
+        116
+      ],
+      "columns": 4,
+      "sheetSize": [
+        608,
+        580
+      ],
+      "pivot": [
+        76,
+        84
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "ko_impact": {
+      "file": "assets/vfx-gm/gm_ko_impact.png",
+      "fps": 36,
+      "loop": false,
+      "frames": 8,
+      "frameSize": [
+        320,
+        180
+      ],
+      "columns": 3,
+      "sheetSize": [
+        960,
+        540
+      ],
+      "pivot": [
+        160,
+        90
+      ],
+      "renderScale": 1,
+      "priority": 1
     }
   }
 }

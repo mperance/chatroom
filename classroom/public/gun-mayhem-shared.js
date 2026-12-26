@@ -51,24 +51,28 @@
     knockAirDecay: 0.34,
     knockCounterAccel: 380,
     maxKnockSpeed: 1900,
+    maxRecoilUpVy: -790,
     stunSpeedThreshold: 460,
     slamBounceSpeedX: 520,
     slamBounceSpeedY: 340,
     maxLives: 1,       // 火柴人大乱斗模式：一条命一张图！
     maxBonusLives: 2,  // 稀有急救箱最多允许额外+1命
+    minFighters: 4,    // 每局至少 4 人（不足自动补 AI，满 4 人自动撤除 AI）
+    trapDelayMs: 10000,// 所有伤害性机关开局 10 秒后解锁激活！
+    trapWarnMs: 3000,  // 第 7~10 秒进入红灯充能抖动预警期！
     totalRounds: 5,
-    grenadeMax: 3,
+    grenadeMax: 0,     // 手雷已改为地图可拾取武器（不再自带独立扔雷键）
     grenadeRegenMs: 4600,
     grenadeCooldownMs: 480,
-    grenadeFuseMs: 1060,
-    grenadeSpeedX: 600,
-    grenadeSpeedY: -445,
-    grenadeGravity: 1160,
-    grenadeBounce: 0.60,
-    grenadeRadius: 172,
-    grenadeKnockX: 1320,
-    grenadeKnockY: -490,
-    grenadePlatDmg: 85
+    grenadeFuseMs: 960,
+    grenadeSpeedX: 840,
+    grenadeSpeedY: -360,
+    grenadeGravity: 1120,
+    grenadeBounce: 0.62,
+    grenadeRadius: 185,
+    grenadeKnockX: 1420,
+    grenadeKnockY: -520,
+    grenadePlatDmg: 105
   });
 
   const HATS = Object.freeze([
@@ -471,6 +475,30 @@
       projVfx: "proj_arcane",
       blastVfx: "blast_arcane",
       weight: 16
+    }),
+    grenade: Object.freeze({
+      id: "grenade",
+      label: "高爆弹跳手雷",
+      short: "高爆手雷",
+      ammo: 6,
+      maxAmmo: 6,
+      cooldownMs: 420,
+      kind: "grenade",
+      speed: 860,
+      gravity: 1120,
+      fuseMs: 960,
+      blastRadius: 185,
+      knockX: 1420,
+      knockY: -520,
+      recoil: 260,
+      shake: 0.48,
+      hitstopMs: 22,
+      platDmg: 105,
+      color: "#84cc16",
+      muzzleVfx: "muzzle_pistol",
+      projVfx: "",
+      blastVfx: "blast_grenade",
+      weight: 16
     })
   });
 
@@ -518,7 +546,7 @@
       ]),
       spawns: Object.freeze([
         { x: 285, y: 615 }, { x: 1275, y: 615 },
-        { x: 280, y: 295 }, { x: 1280, y: 295 },
+        { x: 280, y: 295 }, { x: 1385, y: 295 },
         { x: 640, y: 615 }, { x: 930, y: 615 },
         { x: 785, y: 112 }, { x: 785, y: 295 }
       ]),
@@ -594,9 +622,9 @@
         { id: "pad_r", x: 1386, y: 710, w: 80, h: 14, boostVy: -1010, boostVx: -220 }
       ]),
       contraptions: Object.freeze([
-        // 大型机关 ①：左右巨型液压冲压锤（红灯预警后重砸固定钢台，谁敢蹲边直接压飞！）
+        // 大型机关 ①：左右巨型液压冲压锤（10秒后激活，交替重砸固定钢台，谁敢蹲边直接压飞！）
         { id: "mc_press_l", type: "crusher", x: 250, w: 180, h: 120, topY: 495, bottomY: 604, periodMs: 4200, phase: 0.0 },
-        { id: "mc_press_r", type: "crusher", x: 1170, w: 180, h: 120, topY: 495, bottomY: 604, periodMs: 4200, phase: 0.5 },
+        { id: "mc_press_r", type: "crusher", x: 1170, w: 180, h: 120, topY: 495, bottomY: 604, periodMs: 4200, phase: 0.36 },
         // 大型机关 ②：中央升降钢铁货梯 + 中层水平穿梭板（桥塌也能自由垂直/水平穿梭）
         { id: "mc_lift",    type: "moving_plat", x0: 710, y0: 690, x1: 710, y1: 270, w: 180, h: 22, periodMs: 5200, phase: 0, style: "hazard" },
         { id: "mc_shuttle", type: "moving_plat", x0: 470, y0: 460, x1: 950, y1: 460, w: 165, h: 18, periodMs: 4400, phase: 1.2, style: "steel" }
@@ -640,9 +668,9 @@
         { id: "lv_vent_r", x: 1400, y: 671, w: 74, h: 14, boostVy: -960, boostVx: -390 }
       ]),
       contraptions: Object.freeze([
-        // 大型机关 ①：双火山熔岩喷泉柱（底部冒泡红光预警，随后冲天火柱把对手顶飞点燃！）
-        { id: "lv_geyser_l", type: "geyser", x: 515, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.0 },
-        { id: "lv_geyser_r", type: "geyser", x: 1085, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.5 },
+        // 大型机关 ①：双火山熔岩喷泉柱（10秒后激活，底部冒泡红光预警，随后冲天火柱把对手顶飞点燃！）
+        { id: "lv_geyser_l", type: "geyser", x: 515, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.15 },
+        { id: "lv_geyser_r", type: "geyser", x: 1085, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.42 },
         // 大型机关 ②：两辆防爆铁索缆车，分别连接左崖↔中坛与中坛↔右崖（吊桥全塌也能自由穿行！）
         { id: "lv_car_l",    type: "moving_plat", x0: 365, y0: 572, x1: 685, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 0, style: "steel" },
         { id: "lv_car_r",    type: "moving_plat", x0: 1085, y0: 572, x1: 765, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 3.14159, style: "steel" }
@@ -731,10 +759,53 @@
   }
 
   /**
+   * 完整 360° 反向冲击力（后坐力推进）：客户端 0ms 本地预测与服务端权威完全一致！
+   * 朝下开火时严格沿反方向 (-cos θ, -sin θ) 产生向上喷射浮空，支持重武器掉崖自救！
+   */
+  function apply2DRecoil(player, aimAngle, recoil) {
+    if (!player || !recoil) return;
+    const ang = Number.isFinite(aimAngle) ? aimAngle : (player.facing >= 0 ? 0 : Math.PI);
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    // 水平反向推力
+    player.kvx = clamp((player.kvx || 0) - cosA * recoil, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+    // 垂直反向推力：朝下开火 (sinA > 0) 产生强力向上托举喷射；空中朝上开火产生下压反冲！
+    if (sinA > 0.12) {
+      const upPush = sinA * recoil * 0.96;
+      if (!player.grounded || upPush >= 150) {
+        const baseVy = Math.min(player.vy || 0, 140);
+        player.vy = Math.max(PHYSICS.maxRecoilUpVy, baseVy - upPush);
+        if (upPush >= 150) {
+          player.grounded = false;
+          player.onIce = false;
+          player.ridingPlatId = "";
+        }
+      }
+    } else if (sinA < -0.18 && !player.grounded) {
+      player.vy = Math.min(PHYSICS.maxFallSpeed, (player.vy || 0) - sinA * recoil * 0.55);
+    } else if (!player.grounded && recoil >= 240) {
+      // 纯水平重武器在空中仍有轻微托举保持火柴人手感
+      player.vy = Math.min(player.vy || 0, Math.max(-320, (player.vy || 0) - Math.min(90, recoil * 0.18)));
+    }
+  }
+
+  /**
    * 确定性计算当前地图所有大型动态机关的瞬时几何状态（客户端 60Hz 与服务端 30Hz 零误差同步，零额外带宽！）
+   * 规则：移动渡船/缆车/货梯开局 0s 即运转；所有伤害性大机关延迟 10 秒触发（0~7s 休眠锁死、7~10s 红灯充能抖动、10s 破锁丝滑启动）！
    */
   function computeMapContraptions(map, elapsedMs = 0, suddenDeath = false) {
+    const rawMs = Math.max(0, Number(elapsedMs) || 0);
+    const delayMs = PHYSICS.trapDelayMs || 10000;
+    const warnStartMs = Math.max(0, delayMs - (PHYSICS.trapWarnMs || 3000));
+    const trapsActive = rawMs >= delayMs;
+    const trapPhase = trapsActive ? "active" : (rawMs >= warnStartMs ? "arming" : "dormant");
+    const armProgress = trapPhase === "arming" ? clamp((rawMs - warnStartMs) / Math.max(1, delayMs - warnStartMs), 0, 1) : (trapsActive ? 1 : 0);
+
     const out = {
+      trapPhase,
+      trapsActive,
+      trapCountdownMs: Math.max(0, delayMs - rawMs),
+      armProgress,
       movingPlats: [],
       pendulums: [],
       sawblades: [],
@@ -743,10 +814,10 @@
       lasers: [],
       lavaTideY: WORLD.height + 120
     };
-    const rawMs = Math.max(0, Number(elapsedMs) || 0);
-    // 狂暴加时（40s 后）所有机关提速 1.38 倍，且底部高能熔岩浪潮缓慢抬升，彻底杜绝拖局发呆！
+    // 狂暴加时（40s 后）所有机关提速 1.38 倍，且底部高能熔岩浪潮缓慢抬升！
     const speedMult = suddenDeath ? 1.38 : 1.0;
     const tMs = rawMs * speedMult;
+    const hazardT = Math.max(0, rawMs - delayMs) * speedMult;
     const TAU = Math.PI * 2;
 
     if (suddenDeath) {
@@ -758,10 +829,11 @@
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       if (c.type === "moving_plat") {
+        // 移动渡船 / 缆车 / 货梯开局即运转，确保跨地形顺畅
         const period = Math.max(800, c.periodMs || 4800);
         const omega = TAU / (period / 1000);
         const ang = (tMs / 1000) * omega + (c.phase || 0);
-        const s = 0.5 - 0.5 * Math.cos(ang); // 0..1 平滑往返
+        const s = 0.5 - 0.5 * Math.cos(ang);
         const dsdt = 0.5 * Math.sin(ang) * omega * speedMult;
         const x = c.x0 + (c.x1 - c.x0) * s;
         const y = c.y0 + (c.y1 - c.y0) * s;
@@ -777,12 +849,19 @@
           isMoving: true
         });
       } else if (c.type === "pendulum") {
+        // 0~10s 高挂锁在侧边顶锁（theta = maxA），第 10s 破锁从静止平滑呼啸摆出（零瞬移！）
         const period = Math.max(1200, c.periodMs || 3600);
         const omega = TAU / (period / 1000);
-        const angPhase = (tMs / 1000) * omega + (c.phase || 0);
-        const maxA = c.maxAngle || 1.02;
-        const theta = Math.sin(angPhase) * maxA;
-        const dThetaDt = Math.cos(angPhase) * maxA * omega * speedMult;
+        const maxA = c.maxAngle || 1.05;
+        let theta = maxA;
+        let dThetaDt = 0;
+        if (trapsActive) {
+          const angPhase = (hazardT / 1000) * omega + (c.phase || 0);
+          theta = Math.cos(angPhase) * maxA;
+          dThetaDt = -Math.sin(angPhase) * maxA * omega * speedMult;
+        } else if (trapPhase === "arming") {
+          theta = maxA + Math.sin(rawMs * 0.065) * 0.032 * armProgress;
+        }
         const bx = c.pivotX + Math.sin(theta) * c.length;
         const by = c.pivotY + Math.cos(theta) * c.length;
         const bvx = Math.cos(theta) * c.length * dThetaDt;
@@ -794,16 +873,23 @@
           length: c.length,
           radius: c.radius || 44,
           theta,
-          bx, by, bvx, bvy
+          bx, by, bvx, bvy,
+          active: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
         });
       } else if (c.type === "sawblade") {
+        // 0~10s 停泊在钢轨末端舱盖内，7~10s 原地预热加速飞火星，第 10s 平滑冲出横扫！
         const period = Math.max(1200, c.periodMs || 5200);
         const omega = TAU / (period / 1000);
-        const ang = (tMs / 1000) * omega + (c.phase || 0);
+        const ang = (hazardT / 1000) * omega + (c.phase || 0);
         const s = 0.5 - 0.5 * Math.cos(ang);
-        const dsdt = 0.5 * Math.sin(ang) * omega * speedMult;
+        const dsdt = trapsActive ? 0.5 * Math.sin(ang) * omega * speedMult : 0;
         const x = c.x0 + (c.x1 - c.x0) * s;
         const y = c.y0 + (c.y1 - c.y0) * s;
+        const spin = trapsActive
+          ? (hazardT / 1000) * 16 + 10
+          : (trapPhase === "arming" ? ((rawMs - warnStartMs) / 1000) * (4 + armProgress * 12) : 0);
         out.sawblades.push({
           id: c.id,
           x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1,
@@ -811,71 +897,91 @@
           vx: (c.x1 - c.x0) * dsdt,
           vy: (c.y1 - c.y0) * dsdt,
           radius: c.radius || 32,
-          spin: (tMs / 1000) * 16
+          spin,
+          active: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
         });
       } else if (c.type === "crusher") {
         const period = Math.max(1800, c.periodMs || 4200);
-        const u = ((tMs / period) + (c.phase || 0)) % 1;
         let y = c.topY;
         let warning = false;
         let slamming = false;
         let atBottom = false;
         let justSlammed = false;
-        if (u < 0.44) {
-          y = c.topY;
-        } else if (u < 0.62) {
-          warning = true;
-          y = c.topY + Math.sin(u * 140) * 4;
-        } else if (u < 0.72) {
-          slamming = true;
-          const k = (u - 0.62) / 0.10;
-          y = c.topY + (c.bottomY - c.topY) * (k * k);
-        } else if (u < 0.84) {
-          atBottom = true;
-          justSlammed = u < 0.745;
-          y = c.bottomY;
-        } else {
-          const k = (u - 0.84) / 0.16;
-          y = c.bottomY + (c.topY - c.bottomY) * k;
+        if (trapsActive) {
+          const u = ((hazardT / period) + (c.phase || 0)) % 1;
+          if (u < 0.44) {
+            y = c.topY;
+          } else if (u < 0.62) {
+            warning = true;
+            y = c.topY + Math.sin(u * 140) * 4;
+          } else if (u < 0.72) {
+            slamming = true;
+            const k = (u - 0.62) / 0.10;
+            y = c.topY + (c.bottomY - c.topY) * (k * k);
+          } else if (u < 0.84) {
+            atBottom = true;
+            justSlammed = u < 0.745;
+            y = c.bottomY;
+          } else {
+            const k = (u - 0.84) / 0.16;
+            y = c.bottomY + (c.topY - c.bottomY) * k;
+          }
+        } else if (trapPhase === "arming") {
+          y = c.topY + Math.sin(rawMs * 0.08) * 3 * armProgress;
         }
         out.crushers.push({
           id: c.id,
           x: c.x, y, w: c.w, h: c.h,
           topY: c.topY, bottomY: c.bottomY,
-          warning, slamming, atBottom, justSlammed
+          warning, slamming, atBottom, justSlammed,
+          active: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
         });
       } else if (c.type === "geyser") {
         const period = Math.max(2000, c.periodMs || 4800);
-        const u = ((tMs / period) + (c.phase || 0)) % 1;
         let warning = false;
         let active = false;
         let curH = 0;
-        if (u >= 0.48 && u < 0.66) {
+        if (trapsActive) {
+          const u = ((hazardT / period) + (c.phase || 0)) % 1;
+          if (u >= 0.48 && u < 0.66) {
+            warning = true;
+            curH = 26 + Math.sin(u * 90) * 8;
+          } else if (u >= 0.66 && u < 0.90) {
+            active = true;
+            const rise = clamp((u - 0.66) / 0.06, 0, 1);
+            curH = c.maxH * rise;
+          } else if (u >= 0.90) {
+            active = true;
+            const fall = 1 - (u - 0.90) / 0.10;
+            curH = c.maxH * fall;
+          }
+        } else if (trapPhase === "arming") {
           warning = true;
-          curH = 26 + Math.sin(u * 90) * 8;
-        } else if (u >= 0.66 && u < 0.90) {
-          active = true;
-          const rise = clamp((u - 0.66) / 0.06, 0, 1);
-          curH = c.maxH * rise;
-        } else if (u >= 0.90) {
-          active = true;
-          const fall = 1 - (u - 0.90) / 0.10;
-          curH = c.maxH * fall;
+          curH = 12 + armProgress * 22 + Math.sin(rawMs * 0.05) * 4;
         }
         out.geysers.push({
           id: c.id,
           x: c.x, baseY: c.baseY, w: c.w, maxH: c.maxH,
           warning, active, curH,
-          topY: c.baseY - curH
+          topY: c.baseY - curH,
+          unlocked: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
         });
       } else if (c.type === "laser_spinner") {
         const period = Math.max(2500, c.periodMs || 6800);
         const cycle = Math.max(1500, c.cycleMs || 3600);
-        const angle = (tMs / period) * TAU + (c.phase || 0);
-        const cu = (tMs % cycle) / cycle;
+        const angle = trapsActive ? ((hazardT / period) * TAU + (c.phase || 0)) : (c.phase || 0);
+        const cu = (hazardT % cycle) / cycle;
         const activeRatio = c.activeRatio || 0.68;
-        const active = cu < activeRatio;
-        const warning = !active && cu >= activeRatio + (1 - activeRatio) * 0.45;
+        const active = trapsActive && cu < activeRatio;
+        const warning = trapsActive
+          ? (!active && cu >= activeRatio + (1 - activeRatio) * 0.45)
+          : (trapPhase === "arming");
         const cosA = Math.cos(angle);
         const sinA = Math.sin(angle);
         const len = c.length || 740;
@@ -886,6 +992,9 @@
           angle,
           active,
           warning,
+          unlocked: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress,
           beams: [
             { x1: c.cx, y1: c.cy, x2: c.cx + cosA * len, y2: c.cy + sinA * len },
             { x1: c.cx, y1: c.cy, x2: c.cx - cosA * len, y2: c.cy - sinA * len }
@@ -1163,6 +1272,7 @@
     approach,
     getMap,
     getWeapon,
+    apply2DRecoil,
     computeMapContraptions,
     stepFighterPhysics,
     detectOutOfBounds
