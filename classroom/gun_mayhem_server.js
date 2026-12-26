@@ -458,18 +458,7 @@ function createGunMayhemEngine(deps = {}) {
         room.platHp.set(pl.id, pl.maxHp || 60);
       }
     }
-    room.barrels = (map.barrels || []).map((b) => ({
-      id: b.id,
-      x: b.x,
-      y: b.y,
-      platId: b.platId || "",
-      hp: BARREL_MAX_HP,
-      maxHp: BARREL_MAX_HP,
-      alive: true,
-      falling: false,
-      vy: 0,
-      lastAttackerId: ""
-    }));
+    room.barrels = [];
   }
 
   function damagePlatform(room, plat, dmg, hitX, hitY) {
@@ -2151,7 +2140,6 @@ function createGunMayhemEngine(deps = {}) {
         updateBodyCollisions(room);
         updateBullets(room);
         updateProjectiles(room);
-        updateBarrels(room);
         updateCrates(room);
         if (now >= room.roundEndsAt) endRound(room, null);
       }

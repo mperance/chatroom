@@ -1,6 +1,6 @@
 /* ==========================================================================
  * 混乱大枪战 (Gun Mayhem × Stick Fight) 共享核心 v5
- * - 1600×900 更大悬空战场 · 5 张特色地图（每张含可破坏平台 + 爆炸红桶）
+ * - 1600×900 更大悬空战场 · 5 张特色地图（每张含可破坏平台 + 大型动态机关）
  * - 一条命一张图（5 回合极速换图决 MVP）· 夸张武器击退/后坐力/喷火巨浪
  * - 火柴人大乱斗式物理：高速受击撞台弹跳砸碎平台、双层击飞动量、确定性预测
  * ========================================================================== */
@@ -512,7 +512,7 @@
     life:   { id: "life",   label: "替身+1命", durationMs: 0,    color: "#4ade80" }
   });
 
-  // 5 张围绕「大型动态机关 + 可破坏平台 + 爆炸红桶」构建的 1600×900 零僵局战场！
+  // 5 张围绕「大型动态机关 + 可破坏平台」构建的 1600×900 零僵局战场！（已移除地图油桶，战斗更清爽！）
   // 即使所有可破坏桥/玻璃全部打碎，每张图都有移动渡船/缆车/定向弹射板 + 大型扫场机关，绝不卡死发呆！
   const MAPS = Object.freeze({
     sky_island: Object.freeze({
@@ -541,11 +541,7 @@
         // 大型机关 ②：底部穿梭黄金云梯（木桥全毁后照样丝滑横渡深渊）
         { id: "sky_ferry",    type: "moving_plat", x0: 495, y0: 545, x1: 935, y1: 545, w: 170, h: 20, periodMs: 5200, phase: 0, style: "gold" }
       ]),
-      barrels: Object.freeze([
-        { id: "sky_b1", x: 800, y: 700, platId: "sky_bridge" },
-        { id: "sky_b2", x: 640, y: 380, platId: "sky_mid_br" },
-        { id: "sky_b3", x: 960, y: 380, platId: "sky_mid_br" }
-      ]),
+      barrels: Object.freeze([]),
       spawns: Object.freeze([
         { x: 285, y: 615 }, { x: 1275, y: 615 },
         { x: 280, y: 295 }, { x: 1385, y: 295 },
@@ -586,11 +582,7 @@
         // 大型机关 ③：浮冰穿梭渡船
         { id: "fr_raft",    type: "moving_plat", x0: 470, y0: 568, x1: 950, y1: 568, w: 180, h: 20, periodMs: 4600, phase: 1.57, style: "ice" }
       ]),
-      barrels: Object.freeze([
-        { id: "fr_b1", x: 640, y: 720, platId: "fr_bridge" },
-        { id: "fr_b2", x: 960, y: 410, platId: "fr_mid_br" },
-        { id: "fr_b3", x: 800, y: 235, platId: "fr_top" }
-      ]),
+      barrels: Object.freeze([]),
       spawns: Object.freeze([
         { x: 290, y: 635 }, { x: 1270, y: 635 },
         { x: 250, y: 325 }, { x: 1310, y: 325 },
@@ -631,11 +623,7 @@
         { id: "mc_lift",    type: "moving_plat", x0: 710, y0: 690, x1: 710, y1: 270, w: 180, h: 22, periodMs: 5200, phase: 0, style: "hazard" },
         { id: "mc_shuttle", type: "moving_plat", x0: 470, y0: 460, x1: 950, y1: 460, w: 165, h: 18, periodMs: 4400, phase: 1.2, style: "steel" }
       ]),
-      barrels: Object.freeze([
-        { id: "mc_b1", x: 800, y: 724, platId: "mc_mid_br" },
-        { id: "mc_b2", x: 560, y: 496, platId: "mc_cat_l" },
-        { id: "mc_b3", x: 1040, y: 496, platId: "mc_cat_r" }
-      ]),
+      barrels: Object.freeze([]),
       spawns: Object.freeze([
         { x: 340, y: 635 }, { x: 1240, y: 635 },
         { x: 340, y: 235 }, { x: 1240, y: 235 },
@@ -677,11 +665,7 @@
         { id: "lv_car_l",    type: "moving_plat", x0: 365, y0: 572, x1: 685, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 0, style: "steel" },
         { id: "lv_car_r",    type: "moving_plat", x0: 1085, y0: 572, x1: 765, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 3.14159, style: "steel" }
       ]),
-      barrels: Object.freeze([
-        { id: "lv_b1", x: 425,  y: 692, platId: "lv_br_1" },
-        { id: "lv_b2", x: 800,  y: 698, platId: "lv_br_2" },
-        { id: "lv_b3", x: 1175, y: 692, platId: "lv_br_3" }
-      ]),
+      barrels: Object.freeze([]),
       spawns: Object.freeze([
         { x: 230, y: 598 }, { x: 1340, y: 598 },
         { x: 390, y: 384 }, { x: 1180, y: 384 },
@@ -721,10 +705,7 @@
         // 大型机关 ②：底部悬浮穿梭台（玻璃全碎照样轻松切入对侧！）
         { id: "nn_hover",      type: "moving_plat", x0: 460, y0: 668, x1: 960, y1: 668, w: 180, h: 18, periodMs: 4500, phase: 0, style: "gold" }
       ]),
-      barrels: Object.freeze([
-        { id: "nn_b1", x: 800, y: 310, platId: "nn_g_hi_c" },
-        { id: "nn_b2", x: 800, y: 742, platId: "nn_g_bot" }
-      ]),
+      barrels: Object.freeze([]),
       spawns: Object.freeze([
         { x: 270, y: 655 }, { x: 1290, y: 655 },
         { x: 270, y: 224 }, { x: 1290, y: 224 },

@@ -89,8 +89,8 @@ test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + F
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm9"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm9"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm10"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm10"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 49);
@@ -152,12 +152,12 @@ test("Gun Mayhem v8 shared physics supports 1600x900 5 maps, 17 weapons (incl. g
   assert.ok(recoilTester.vy < -250, `downward shot must impart strong upward velocity, got ${recoilTester.vy}`);
   assert.ok(Math.abs(recoilTester.kvx) < 5, "straight-down shot should not impart horizontal recoil");
 
-  // Every map has destructible platforms, explosive barrels, AND anti-stalemate large contraptions + moving rides!
+  // Every map has destructible platforms, 0 oil barrels (removed to reduce clutter), AND anti-stalemate large contraptions + moving rides!
   for (const mapId of Shared.MAP_ORDER) {
     const m = Shared.getMap(mapId);
     const destPlats = m.platforms.filter((pl) => pl.destructible);
     assert.ok(destPlats.length >= 2, `map ${mapId} must have >=2 destructible platforms`);
-    assert.ok(Array.isArray(m.barrels) && m.barrels.length >= 2, `map ${mapId} must have >=2 TNT barrels`);
+    assert.equal((m.barrels || []).length, 0, `map ${mapId} must have 0 TNT oil barrels`);
     const ctDormant = Shared.computeMapContraptions(m, 3000, false);
     assert.equal(ctDormant.trapPhase, "dormant");
     assert.equal(ctDormant.trapsActive, false);
@@ -427,16 +427,8 @@ test("Gun Mayhem v8 enforces 4-fighter auto-fill (3..0 AI bots), 10s delayed tra
   assert.equal(room.brokenPlatIds.has(destPl.id), true);
   assert.ok(room.events.some((ev) => ev.kind === "plat_break" && ev.platId === destPl.id));
 
-  // Explosive TNT barrel detonation
-  const barrel = room.barrels.find((b) => b.alive);
-  assert.ok(barrel, "active map must spawn alive TNT barrels");
-  u1.x = barrel.x + 40;
-  u1.y = barrel.y - u1.h;
-  u1.kvx = 0;
-  engine._test.damageBarrel(room, barrel, barrel.maxHp + 20, u2);
-  assert.equal(barrel.alive, false);
-  assert.ok(room.events.some((ev) => ev.kind === "blast" && ev.kindTag === "barrel"));
-  assert.ok(Math.abs(u1.kvx) > 400, "barrel blast must powerfully knock nearby fighter");
+  // Oil barrels removed cleanly across all maps
+  assert.equal(room.barrels.length, 0, "room must spawn 0 oil barrels");
 
   // Stick Fight body-check domino collision
   u1.x = 700; u1.y = 400; u1.kvx = 900; u1.vx = 0; u1.vy = 0; u1.alive = true; u1.eliminated = false;

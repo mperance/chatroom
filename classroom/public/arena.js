@@ -31,7 +31,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm9";
+  const GM_VFX_VERSION = "gm10";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -1525,41 +1525,6 @@
         const wy = ty + Math.round(Math.sin(now / 140 + x * 0.04) * 5);
         ctx.fillRect(x, wy, 26, 6);
       }
-      ctx.restore();
-    }
-  }
-
-  function drawBarrels(snap, now) {
-    const barrels = snap?.barrels;
-    if (!Array.isArray(barrels) || barrels.length === 0) return;
-    for (const br of barrels) {
-      const bx = Math.round(br.x);
-      const by = Math.round(br.y);
-      const damaged = (br.hp || 26) < 26;
-      const pulse = damaged && Math.floor(now / 70) % 2 === 0;
-      ctx.save();
-      // 投影
-      ctx.fillStyle = "rgba(2, 6, 23, 0.36)";
-      ctx.fillRect(bx - 13, by - 3, 26, 4);
-      // 红桶桶身
-      ctx.fillStyle = pulse ? "#fef08a" : "#dc2626";
-      ctx.fillRect(bx - 12, by - 34, 24, 34);
-      ctx.fillStyle = pulse ? "#fb923c" : "#991b1b";
-      ctx.fillRect(bx + 2, by - 34, 10, 34);
-      // 黄色警示腰带 + TNT 标
-      ctx.fillStyle = "#facc15";
-      ctx.fillRect(bx - 12, by - 22, 24, 10);
-      ctx.fillStyle = "#0f172a";
-      ctx.font = '900 8px "Bahnschrift", sans-serif';
-      ctx.textAlign = "center";
-      ctx.fillText("TNT", bx, by - 14);
-      // 上下铁箍 + 黑描边
-      ctx.fillStyle = "#334155";
-      ctx.fillRect(bx - 13, by - 34, 26, 4);
-      ctx.fillRect(bx - 13, by - 5, 26, 4);
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(bx - 12, by - 34, 24, 34);
       ctx.restore();
     }
   }
@@ -3615,7 +3580,6 @@
     drawDestructiblePlatforms(map, dt);
     drawBouncePads(map, dt);
     drawContraptions(map, contraptions, now);
-    drawBarrels(snap, now);
     if (introDropY !== 0) ctx.restore();
 
     if (!snap) {
