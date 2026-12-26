@@ -40,11 +40,11 @@ test("PvZ is completely removed and static cache headers + WS deflate + hidden l
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // 1. /api/info has no pvzEnabled and reflects new perf version
+    // 1. /api/info has no pvzEnabled and reflects latest client build version
     const infoRes = await fetchRaw(`${baseUrl}/api/info`);
     assert.equal(infoRes.status, 200);
     const info = JSON.parse(infoRes.body);
-    assert.equal(info.clientVersion, "2026-12-26-perf-v1");
+    assert.equal(info.clientVersion, "2026-12-26-gunmayhem-v5");
     assert.equal("pvzEnabled" in info.gameConfig, false);
     assert.equal("pvz" in info.gameShutdowns, false);
 

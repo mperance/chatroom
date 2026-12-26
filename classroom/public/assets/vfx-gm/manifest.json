@@ -1,6 +1,6 @@
 {
   "generator": "pixelfx-gun-mayhem-optimized",
-  "version": 2,
+  "version": 3,
   "effects": {
     "muzzle_pistol": {
       "file": "assets/vfx-gm/gm_muzzle_pistol.png",
@@ -523,6 +523,195 @@
       "pivot": [
         64,
         136
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "flamer_inferno": {
+      "file": "assets/vfx-gm/gm_flamer_inferno.png",
+      "fps": 26,
+      "loop": true,
+      "frames": 14,
+      "frameSize": [
+        248,
+        132
+      ],
+      "columns": 3,
+      "sheetSize": [
+        744,
+        660
+      ],
+      "pivot": [
+        14,
+        72
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "hit_crit": {
+      "file": "assets/vfx-gm/gm_hit_crit.png",
+      "fps": 40,
+      "loop": false,
+      "frames": 16,
+      "frameSize": [
+        216,
+        136
+      ],
+      "columns": 4,
+      "sheetSize": [
+        864,
+        544
+      ],
+      "pivot": [
+        84,
+        106
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "hit_pow": {
+      "file": "assets/vfx-gm/gm_hit_pow.png",
+      "fps": 42,
+      "loop": false,
+      "frames": 25,
+      "frameSize": [
+        184,
+        144
+      ],
+      "columns": 5,
+      "sheetSize": [
+        920,
+        720
+      ],
+      "pivot": [
+        92,
+        72
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "hit_zap": {
+      "file": "assets/vfx-gm/gm_hit_zap.png",
+      "fps": 38,
+      "loop": false,
+      "frames": 15,
+      "frameSize": [
+        144,
+        112
+      ],
+      "columns": 4,
+      "sheetSize": [
+        576,
+        448
+      ],
+      "pivot": [
+        76,
+        56
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "burn_aura": {
+      "file": "assets/vfx-gm/gm_burn_aura.png",
+      "fps": 20,
+      "loop": true,
+      "frames": 12,
+      "frameSize": [
+        84,
+        96
+      ],
+      "columns": 4,
+      "sheetSize": [
+        336,
+        288
+      ],
+      "pivot": [
+        42,
+        74
+      ],
+      "renderScale": 1,
+      "priority": 2
+    },
+    "wall_slam": {
+      "file": "assets/vfx-gm/gm_wall_slam.png",
+      "fps": 32,
+      "loop": false,
+      "frames": 17,
+      "frameSize": [
+        288,
+        208
+      ],
+      "columns": 4,
+      "sheetSize": [
+        1152,
+        1040
+      ],
+      "pivot": [
+        144,
+        164
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "shatter_wood": {
+      "file": "assets/vfx-gm/gm_shatter_wood.png",
+      "fps": 34,
+      "loop": false,
+      "frames": 19,
+      "frameSize": [
+        220,
+        132
+      ],
+      "columns": 4,
+      "sheetSize": [
+        880,
+        660
+      ],
+      "pivot": [
+        110,
+        74
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "shatter_ice": {
+      "file": "assets/vfx-gm/gm_shatter_ice.png",
+      "fps": 32,
+      "loop": false,
+      "frames": 15,
+      "frameSize": [
+        224,
+        112
+      ],
+      "columns": 3,
+      "sheetSize": [
+        672,
+        560
+      ],
+      "pivot": [
+        68,
+        90
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "blast_barrel": {
+      "file": "assets/vfx-gm/gm_blast_barrel.png",
+      "fps": 28,
+      "loop": false,
+      "frames": 23,
+      "frameSize": [
+        300,
+        240
+      ],
+      "columns": 5,
+      "sheetSize": [
+        1500,
+        1200
+      ],
+      "pivot": [
+        150,
+        204
       ],
       "renderScale": 1,
       "priority": 1
