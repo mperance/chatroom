@@ -86,8 +86,8 @@ test("Gun Mayhem 25 optimized pixelfx sheets match manifest, PNG headers, <=2048
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm1"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm1"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm2"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm2"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 25);
@@ -181,7 +181,7 @@ test("Gun Mayhem shared physics supports coyote jump, double jump, drop-through,
   assert.equal(Shared.detectOutOfBounds({ x: 500, y: 300 }), null);
 });
 
-test("Gun Mayhem server handles solo AI auto-fill, 5-lives KO elimination, shield blocking, map switching, and clientPos anti-teleport", () => {
+test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based spectating, and 5-round MVP finale", () => {
   const sent = [];
   const wsMap = new Map();
   const makeSocket = (user) => {
@@ -201,52 +201,96 @@ test("Gun Mayhem server handles solo AI auto-fill, 5-lives KO elimination, shiel
     getGameConfig() { return { arenaEnabled: true }; }
   });
 
+  // 1. Solo student joins -> gets ONLY 1 practice AI bot (2 total)
   const ws1 = makeSocket({ userId: "u1", username: "小明" });
   engine.handleMessage(ws1, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "crown" } });
-
   const room = engine.getOrCreateRoom("arena_lobby");
   assert.equal(room.status, "running");
-  // Solo human gets 3 AI bots automatically -> 4 total fighters!
-  assert.equal(room.players.size, 4);
-  const human = room.players.get("u1");
-  assert.equal(human.lives, 5);
-  assert.equal(human.hat, "crown");
+  assert.equal(room.round, 1);
+  assert.equal(room.totalRounds, 5);
+  assert.equal(room.players.size, 2, "solo room should have exactly 1 human + 1 practice AI");
+  assert.equal(room.players.get("u1").lives, 3);
 
-  // Map switching rotates cleanly & resets round
-  engine.handleMessage(ws1, { type: "arena_select_map", payload: { roomId: "arena_lobby", mapId: "frost_peak" } });
-  assert.equal(room.mapId, "frost_peak");
+  // 2. Second student joins -> practice AI disappears immediately and fresh Round 1/5 starts!
+  const ws2 = makeSocket({ userId: "u2", username: "小红" });
+  engine.handleMessage(ws2, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "ninja" } });
+  assert.equal(room.players.size, 2, "2 humans should have 0 AI bots");
+  assert.equal(Array.from(room.players.values()).some((p) => p.isBot), false);
+  assert.equal(room.round, 1);
 
-  // Knockback blocked by shield charges, then applies when depleted
-  human.spawnShieldUntil = 0;
-  human.shieldCharges = 1;
-  const blocked = engine._test.applyKnockback(room, human, null, 700, -250, "sniper", human.x, human.y);
-  assert.equal(blocked, false);
-  assert.equal(human.shieldCharges, 0);
-  const hit = engine._test.applyKnockback(room, human, null, 700, -250, "sniper", human.x, human.y);
-  assert.equal(hit, true);
-  assert.ok(human.kvx >= 600);
-  assert.equal(human.knockSeq, 1);
+  // 3. Third student joins mid-round -> enters spectator seat (waitingNextRound) until next round!
+  const ws3 = makeSocket({ userId: "u3", username: "小刚" });
+  engine.handleMessage(ws3, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "viking" } });
+  const u3 = room.players.get("u3");
+  assert.equal(u3.waitingNextRound, true);
+  assert.equal(u3.eliminated, true);
+  assert.equal(u3.alive, false);
 
-  // Anti-teleport rejects huge jump in clientPos and bumps forcePosSeq
-  const seqBefore = human.forcePosSeq;
+  // 4. Shield block + knockback + anti-teleport sanity check
+  const u1 = room.players.get("u1");
+  const u2 = room.players.get("u2");
+  u1.spawnShieldUntil = 0;
+  u2.spawnShieldUntil = 0;
+  u1.shieldCharges = 1;
+  assert.equal(engine._test.applyKnockback(room, u1, u2, 700, -250, "sniper", u1.x, u1.y), false);
+  assert.equal(u1.shieldCharges, 0);
+  assert.equal(engine._test.applyKnockback(room, u1, u2, 700, -250, "sniper", u1.x, u1.y), true);
+  assert.ok(u1.kvx >= 600);
+
+  const seqBefore = u1.forcePosSeq;
   engine.handleMessage(ws1, {
     type: "arena_input",
     payload: {
       roomId: "arena_lobby",
-      controlToken: human.controlToken,
+      controlToken: u1.controlToken,
       seq: 1,
-      clientPos: { x: human.x + 800, y: human.y, vx: 0, vy: 0, kvx: 0, forcePosSeq: seqBefore, knockAckSeq: 1 }
+      clientPos: { x: u1.x + 800, y: u1.y, vx: 0, vy: 0, kvx: 0, forcePosSeq: seqBefore, knockAckSeq: u1.knockSeq }
     }
   });
   engine._test.updateRoom(room);
-  assert.equal(human.forcePosSeq, seqBefore + 1, "impossible client teleport must trigger forcePosSeq resync");
+  assert.equal(u1.forcePosSeq, seqBefore + 1);
 
-  // 5-lives KO elimination
-  human.lives = 1;
-  engine._test.handleOutOfBoundsKO(room, human, { edge: "bottom", x: 500, y: 714 });
-  assert.equal(human.lives, 0);
-  assert.equal(human.eliminated, true);
-  assert.ok(room.events.some((e) => e.kind === "ko" && e.edge === "bottom"));
+  // 5. Eliminate u2 in Round 1 -> triggers round_end (not match_end yet!) and awards u1 +3 pts & 1 win
+  u2.lastHitBy = "u1";
+  u2.lastHitAt = room.logicalNowMs;
+  u2.lives = 1;
+  engine._test.handleOutOfBoundsKO(room, u2, { edge: "bottom", x: 500, y: 714 });
+  assert.equal(room.status, "round_end");
+  assert.equal(room.roundWinner.userId, "u1");
+  assert.equal(u1.roundWins, 1);
+  assert.equal(u1.matchPoints, 4); // +1 KO +3 round win
+
+  // 6. Advance to Round 2 -> u3 automatically leaves waitingNextRound and enters fight!
+  room.logicalNowMs = room.restartAt + 10;
+  engine._test.updateRoom(room);
+  assert.equal(room.status, "running");
+  assert.equal(room.round, 2);
+  assert.equal(u3.waitingNextRound, false);
+  assert.equal(u3.eliminated, false);
+  assert.equal(u3.alive, true);
+
+  // 7. Play through Rounds 2..5 -> Round 5 triggers match_end with crowned MVP & awards!
+  for (let r = 2; r <= 5; r++) {
+    assert.equal(room.round, r);
+    engine._test.endRound(room, u1);
+    if (r < 5) {
+      assert.equal(room.status, "round_end");
+      room.logicalNowMs = room.restartAt + 10;
+      engine._test.updateRoom(room);
+    }
+  }
+  assert.equal(room.status, "match_end");
+  assert.equal(room.mvp.userId, "u1");
+  assert.equal(room.mvp.roundWins, 5);
+  assert.ok(room.matchAwards.length >= 2);
+
+  // 8. After MVP finale countdown -> resets match stats and starts fresh Round 1/5
+  room.logicalNowMs = room.restartAt + 10;
+  engine._test.updateRoom(room);
+  assert.equal(room.status, "running");
+  assert.equal(room.round, 1);
+  assert.equal(u1.matchPoints, 0);
+  assert.equal(u1.roundWins, 0);
 
   engine.shutdownAllRooms();
 });
@@ -396,4 +440,38 @@ test("Gun Mayhem client loads all 25 VFX sheets, runs local prediction, and play
     rafCallback(nowCounter);
   }
   assert.equal(dbg.vfxCount, 0);
+
+  // Eliminated player enters spectator mode without respawn modal blocking view
+  sandbox.window.handleArenaMessage({
+    type: "arena_tick",
+    payload: {
+      mode: "gun_mayhem", roomId: "arena_lobby", status: "running", matchNumber: 1, round: 2, totalRounds: 5,
+      mapId: "sky_island", mapName: "天空浮岛", seq: 2, serverNowMs: 5000, timeLeftMs: 60000,
+      players: [
+        { userId: "u1", username: "小明", hat: "cowboy", paletteIdx: 0, color: "#f97316", x: 420, y: 508, w: 28, h: 42, lives: 0, maxLives: 3, eliminated: true, waitingNextRound: false, alive: false, matchPoints: 3, roundWins: 1, totalKo: 2, forcePosSeq: 2, knockSeq: 0 },
+        { userId: "u2", username: "小红", hat: "crown", paletteIdx: 1, color: "#38bdf8", x: 700, y: 508, w: 28, h: 42, lives: 2, maxLives: 3, eliminated: false, waitingNextRound: false, alive: true, matchPoints: 5, roundWins: 1, totalKo: 3, forcePosSeq: 2, knockSeq: 0 }
+      ],
+      bullets: [], projectiles: [], crates: [], events: [], leaderboard: [], killFeed: []
+    }
+  });
+  assert.equal(elements.get("arena-spectator-banner").style.display, "inline-flex");
+  assert.equal(elements.get("arena-respawn-overlay").style.display, "none");
+
+  // Round 5 match_end renders MVP Hero & Awards podium cleanly
+  sandbox.window.handleArenaMessage({
+    type: "arena_tick",
+    payload: {
+      mode: "gun_mayhem", roomId: "arena_lobby", status: "match_end", matchNumber: 1, round: 5, totalRounds: 5,
+      mapId: "mech_factory", mapName: "机械跳台", seq: 3, serverNowMs: 6000, restartInMs: 9000,
+      players: [], bullets: [], projectiles: [], crates: [],
+      events: [{ id: 99, kind: "match_mvp", winnerName: "小红" }],
+      mvp: { userId: "u2", username: "小红", hat: "crown", matchPoints: 16, roundWins: 3, totalKo: 7 },
+      matchAwards: [{ badge: "👑 全场 MVP", username: "小红", detail: "16 积分 · 3 胜场" }],
+      leaderboard: [{ userId: "u2", username: "小红", hat: "crown", matchPoints: 16, roundWins: 3, totalKo: 7 }],
+      killFeed: []
+    }
+  });
+  assert.equal(elements.get("arena-round-overlay").style.display, "flex");
+  assert.equal(elements.get("arena-mvp-hero").style.display, "flex");
+  assert.ok(elements.get("arena-round-title").textContent.includes("全场 MVP"));
 });

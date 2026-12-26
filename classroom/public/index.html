@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=molotov1_gm1">
+  <link rel="stylesheet" href="style.css?v=molotov1_gm2">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -263,7 +263,7 @@
                 <span class="hub-mini-pill is-running" id="hub-mini-state-arena">运行中</span>
               </div>
               <strong>混乱大枪战</strong>
-              <span class="hub-mini-sub" id="hub-mini-sub-arena">5命悬空击飞</span>
+              <span class="hub-mini-sub" id="hub-mini-sub-arena">5回合悬空决MVP</span>
             </button>
 
             <button type="button" class="hub-game-mini tone-snake" id="hub-mini-snake" data-launch-game="snake">
@@ -419,9 +419,9 @@
               <span class="game-hub-state is-running" id="game-hub-state-arena">运行中</span>
             </div>
             <h3>混乱大枪战</h3>
-            <p>4399 经典悬空击飞乱斗 · 10 种武器空投、5 命吃鸡与搞笑方块换装</p>
+            <p>5 回合悬空击飞淘汰赛 · 淘汰观战、10 种武器空投，5 回合决出全场 MVP</p>
             <div class="game-hub-card-foot">
-              <span id="game-hub-meta-arena">3 张浮空图 · 单人配 AI</span>
+              <span id="game-hub-meta-arena">3 张浮空图 · 5 回合决 MVP</span>
               <span class="game-hub-play">开始游戏 →</span>
             </div>
           </div>
@@ -1113,9 +1113,9 @@
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
               混乱大枪战
             </span>
-            <span class="game-badge-timer" id="arena-alive-pill">存活 0/0</span>
-            <span class="game-category-tag" id="arena-score-pill">❤️×5 · 击飞 0</span>
-            <span class="arena-time-pill" id="arena-time-pill">03:00</span>
+            <span class="game-badge-timer" id="arena-alive-pill">第1/5回合 · 存活 0/0</span>
+            <span class="game-category-tag" id="arena-score-pill">❤️×3 · 总分 0</span>
+            <span class="arena-time-pill" id="arena-time-pill">01:35</span>
           </div>
 
           <div class="game-info-center">
@@ -1128,7 +1128,7 @@
           <div class="game-info-right">
             <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-map-btn" title="点击切换悬空地图">☁️ 天空浮岛</button>
             <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-hat-btn" title="切换方块帽子与配色">🤠 换装</button>
-            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-bots-btn" title="开关 AI 补位机器人">🤖 AI:开</button>
+            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-bots-btn" title="仅 1 人时自动补 1 个陪练 AI；2 人及以上自动关闭">🤖 陪练:开</button>
             <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-mute-btn" title="静音/开启音效">🔊</button>
             <button type="button" class="game-btn game-btn-action arena-join-btn" id="arena-join-btn">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
@@ -1162,15 +1162,19 @@
 
           <div class="arena-top-strip">
             <span class="arena-strip-dot"></span>
-            <span id="arena-round-label">R1 · ☁️ 天空浮岛</span>
-            <span id="arena-compact-score">❤️×5 · KO 0</span>
+            <span id="arena-round-label">第 1/5 回合 · ☁️ 天空浮岛</span>
+            <span id="arena-compact-score">❤️×3 · 0分</span>
+          </div>
+
+          <div class="arena-spectator-banner" id="arena-spectator-banner" style="display:none;" role="status">
+            <span id="arena-spectator-text">👀 本回合已淘汰 · 正在观战剩余同学决胜</span>
           </div>
 
           <aside class="arena-scoreboard" aria-label="混乱大枪战存活榜">
             <div class="arena-scoreboard-header">
               <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
-              存活排行
-              <span id="arena-rank-goal">5 命淘汰</span>
+              战绩排行
+              <span id="arena-rank-goal">5 回合决 MVP</span>
             </div>
             <div class="arena-scoreboard-list" id="arena-leaderboard-list">
               <div class="arena-scoreboard-empty">-</div>
@@ -1223,10 +1227,12 @@
 
           <div class="arena-status-overlay" id="arena-round-overlay" role="status" style="display:none;">
             <div class="arena-status-card">
-              <span class="arena-status-kicker" id="arena-round-kicker">本局结束</span>
-              <strong id="arena-round-title">混乱大枪战结算</strong>
+              <span class="arena-status-kicker" id="arena-round-kicker">回合结束</span>
+              <strong id="arena-round-title">本回合胜者诞生</strong>
+              <div class="arena-mvp-hero" id="arena-mvp-hero" style="display:none;"></div>
+              <div class="arena-mvp-awards" id="arena-mvp-awards" style="display:none;"></div>
               <div class="arena-round-scoreboard" id="arena-round-scoreboard"></div>
-              <span class="arena-restart-tip" id="arena-restart-tip" aria-hidden="true">6 秒后自动切换下一张悬空地图</span>
+              <span class="arena-restart-tip" id="arena-restart-tip" aria-hidden="true">5 秒后开启下一回合</span>
             </div>
           </div>
         </div>
@@ -2857,15 +2863,15 @@
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1"></script>
   <script src="game-fullscreen.js?v=magepk1"></script>
-  <script src="app.js?v=gm1"></script>
+  <script src="app.js?v=gm2"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=2d5_6"></script>
   <script src="pvz-stage.js?v=pvz2"></script>
   <script src="magepk-stage.js?v=8"></script>
-  <script src="gun-mayhem-shared.js?v=gm1"></script>
-  <script src="arena.js?v=gm1"></script>
+  <script src="gun-mayhem-shared.js?v=gm2"></script>
+  <script src="arena.js?v=gm2"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
     <div class="im-modal-card cases-center-card">

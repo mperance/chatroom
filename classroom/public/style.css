@@ -5983,6 +5983,105 @@ label:focus-visible {
   background: #d97706;
 }
 
+.arena-spectator-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border: 1.5px solid rgba(250, 204, 21, 0.72);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fef08a;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.45);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.arena-status-overlay.is-mvp-finale .arena-status-card {
+  width: min(520px, 92%);
+  border-color: rgba(250, 204, 21, 0.65);
+  background: radial-gradient(circle at 50% 0%, rgba(180, 83, 9, 0.42), rgba(15, 23, 42, 0.96) 62%);
+  box-shadow: 0 0 42px rgba(250, 204, 21, 0.28), 0 22px 52px rgba(2, 6, 23, 0.55);
+}
+
+.arena-mvp-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 8px 0 6px;
+  padding: 12px 16px;
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.18), rgba(234, 88, 12, 0.14));
+}
+
+.arena-mvp-crown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: 2px solid #facc15;
+  background: rgba(15, 23, 42, 0.72);
+  font-size: 26px;
+}
+
+.arena-mvp-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.arena-mvp-meta b {
+  color: #fef08a;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.arena-mvp-meta span {
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.arena-mvp-awards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.arena-mvp-award-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid rgba(226, 232, 240, 0.2);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.68);
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.arena-mvp-award-pill strong {
+  display: inline;
+  margin: 0;
+  font-size: 11px;
+  color: #fde047;
+}
+
 .arena-canvas {
   display: block;
   width: 100%;
@@ -6161,6 +6260,27 @@ label:focus-visible {
   padding: 24px;
   background: rgba(8, 25, 22, 0.72);
   z-index: 4;
+}
+
+#arena-respawn-overlay {
+  align-items: flex-start;
+  padding-top: 54px;
+  background: transparent;
+  pointer-events: none;
+}
+
+#arena-respawn-overlay .arena-status-card-small {
+  width: auto;
+  min-width: 240px;
+  padding: 10px 22px;
+  background: rgba(15, 23, 42, 0.88);
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+#arena-respawn-overlay .arena-status-card-small strong {
+  font-size: 18px;
+  margin: 2px 0;
+  white-space: nowrap;
 }
 
 .arena-status-card {

@@ -94,8 +94,12 @@
     roundOverlay: document.getElementById("arena-round-overlay"),
     roundKicker: document.getElementById("arena-round-kicker"),
     roundTitle: document.getElementById("arena-round-title"),
+    mvpHero: document.getElementById("arena-mvp-hero"),
+    mvpAwards: document.getElementById("arena-mvp-awards"),
     roundScoreboard: document.getElementById("arena-round-scoreboard"),
     restartTip: document.getElementById("arena-restart-tip"),
+    spectatorBanner: document.getElementById("arena-spectator-banner"),
+    spectatorText: document.getElementById("arena-spectator-text"),
     railBtn: document.getElementById("rail-arena-btn"),
     headerBtn: document.getElementById("header-toggle-arena-btn"),
     toolbarBtn: document.getElementById("btn-toggle-arena"),
@@ -242,6 +246,13 @@
         if (muted) return;
         playNoise(0.32, 700, 0.5, 0.24, "bandpass");
         playTone(620, 110, 0.36, "sawtooth", 0.18);
+      },
+      fanfare(isMvp) {
+        if (muted) return;
+        const notes = isMvp ? [523, 659, 784, 1046] : [440, 554, 659];
+        notes.forEach((f, idx) => {
+          setTimeout(() => playTone(f, f * 1.01, isMvp ? 0.26 : 0.16, "triangle", 0.15), idx * 95);
+        });
       }
     };
   })();
@@ -1385,6 +1396,15 @@
           spawnVfx("move_doublejump", ev.x, ev.y, { scale: 1.1, layer: "back" });
           sfx.bounce();
         }
+      } else if (ev.kind === "round_win") {
+        sfx.fanfare(false);
+        spawnSparkBurst(WORLD.width / 2, 180, "#facc15", 20, 0);
+      } else if (ev.kind === "match_mvp") {
+        sfx.fanfare(true);
+        const colors = ["#facc15", "#38bdf8", "#fb7185", "#4ade80", "#c084fc"];
+        for (let i = 0; i < 5; i++) {
+          spawnSparkBurst(220 + i * 210, 140 + (i % 2) * 80, colors[i], 14, 0);
+        }
       }
     }
     if (state.seenEventIds.size > 160) {
@@ -1415,13 +1435,18 @@
       return;
     }
 
-    // 同步权威状态字段（命数、武器、炸弹、护盾、增益）而不覆盖丝滑本地位置
+    // 同步权威状态字段（命数、回合淘汰、锦标赛积分、武器、炸弹、护盾、增益）而不覆盖丝滑本地位置
     const loc = state.local;
     loc.alive = srv.alive;
     loc.eliminated = srv.eliminated;
+    loc.waitingNextRound = !!srv.waitingNextRound;
     loc.lives = srv.lives;
     loc.maxLives = srv.maxLives;
     loc.koCount = srv.koCount;
+    loc.totalKo = srv.totalKo;
+    loc.roundKo = srv.roundKo;
+    loc.matchPoints = srv.matchPoints;
+    loc.roundWins = srv.roundWins;
     loc.deaths = srv.deaths;
     loc.weaponId = srv.weaponId;
     loc.ammo = srv.ammo;
@@ -1806,8 +1831,8 @@
     drawParticles();
     drawPopTexts();
 
-    if (!state.joined && snap.status !== "ended") {
-      drawCanvasNotice("混乱大枪战 · 旁观", "点击右上角「加入混战」立刻跳伞参战！");
+    if (!state.joined && snap.status !== "round_end" && snap.status !== "match_end") {
+      drawCanvasNotice("混乱大枪战 · 旁观", "点击右上角「加入混战」参与 5 回合总决战！");
     }
 
     ctx.restore();
@@ -1860,32 +1885,39 @@
   function updateHud() {
     const snap = state.snapshot;
     const players = snap?.players || [];
-    const aliveFighters = players.filter((p) => !p.eliminated);
     const self = state.local || players.find((p) => p.userId === state.selfUserId) || null;
     const unavailable = isArenaUnavailable();
     const socketReady = hasOpenSocket();
     stage.classList.toggle("is-joined", state.joined);
 
-    setText(ui.alivePill, `存活 ${aliveFighters.length}/${players.length}`);
-    setText(ui.scorePill, self ? `❤️×${self.lives} · 击飞 ${self.koCount}` : "❤️×5 · 击飞 0");
-    setText(ui.compactScore, self ? `❤️×${self.lives} · KO ${self.koCount}` : "5 命吃鸡");
+    const totalRounds = Math.max(1, Number(snap?.totalRounds || PHYSICS.totalRounds || 5));
+    const curRound = Math.max(1, Number(snap?.round || 1));
+    const activeContenders = players.filter((p) => !p.waitingNextRound);
+    const aliveFighters = activeContenders.filter((p) => !p.eliminated);
+
+    setText(ui.alivePill, `第${curRound}/${totalRounds}回合 · 存活 ${aliveFighters.length}/${activeContenders.length}`);
+    setText(ui.scorePill, self ? `❤️×${self.lives} · 总分 ${self.matchPoints || 0}` : `❤️×${PHYSICS.maxLives} · 总分 0`);
+    setText(ui.compactScore, self ? `❤️×${self.lives} · ${self.matchPoints || 0}分` : "5 回合制");
 
     if (snap?.status === "running") {
       setText(ui.timePill, snap.suddenDeath ? `🔥${formatClock(snap.timeLeftMs)}` : formatClock(snap.timeLeftMs));
       ui.timePill?.classList.toggle("is-urgent", !!snap.suddenDeath || Number(snap.timeLeftMs) <= 20000);
-    } else if (snap?.status === "ended") {
-      setText(ui.timePill, "吃鸡结算");
+    } else if (snap?.status === "round_end") {
+      setText(ui.timePill, `第${curRound}回合胜`);
+      ui.timePill?.classList.remove("is-urgent");
+    } else if (snap?.status === "match_end") {
+      setText(ui.timePill, "🏆 MVP颁奖");
       ui.timePill?.classList.remove("is-urgent");
     } else {
-      setText(ui.timePill, "03:00");
+      setText(ui.timePill, "01:35");
       ui.timePill?.classList.remove("is-urgent");
     }
 
     const map = getMap(snap?.mapId);
-    setText(ui.roundLabel, `R${Math.max(1, Number(snap?.round || 1))} · ${map.badge}`);
-    setText(ui.rankGoal, "5 命淘汰");
+    setText(ui.roundLabel, `第 ${curRound}/${totalRounds} 回合 · ${map.badge}`);
+    setText(ui.rankGoal, "5 回合决 MVP");
     if (ui.mapBtn) setText(ui.mapBtn, map.badge);
-    if (ui.botsBtn) setText(ui.botsBtn, snap?.botsEnabled === false ? "🤖 AI:关" : "🤖 AI:开");
+    if (ui.botsBtn) setText(ui.botsBtn, snap?.botsEnabled === false ? "🤖 陪练:关" : "🤖 陪练:开");
     const hatObj = HATS.find((h) => h.id === state.myHat) || HATS[0];
     if (ui.hatBtn) setText(ui.hatBtn, `${hatObj.badge} 换装`);
 
@@ -1913,10 +1945,12 @@
     if (unavailable) role = "老师已锁定";
     else if (!socketReady) role = "重连中";
     else if (!state.joined) role = "旁观";
-    else if (snap?.status === "ended") role = snap.winner ? `🏆 ${snap.winner.username} 吃鸡!` : "本局结束";
-    else if (self?.eliminated) role = "已出局 · 观战中";
+    else if (snap?.status === "match_end") role = snap.mvp ? `👑 全场 MVP：${snap.mvp.username}` : "5 回合总决赛结束";
+    else if (snap?.status === "round_end") role = snap.winner ? `🏆 第${curRound}回合胜者：${snap.winner.username}` : "本回合结束";
+    else if (self?.waitingNextRound) role = "👀 观战中 · 下回合自动上场";
+    else if (self?.eliminated) role = `👀 已淘汰 · 观战剩余 ${aliveFighters.length} 人决胜`;
     else if (self && !self.alive) role = `${(Math.max(0, self.respawnInMs || 0) / 1000).toFixed(1)}s 空降复活`;
-    else if (snap?.suddenDeath) role = "🔥 狂暴加时 · 1.55×击飞!";
+    else if (snap?.suddenDeath) role = "🔥 狂暴加时 · 1.6×击飞!";
     else role = "A/D移 W二段跳 S穿台 J射 K雷";
 
     if (role !== state.lastPromptKey) {
@@ -1924,10 +1958,22 @@
       setText(ui.promptRole, role);
     }
 
+    // 无遮挡观战悬浮条（本回合淘汰或中途入场时显示，清晰看同学操作！）
+    if (ui.spectatorBanner) {
+      const spectatingRound = Boolean(state.joined && snap?.status === "running" && self && self.eliminated);
+      ui.spectatorBanner.style.display = spectatingRound ? "inline-flex" : "none";
+      if (spectatingRound) {
+        const msg = self.waitingNextRound
+          ? `👀 第 ${curRound}/${totalRounds} 回合激战中 · 你将在下一回合自动上场！`
+          : `👀 本回合已淘汰 · 正在观战剩余 ${aliveFighters.length} 位同学决出第 ${curRound}/${totalRounds} 回合胜者`;
+        setText(ui.spectatorText, msg);
+      }
+    }
+
     // 加入按钮
     let jLabel = "加入混战";
     let jDis = false;
-    if (state.joined) { jLabel = "激战中"; jDis = true; }
+    if (state.joined) { jLabel = self?.eliminated ? "观战中" : "激战中"; jDis = true; }
     else if (state.joining) { jLabel = "跳伞中..."; jDis = true; }
     else if (unavailable) { jLabel = "暂停加入"; jDis = true; }
     else if (!socketReady) { jLabel = "连接中"; jDis = true; }
@@ -1938,20 +1984,20 @@
       if (ui.joinBtn) ui.joinBtn.disabled = jDis;
     }
 
-    // 复活遮罩
+    // 复活遮罩（仅在本回合还有剩余命数时短暂显示，淘汰出局后绝不遮挡观战画面！）
     if (ui.respawnOverlay) {
       const showRespawn = state.joined && snap?.status === "running" && self && !self.alive && !self.eliminated;
       ui.respawnOverlay.style.display = showRespawn ? "flex" : "none";
       if (showRespawn) {
-        setText(ui.respawnTitle, `剩余 ${self.lives} 条命 · 准备空降`);
+        setText(ui.respawnTitle, `剩余 ${self.lives} 命 · 准备空降`);
         setText(ui.respawnCountdown, `${Math.max(0, (self.respawnInMs || 0) / 1000).toFixed(1)} 秒后传送归队`);
       }
     }
 
-    // 排行榜
+    // 排行榜（同时显示当前回合命数 + 5回合累计积分）
     if (ui.leaderboard && snap) {
       const rows = snap.leaderboard || [];
-      const sig = rows.map((r) => `${r.userId}:${r.lives}:${r.koCount}:${r.eliminated ? 1 : 0}`).join("|");
+      const sig = rows.map((r) => `${r.userId}:${r.lives}:${r.matchPoints || 0}:${r.roundWins || 0}:${r.eliminated ? 1 : 0}:${r.waitingNextRound ? 1 : 0}`).join("|");
       if (sig !== state.lastLeaderboardSig) {
         state.lastLeaderboardSig = sig;
         ui.leaderboard.textContent = "";
@@ -1965,7 +2011,7 @@
             const row = document.createElement("div");
             row.className = "arena-rank-row";
             if (r.userId === state.selfUserId) row.classList.add("is-self");
-            if (r.eliminated) row.style.opacity = "0.48";
+            if (r.eliminated) row.style.opacity = "0.52";
             const num = document.createElement("span");
             num.className = "arena-rank-number";
             num.textContent = String(idx + 1).padStart(2, "0");
@@ -1975,7 +2021,8 @@
             name.textContent = `${hatB}${r.username}`;
             const score = document.createElement("span");
             score.className = "arena-rank-score";
-            score.textContent = r.eliminated ? "出局" : `❤️${r.lives} · ${r.koCount}KO`;
+            const stateTag = r.waitingNextRound ? "待命" : (r.eliminated ? "观战" : `❤️${r.lives}`);
+            score.textContent = `${stateTag} · ${r.matchPoints || 0}分`;
             row.appendChild(num);
             row.appendChild(name);
             row.appendChild(score);
@@ -2004,36 +2051,87 @@
           const vb = document.createElement("b");
           vb.textContent = k.victimName;
           div.appendChild(vb);
-          div.appendChild(document.createTextNode(k.eliminated ? "（淘汰出局!）" : `（剩 ${k.livesLeft} 命）`));
+          div.appendChild(document.createTextNode(k.eliminated ? "（本回合淘汰 · 进入观战）" : `（剩 ${k.livesLeft} 命）`));
           ui.killFeed.appendChild(div);
         });
       }
     }
 
-    // 结算遮罩
+    // 回合结束 & 5 回合总决赛 MVP 颁奖遮罩
     if (ui.roundOverlay && snap) {
-      const showEnd = snap.status === "ended";
+      const isRoundEnd = snap.status === "round_end";
+      const isMatchEnd = snap.status === "match_end";
+      const showEnd = isRoundEnd || isMatchEnd;
       ui.roundOverlay.style.display = showEnd ? "flex" : "none";
+      ui.roundOverlay.classList.toggle("is-mvp-finale", isMatchEnd);
       if (showEnd) {
-        const lb = (snap.leaderboard || []).slice(0, 6);
-        const rSig = `${snap.round}:${snap.winner?.userId || ""}:${lb.map((r) => `${r.userId}:${r.lives}:${r.koCount}`).join("|")}`;
+        const lb = (snap.leaderboard || []).slice(0, 8);
+        const rSig = `${snap.status}:${snap.round}:${snap.winner?.userId || ""}:${snap.mvp?.userId || ""}:${lb.map((r) => `${r.userId}:${r.matchPoints}:${r.roundWins}:${r.totalKo}`).join("|")}`;
         if (rSig !== state.lastRoundSig) {
           state.lastRoundSig = rSig;
-          setText(ui.roundKicker, `第 ${Math.max(1, snap.round || 1)} 局 · ${map.name}`);
-          setText(ui.roundTitle, snap.winner ? `🏆 ${snap.winner.username} 成功吃鸡！` : "本局混乱大枪战结束");
+          if (isMatchEnd) {
+            setText(ui.roundKicker, `🏆 第 ${snap.matchNumber || 1} 届 · 5 回合总决赛落幕`);
+            setText(ui.roundTitle, snap.mvp ? `👑 全场 MVP：${snap.mvp.username}` : "5 回合总决赛结束");
+            if (ui.mvpHero) {
+              if (snap.mvp) {
+                const hatB = HATS.find((h) => h.id === snap.mvp.hat)?.badge || "👑";
+                ui.mvpHero.style.display = "flex";
+                ui.mvpHero.textContent = "";
+                const badge = document.createElement("span");
+                badge.className = "arena-mvp-crown";
+                badge.textContent = hatB;
+                const info = document.createElement("div");
+                info.className = "arena-mvp-meta";
+                const nm = document.createElement("b");
+                nm.textContent = snap.mvp.username;
+                const st = document.createElement("span");
+                st.textContent = `总积分 ${snap.mvp.matchPoints} · ${snap.mvp.roundWins} 回合胜 · ${snap.mvp.totalKo} 击飞`;
+                info.appendChild(nm);
+                info.appendChild(st);
+                ui.mvpHero.appendChild(badge);
+                ui.mvpHero.appendChild(info);
+              } else {
+                ui.mvpHero.style.display = "none";
+              }
+            }
+            if (ui.mvpAwards) {
+              const awards = Array.isArray(snap.matchAwards) ? snap.matchAwards : [];
+              ui.mvpAwards.style.display = awards.length > 0 ? "flex" : "none";
+              ui.mvpAwards.textContent = "";
+              awards.forEach((aw) => {
+                const pill = document.createElement("div");
+                pill.className = "arena-mvp-award-pill";
+                const b = document.createElement("strong");
+                b.textContent = aw.badge;
+                const s = document.createElement("span");
+                s.textContent = `${aw.username} (${aw.detail})`;
+                pill.appendChild(b);
+                pill.appendChild(s);
+                ui.mvpAwards.appendChild(pill);
+              });
+            }
+          } else {
+            setText(ui.roundKicker, `第 ${curRound} / ${totalRounds} 回合决出胜者 · ${map.name}`);
+            setText(ui.roundTitle, snap.winner ? `🏆 ${snap.winner.username} 赢得本回合！（+3 分）` : "本回合平局结束");
+            if (ui.mvpHero) ui.mvpHero.style.display = "none";
+            if (ui.mvpAwards) ui.mvpAwards.style.display = "none";
+          }
+
           ui.roundScoreboard.textContent = "";
           lb.forEach((r, i) => {
             const row = document.createElement("div");
             row.className = "arena-round-row";
-            if (snap.winner?.userId === r.userId) row.classList.add("is-winner");
+            const highlightId = isMatchEnd ? snap.mvp?.userId : snap.winner?.userId;
+            if (highlightId === r.userId) row.classList.add("is-winner");
             const n = document.createElement("span");
             n.className = "arena-rank-number";
-            n.textContent = String(i + 1).padStart(2, "0");
+            n.textContent = isMatchEnd && i === 0 ? "👑" : String(i + 1).padStart(2, "0");
             const nm = document.createElement("strong");
-            nm.textContent = r.username;
+            const hatB = HATS.find((h) => h.id === r.hat)?.badge || "";
+            nm.textContent = `${hatB} ${r.username}`;
             const sc = document.createElement("span");
             sc.className = "arena-rank-score";
-            sc.textContent = `❤️${r.lives} · ${r.koCount} 击飞`;
+            sc.textContent = `${r.matchPoints || 0}分 · ${r.roundWins || 0}胜 · ${r.totalKo || 0}KO`;
             row.appendChild(n);
             row.appendChild(nm);
             row.appendChild(sc);
@@ -2041,7 +2139,12 @@
           });
         }
         const sec = Math.max(0, Math.ceil((Number(snap.restartInMs) || 0) / 1000));
-        setText(ui.restartTip, `${sec} 秒后自动切换下一张悬空地图`);
+        setText(
+          ui.restartTip,
+          isMatchEnd
+            ? `${sec} 秒后开启新一轮 5 回合总决战`
+            : `${sec} 秒后开始第 ${Math.min(totalRounds, curRound + 1)}/${totalRounds} 回合（地图：${snap.nextMapName || "下一浮岛"}）`
+        );
       } else {
         state.lastRoundSig = "";
       }
@@ -2158,6 +2261,7 @@
     setEntryActive(false);
     if (ui.respawnOverlay) ui.respawnOverlay.style.display = "none";
     if (ui.roundOverlay) ui.roundOverlay.style.display = "none";
+    if (ui.spectatorBanner) ui.spectatorBanner.style.display = "none";
     if (wasOpen && hasOpenSocket()) {
       sendMessage("arena_leave", { roomId: ARENA_ROOM_ID, controlToken: state.controlToken });
       sendMessage("arena_unwatch", { roomId: ARENA_ROOM_ID });
@@ -2290,7 +2394,10 @@
     if (state.snapshot && Number(payload.seq) <= Number(state.snapshot.seq || 0) && Number(payload.round) === Number(state.snapshot.round)) {
       return;
     }
-    const roundChanged = state.snapshot && Number(state.snapshot.round) !== Number(payload.round);
+    const roundChanged = state.snapshot && (
+      Number(state.snapshot.round) !== Number(payload.round) ||
+      Number(state.snapshot.matchNumber || 0) !== Number(payload.matchNumber || 0)
+    );
     state.snapshot = payload;
     state.snapshotReceivedAt = performance.now();
     state.snapshotCount += 1;
