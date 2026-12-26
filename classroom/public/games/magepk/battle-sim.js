@@ -761,8 +761,9 @@
     if (f.dropTimer > 0) f.dropTimer = Math.max(0, f.dropTimer - dt);
     if (f.powerBuffTimer > 0) f.powerBuffTimer = Math.max(0, f.powerBuffTimer - dt);
     if (f.ccImmuneTimer > 0) f.ccImmuneTimer = Math.max(0, f.ccImmuneTimer - dt);
-    if (f.freezeTimer > 0) { f.freezeTimer = Math.max(0, f.freezeTimer - dt); f.vx *= 0.7; }
-    if (f.stunTimer > 0) { f.stunTimer = Math.max(0, f.stunTimer - dt); f.vx *= 0.8; }
+    const damp = (factor) => Math.pow(factor, dt / 0.05);
+    if (f.freezeTimer > 0) { f.freezeTimer = Math.max(0, f.freezeTimer - dt); f.vx *= damp(0.7); }
+    if (f.stunTimer > 0) { f.stunTimer = Math.max(0, f.stunTimer - dt); f.vx *= damp(0.8); }
     if (f.shockTimer > 0) f.shockTimer = Math.max(0, f.shockTimer - dt);
     if (f.soakedTimer > 0) f.soakedTimer = Math.max(0, f.soakedTimer - dt);
     if (f.slowTimer > 0) f.slowTimer = Math.max(0, f.slowTimer - dt);
@@ -857,7 +858,7 @@
     if (f.slowTimer > 0) moveSpeed *= 0.58;
     if (f.soakedTimer > 0) moveSpeed *= 0.88;
 
-    const jumpJustPressed = !!inp.jump && !f.jumpWasHeld;
+    const jumpJustPressed = !!inp.jumpTap || (!!inp.jump && !f.jumpWasHeld);
     f.jumpWasHeld = !!inp.jump;
 
     if (f.freezeTimer > 0 || f.stunTimer > 0) {
@@ -903,7 +904,7 @@
         return;
       }
 
-      f.vx *= 0.76;
+      f.vx *= Math.pow(0.76, dt / 0.05);
       f.castElapsed += dt;
       if (!f.castReleased && f.castElapsed >= f.castDuration) {
         releaseSpell(battle, f, 0);
@@ -918,7 +919,7 @@
     }
 
     if (f.hitTimer > 0) {
-      f.state = "hit"; f.vx *= 0.84; integrateBody(battle, f, dt); return;
+      f.state = "hit"; f.vx *= Math.pow(0.84, dt / 0.05); integrateBody(battle, f, dt); return;
     }
 
     if (inp.dash && f.dashCd <= 0) {
@@ -1172,6 +1173,75 @@
     }
   }
 
+  // 客户端 60/120Hz 零延迟本地移动预测（复用与服务端完全一致的平台/气流/二段跳/穿台/瞬步物理）
+  const _predDummyBattle = { events: [] };
+  function predictFighterMovement(f, inp, dt) {
+    if (!f || f.state === "ko" || dt <= 0) return;
+    if (f.dropTimer > 0) f.dropTimer = Math.max(0, f.dropTimer - dt);
+    if (f.dashCd > 0) f.dashCd = Math.max(0, f.dashCd - dt);
+    if (f.hitTimer > 0) f.hitTimer = Math.max(0, f.hitTimer - dt);
+    if (f.freezeTimer > 0) f.freezeTimer = Math.max(0, f.freezeTimer - dt);
+    if (f.stunTimer > 0) f.stunTimer = Math.max(0, f.stunTimer - dt);
+
+    const isWind = f.element === "wind";
+    const dashCdMax = isWind ? CONST.WIND_DASH_CD : CONST.DASH_CD;
+    let moveSpeed = CONST.MOVE_SPEED * (isWind ? CONST.WIND_SPEED_MULT : 1);
+    if (f.powerBuffTimer > 0) moveSpeed *= 1.20;
+    if (f.slowTimer > 0) moveSpeed *= 0.58;
+    if (f.soakedTimer > 0) moveSpeed *= 0.88;
+
+    const jumpJustPressed = !!inp.jumpTap || (!!inp.jump && !f.jumpWasHeld);
+    f.jumpWasHeld = !!inp.jump;
+
+    if (f.freezeTimer > 0 || f.stunTimer > 0) {
+      f.vx *= Math.pow(f.freezeTimer > 0 ? 0.7 : 0.8, dt / 0.05);
+      integrateBody(_predDummyBattle, f, dt);
+      return;
+    }
+    if (f.dashTimer > 0) {
+      f.dashTimer = Math.max(0, f.dashTimer - dt);
+      f.x = clamp(f.x + f.vx * dt, WORLD.minX, WORLD.maxX);
+      if (f.dashTimer <= 0) { f.vx *= 0.25; f.state = f.onGround ? "idle" : "jump"; }
+      return;
+    }
+    if (inp.down && f.onGround && f.y < WORLD.groundY - 2) {
+      f.dropTimer = 0.24; f.onGround = false; f.y += 4; f.vy = 60;
+    }
+    if (f.state === "cast") {
+      if (f.castCharging) {
+        const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+        f.vx = moveDir * moveSpeed * 0.45;
+        if (moveDir !== 0) f.facing = moveDir;
+      } else {
+        f.vx *= Math.pow(0.76, dt / 0.05);
+      }
+      integrateBody(_predDummyBattle, f, dt);
+      return;
+    }
+    if (f.hitTimer > 0) {
+      f.vx *= Math.pow(0.84, dt / 0.05);
+      integrateBody(_predDummyBattle, f, dt);
+      return;
+    }
+    if (inp.dash && f.dashCd <= 0) {
+      const dir = inp.left ? -1 : inp.right ? 1 : f.facing;
+      f.facing = dir; f.dashTimer = CONST.DASH_DURATION; f.dashCd = dashCdMax; f.vx = dir * CONST.DASH_SPEED; f.state = "dash";
+      return;
+    }
+    const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+    if (moveDir !== 0) f.facing = moveDir;
+    f.vx = moveDir * moveSpeed;
+
+    if (jumpJustPressed && f.jumpsLeft > 0) {
+      const isSecond = !f.onGround;
+      f.vy = isSecond ? CONST.DOUBLE_JUMP_VY : CONST.JUMP_VY;
+      f.onGround = false;
+      f.jumpsLeft -= 1;
+    }
+    f.state = !f.onGround ? "jump" : (moveDir !== 0 ? "move" : "idle");
+    integrateBody(_predDummyBattle, f, dt);
+  }
+
   // 多人大战场通用步进：getInput(fighter) 返回该玩家输入
   function stepBattleMany(battle, getInput, dt) {
     stepDelayedBursts(battle, dt);
@@ -1212,6 +1282,7 @@
     createBattlefieldState,
     stepBattle,
     stepBattleMany,
+    predictFighterMovement,
     applyHit,
   };
 });

@@ -223,6 +223,23 @@ test("magepk v4: multiplayer battlefield supports 3+ fighters, free element swap
   const mainCss = fs.readFileSync(path.join(__dirname, "../public/style.css"), "utf8");
   assert.ok(mainCss.includes("#magepk-game-frame"), "classroom style.css must style #magepk-game-frame to 100% width/height");
 
+  // v6 流畅度校验：客户端预测物理与服务端步进坐标一致 + jumpTap 边沿锁存 + seq 确认
+  const predA = SIM.createFighter({ userId: "pA", username: "甲" }, 1, "fire");
+  const authA = SIM.createFighter({ userId: "pA", username: "甲" }, 1, "fire");
+  const authBattle = SIM.createBattleState(authA, null);
+  for (let i = 0; i < 30; i++) {
+    const inp = { right: true, jumpTap: i === 2, jump: i >= 2 && i <= 6 };
+    SIM.predictFighterMovement(predA, inp, 1 / 60);
+    SIM.stepBattleMany(authBattle, () => inp, 1 / 60);
+  }
+  assert.ok(Math.abs(predA.x - authA.x) < 0.01 && Math.abs(predA.y - authA.y) < 0.01,
+    `client prediction must match server physics exactly: pred=(${predA.x},${predA.y}) auth=(${authA.x},${authA.y})`);
+
+  // 确认主渲染循环已采用纯 GPU drawBackgroundToContext（移除每帧 getImageData 阻塞）
+  const mainJs = fs.readFileSync(path.join(__dirname, "../public/games/magepk/main.js"), "utf8");
+  assert.ok(mainJs.includes("drawBackgroundToContext") && !mainJs.includes("renderBackgroundForCamera"),
+    "main.js must use GPU-native drawBackgroundToContext instead of per-frame getImageData");
+
   // 大战场内支持随时换主属性
   engine.handleMessage(ws3, { userId: "u3", username: "法师丙" }, { type: "magepk_select_element", payload: { element: "holy" } });
   const st2 = inbox.get("b3").findLast((m) => m.type === "magepk_room_state");

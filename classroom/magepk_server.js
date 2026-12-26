@@ -7,7 +7,7 @@
 // 3) 老师一键热暂停冻结全部大战场与单挑房
 const SIM = require("./public/games/magepk/battle-sim");
 
-const TICK_MS = 50; // 20Hz 权威物理同步
+const TICK_MS = 33; // ~30Hz 权威物理同步（配合客户端60/120Hz预测与插值）
 const MAX_ROOMS = 16;
 const MAX_BF_PLAYERS = 8;
 const BF_ROOM_ID = "royal_battlefield";
@@ -21,6 +21,7 @@ function createMagePkEngine({ safeSend, isEnabled }) {
   const leaderboard = new Map();
   let nextRoomNum = 1;
   let tickTimer = null;
+  let lastTickAt = 0;
 
   // 常驻多人大战场实例
   const battlefield = {
@@ -158,7 +159,9 @@ function createMagePkEngine({ safeSend, isEnabled }) {
       aimY: Math.round(f.aimY),
       powerBuffTimer: Math.round(f.powerBuffTimer * 10) / 10,
       portalCd: Math.round(f.portalCd * 10) / 10,
+      dropTimer: Math.round((f.dropTimer || 0) * 100) / 100,
       jumpsLeft: f.jumpsLeft,
+      lastInputSeq: f._ackedInputSeq || 0,
       castProgress: f.castDuration > 0 ? Math.min(1, Math.max(0, f.castElapsed / f.castDuration)) : 0,
       castReleased: f.castReleased,
       releasePulse: Math.round(f.releasePulse * 100) / 100,
@@ -190,6 +193,7 @@ function createMagePkEngine({ safeSend, isEnabled }) {
         spellKey: pr.spellKey,
         x: Math.round(pr.x),
         y: Math.round(pr.y),
+        vx: Math.round(pr.vx || 0),
         facing: pr.facing,
         hitRadius: Math.round(pr.hitRadius),
         chargeRatio: Math.round(pr.chargeRatio * 100) / 100
@@ -251,6 +255,7 @@ function createMagePkEngine({ safeSend, isEnabled }) {
 
   function ensureTickLoop() {
     if (tickTimer || !hasActiveWork()) return;
+    lastTickAt = Date.now();
     tickTimer = setInterval(tickAllRooms, TICK_MS);
   }
 
@@ -352,22 +357,25 @@ function createMagePkEngine({ safeSend, isEnabled }) {
   }
 
   function consumeInput(f) {
-    if (!f) return { left: false, right: false, jump: false, down: false, interact: false, dash: false, holdTier2: false, castTier: 0 };
+    if (!f) return { left: false, right: false, jump: false, jumpTap: false, down: false, interact: false, dash: false, holdTier2: false, castTier: 0 };
     const now = Date.now();
     const raw = f._input || {};
+    if (raw.seq) f._ackedInputSeq = raw.seq;
     if (now - (raw.lastAt || 0) > 650) {
-      return { left: false, right: false, jump: false, down: false, interact: false, dash: false, holdTier2: false, castTier: 0 };
+      return { left: false, right: false, jump: false, jumpTap: false, down: false, interact: false, dash: false, holdTier2: false, castTier: 0 };
     }
     const out = {
       left: !!raw.left,
       right: !!raw.right,
       jump: !!raw.jump,
+      jumpTap: !!raw.jumpTap,
       down: !!raw.down,
       interact: !!raw.interact,
       dash: !!raw.dash,
       holdTier2: !!raw.holdTier2,
       castTier: Number(raw.castTier) || 0
     };
+    raw.jumpTap = false;
     raw.dash = false;
     raw.interact = false;
     raw.castTier = 0;
@@ -376,7 +384,9 @@ function createMagePkEngine({ safeSend, isEnabled }) {
 
   function tickAllRooms() {
     if (!isEnabled()) return;
-    const dt = TICK_MS / 1000;
+    const now = Date.now();
+    const dt = lastTickAt > 0 ? Math.min(0.06, Math.max(0.015, (now - lastTickAt) / 1000)) : (TICK_MS / 1000);
+    lastTickAt = now;
 
     // 1) 步进常驻多人大战场（最多 8 人）
     if (battlefield.battle.fighters.length > 0) {
@@ -612,15 +622,18 @@ function createMagePkEngine({ safeSend, isEnabled }) {
 
     if (type === "magepk_input") {
       const prev = me._input || {};
+      const seqNum = Number(p.seq);
       me._input = {
         left: !!p.left,
         right: !!p.right,
         jump: !!p.jump,
+        jumpTap: !!p.jumpTap || !!prev.jumpTap,
         down: !!p.down,
         interact: !!p.interact || !!prev.interact,
         dash: !!p.dash || !!prev.dash,
         holdTier2: !!p.holdTier2,
         castTier: (Number(p.castTier) >= 1 && Number(p.castTier) <= 4) ? Number(p.castTier) : (prev.castTier || 0),
+        seq: Number.isFinite(seqNum) && seqNum > (prev.seq || 0) ? seqNum : (prev.seq || 0),
         lastAt: Date.now()
       };
       return true;

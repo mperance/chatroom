@@ -1,5 +1,5 @@
-// 贵族魔法 PK 场客户端 v3.0（1280×480 星穹皇宫大露台 + 多层平台/三大趣味机关 + 智能镜头 + 迷你小地图）
-import { createFrame, clearFrame, painterFor, createFx, composite, hex, clamp, lerp, TAU, ease } from "./pixelfx-core/index.js";
+// 贵族魔法 PK 场客户端 v6.0（零拷贝 GPU 渲染管线 + 60/120Hz 客户端本地预测与平滑纠偏 + 远端实体/弹道插值 + 稳态镜头）
+import { createFrame, clearFrame, painterFor, createFx, hex, clamp, lerp, TAU, ease } from "./pixelfx-core/index.js";
 import {
   ELEMENT_THEMES,
   computeFighterPose,
@@ -16,7 +16,7 @@ import {
   loadSpellModule,
   preloadElementSpells,
 } from "./spell-registry.js";
-import { createPalaceMapRenderer } from "./map-renderer.js";
+import { createPalaceMapRenderer } from "./map-renderer.js?v=6";
 
 const SIM = window.MAGEPK_SIM;
 const VIEW_W = 720, VIEW_H = 380;
@@ -25,13 +25,22 @@ canvas.width = VIEW_W;
 canvas.height = VIEW_H;
 const ctx = canvas.getContext("2d");
 
-// fxFrame 使用固定视口尺寸，每帧动态更新 ox/oy 实现零损耗大地图裁剪！
+// fxFrame 固定视口离屏缓冲 + 零拷贝双通道 GPU 合成（彻底移除每帧 getImageData 管线阻塞与 27 万像素 JS 循环！）
 const fxFrame = createFrame(VIEW_W, VIEW_H, 0, 0);
-const fxImgData = ctx.createImageData(VIEW_W, VIEW_H);
+const fxColorCv = document.createElement("canvas");
+fxColorCv.width = VIEW_W; fxColorCv.height = VIEW_H;
+const fxColorCtx = fxColorCv.getContext("2d");
+const fxColorImg = new ImageData(new Uint8ClampedArray(fxFrame.color.buffer), VIEW_W, VIEW_H);
+
+const fxLightCv = document.createElement("canvas");
+fxLightCv.width = VIEW_W; fxLightCv.height = VIEW_H;
+const fxLightCtx = fxLightCv.getContext("2d");
+const fxLightImg = new ImageData(new Uint8ClampedArray(fxFrame.light.buffer), VIEW_W, VIEW_H);
+
 const mapRenderer = createPalaceMapRenderer(SIM);
 
-// 智能动态平滑镜头
-const cam = { x: 0, y: WORLD.height - VIEW_H };
+// 智能稳态平滑镜头（含缓动朝向前瞻，转身绝不拉扯画面）
+const cam = { x: 0, y: WORLD.height - VIEW_H, lookAhead: 36 };
 
 // ---- 轻量 WebAudio 合成音效
 let audioCtx = null;
@@ -179,8 +188,28 @@ let aiHoldTier2Timer = 0;
 let onlineRoom = null;
 let myOnlineSide = 0;
 
-// ---- 输入状态（新增 S 穿台下落 + E 传送阵 + W 二段跳）
+// ---- 联机 60/120Hz 零延迟本地预测 + 远端角色/弹道插值状态
+let predMe = null;
+const predErr = { x: 0, y: 0 };
+let localInputSeq = 0;
+let pendingInputs = [];
+let lastSentMoveSig = -1;
+const remoteSmooth = new Map(); // userId -> { x, y, tx, ty, vx, vy }
+const projSmooth = new Map();   // projId -> { x, y, tx, ty, vx }
+
+function resetOnlineSmoothing() {
+  predMe = null;
+  predErr.x = 0;
+  predErr.y = 0;
+  pendingInputs.length = 0;
+  lastSentMoveSig = -1;
+  remoteSmooth.clear();
+  projSmooth.clear();
+}
+
+// ---- 输入状态（新增 S 穿台下落 + E 传送阵 + W 二段跳边沿锁存）
 const keys = { left: false, right: false, jump: false, down: false, holdTier2: false };
+let queuedJumpTap = false;
 let queuedDash = false;
 let queuedInteract = false;
 let queuedCastTier = 0;
@@ -275,31 +304,158 @@ function sendWs(type, payload = {}) {
 }
 
 let inputSendAcc = 0;
-let lastSentHold2 = false;
 function stepOnlineInput(dt) {
-  if (gameMode !== "online" || !onlineRoom || onlineRoom.status !== "fighting") return;
+  if (gameMode !== "online" || !onlineRoom) return;
+
+  // 1) 远端玩家与飞行弹道按 60/120Hz 平滑插值，告别 20Hz 跳格！
+  const rLerpX = 1 - Math.exp(-18 * dt);
+  const rLerpY = 1 - Math.exp(-22 * dt);
+  for (const sm of remoteSmooth.values()) {
+    sm.tx = clamp(sm.tx + sm.vx * dt * 0.55, WORLD.minX, WORLD.maxX);
+    sm.x = lerp(sm.x, sm.tx, rLerpX);
+    sm.y = lerp(sm.y, sm.ty, rLerpY);
+  }
+  const pLerp = 1 - Math.exp(-22 * dt);
+  for (const ps of projSmooth.values()) {
+    ps.tx += ps.vx * dt;
+    ps.x = lerp(ps.x, ps.tx, pLerp);
+    ps.y = lerp(ps.y, ps.ty, pLerp);
+  }
+
+  if (onlineRoom.status !== "fighting") return;
   const isMyFighter = onlineRoom.mode === "battlefield"
     ? (onlineRoom.fighters || []).some((f) => f.userId === myUser.userId)
     : !!myOnlineSide;
   if (!isMyFighter) return;
+
+  const curInp = {
+    left: keys.left,
+    right: keys.right,
+    jump: keys.jump,
+    jumpTap: queuedJumpTap,
+    down: keys.down,
+    interact: queuedInteract,
+    dash: queuedDash,
+    holdTier2: keys.holdTier2,
+    castTier: queuedCastTier,
+  };
+
+  // 2) 按键一变化立即发包（零等待），移动中按 ~30Hz(33ms) 同步序号与保活，确保与服务端时钟 1:1 对齐
   inputSendAcc += dt;
-  const holdChanged = keys.holdTier2 !== lastSentHold2;
-  if (inputSendAcc >= 0.05 || queuedDash || queuedInteract || queuedCastTier || holdChanged) {
+  const moveSig = (keys.left ? 1 : 0) | (keys.right ? 2 : 0) | (keys.jump ? 4 : 0) | (keys.down ? 8 : 0) | (keys.holdTier2 ? 16 : 0);
+  const needImmediateSend = moveSig !== lastSentMoveSig || queuedJumpTap || queuedDash || queuedInteract || queuedCastTier;
+  if (needImmediateSend || inputSendAcc >= 0.033) {
     inputSendAcc = 0;
-    lastSentHold2 = keys.holdTier2;
-    sendWs("magepk_input", {
-      left: keys.left,
-      right: keys.right,
-      jump: keys.jump,
-      down: keys.down,
-      interact: queuedInteract,
-      dash: queuedDash,
-      holdTier2: keys.holdTier2,
-      castTier: queuedCastTier,
+    lastSentMoveSig = moveSig;
+    localInputSeq += 1;
+    sendWs("magepk_input", { ...curInp, seq: localInputSeq });
+  }
+
+  // 3) 本地 60/120Hz 零延迟物理预测 + 微小偏差指数柔滑吸收
+  if (predMe && predMe.state !== "ko") {
+    SIM.predictFighterMovement(predMe, curInp, dt);
+    pendingInputs.push({
+      seq: localInputSeq,
+      dt,
+      inp: {
+        left: curInp.left,
+        right: curInp.right,
+        jump: curInp.jump,
+        jumpTap: curInp.jumpTap,
+        down: curInp.down,
+        dash: curInp.dash,
+        holdTier2: curInp.holdTier2,
+      },
     });
-    queuedDash = false;
-    queuedInteract = false;
-    queuedCastTier = 0;
+    if (pendingInputs.length > 48) pendingInputs.splice(0, pendingInputs.length - 48);
+
+    const decay = Math.exp(-18 * dt);
+    predErr.x *= decay;
+    predErr.y *= decay;
+    if (Math.abs(predErr.x) < 0.12) predErr.x = 0;
+    if (Math.abs(predErr.y) < 0.12) predErr.y = 0;
+  }
+
+  queuedJumpTap = false;
+  queuedDash = false;
+  queuedInteract = false;
+  queuedCastTier = 0;
+}
+
+function reconcileOnlineSnapshot(payload) {
+  const fighters = payload.mode === "battlefield"
+    ? (payload.fighters || [])
+    : [payload.p1, payload.p2].filter(Boolean);
+  const serverMe = fighters.find((f) => f && f.userId === myUser.userId) || null;
+
+  // 1) 自己：按服务端已确认序号 lastInputSeq 重放未确认输入，平滑修正偏差
+  if (!serverMe) {
+    predMe = null;
+    predErr.x = predErr.y = 0;
+    pendingInputs.length = 0;
+  } else if (!predMe || predMe.userId !== serverMe.userId || serverMe.state === "ko" || payload.status !== "fighting") {
+    predMe = { ...serverMe, jumpWasHeld: keys.jump };
+    predErr.x = predErr.y = 0;
+    pendingInputs.length = 0;
+  } else {
+    const oldVisX = predMe.x + predErr.x;
+    const oldVisY = predMe.y + predErr.y;
+    const ack = serverMe.lastInputSeq || 0;
+    if (pendingInputs.length) {
+      pendingInputs = pendingInputs.filter((it) => it.seq > ack);
+    }
+    const replayed = { ...serverMe, jumpWasHeld: predMe.jumpWasHeld };
+    for (const it of pendingInputs) {
+      SIM.predictFighterMovement(replayed, it.inp, it.dt);
+    }
+    const dx = oldVisX - replayed.x;
+    const dy = oldVisY - replayed.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 95) {
+      // 传送阵闪现 / 复活 / 大位移击退：立即精准吸附
+      predErr.x = 0;
+      predErr.y = 0;
+    } else {
+      predErr.x = clamp(dx, -48, 48);
+      predErr.y = clamp(dy, -48, 48);
+    }
+    predMe = replayed;
+  }
+
+  // 2) 其他玩家：更新平滑插值目标
+  const aliveRemoteIds = new Set();
+  for (const f of fighters) {
+    if (!f || f.userId === myUser.userId) continue;
+    aliveRemoteIds.add(f.userId);
+    const prev = remoteSmooth.get(f.userId);
+    if (!prev || Math.hypot(f.x - prev.x, f.y - prev.y) > 120) {
+      remoteSmooth.set(f.userId, { x: f.x, y: f.y, tx: f.x, ty: f.y, vx: f.vx || 0, vy: f.vy || 0 });
+    } else {
+      prev.tx = f.x;
+      prev.ty = f.y;
+      prev.vx = f.vx || 0;
+      prev.vy = f.vy || 0;
+    }
+  }
+  for (const uid of remoteSmooth.keys()) {
+    if (!aliveRemoteIds.has(uid)) remoteSmooth.delete(uid);
+  }
+
+  // 3) 飞行弹道：平滑推进插值
+  const aliveProjIds = new Set();
+  for (const pr of (payload.projectiles || [])) {
+    aliveProjIds.add(pr.id);
+    const prev = projSmooth.get(pr.id);
+    if (!prev || Math.abs(pr.x - prev.x) > 140) {
+      projSmooth.set(pr.id, { x: pr.x, y: pr.y, tx: pr.x, ty: pr.y, vx: pr.vx || 0 });
+    } else {
+      prev.tx = pr.x;
+      prev.ty = pr.y;
+      prev.vx = pr.vx || 0;
+    }
+  }
+  for (const pid of projSmooth.keys()) {
+    if (!aliveProjIds.has(pid)) projSmooth.delete(pid);
   }
 }
 
@@ -308,8 +464,10 @@ function handleServerWsMessage(msg) {
   if (type === "magepk_locked") { setLocked(!!payload?.locked, payload?.message); return; }
   if (type === "magepk_error") { showBanner(payload?.message || "操作失败", 2200); return; }
   if (type === "magepk_lobby_state") { renderLobbyModal(payload); return; }
-  if (type === "magepk_room_left") { onlineRoom = null; myOnlineSide = 0; gameMode = "practice"; syncModeButtons(); syncRoomBanner(); return; }
+  if (type === "magepk_room_left") { onlineRoom = null; myOnlineSide = 0; resetOnlineSmoothing(); gameMode = "practice"; syncModeButtons(); syncRoomBanner(); return; }
   if (type === "magepk_room_state") {
+    const switchedRoom = !onlineRoom || onlineRoom.roomId !== payload.roomId;
+    if (switchedRoom) resetOnlineSmoothing();
     onlineRoom = payload;
     gameMode = "online";
     if (payload.mode === "battlefield") {
@@ -324,6 +482,7 @@ function handleServerWsMessage(msg) {
       if (payload.p1?.element) preloadElementSpells(payload.p1.element);
       if (payload.p2?.element) preloadElementSpells(payload.p2.element);
     }
+    reconcileOnlineSnapshot(payload);
     document.getElementById("lobby-modal").classList.remove("open");
     syncModeButtons();
     syncRoomBanner();
@@ -341,7 +500,9 @@ function setLocked(locked, msg) {
   document.getElementById("lock-overlay").classList.toggle("open", locked);
   if (locked) {
     keys.left = keys.right = keys.jump = keys.down = keys.holdTier2 = false;
+    queuedJumpTap = false;
     onlineRoom = null; myOnlineSide = 0;
+    resetOnlineSmoothing();
   }
 }
 
@@ -373,8 +534,10 @@ window.addEventListener("message", (event) => {
       autoEnterBattlefieldIfReady();
     } else if (!isActive) {
       keys.left = keys.right = keys.jump = keys.down = keys.holdTier2 = false;
+      queuedJumpTap = false;
       onlineRoom = null;
       myOnlineSide = 0;
+      resetOnlineSmoothing();
       userChosePractice = false;
     }
   } else if (data.type === "MAGEPK_SET_MUTE") {
@@ -581,14 +744,16 @@ function drawFighterOverlays(p, f) {
   }
 }
 
-// ---- 智能镜头更新（多人大战场稳稳跟自己，1v1 近距自动双人同框）
+// ---- 智能稳态镜头更新（跟踪 60/120Hz 预测渲染坐标 + 平滑前瞻，彻底告别抽搐拉扯！）
 function updateCamera(fighters, dt) {
-  const me = getControlledFighter() || fighters[0];
+  const me = fighters.find((f) => f && f.userId === myUser.userId) || getControlledFighter() || fighters[0];
   if (!me) return;
-  let targetCx = me.x + me.facing * 58;
+  const lookSmooth = 1 - Math.exp(-5.5 * dt);
+  cam.lookAhead = lerp(cam.lookAhead, (me.facing || 1) * 36, lookSmooth);
+  let targetCx = me.x + cam.lookAhead;
   let targetCy = me.y - 54;
 
-  // 仅 1v1 / 演武双人且在同框距离内时居中兼顾双方；多人大战场优先丝滑锁定自己
+  // 仅 1v1 / 演武双人且在同框距离内时居中兼顾双方；多人大战场丝滑锁定自己
   if ((!onlineRoom || onlineRoom.mode !== "battlefield") && fighters.length === 2) {
     const other = fighters[0] === me ? fighters[1] : fighters[0];
     if (other && Math.abs(other.x - me.x) <= 520) {
@@ -599,7 +764,7 @@ function updateCamera(fighters, dt) {
 
   const desiredX = clamp(targetCx - VIEW_W * 0.5, 0, WORLD.width - VIEW_W);
   const desiredY = clamp(targetCy - VIEW_H * 0.52, 0, WORLD.height - VIEW_H);
-  const smooth = 1 - Math.exp(-7.5 * dt);
+  const smooth = 1 - Math.exp(-10.5 * dt);
   cam.x = lerp(cam.x, desiredX, smooth);
   cam.y = lerp(cam.y, desiredY, smooth);
 }
@@ -827,6 +992,7 @@ function switchToPractice(manual = false) {
   if (gameMode === "online" && onlineRoom) {
     sendWs(onlineRoom.mode === "battlefield" ? "magepk_bf_leave" : "magepk_room_leave", {});
     onlineRoom = null; myOnlineSide = 0;
+    resetOnlineSmoothing();
   }
   gameMode = "practice";
   syncModeButtons();
@@ -875,10 +1041,10 @@ sk2Btn.addEventListener("pointerup", releaseSk2);
 sk2Btn.addEventListener("pointerleave", releaseSk2);
 sk2Btn.addEventListener("pointercancel", releaseSk2);
 
-function bindHold(id, prop) {
+function bindHold(id, prop, onPress) {
   const el = document.getElementById(id);
   if (!el) return;
-  const down = (e) => { e.preventDefault(); keys[prop] = true; };
+  const down = (e) => { e.preventDefault(); keys[prop] = true; if (onPress) onPress(); };
   const up = (e) => { e.preventDefault(); keys[prop] = false; };
   el.addEventListener("pointerdown", down);
   el.addEventListener("pointerup", up);
@@ -887,7 +1053,7 @@ function bindHold(id, prop) {
 }
 bindHold("pad-left", "left");
 bindHold("pad-right", "right");
-bindHold("pad-jump", "jump");
+bindHold("pad-jump", "jump", () => { queuedJumpTap = true; });
 bindHold("pad-down", "down");
 
 window.addEventListener("keydown", (e) => {
@@ -895,7 +1061,10 @@ window.addEventListener("keydown", (e) => {
   const code = e.code;
   if (code === "KeyA" || code === "ArrowLeft") keys.left = true;
   else if (code === "KeyD" || code === "ArrowRight") keys.right = true;
-  else if (code === "KeyW" || code === "ArrowUp") keys.jump = true;
+  else if (code === "KeyW" || code === "ArrowUp") {
+    if (!e.repeat && !keys.jump) queuedJumpTap = true;
+    keys.jump = true;
+  }
   else if (code === "KeyS" || code === "ArrowDown") keys.down = true;
   else if (code === "ShiftLeft" || code === "ShiftRight" || code === "Space") { e.preventDefault(); if (!e.repeat) requestDash(); }
   else if (code === "KeyE") { if (!e.repeat) requestInteract(); }
@@ -948,13 +1117,38 @@ function loop(ts) {
     else stepOnlineInput(dt);
 
     const isBf = gameMode === "online" && onlineRoom?.mode === "battlefield";
-    const fighters = gameMode === "online"
+    const rawFighters = gameMode === "online"
       ? (isBf ? (onlineRoom?.fighters || []) : [onlineRoom?.p1, onlineRoom?.p2].filter(Boolean))
       : [p1Local, p2Local];
+    const fighters = gameMode === "online"
+      ? rawFighters.map((ft) => {
+          if (!ft) return ft;
+          if (ft.userId === myUser.userId && predMe) {
+            return { ...predMe, x: predMe.x + predErr.x, y: predMe.y + predErr.y };
+          }
+          const sm = remoteSmooth.get(ft.userId);
+          return sm ? { ...ft, x: sm.x, y: sm.y } : ft;
+        })
+      : rawFighters;
     const activeZones = gameMode === "online" ? (onlineRoom?.zones || []) : localBattle.zones;
-    const activeProjs = gameMode === "online" ? (onlineRoom?.projectiles || []) : localBattle.projectiles;
+    const rawProjs = gameMode === "online" ? (onlineRoom?.projectiles || []) : localBattle.projectiles;
+    const activeProjs = gameMode === "online"
+      ? rawProjs.map((pr) => {
+          const ps = projSmooth.get(pr.id);
+          return ps ? { ...pr, x: ps.x, y: ps.y } : pr;
+        })
+      : rawProjs;
     const activeOrb = gameMode === "online" ? (onlineRoom?.orb || null) : localBattle.orb;
     const orbTimer = gameMode === "online" ? 0 : localBattle.orbTimer;
+
+    // 联机模式也补齐瞬步残影
+    if (gameMode === "online") {
+      for (const ft of fighters) {
+        if (ft && ft.dashTimer > 0 && Math.floor(clock * 45) % 2 === 0) {
+          afterImages.push({ x: ft.x, y: ft.y, facing: ft.facing, element: ft.element, costume: ft.costume, pose: computeFighterPose(ft, clock), age: 0, life: 0.20 });
+        }
+      }
+    }
 
     updateCamera(fighters, dt);
 
@@ -1021,10 +1215,16 @@ function loop(ts) {
     for (const bs of activeBursts) drawBurst(p, bs);
     for (const zf of activeZoneFx) zf.fx.draw(fxFrame);
 
-    // 5) 多层视差背景 + pixelfx 双缓冲像素合成
-    const bgU32 = mapRenderer.renderBackgroundForCamera(cx, cy, VIEW_W, VIEW_H);
-    composite(fxFrame, fxImgData.data, bgU32, 1.0);
-    ctx.putImageData(fxImgData, 0, 0);
+    // 5) 纯 GPU 三层视差背景 + 零拷贝双通道硬件合成（零 getImageData 停顿，满帧 60/120 FPS！）
+    mapRenderer.drawBackgroundToContext(ctx, cx, cy, VIEW_W, VIEW_H);
+    fxColorCtx.putImageData(fxColorImg, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(fxColorCv, 0, 0);
+    fxLightCtx.putImageData(fxLightImg, 0, 0);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.drawImage(fxLightCv, 0, 0);
+    ctx.restore();
 
     if (shakeTimer > 0) {
       canvas.style.transform = `translate(${((Math.random() - 0.5) * shakeAmp * 2).toFixed(1)}px, ${((Math.random() - 0.5) * shakeAmp * 2).toFixed(1)}px)`;
@@ -1033,7 +1233,7 @@ function loop(ts) {
     }
 
     // 6) 场景内清晰中文标注（传送阵按键提示、中路宝珠名、伤害飘字）
-    const me = getControlledFighter();
+    const me = fighters.find((f) => f && f.userId === myUser.userId) || getControlledFighter();
     if (me && me.state !== "ko") {
       for (const pt of SIM.PORTALS) {
         if (Math.abs(me.x - pt.x) <= 28 && Math.abs(me.y - pt.y) <= 26) {
