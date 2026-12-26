@@ -249,6 +249,8 @@ function createGunMayhemEngine(deps = {}) {
       burnUntil: 0,
       burnNextTickAt: 0,
       zapUntil: 0,
+      freezeUntil: 0,
+      freezeActive: false,
       lastHitBy: "",
       lastHitAt: 0,
       lastInputSeq: 0,
@@ -343,6 +345,8 @@ function createGunMayhemEngine(deps = {}) {
     player.burnUntil = 0;
     player.burnNextTickAt = 0;
     player.zapUntil = 0;
+    player.freezeUntil = 0;
+    player.freezeActive = false;
     player.lastHitBy = "";
     player.lastHitAt = 0;
     player.pendingClientPos = null;
@@ -801,23 +805,27 @@ function createGunMayhemEngine(deps = {}) {
     const finalKy = clamp(ky * Math.min(1.4, mult), -780, 280);
     const absKx = Math.abs(finalKx);
     const heavy = absKx >= 520;
-    const mega = absKx >= 900 || weaponId === "sniper" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "body_slam" || weaponId === "pendulum" || weaponId === "sawblade" || weaponId === "crusher";
+    const mega = absKx >= 900 || weaponId === "sniper" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "body_slam" || weaponId === "pendulum" || weaponId === "sawblade" || weaponId === "crusher" || weaponId === "sawgun" || weaponId === "sawdisc" || weaponId === "void" || weaponId === "blackhole" || weaponId === "meteor" || weaponId === "fireball";
 
     const wDef = WEAPONS[weaponId];
-    const isBurn = Boolean(wDef?.ignites || weaponId === "flamer" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "geyser" || weaponId === "lava_tide");
-    const isZap = Boolean(wDef?.zaps || weaponId === "laser" || weaponId === "plasma" || weaponId === "laser_trap");
+    const isBurn = Boolean(wDef?.ignites || weaponId === "flamer" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "geyser" || weaponId === "lava_tide" || weaponId === "meteor" || weaponId === "fireball");
+    const isZap = Boolean(wDef?.zaps || weaponId === "laser" || weaponId === "plasma" || weaponId === "laser_trap" || weaponId === "railgun" || weaponId === "thunder");
+    const isFreeze = Boolean(wDef?.freezes || weaponId === "frostgun" || weaponId === "frost");
 
     if (isBurn) {
       target.burnUntil = Math.max(target.burnUntil || 0, now + (weaponId === "flamer" ? 2600 : 2100));
       if (!target.burnNextTickAt || target.burnNextTickAt < now) target.burnNextTickAt = now + 420;
     }
     if (isZap) {
-      target.zapUntil = Math.max(target.zapUntil || 0, now + 900);
+      target.zapUntil = Math.max(target.zapUntil || 0, now + 950);
+    }
+    if (isFreeze) {
+      target.freezeUntil = Math.max(target.freezeUntil || 0, now + 1650);
     }
 
     const hitKind = (weaponId === "body_slam" || weaponId === "pendulum" || weaponId === "crusher")
       ? "pow"
-      : (isZap ? "zap" : (mega ? "crit" : (isBurn ? "burn" : "normal")));
+      : (isZap ? "zap" : (isFreeze ? "frost" : (mega ? "crit" : (isBurn ? "burn" : "normal"))));
 
     target.kvx = clamp(target.kvx * 0.52 + finalKx, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
     target.vy = Math.min(target.vy, finalKy);
@@ -967,7 +975,72 @@ function createGunMayhemEngine(deps = {}) {
       return;
     }
 
-    if (w.kind === "rocket" || w.kind === "plasma" || w.kind === "nuke") {
+    if (w.kind === "chain_lightning") {
+      const endX = clamp(muzzleX + dir * w.range, 0, WORLD.width);
+      const minX = Math.min(muzzleX, endX);
+      const maxX = Math.max(muzzleX, endX);
+      const map = getMap(room.mapId);
+      for (const pl of map.platforms) {
+        if (!pl.destructible || !pl.id || room.brokenPlatIds.has(pl.id)) continue;
+        if (pl.x + pl.w >= minX && pl.x <= maxX && muzzleY >= pl.y - 12 && muzzleY <= pl.y + pl.h + 12) {
+          damagePlatform(room, pl, w.platDmg || 82, clamp(muzzleX, pl.x, pl.x + pl.w), muzzleY);
+        }
+      }
+      for (const b of room.barrels) {
+        if (!b.alive) continue;
+        if (b.x >= minX - 20 && b.x <= maxX + 20 && muzzleY >= b.y - 46 && muzzleY <= b.y + 8) {
+          damageBarrel(room, b, w.platDmg || 82, player);
+        }
+      }
+      const hitList = [];
+      room.players.forEach((target) => {
+        if (target.userId === player.userId || !target.connected || !target.alive || target.eliminated) return;
+        const tx = target.x + target.w / 2;
+        if (tx < minX - 18 || tx > maxX + 18) return;
+        if (muzzleY < target.y - 18 || muzzleY > target.y + target.h + 18) return;
+        hitList.push(target);
+      });
+      hitList.sort((a, b) => Math.abs((a.x + a.w / 2) - muzzleX) - Math.abs((b.x + b.w / 2) - muzzleX));
+      let impactX = endX;
+      let impactY = muzzleY;
+      if (hitList.length > 0) {
+        const primary = hitList[0];
+        impactX = primary.x + primary.w / 2;
+        impactY = primary.y + primary.h / 2;
+        applyKnockback(room, primary, player, dir * w.knockX, w.knockY, w.id, impactX, impactY);
+        // 链式电弧：自动跳跃电击 320px 内最多 2 个邻近敌人与红桶 + 引爆雷暴震波！
+        const chainR = w.chainRadius || 320;
+        let chains = 0;
+        room.players.forEach((other) => {
+          if (chains >= 2 || other.userId === player.userId || other.userId === primary.userId) return;
+          if (!other.connected || !other.alive || other.eliminated) return;
+          const ox = other.x + other.w / 2;
+          const oy = other.y + other.h / 2;
+          if (Math.hypot(ox - impactX, oy - impactY) <= chainR) {
+            chains += 1;
+            const cDir = ox >= impactX ? 1 : -1;
+            applyKnockback(room, other, player, cDir * Math.round(w.knockX * 0.78), w.knockY * 0.85, w.id, ox, oy);
+            pushEvent(room, { kind: "chain_arc", x1: Math.round(impactX), y1: Math.round(impactY), x2: Math.round(ox), y2: Math.round(oy) });
+          }
+        });
+        for (const br of room.barrels) {
+          if (!br.alive) continue;
+          if (Math.hypot(br.x - impactX, (br.y - 18) - impactY) <= chainR) {
+            damageBarrel(room, br, BARREL_MAX_HP, player);
+            pushEvent(room, { kind: "chain_arc", x1: Math.round(impactX), y1: Math.round(impactY), x2: Math.round(br.x), y2: Math.round(br.y - 18) });
+          }
+        }
+        triggerExplosion(room, player, "thunder", impactX, impactY, w.blastRadius || 155, Math.round(w.knockX * 0.55), -320, 48);
+      }
+      pushEvent(room, { kind: "shot", ownerId: player.userId, weaponId: w.id, x: Math.round(muzzleX), y: Math.round(muzzleY), dir, endX: Math.round(impactX) });
+      return;
+    }
+
+    if (
+      w.kind === "rocket" || w.kind === "plasma" || w.kind === "nuke" ||
+      w.kind === "sawdisc" || w.kind === "frost" || w.kind === "blackhole" ||
+      w.kind === "fireball" || w.kind === "arcane"
+    ) {
       if (room.projectiles.length < MAX_PROJECTILES) {
         room.projectiles.push({
           id: `gm_pr_${room.nextProjectileId++}`,
@@ -977,12 +1050,18 @@ function createGunMayhemEngine(deps = {}) {
           x: muzzleX,
           y: muzzleY,
           vx: dir * w.speed,
-          vy: 0,
+          vy: w.launchVy || 0,
           bounces: 0,
-          radius: w.blastRadius,
+          maxBounces: w.maxBounces || 0,
+          gravity: w.gravity || (w.kind === "sawdisc" ? 160 : 0),
+          pullRadius: w.pullRadius || 0,
+          homingAccel: w.homingAccel || 0,
+          speed: w.speed,
+          radius: w.blastRadius || 0,
           knockX: w.knockX,
           knockY: w.knockY,
           platDmg: w.platDmg || 95,
+          spawnedAt: now,
           expiresAt: now + w.lifetimeMs
         });
       }
@@ -1339,8 +1418,145 @@ function createGunMayhemEngine(deps = {}) {
         continue;
       }
 
+      // 1. 弹射链锯盘 (sawdisc)：沿平台与屏幕两侧弹性反弹最多 3 次，锯穿平台与敌人！
+      if (pr.kind === "sawdisc") {
+        if (now >= pr.expiresAt) continue;
+        const x1 = pr.x, y1 = pr.y;
+        pr.vy = clamp((pr.vy || 0) + (pr.gravity || 160) * TICK_DT, -680, 680);
+        let x2 = x1 + pr.vx * TICK_DT;
+        let y2 = y1 + pr.vy * TICK_DT;
+
+        // 命中敌人：强力暴击击飞并耗掉 1 次弹射继续乱飞！
+        let hitEnemy = false;
+        for (const p of room.players.values()) {
+          if (p.userId === pr.ownerId || !p.connected || !p.alive || p.eliminated) continue;
+          if (x2 >= p.x - 14 && x2 <= p.x + p.w + 14 && y2 >= p.y - 14 && y2 <= p.y + p.h + 14) {
+            const dir = pr.vx >= 0 ? 1 : -1;
+            applyKnockback(room, p, owner, dir * pr.knockX, pr.knockY, "sawgun", p.x + p.w / 2, p.y + p.h / 2);
+            pr.vx = -pr.vx * 0.92;
+            pr.vy = -260;
+            pr.bounces += 1;
+            hitEnemy = true;
+            break;
+          }
+        }
+        // 命中红桶：直接锯爆！
+        for (const br of room.barrels) {
+          if (br.alive && Math.abs(x2 - br.x) <= 24 && y2 >= br.y - 42 && y2 <= br.y + 6) {
+            damageBarrel(room, br, BARREL_MAX_HP, owner);
+          }
+        }
+        // 撞平台弹跳并大伤可破坏平台
+        for (const pl of map.platforms) {
+          if (pl.id && room.brokenPlatIds.has(pl.id)) continue;
+          if (x2 >= pl.x - 10 && x2 <= pl.x + pl.w + 10 && y2 >= pl.y - 10 && y2 <= pl.y + pl.h + 10) {
+            if (pl.destructible) damagePlatform(room, pl, pr.platDmg || 68, x2, y2);
+            pr.vy = y1 <= pl.y ? -Math.max(280, Math.abs(pr.vy) * 0.92) : Math.max(220, Math.abs(pr.vy) * 0.9);
+            y2 = y1 <= pl.y ? pl.y - 12 : pl.y + pl.h + 12;
+            pr.bounces += 1;
+            pushEvent(room, { kind: "ricochet", x: Math.round(x2), y: Math.round(y2), dir: pr.vx >= 0 ? -1 : 1 });
+            break;
+          }
+        }
+        // 撞屏幕左右边界弹回场内！
+        if (x2 <= 22 || x2 >= WORLD.width - 22) {
+          pr.vx = -pr.vx;
+          x2 = clamp(x2, 24, WORLD.width - 24);
+          pr.bounces += 1;
+          pushEvent(room, { kind: "ricochet", x: Math.round(x2), y: Math.round(y2), dir: pr.vx >= 0 ? 1 : -1 });
+        }
+        if (pr.bounces > (pr.maxBounces || 3) || y2 < WORLD.blastTop || y2 > WORLD.blastBottom) continue;
+        pr.x = x2;
+        pr.y = y2;
+        if (!hitEnemy || pr.bounces <= (pr.maxBounces || 3)) keep.push(pr);
+        continue;
+      }
+
+      // 2. 虚空黑洞奇点 (blackhole)：缓慢横穿战场，持续把周围玩家与红桶吸进核心，最后虚空内爆！
+      if (pr.kind === "blackhole") {
+        const pullR = pr.pullRadius || 285;
+        const allowSelfPull = now > (pr.spawnedAt || 0) + 420;
+        for (const p of room.players.values()) {
+          if (!p.connected || !p.alive || p.eliminated) continue;
+          if (p.userId === pr.ownerId && !allowSelfPull) continue;
+          const cx = p.x + p.w / 2;
+          const cy = p.y + p.h / 2;
+          const dx = pr.x - cx;
+          const dy = pr.y - cy;
+          const d = Math.hypot(dx, dy);
+          if (d > 10 && d <= pullR) {
+            const strength = (1 - d / pullR) * 860 * TICK_DT;
+            p.kvx = clamp(p.kvx + (dx / d) * strength, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+            p.vy = clamp(p.vy + (dy / d) * strength * 0.92, -620, 620);
+            if (dy < -12) p.grounded = false;
+            if (owner && p.userId !== owner.userId) {
+              p.lastHitBy = owner.userId;
+              p.lastHitAt = now;
+            }
+          }
+        }
+        for (const br of room.barrels) {
+          if (!br.alive) continue;
+          const dx = pr.x - br.x;
+          const dy = pr.y - (br.y - 18);
+          const d = Math.hypot(dx, dy);
+          if (d <= 44) {
+            damageBarrel(room, br, BARREL_MAX_HP, owner);
+          } else if (d <= pullR) {
+            br.x += (dx / d) * 180 * TICK_DT;
+          }
+        }
+        if (now >= pr.expiresAt) {
+          triggerExplosion(room, owner, "void", pr.x, pr.y, pr.radius, pr.knockX, pr.knockY, pr.platDmg || 155);
+          continue;
+        }
+        const x2 = pr.x + pr.vx * TICK_DT;
+        const y2 = pr.y + pr.vy * TICK_DT;
+        let detonate = false;
+        for (const p of room.players.values()) {
+          if (p.userId === pr.ownerId || !p.connected || !p.alive || p.eliminated) continue;
+          if (Math.hypot((p.x + p.w / 2) - x2, (p.y + p.h / 2) - y2) <= 34) { detonate = true; break; }
+        }
+        if (detonate || x2 < 30 || x2 > WORLD.width - 30) {
+          triggerExplosion(room, owner, "void", x2, y2, pr.radius, pr.knockX, pr.knockY, pr.platDmg || 155);
+          continue;
+        }
+        pr.x = x2;
+        pr.y = y2;
+        keep.push(pr);
+        continue;
+      }
+
+      // 3. 星穹追踪魔导球 (arcane)：自动温和追踪最近对手！
+      if (pr.kind === "arcane" && pr.homingAccel) {
+        let bestT = null;
+        let bestD = 760;
+        for (const p of room.players.values()) {
+          if (p.userId === pr.ownerId || !p.connected || !p.alive || p.eliminated) continue;
+          const d = Math.hypot((p.x + p.w / 2) - pr.x, (p.y + p.h / 2) - pr.y);
+          if (d < bestD) { bestD = d; bestT = p; }
+        }
+        if (bestT) {
+          const dx = (bestT.x + bestT.w / 2) - pr.x;
+          const dy = (bestT.y + bestT.h / 2) - pr.y;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          pr.vx += (dx / len) * pr.homingAccel * TICK_DT;
+          pr.vy += (dy / len) * pr.homingAccel * TICK_DT;
+          const spd = Math.max(1, Math.hypot(pr.vx, pr.vy));
+          const cap = pr.speed || 720;
+          pr.vx = (pr.vx / spd) * cap;
+          pr.vy = (pr.vy / spd) * cap;
+        }
+      }
+
+      // 4. 炎龙熔岩火球 (fireball)：重力抛物线坠落！
+      if (pr.kind === "fireball" && pr.gravity) {
+        pr.vy = Math.min((pr.vy || 0) + pr.gravity * TICK_DT, 820);
+      }
+
+      const blastKind = pr.kind === "fireball" ? "rocket" : pr.kind;
       if (now >= pr.expiresAt) {
-        triggerExplosion(room, owner, pr.kind, pr.x, pr.y, pr.radius, pr.knockX, pr.knockY, pr.platDmg || 95);
+        triggerExplosion(room, owner, blastKind, pr.x, pr.y, pr.radius, pr.knockX, pr.knockY, pr.platDmg || 95);
         continue;
       }
       const x1 = pr.x;
@@ -1367,10 +1583,10 @@ function createGunMayhemEngine(deps = {}) {
         }
       }
       if (impacted) {
-        triggerExplosion(room, owner, pr.kind, x2, y2, pr.radius, pr.knockX, pr.knockY, pr.platDmg || 95);
+        triggerExplosion(room, owner, blastKind, x2, y2, pr.radius, pr.knockX, pr.knockY, pr.platDmg || 95);
         continue;
       }
-      if (x2 < WORLD.blastLeft || x2 > WORLD.blastRight) continue;
+      if (x2 < WORLD.blastLeft || x2 > WORLD.blastRight || y2 > WORLD.blastBottom + 60) continue;
       pr.x = x2;
       pr.y = y2;
       keep.push(pr);
@@ -1742,6 +1958,7 @@ function createGunMayhemEngine(deps = {}) {
           }
         }
         p.smokeBuffActive = now < p.smokeUntil;
+        p.freezeActive = now < (p.freezeUntil || 0);
         // 灼烧期间微幅受惊跳动（火柴人大乱斗烧着乱蹦感）
         if (now < p.burnUntil && now >= (p.burnNextTickAt || 0)) {
           p.burnNextTickAt = now + 460;
@@ -1900,6 +2117,7 @@ function createGunMayhemEngine(deps = {}) {
         smokeActive: now < p.smokeUntil,
         burnActive: now < (p.burnUntil || 0),
         zapActive: now < (p.zapUntil || 0),
+        freezeActive: now < (p.freezeUntil || 0),
         shieldCharges: p.shieldCharges,
         respawnInMs: p.alive || p.eliminated ? 0 : Math.max(0, p.respawnAt - now),
         weaponId: p.weaponId,

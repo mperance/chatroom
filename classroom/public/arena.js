@@ -30,7 +30,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm6";
+  const GM_VFX_VERSION = "gm7";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -69,7 +69,18 @@
     blast_barrel:    { file: "assets/vfx-gm/gm_blast_barrel.png",    fps: 28, loop: false, frames: 23, frameSize: [300, 240], columns: 5, pivot: [150, 210],renderScale: 1, priority: 1 },
     // v6 Stick-Fight 全屏像素回合转场动画 (320×180 完美 5× 像素缩放至 1600×900)
     trans_slash:     { file: "assets/vfx-gm/gm_trans_slash.png",     fps: 20, loop: false, frames: 25, frameSize: [320, 180], columns: 4, pivot: [160, 90], renderScale: 1, priority: 1 },
-    trans_shatter:   { file: "assets/vfx-gm/gm_trans_shatter.png",   fps: 20, loop: false, frames: 27, frameSize: [320, 180], columns: 4, pivot: [160, 90], renderScale: 1, priority: 1 }
+    trans_shatter:   { file: "assets/vfx-gm/gm_trans_shatter.png",   fps: 20, loop: false, frames: 27, frameSize: [320, 180], columns: 4, pivot: [160, 90], renderScale: 1, priority: 1 },
+    // v7 全新 6 大特色武器专属 pixelfx 特效（总计 46 套！）
+    proj_saw:        { file: "assets/vfx-gm/gm_proj_saw.png",        fps: 30, loop: true,  frames: 15, frameSize: [120, 52],  columns: 3, pivot: [92, 26],  renderScale: 1, priority: 1 },
+    proj_icelance:   { file: "assets/vfx-gm/gm_proj_icelance.png",   fps: 22, loop: true,  frames: 12, frameSize: [176, 64],  columns: 3, pivot: [146, 32], renderScale: 1, priority: 1 },
+    blast_frost:     { file: "assets/vfx-gm/gm_blast_frost.png",     fps: 30, loop: false, frames: 22, frameSize: [288, 192], columns: 4, pivot: [144, 150],renderScale: 1, priority: 1 },
+    beam_lightning:  { file: "assets/vfx-gm/gm_beam_lightning.png",  fps: 36, loop: false, frames: 17, frameSize: [248, 104], columns: 3, pivot: [24, 62],  renderScale: 1, priority: 1 },
+    blast_thunder:   { file: "assets/vfx-gm/gm_blast_thunder.png",   fps: 34, loop: false, frames: 15, frameSize: [288, 156], columns: 3, pivot: [144, 124],renderScale: 1, priority: 1 },
+    proj_blackhole:  { file: "assets/vfx-gm/gm_proj_blackhole.png",  fps: 18, loop: true,  frames: 24, frameSize: [184, 132], columns: 5, pivot: [92, 66],  renderScale: 1, priority: 1 },
+    blast_void:      { file: "assets/vfx-gm/gm_blast_void.png",      fps: 28, loop: false, frames: 19, frameSize: [280, 248], columns: 5, pivot: [140, 140],renderScale: 1, priority: 1 },
+    proj_fireball:   { file: "assets/vfx-gm/gm_proj_fireball.png",   fps: 24, loop: true,  frames: 18, frameSize: [136, 56],  columns: 3, pivot: [112, 28], renderScale: 1, priority: 1 },
+    proj_arcane:     { file: "assets/vfx-gm/gm_proj_arcane.png",     fps: 22, loop: true,  frames: 24, frameSize: [136, 112], columns: 5, pivot: [68, 56],  renderScale: 1, priority: 1 },
+    blast_arcane:    { file: "assets/vfx-gm/gm_blast_arcane.png",    fps: 34, loop: false, frames: 19, frameSize: [208, 150], columns: 4, pivot: [104, 88], renderScale: 1, priority: 1 }
   });
 
   const stage = document.getElementById("arena-game-stage");
@@ -229,6 +240,24 @@
         } else if (weaponId === "plasma") {
           playTone(540, 140, 0.18, "sine", 0.18);
           playTone(810, 220, 0.14, "triangle", 0.10);
+        } else if (weaponId === "sawgun") {
+          playTone(720, 1460, 0.12, "sawtooth", 0.16);
+          playNoise(0.11, 2200, 1.4, 0.12, "bandpass");
+        } else if (weaponId === "frostgun") {
+          playTone(1380, 560, 0.14, "triangle", 0.16);
+          playNoise(0.12, 3200, 1.6, 0.14, "highpass");
+        } else if (weaponId === "railgun") {
+          playNoise(0.22, 2400, 0.9, 0.28, "bandpass");
+          playTone(1120, 160, 0.24, "sawtooth", 0.22);
+        } else if (weaponId === "blackhole") {
+          playTone(220, 52, 0.34, "sine", 0.26);
+          playTone(440, 95, 0.28, "triangle", 0.14);
+        } else if (weaponId === "meteor") {
+          playNoise(0.24, 380, 0.7, 0.30, "lowpass");
+          playTone(165, 42, 0.22, "sawtooth", 0.24);
+        } else if (weaponId === "arcane") {
+          playTone(660, 1240, 0.11, "sine", 0.14);
+          playTone(990, 540, 0.10, "triangle", 0.10);
         } else {
           playNoise(0.075, 1650, 1.0, 0.16, "bandpass");
           playTone(340, 95, 0.07, "triangle", 0.15);
@@ -236,6 +265,26 @@
       },
       blast(kindTag) {
         if (muted) return;
+        if (kindTag === "frost") {
+          playNoise(0.20, 2900, 1.2, 0.22, "highpass");
+          playTone(1440, 480, 0.18, "triangle", 0.18);
+          return;
+        }
+        if (kindTag === "thunder") {
+          playNoise(0.28, 1800, 0.8, 0.30, "bandpass");
+          playTone(420, 55, 0.28, "sawtooth", 0.24);
+          return;
+        }
+        if (kindTag === "void") {
+          playTone(180, 26, 0.48, "sine", 0.34);
+          playNoise(0.38, 320, 0.7, 0.30, "lowpass");
+          return;
+        }
+        if (kindTag === "arcane") {
+          playTone(880, 320, 0.15, "triangle", 0.16);
+          playTone(1320, 620, 0.12, "sine", 0.12);
+          return;
+        }
         const big = kindTag === "nuke" || kindTag === "barrel";
         playNoise(big ? 0.46 : 0.28, big ? 290 : 420, 0.6, big ? 0.36 : 0.28, "lowpass");
         playTone(big ? 128 : 140, 28, big ? 0.42 : 0.25, "sine", big ? 0.34 : 0.26);
@@ -1545,6 +1594,59 @@
       ctx.fillRect(5, 4, 4, 7); // 弹匣
       ctx.fillStyle = "#67e8f9";
       ctx.fillRect(10, -1, 6, 2);
+    } else if (weaponId === "sawgun") {
+      // 弹射链锯盘发射器（青光锯盘露在炮口！）
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-5, -3, 18, 9);
+      ctx.fillStyle = "#0ea5e9";
+      ctx.fillRect(13, -5, 9, 12);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillRect(16, -2, 7, 6);
+    } else if (weaponId === "frostgun") {
+      // 极寒冰矛冻结炮（冰晶炮管）
+      ctx.fillStyle = "#0369a1";
+      ctx.fillRect(-5, -3, 24, 8);
+      ctx.fillStyle = "#bae6fd";
+      ctx.fillRect(2, -5, 16, 3);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(19, -2, 8, 5);
+    } else if (weaponId === "railgun") {
+      // 雷神链电电磁枪（双叉铜线圈导轨）
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(-6, -3, 18, 8);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(12, -5, 16, 3);
+      ctx.fillRect(12, 2, 16, 3);
+      ctx.fillStyle = "#67e8f9";
+      ctx.fillRect(12, -2, 18, 4);
+    } else if (weaponId === "blackhole") {
+      // 虚空黑洞重力炮（重型紫黑炮筒+悬浮奇点核心）
+      ctx.fillStyle = "#1e1b4b";
+      ctx.fillRect(-9, -6, 26, 13);
+      ctx.fillStyle = "#a855f7";
+      ctx.fillRect(15, -5, 6, 11);
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(21, -3, 6, 6);
+      ctx.strokeStyle = "#e879f9";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(21, -3, 6, 6);
+    } else if (weaponId === "meteor") {
+      // 炎龙熔岩重炮（铜黑加农炮口）
+      ctx.fillStyle = "#292524";
+      ctx.fillRect(-8, -6, 24, 12);
+      ctx.fillStyle = "#d97706";
+      ctx.fillRect(-4, -6, 4, 12);
+      ctx.fillRect(12, -7, 6, 14);
+      ctx.fillStyle = "#f97316";
+      ctx.fillRect(18, -4, 4, 8);
+    } else if (weaponId === "arcane") {
+      // 星穹追踪魔导炮（浮空紫晶法杖枪）
+      ctx.fillStyle = "#4c1d95";
+      ctx.fillRect(-4, -2, 20, 5);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(14, -5, 5, 11);
+      ctx.fillStyle = "#f0abfc";
+      ctx.fillRect(19, -4, 7, 9);
     } else {
       // 经典手枪
       ctx.fillStyle = "#334155";
@@ -1726,7 +1828,16 @@
 
     ctx.restore();
 
-    // 7. 护盾 / 无敌金星 / 火焰灼烧 / 电击麻痹 环绕互动特效！
+    // 7. 护盾 / 无敌金星 / 火焰灼烧 / 电击麻痹 / 寒冰冻结 环绕互动特效！
+    if (p.freezeActive) {
+      ctx.save();
+      ctx.fillStyle = "rgba(125, 211, 252, 0.36)";
+      ctx.fillRect(Math.round(footX - 15), Math.round(footY - 40), 30, 40);
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(Math.round(footX - 15), Math.round(footY - 40), 30, 40);
+      ctx.restore();
+    }
     if (p.burnActive && !state.reducedMotion) {
       const bdef = GM_VFX_DEFS.burn_aura;
       const bfi = Math.floor((now / 1000) * bdef.fps) % bdef.frames;
@@ -1939,19 +2050,49 @@
       return;
     }
 
-    const sheetKey = pr.kind === "plasma" ? "proj_plasma" : "proj_rocket";
+    if (pr.kind === "blackhole") {
+      // 黑洞引力吸扯外圈呼吸环 + 旋转吸积盘精灵表！
+      ctx.save();
+      const pulseR = 66 + Math.sin(now / 70) * 14;
+      ctx.strokeStyle = "rgba(168, 85, 247, 0.38)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.arc(Math.round(pr.x), Math.round(pr.y), pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      const def = GM_VFX_DEFS.proj_blackhole;
+      const fi = Math.floor((now / 1000) * def.fps) % def.frames;
+      const drawn = drawSheetFrame("proj_blackhole", fi, pr.x, pr.y, { scale: 1.08 });
+      if (!drawn) {
+        ctx.fillStyle = "#020617";
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, 18, 0, Math.PI * 2); ctx.fill();
+      }
+      return;
+    }
+
+    const projMap = {
+      plasma: "proj_plasma",
+      sawdisc: "proj_saw",
+      frost: "proj_icelance",
+      fireball: "proj_fireball",
+      arcane: "proj_arcane"
+    };
+    const sheetKey = projMap[pr.kind] || "proj_rocket";
     const def = GM_VFX_DEFS[sheetKey];
     const fi = Math.floor((now / 1000) * def.fps) % def.frames;
-    const scale = pr.kind === "nuke" ? 1.0 : (pr.kind === "plasma" ? 0.9 : 0.72);
+    const scaleMap = { nuke: 1.05, plasma: 0.92, sawdisc: 1.05, frost: 0.95, fireball: 1.15, arcane: 0.88 };
+    const scale = scaleMap[pr.kind] || 0.74;
     const drawn = drawSheetFrame(sheetKey, fi, pr.x, pr.y, { scale, flipX: dir < 0 });
     if (!drawn) {
-      ctx.fillStyle = pr.kind === "plasma" ? "#c084fc" : "#fb923c";
+      ctx.fillStyle = pr.kind === "frost" ? "#7dd3fc" : (pr.kind === "arcane" || pr.kind === "plasma" ? "#c084fc" : "#fb923c");
       ctx.fillRect(Math.round(pr.x - 10), Math.round(pr.y - 5), 20, 10);
     }
   }
 
   /* ========================================================================
-   * 7. 服务端事件驱动全部 34 套 PixelFX 夸张特效 + 火柴人受击互动 + 音效 + 震屏 + 顿帧
+   * 7. 服务端事件驱动全部 46 套 PixelFX 夸张特效 + 火柴人受击互动 + 音效 + 震屏 + 顿帧
    * ======================================================================== */
   function spawnWeaponMuzzle(weaponId, x, y, dir, endX, ownerId = "") {
     const w = getWeapon(weaponId);
@@ -1961,6 +2102,13 @@
         pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, life: 0.18, maxLife: 0.18, color: "#fef08a" });
       }
       spawnShellCasing(x, y, dir);
+      return;
+    }
+    if (weaponId === "railgun") {
+      spawnVfx("beam_lightning", x, y + 8, { flipX: dir < 0, scale: 1.45 });
+      if (Number.isFinite(endX)) {
+        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, life: 0.22, maxLife: 0.22, color: "#67e8f9" });
+      }
       return;
     }
     if (weaponId === "flamer") {
@@ -2063,6 +2211,11 @@
               punchCamera((ev.dir || 1) * 10, -4);
               triggerHitstop(22);
             }
+          } else if (ev.hitKind === "frost") {
+            spawnVfx("shatter_ice", ev.x, ev.y + 18, { scale: 0.95 });
+            spawnSparkBurst(ev.x, ev.y, "#bae6fd", 14, ev.dir);
+            sfx.shatter("ice");
+            spawnPopText(ev.x, ev.y - 36, "❄️ 冰冻减速!", "#7dd3fc", false);
           } else if (ev.hitKind === "pow" || ev.mega) {
             spawnVfx("hit_crit", ev.x, ev.y + 24, { flipX: ev.dir < 0, scale: 1.35 });
             spawnVfx("hit_pow", ev.x, ev.y - 10, { scale: ev.hitKind === "pow" ? 1.05 : 0.88 });
@@ -2144,6 +2297,11 @@
         addTrauma(0.42);
         punchCamera(0, 12);
         sfx.slam();
+      } else if (ev.kind === "chain_arc") {
+        pushParticle({ kind: "rail", x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, life: 0.24, maxLife: 0.24, color: "#67e8f9" });
+        spawnVfx("hit_zap", ev.x2, ev.y2, { scale: 1.1 });
+        spawnSparkBurst(ev.x2, ev.y2, "#67e8f9", 12, 0);
+        spawnPopText(ev.x2, ev.y2 - 42, "⚡ 连锁电弧!", "#67e8f9", false);
       } else if (ev.kind === "ricochet") {
         spawnVfx("hit_ricochet", ev.x, ev.y + 14, { flipX: ev.dir < 0, scale: 0.85 });
       } else if (ev.kind === "blast") {
@@ -2153,18 +2311,37 @@
           plasma: "blast_plasma",
           nuke: "blast_nuke",
           smoke: "blast_smoke",
-          barrel: "blast_barrel"
+          barrel: "blast_barrel",
+          frost: "blast_frost",
+          thunder: "blast_thunder",
+          void: "blast_void",
+          arcane: "blast_arcane"
         };
         const sheetKey = keyMap[ev.kindTag] || "blast_grenade";
-        const scale = ev.kindTag === "nuke"
-          ? 1.48
-          : (ev.kindTag === "barrel" ? 1.35 : (ev.kindTag === "rocket" ? 1.28 : (ev.kindTag === "plasma" ? 1.25 : 1.15)));
-        spawnVfx(sheetKey, ev.x, ev.y + (ev.kindTag === "plasma" ? 0 : 18), { scale });
+        const scaleMap = {
+          nuke: 1.48, barrel: 1.35, void: 1.42, rocket: 1.28, plasma: 1.25,
+          frost: 1.25, thunder: 1.28, arcane: 1.12
+        };
+        const scale = scaleMap[ev.kindTag] || 1.15;
+        const yOff = (ev.kindTag === "plasma" || ev.kindTag === "void" || ev.kindTag === "arcane") ? 0 : 18;
+        spawnVfx(sheetKey, ev.x, ev.y + yOff, { scale });
         if (ev.kindTag !== "smoke") {
-          spawnSparkBurst(ev.x, ev.y, ev.kindTag === "plasma" ? "#c084fc" : "#fb923c", (ev.kindTag === "nuke" || ev.kindTag === "barrel") ? 26 : 16);
-          addTrauma(ev.kindTag === "nuke" ? 1.0 : (ev.kindTag === "barrel" ? 0.85 : 0.65));
+          const sparkCol = ev.kindTag === "frost"
+            ? "#bae6fd"
+            : (ev.kindTag === "thunder"
+              ? "#67e8f9"
+              : ((ev.kindTag === "plasma" || ev.kindTag === "void" || ev.kindTag === "arcane") ? "#c084fc" : "#fb923c"));
+          const big = ev.kindTag === "nuke" || ev.kindTag === "barrel" || ev.kindTag === "void";
+          spawnSparkBurst(ev.x, ev.y, sparkCol, big ? 28 : 16);
+          addTrauma(ev.kindTag === "nuke" ? 1.0 : (ev.kindTag === "void" ? 0.92 : (ev.kindTag === "barrel" ? 0.85 : 0.62)));
           if (ev.kindTag === "nuke") triggerHitstop(60);
-          else if (ev.kindTag === "barrel") {
+          else if (ev.kindTag === "void") {
+            triggerHitstop(54);
+            spawnPopText(ev.x, ev.y - 58, "🌀 虚空坍缩!", "#e879f9", true);
+          } else if (ev.kindTag === "thunder") {
+            triggerHitstop(34);
+            spawnPopText(ev.x, ev.y - 52, "⚡ 雷暴轰击!", "#67e8f9", true);
+          } else if (ev.kindTag === "barrel") {
             triggerHitstop(45);
             spawnPopText(ev.x, ev.y - 54, "🛢️ BOOM!", "#facc15", true);
           }
@@ -2266,6 +2443,7 @@
     loc.smokeBuffActive = !!srv.smokeActive;
     loc.burnActive = !!srv.burnActive;
     loc.zapActive = !!srv.zapActive;
+    loc.freezeActive = !!srv.freezeActive;
     loc.shieldCharges = srv.shieldCharges;
     loc.respawnInMs = srv.respawnInMs;
     loc.hat = srv.hat;
@@ -2309,12 +2487,12 @@
     const a = getAnim(loc.userId);
     a.recoil = 1;
     a.shootFaceUntil = now + 220;
-    const endX = w.kind === "hitscan" ? clamp(mx + dir * w.range, 0, WORLD.width) : undefined;
+    const endX = (w.kind === "hitscan" || w.kind === "chain_lightning") ? clamp(mx + dir * w.range, 0, WORLD.width) : undefined;
     spawnWeaponMuzzle(w.id, mx, my, dir, endX, loc.userId);
     sfx.shot(w.id);
     addTrauma(w.shake || 0.14);
     if (w.recoil >= 300) punchCamera(-dir * 9, 0);
-    if (w.hitstopMs && w.kind === "hitscan") triggerHitstop(28);
+    if (w.hitstopMs && (w.kind === "hitscan" || w.kind === "chain_lightning")) triggerHitstop(28);
   }
 
   function stepLocalPrediction(dt, now) {
@@ -2825,7 +3003,8 @@
     // 4. 弹道与火箭/手雷（平滑外推 1 帧，消除 30Hz 步进感）
     for (const pr of snap.projectiles || []) {
       const ex = pr.x + (pr.vx || 0) * snapAgeSec;
-      const ey = pr.y + (pr.vy || 0) * snapAgeSec + (pr.kind === "grenade" ? 0.5 * PHYSICS.grenadeGravity * snapAgeSec * snapAgeSec : 0);
+      const prGrav = pr.kind === "grenade" ? PHYSICS.grenadeGravity : (pr.kind === "fireball" ? 760 : (pr.kind === "sawdisc" ? 160 : 0));
+      const ey = pr.y + (pr.vy || 0) * snapAgeSec + (prGrav ? 0.5 * prGrav * snapAgeSec * snapAgeSec : 0);
       drawProjectile({ ...pr, x: ex, y: ey }, now);
     }
     for (const b of snap.bullets || []) {

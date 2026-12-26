@@ -757,6 +757,216 @@
       ],
       "renderScale": 1,
       "priority": 1
+    },
+    "proj_saw": {
+      "file": "assets/vfx-gm/gm_proj_saw.png",
+      "fps": 30,
+      "loop": true,
+      "frames": 15,
+      "frameSize": [
+        120,
+        52
+      ],
+      "columns": 3,
+      "sheetSize": [
+        360,
+        260
+      ],
+      "pivot": [
+        92,
+        26
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "proj_icelance": {
+      "file": "assets/vfx-gm/gm_proj_icelance.png",
+      "fps": 22,
+      "loop": true,
+      "frames": 12,
+      "frameSize": [
+        176,
+        64
+      ],
+      "columns": 3,
+      "sheetSize": [
+        528,
+        256
+      ],
+      "pivot": [
+        146,
+        32
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "blast_frost": {
+      "file": "assets/vfx-gm/gm_blast_frost.png",
+      "fps": 30,
+      "loop": false,
+      "frames": 22,
+      "frameSize": [
+        288,
+        192
+      ],
+      "columns": 4,
+      "sheetSize": [
+        1152,
+        1152
+      ],
+      "pivot": [
+        144,
+        150
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "beam_lightning": {
+      "file": "assets/vfx-gm/gm_beam_lightning.png",
+      "fps": 36,
+      "loop": false,
+      "frames": 17,
+      "frameSize": [
+        248,
+        104
+      ],
+      "columns": 3,
+      "sheetSize": [
+        744,
+        624
+      ],
+      "pivot": [
+        40,
+        82
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "blast_thunder": {
+      "file": "assets/vfx-gm/gm_blast_thunder.png",
+      "fps": 34,
+      "loop": false,
+      "frames": 15,
+      "frameSize": [
+        288,
+        156
+      ],
+      "columns": 3,
+      "sheetSize": [
+        864,
+        780
+      ],
+      "pivot": [
+        144,
+        124
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "proj_blackhole": {
+      "file": "assets/vfx-gm/gm_proj_blackhole.png",
+      "fps": 18,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        184,
+        132
+      ],
+      "columns": 5,
+      "sheetSize": [
+        920,
+        660
+      ],
+      "pivot": [
+        92,
+        124
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "blast_void": {
+      "file": "assets/vfx-gm/gm_blast_void.png",
+      "fps": 28,
+      "loop": false,
+      "frames": 19,
+      "frameSize": [
+        280,
+        248
+      ],
+      "columns": 5,
+      "sheetSize": [
+        1400,
+        992
+      ],
+      "pivot": [
+        140,
+        206
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "proj_fireball": {
+      "file": "assets/vfx-gm/gm_proj_fireball.png",
+      "fps": 24,
+      "loop": true,
+      "frames": 18,
+      "frameSize": [
+        136,
+        56
+      ],
+      "columns": 3,
+      "sheetSize": [
+        408,
+        336
+      ],
+      "pivot": [
+        112,
+        28
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "proj_arcane": {
+      "file": "assets/vfx-gm/gm_proj_arcane.png",
+      "fps": 22,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        136,
+        112
+      ],
+      "columns": 5,
+      "sheetSize": [
+        680,
+        560
+      ],
+      "pivot": [
+        68,
+        104
+      ],
+      "renderScale": 1,
+      "priority": 1
+    },
+    "blast_arcane": {
+      "file": "assets/vfx-gm/gm_blast_arcane.png",
+      "fps": 34,
+      "loop": false,
+      "frames": 19,
+      "frameSize": [
+        208,
+        150
+      ],
+      "columns": 4,
+      "sheetSize": [
+        832,
+        750
+      ],
+      "pivot": [
+        104,
+        124
+      ],
+      "renderScale": 1,
+      "priority": 1
     }
   }
 }

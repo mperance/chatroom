@@ -326,6 +326,151 @@
       projVfx: "proj_rocket",
       blastVfx: "blast_nuke",
       weight: 7
+    }),
+    // ---- v7 全新 6 大特色奇趣武器（总计 16 把！）----
+    sawgun: Object.freeze({
+      id: "sawgun",
+      label: "弹射链锯盘炮",
+      short: "链锯盘",
+      ammo: 9,
+      maxAmmo: 9,
+      cooldownMs: 410,
+      kind: "sawdisc",
+      speed: 1080,
+      lifetimeMs: 2400,
+      maxBounces: 3,
+      knockX: 1120,
+      knockY: -440,
+      recoil: 210,
+      shake: 0.42,
+      hitstopMs: 26,
+      platDmg: 68,
+      color: "#38bdf8",
+      muzzleVfx: "muzzle_smg",
+      projVfx: "proj_saw",
+      weight: 16
+    }),
+    frostgun: Object.freeze({
+      id: "frostgun",
+      label: "极寒冰矛冻结炮",
+      short: "冰矛炮",
+      ammo: 7,
+      maxAmmo: 7,
+      cooldownMs: 470,
+      kind: "frost",
+      speed: 1220,
+      lifetimeMs: 1700,
+      blastRadius: 132,
+      knockX: 980,
+      knockY: -390,
+      recoil: 200,
+      shake: 0.45,
+      hitstopMs: 28,
+      platDmg: 58,
+      freezes: true,
+      color: "#7dd3fc",
+      muzzleVfx: "muzzle_pistol",
+      projVfx: "proj_icelance",
+      blastVfx: "blast_frost",
+      weight: 16
+    }),
+    railgun: Object.freeze({
+      id: "railgun",
+      label: "雷神链电电磁枪",
+      short: "雷神枪",
+      ammo: 6,
+      maxAmmo: 6,
+      cooldownMs: 620,
+      kind: "chain_lightning",
+      range: 1650,
+      blastRadius: 155,
+      chainRadius: 320,
+      knockX: 1360,
+      knockY: -400,
+      recoil: 380,
+      shake: 0.72,
+      hitstopMs: 42,
+      platDmg: 82,
+      zaps: true,
+      color: "#67e8f9",
+      muzzleVfx: "beam_lightning",
+      projVfx: "",
+      blastVfx: "blast_thunder",
+      weight: 15
+    }),
+    blackhole: Object.freeze({
+      id: "blackhole",
+      label: "虚空黑洞重力炮",
+      short: "黑洞炮",
+      ammo: 3,
+      maxAmmo: 3,
+      cooldownMs: 820,
+      kind: "blackhole",
+      speed: 340,
+      lifetimeMs: 2100,
+      pullRadius: 285,
+      blastRadius: 248,
+      knockX: 1720,
+      knockY: -610,
+      recoil: 440,
+      shake: 0.88,
+      hitstopMs: 58,
+      platDmg: 155,
+      color: "#a855f7",
+      muzzleVfx: "muzzle_pistol",
+      projVfx: "proj_blackhole",
+      blastVfx: "blast_void",
+      weight: 10
+    }),
+    meteor: Object.freeze({
+      id: "meteor",
+      label: "炎龙熔岩大炮",
+      short: "熔岩炮",
+      ammo: 5,
+      maxAmmo: 5,
+      cooldownMs: 640,
+      kind: "fireball",
+      speed: 840,
+      launchVy: -275,
+      gravity: 760,
+      lifetimeMs: 2500,
+      blastRadius: 196,
+      knockX: 1460,
+      knockY: -550,
+      recoil: 460,
+      shake: 0.78,
+      hitstopMs: 44,
+      platDmg: 125,
+      ignites: true,
+      color: "#f97316",
+      muzzleVfx: "muzzle_shotgun",
+      projVfx: "proj_fireball",
+      blastVfx: "blast_rocket",
+      weight: 15
+    }),
+    arcane: Object.freeze({
+      id: "arcane",
+      label: "星穹追踪魔导炮",
+      short: "魔导炮",
+      ammo: 12,
+      maxAmmo: 12,
+      cooldownMs: 260,
+      kind: "arcane",
+      speed: 720,
+      homingAccel: 1150,
+      lifetimeMs: 2200,
+      blastRadius: 112,
+      knockX: 820,
+      knockY: -330,
+      recoil: 115,
+      shake: 0.28,
+      hitstopMs: 14,
+      platDmg: 38,
+      color: "#c084fc",
+      muzzleVfx: "muzzle_pistol",
+      projVfx: "proj_arcane",
+      blastVfx: "blast_arcane",
+      weight: 16
     })
   });
 
@@ -846,12 +991,13 @@
     p.prevJumpHeld = !!input.jump;
     p.prevDownHeld = !!input.down;
 
-    // 4. 双层水平速度：操控速度 vx + 击退/后坐力动量 kvx
-    const speedBoost = p.smokeBuffActive ? 1.24 : 1.0;
+    // 4. 双层水平速度：操控速度 vx + 击退/后坐力动量 kvx（冰冻状态下减速打滑！）
+    const speedBoost = (p.smokeBuffActive ? 1.24 : 1.0) * (p.freezeActive ? 0.62 : 1.0);
     const targetVx = move * PHYSICS.moveSpeed * speedBoost;
+    const isSlippery = p.onIce || !!p.freezeActive;
     if (p.grounded) {
-      const accel = p.onIce ? PHYSICS.iceAccel : PHYSICS.groundAccel;
-      const friction = p.onIce ? PHYSICS.iceFriction : PHYSICS.groundFriction;
+      const accel = isSlippery ? PHYSICS.iceAccel : PHYSICS.groundAccel;
+      const friction = isSlippery ? PHYSICS.iceFriction : PHYSICS.groundFriction;
       p.vx = approach(p.vx || 0, targetVx, (move !== 0 ? accel : friction) * safeDt);
     } else {
       if (move !== 0) {

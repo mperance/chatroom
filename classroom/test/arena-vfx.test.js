@@ -80,18 +80,18 @@ function createCanvas2dStub() {
   };
 }
 
-test("Gun Mayhem v6 36 optimized pixelfx sheets (including transitions) match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
+test("Gun Mayhem v7 46 optimized pixelfx sheets (16 weapons + transitions) match manifest, PNG headers, <=2048px GPU cap, and arena.js defs", () => {
   const manifestPath = path.join(ROOT, "public", "assets", "vfx-gm", "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   assert.equal(manifest.generator, "pixelfx-gun-mayhem-optimized");
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm6"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm6"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm7"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm7"/);
 
   const keys = Object.keys(manifest.effects);
-  assert.equal(keys.length, 36);
+  assert.equal(keys.length, 46);
 
   // Instant muzzle flashes must be snappy and never linger on the battlefield!
   assert.ok(manifest.effects.muzzle_smg.frames / manifest.effects.muzzle_smg.fps <= 0.14, "SMG muzzle flash must vanish within 140ms");
@@ -99,8 +99,13 @@ test("Gun Mayhem v6 36 optimized pixelfx sheets (including transitions) match ma
   assert.ok(manifest.effects.muzzle_shotgun.frames / manifest.effects.muzzle_shotgun.fps <= 0.36, "Shotgun muzzle flash must vanish within 360ms");
   assert.ok(manifest.effects.hit_spark.frames / manifest.effects.hit_spark.fps <= 0.32, "Hit spark must vanish within 320ms");
   assert.ok(manifest.effects.flamer_inferno.frameSize[0] >= 200, "Flamer inferno must be oversized wide cone");
-  for (const newKey of ["flamer_inferno", "hit_crit", "hit_pow", "hit_zap", "burn_aura", "wall_slam", "shatter_wood", "shatter_ice", "blast_barrel", "trans_slash", "trans_shatter"]) {
-    assert.ok(manifest.effects[newKey], `missing v6 VFX/transition ${newKey}`);
+  for (const newKey of [
+    "flamer_inferno", "hit_crit", "hit_pow", "hit_zap", "burn_aura", "wall_slam", "shatter_wood", "shatter_ice", "blast_barrel",
+    "trans_slash", "trans_shatter",
+    "proj_saw", "proj_icelance", "blast_frost", "beam_lightning", "blast_thunder",
+    "proj_blackhole", "blast_void", "proj_fireball", "proj_arcane", "blast_arcane"
+  ]) {
+    assert.ok(manifest.effects[newKey], `missing v7 VFX/transition ${newKey}`);
   }
 
   for (const key of keys) {
@@ -126,7 +131,10 @@ test("Gun Mayhem v5 shared physics supports 1600x900 5 maps, destructible platfo
   assert.equal(Shared.WORLD.height, 900);
   assert.equal(Shared.PHYSICS.maxLives, 1);
   assert.equal(Shared.MAP_ORDER.length, 5);
-  assert.equal(Object.keys(Shared.WEAPONS).length, 10);
+  assert.equal(Object.keys(Shared.WEAPONS).length, 16);
+  for (const wid of ["sawgun", "frostgun", "railgun", "blackhole", "meteor", "arcane"]) {
+    assert.ok(Shared.WEAPONS[wid], `missing v7 weapon ${wid}`);
+  }
   assert.equal(Shared.HATS.length, 8);
   assert.equal(Shared.WEAPONS.flamer.muzzleVfx, "flamer_inferno");
 
@@ -311,11 +319,25 @@ test("Gun Mayhem v2 enforces 1 solo AI bot, removes AI on 2nd human, round-based
   assert.equal(engine._test.applyKnockback(room, u1, u2, 700, -250, "sniper", u1.x, u1.y), true);
   assert.ok(u1.kvx >= 600);
 
-  // Elemental hit states: flamer ignites, laser zaps
+  // Elemental hit states: flamer ignites, laser zaps, frostgun freezes
   engine._test.applyKnockback(room, u2, u1, 300, -100, "flamer", u2.x, u2.y);
   assert.ok(u2.burnUntil > room.logicalNowMs, "flamer must ignite victim");
   engine._test.applyKnockback(room, u2, u1, 300, -100, "laser", u2.x, u2.y);
   assert.ok(u2.zapUntil > room.logicalNowMs, "laser must zap victim");
+  engine._test.applyKnockback(room, u2, u1, 300, -100, "frostgun", u2.x, u2.y);
+  assert.ok(u2.freezeUntil > room.logicalNowMs, "frostgun must freeze victim");
+
+  // New v7 blackhole suction pull + sawdisc bounce + railgun chain lightning
+  u1.weaponId = "blackhole"; u1.ammo = 3; u1.fireCooldownUntil = 0; u1.facing = 1;
+  u1.x = 500; u1.y = 500; u1.input.shoot = true;
+  u2.x = 680; u2.y = 500; u2.kvx = 0; u2.alive = true; u2.eliminated = false;
+  engine._test.updateRoom(room);
+  assert.ok(room.projectiles.some((pr) => pr.kind === "blackhole"), "blackhole weapon must spawn singularity projectile");
+  const bhKvxBefore = u2.kvx;
+  engine._test.updateRoom(room);
+  assert.ok(u2.kvx < bhKvxBefore, "blackhole singularity must pull nearby enemy toward its center");
+  u1.input.shoot = false;
+  room.projectiles = [];
 
   // Destructible platform damage & shatter
   const curMap = Shared.getMap(room.mapId);
@@ -507,7 +529,7 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
 
   vm.runInNewContext(arenaSrc, sandbox, { filename: "arena.js" });
   const dbg = sandbox.window.__arenaDebug;
-  assert.equal(dbg.vfxDefKeys.length, 36);
+  assert.equal(dbg.vfxDefKeys.length, 46);
 
   sandbox.window.openArenaStage();
   // Before assets finish loading: loading screen visible, start screen hidden, NO arena_join sent!
@@ -517,11 +539,11 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
   assert.equal(elements.get("arena-start-view").style.display, "none");
   assert.equal(sentMessages.some((m) => m.type === "arena_join"), false);
 
-  // Finish loading all 36 sprite sheets -> flips cleanly to Start button screen!
+  // Finish loading all 46 sprite sheets -> flips cleanly to Start button screen!
   for (const img of pendingImageLoads.splice(0)) { if (img.onload) img.onload(); }
   assert.equal(dbg.assetsReady, true);
-  assert.equal(dbg.vfxSheetsLoaded, 36);
-  assert.equal(loadedImages.length, 36);
+  assert.equal(dbg.vfxSheetsLoaded, 46);
+  assert.equal(loadedImages.length, 46);
   assert.equal(elements.get("arena-loading-view").style.display, "none");
   assert.equal(elements.get("arena-start-view").style.display, "flex");
   assert.equal(sentMessages.some((m) => m.type === "arena_join"), false, "must wait for explicit Start button click");
@@ -562,8 +584,15 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
         }
       ],
       bullets: [{ id: "b1", ownerId: "u1", weaponId: "laser", kind: "bullet", x: 500, y: 525, vx: 1200, vy: 0 }],
-      projectiles: [{ id: "p1", ownerId: "bot_cowboy", kind: "rocket", weaponId: "rocket", x: 640, y: 525, vx: -700, vy: 0 }],
-      crates: [{ id: "c1", crateKind: "weapon", itemId: "nuke", x: 640, targetY: 358, ageMs: 900, fallMs: 730, expiresInMs: 20000 }],
+      projectiles: [
+        { id: "p1", ownerId: "bot_cowboy", kind: "rocket", weaponId: "rocket", x: 640, y: 525, vx: -700, vy: 0 },
+        { id: "p2", ownerId: "u1", kind: "sawdisc", weaponId: "sawgun", x: 760, y: 420, vx: 900, vy: 0 },
+        { id: "p3", ownerId: "u1", kind: "frost", weaponId: "frostgun", x: 820, y: 440, vx: 1100, vy: 0 },
+        { id: "p4", ownerId: "u1", kind: "blackhole", weaponId: "blackhole", x: 960, y: 460, vx: 340, vy: 0 },
+        { id: "p5", ownerId: "u1", kind: "fireball", weaponId: "meteor", x: 520, y: 380, vx: 780, vy: -120 },
+        { id: "p6", ownerId: "u1", kind: "arcane", weaponId: "arcane", x: 680, y: 360, vx: 700, vy: 60 }
+      ],
+      crates: [{ id: "c1", crateKind: "weapon", itemId: "blackhole", x: 640, targetY: 358, ageMs: 900, fallMs: 730, expiresInMs: 20000 }],
       barrels: [{ id: "br1", x: 800, y: 690, hp: 35, maxHp: 35 }],
       brokenPlats: ["sky_mid_l"],
       damagedPlats: [["sky_mid_r", 40]],
@@ -581,7 +610,13 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
         { id: 11, kind: "body_slam", x: 600, y: 500, dir: 1 },
         { id: 12, kind: "wall_slam", userId: "bot_cowboy", x: 700, y: 690, dir: 1, impact: 600 },
         { id: 13, kind: "plat_break", platId: "sky_mid_l", material: "wood", x: 380, y: 508, w: 220 },
-        { id: 14, kind: "blast", kindTag: "barrel", x: 800, y: 680, radius: 205 }
+        { id: 14, kind: "blast", kindTag: "barrel", x: 800, y: 680, radius: 205 },
+        { id: 15, kind: "shot", ownerId: "bot_cowboy", weaponId: "railgun", x: 680, y: 525, dir: -1, endX: 120 },
+        { id: 16, kind: "chain_arc", x1: 680, y1: 525, x2: 520, y2: 460 },
+        { id: 17, kind: "blast", kindTag: "frost", x: 820, y: 440, radius: 132 },
+        { id: 18, kind: "blast", kindTag: "thunder", x: 520, y: 460, radius: 155 },
+        { id: 19, kind: "blast", kindTag: "void", x: 960, y: 460, radius: 248 },
+        { id: 20, kind: "blast", kindTag: "arcane", x: 680, y: 360, radius: 112 }
       ],
       leaderboard: [],
       killFeed: []
@@ -589,8 +624,9 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
   });
 
   for (const expected of [
-    "beam_sniper", "hit_spark", "hit_knockback", "hit_crit", "hit_zap", "hit_pow",
+    "beam_sniper", "beam_lightning", "hit_spark", "hit_knockback", "hit_crit", "hit_zap", "hit_pow",
     "flamer_inferno", "wall_slam", "shatter_wood", "blast_barrel",
+    "blast_frost", "blast_thunder", "blast_void", "blast_arcane",
     "blast_nuke", "ko_beam", "respawn_beam", "loot_flash", "move_doublejump"
   ]) {
     assert.ok(dbg.vfxKeys.includes(expected), `expected VFX ${expected}, got ${dbg.vfxKeys.join(",")}`);
