@@ -34,7 +34,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm11";
+  const GM_VFX_VERSION = "gm12";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -1770,7 +1770,10 @@
       ctx.restore();
     }
 
-    // 7. 狂暴加时底部上升熔岩浪潮（彻底终结拖局！）
+    // 7. 伸缩钢刺排 / 弹力碰碰球 / 高压电弧塔 / 烈焰喷火口（v12 扩展学生创意陷阱！）
+    drawExtendedTrapsTo(ctx, contraptions, now);
+
+    // 8. 狂暴加时底部上升熔岩浪潮（彻底终结拖局！）
     if (contraptions.lavaTideY < WORLD.height + 10) {
       const ty = Math.round(contraptions.lavaTideY);
       ctx.save();
@@ -1787,6 +1790,289 @@
       }
       ctx.restore();
     }
+  }
+
+  function drawExtendedTrapsTo(g, contraptions, now) {
+    if (!contraptions) return;
+    // A. 伸缩钢刺排 (spikes)
+    for (const sp of (contraptions.spikes || [])) {
+      g.save();
+      const px = Math.round(sp.x), py = Math.round(sp.y), pw = Math.round(sp.w), ph = Math.round(sp.h || 18);
+      const ext = clamp(sp.extend ?? 1, 0.1, 1);
+      // 底部黄黑钢铁底座槽
+      g.fillStyle = "#1e293b";
+      g.fillRect(px, py + ph - 7, pw, 7);
+      g.fillStyle = sp.active ? "#ef4444" : (sp.arming && Math.floor(now / 70) % 2 === 0 ? "#ef4444" : "#facc15");
+      for (let hx = px + 4; hx < px + pw - 8; hx += 18) {
+        g.fillRect(hx, py + ph - 5, 10, 3);
+      }
+      g.strokeStyle = "#0f172a";
+      g.lineWidth = 2;
+      g.strokeRect(px, py + ph - 7, pw, 7);
+      // 寒光三角形钢刺
+      const step = 16;
+      const tipH = Math.max(4, Math.round((ph - 4) * ext));
+      for (let sx = px + 2; sx <= px + pw - step; sx += step) {
+        g.fillStyle = sp.active ? "#e2e8f0" : "#94a3b8";
+        g.beginPath();
+        g.moveTo(sx, py + ph - 7);
+        g.lineTo(sx + step * 0.5, py + ph - 7 - tipH);
+        g.lineTo(sx + step, py + ph - 7);
+        g.closePath();
+        g.fill();
+        g.fillStyle = sp.active ? "#ffffff" : "#cbd5e1";
+        g.beginPath();
+        g.moveTo(sx + step * 0.5, py + ph - 7 - tipH);
+        g.lineTo(sx + step * 0.5, py + ph - 7);
+        g.lineTo(sx + step * 0.2, py + ph - 7);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = "#0f172a";
+        g.lineWidth = 1.5;
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    // B. 弹力星形碰碰球 (bumpers)
+    for (const bm of (contraptions.bumpers || [])) {
+      g.save();
+      g.translate(Math.round(bm.x), Math.round(bm.y));
+      const r = bm.radius || 34;
+      const locked = !bm.active;
+      const scale = bm.active ? (1 + (bm.pulse || 0) * 0.07) : 1;
+      g.scale(scale, scale);
+      // 外圈弹性霓虹橡胶环
+      g.fillStyle = locked ? (bm.arming && Math.floor(now / 70) % 2 === 0 ? "#facc15" : "#475569") : "#ec4899";
+      g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = "#0f172a"; g.lineWidth = 3; g.stroke();
+      // 内圈亮金星环
+      g.fillStyle = locked ? "#64748b" : "#facc15";
+      g.beginPath(); g.arc(0, 0, r * 0.72, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.stroke();
+      // 中央霓虹五角星
+      g.fillStyle = locked ? "#cbd5e1" : "#ffffff";
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2 + (bm.active ? (now / 900) : 0);
+        const rad = i % 2 === 0 ? r * 0.48 : r * 0.22;
+        if (i === 0) g.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else g.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      g.closePath(); g.fill();
+      if (locked) {
+        g.strokeStyle = bm.arming ? "#ef4444" : "#facc15";
+        g.lineWidth = 3;
+        g.setLineDash([8, 6]);
+        g.beginPath(); g.arc(0, 0, r + 6, 0, Math.PI * 2); g.stroke();
+        g.setLineDash([]);
+      }
+      g.restore();
+    }
+
+    // C. 高压电弧塔 (tesla_coil)
+    for (const tc of (contraptions.teslaCoils || [])) {
+      g.save();
+      const bx = Math.round(tc.x), by = Math.round(tc.y), cy = by - 36;
+      const rad = tc.radius || 135;
+      // 充能警告范围圈 / 放电 EMP 雷环
+      if (tc.active) {
+        g.fillStyle = "rgba(56, 189, 248, 0.16)";
+        g.beginPath(); g.arc(bx, cy, rad, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = Math.floor(now / 50) % 2 === 0 ? "#67e8f9" : "#ffffff";
+        g.lineWidth = 4;
+        g.beginPath(); g.arc(bx, cy, rad, 0, Math.PI * 2); g.stroke();
+        // 6 道随机折线高压电弧
+        g.strokeStyle = "#e0f2fe";
+        g.lineWidth = 2.5;
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + (now / 260);
+          g.beginPath();
+          g.moveTo(bx, cy);
+          g.lineTo(bx + Math.cos(a + 0.18) * rad * 0.52, cy + Math.sin(a + 0.18) * rad * 0.52);
+          g.lineTo(bx + Math.cos(a) * rad * 0.96, cy + Math.sin(a) * rad * 0.96);
+          g.stroke();
+        }
+      } else if (tc.warning) {
+        g.strokeStyle = `rgba(103, 232, 249, ${0.35 + (tc.charge || 0) * 0.55})`;
+        g.lineWidth = 2.5;
+        g.setLineDash([10, 8]);
+        g.beginPath(); g.arc(bx, cy, rad * (0.45 + (tc.charge || 0) * 0.55), 0, Math.PI * 2); g.stroke();
+        g.setLineDash([]);
+      }
+      // 塔座与铜质感应线圈
+      g.fillStyle = "#1e293b";
+      g.fillRect(bx - 18, by - 12, 36, 12);
+      g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.strokeRect(bx - 18, by - 12, 36, 12);
+      g.fillStyle = "#334155";
+      g.fillRect(bx - 7, by - 36, 14, 24);
+      g.fillStyle = "#f59e0b";
+      g.fillRect(bx - 12, by - 28, 24, 4);
+      g.fillRect(bx - 10, by - 20, 20, 4);
+      // 顶部高压放电金属球
+      g.fillStyle = tc.active ? "#ffffff" : (tc.warning ? "#67e8f9" : "#38bdf8");
+      g.beginPath(); g.arc(bx, cy - 6, 11, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.stroke();
+      g.restore();
+    }
+
+    // D. 烈焰喷火口 (flame_vent)
+    for (const fv of (contraptions.flameVents || [])) {
+      g.save();
+      const fx = Math.round(fv.x), fy = Math.round(fv.y);
+      const ang = fv.dir === "left" ? Math.PI : (fv.dir === "up" ? -Math.PI / 2 : 0);
+      g.translate(fx, fy);
+      g.rotate(ang);
+      // 喷射中的炽热火焰柱 / 预热火舌
+      if ((fv.active || fv.warning) && fv.curLen > 8) {
+        const len = Math.round(fv.curLen);
+        const wOuter = fv.active ? 36 : 18;
+        const wob = Math.sin(now / 32) * 5;
+        g.fillStyle = fv.active ? "rgba(220, 38, 38, 0.84)" : "rgba(251, 146, 60, 0.55)";
+        g.beginPath();
+        g.moveTo(14, -wOuter * 0.35);
+        g.lineTo(14 + len, -wOuter * 0.55 + wob);
+        g.lineTo(14 + len + 12, wob * 0.4);
+        g.lineTo(14 + len, wOuter * 0.55 + wob);
+        g.lineTo(14, wOuter * 0.35);
+        g.closePath();
+        g.fill();
+        if (fv.active) {
+          g.fillStyle = "#f97316";
+          g.fillRect(14, -10, Math.max(4, len * 0.82), 20);
+          g.fillStyle = "#fef08a";
+          g.fillRect(14, -5, Math.max(4, len * 0.56), 10);
+        }
+      }
+      // 重型钢铁喷火嘴本体
+      g.fillStyle = "#334155";
+      g.fillRect(-16, -14, 28, 28);
+      g.fillStyle = fv.active ? "#ef4444" : (fv.warning ? "#facc15" : "#64748b");
+      g.fillRect(-10, -8, 12, 16);
+      g.fillStyle = "#1e293b";
+      g.fillRect(10, -10, 8, 20);
+      g.strokeStyle = "#0f172a";
+      g.lineWidth = 2.5;
+      g.strokeRect(-16, -14, 28, 28);
+      g.strokeRect(10, -10, 8, 20);
+      g.restore();
+    }
+  }
+
+  /**
+   * 为地图工坊的「可视化素材拖拽面板」实时渲染与游戏实机 100% 一致的像素素材模型缩略图！
+   */
+  function drawAssetPreview(g, w, h, kind, subId, now = 0) {
+    g.clearRect(0, 0, w, h);
+    g.save();
+    if (kind === "platform") {
+      const st = Shared.PLATFORM_STYLE_BY_ID && Shared.PLATFORM_STYLE_BY_ID[subId];
+      drawSinglePlatform(g, {
+        x: 8, y: Math.round(h / 2 - 11), w: w - 16, h: 22,
+        style: subId,
+        destructible: st ? st.defaultDestructible : false,
+        ice: st ? st.defaultIce : false
+      }, 1, 0, 0, "sky");
+    } else if (kind === "bouncePad") {
+      const px = Math.round(w * 0.18), pw = Math.round(w * 0.64), py = Math.round(h * 0.52);
+      g.fillStyle = "#1e293b"; g.fillRect(px + 6, py + 4, pw - 12, 11);
+      g.fillStyle = "#f97316"; g.fillRect(px, py, pw, 7);
+      g.fillStyle = "#fef08a"; g.fillRect(px + 5, py + 1, pw - 10, 2);
+      g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.strokeRect(px, py, pw, 7);
+      g.fillStyle = "#fde047";
+      g.beginPath(); g.moveTo(w / 2, py - 14); g.lineTo(w / 2 - 8, py - 4); g.lineTo(w / 2 + 8, py - 4); g.closePath(); g.fill();
+    } else if (kind === "spawn") {
+      const sx = Math.round(w / 2 - 14), sy = Math.round(h / 2 - 20);
+      g.fillStyle = "rgba(34, 197, 94, 0.28)"; g.fillRect(sx, sy, 28, 40);
+      g.strokeStyle = "#4ade80"; g.lineWidth = 2; g.strokeRect(sx, sy, 28, 40);
+      g.fillStyle = "#ffffff"; g.font = '900 13px "Bahnschrift", sans-serif'; g.textAlign = "center";
+      g.fillText("P1", w / 2, sy + 25);
+    } else if (kind === "crate") {
+      const cx = Math.round(w / 2 - 14), cy = Math.round(h / 2 - 10);
+      g.fillStyle = "#ef4444";
+      g.beginPath(); g.arc(w / 2, cy - 6, 13, Math.PI, 0); g.fill();
+      g.strokeStyle = "#fde68a"; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(w / 2 - 10, cy - 6); g.lineTo(cx + 4, cy); g.moveTo(w / 2 + 10, cy - 6); g.lineTo(cx + 24, cy); g.stroke();
+      g.fillStyle = "#facc15"; g.fillRect(cx, cy, 28, 22);
+      g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.strokeRect(cx, cy, 28, 22);
+      g.fillStyle = "#0f172a"; g.font = '900 11px "Microsoft YaHei", sans-serif'; g.textAlign = "center";
+      g.fillText("枪", w / 2, cy + 15);
+    } else if (kind === "prop") {
+      const scale = subId === "prop_portal" ? 0.46 : (subId === "prop_updraft" ? 0.52 : (subId === "prop_rune" ? 0.78 : (subId === "prop_torch" ? 0.54 : 0.66)));
+      if (subId === "prop_updraft") {
+        const grad = g.createLinearGradient(0, h - 6, 0, 6);
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.42)");
+        grad.addColorStop(1, "rgba(103, 232, 249, 0)");
+        g.fillStyle = grad;
+        g.fillRect(Math.round(w / 2 - 18), 6, 36, h - 12);
+      }
+      const ok = drawMapPropSprite(g, subId, w / 2, h - 6, now, scale, 1);
+      if (!ok) {
+        g.fillStyle = "#c084fc";
+        g.beginPath(); g.arc(w / 2, h / 2, 16, 0, Math.PI * 2); g.fill();
+      }
+    } else if (kind === "trap") {
+      if (subId === "spikes") {
+        drawExtendedTrapsTo(g, { spikes: [{ x: 10, y: Math.round(h / 2 - 8), w: w - 20, h: 18, extend: 1, active: true }] }, now);
+      } else if (subId === "bumper") {
+        drawExtendedTrapsTo(g, { bumpers: [{ x: w / 2, y: h / 2, radius: Math.min(w, h) * 0.34, pulse: 0.4, active: true }] }, now);
+      } else if (subId === "tesla_coil") {
+        g.scale(0.56, 0.56);
+        drawExtendedTrapsTo(g, { teslaCoils: [{ x: w / 1.12, y: h / 0.56 - 6, radius: 52, active: true, warning: false, charge: 1 }] }, now);
+      } else if (subId === "flame_vent") {
+        g.scale(0.76, 0.76);
+        drawExtendedTrapsTo(g, { flameVents: [{ x: 24, y: (h / 2) / 0.76, dir: "right", curLen: 74, active: true }] }, now);
+      } else if (subId === "moving_plat") {
+        g.strokeStyle = "rgba(56, 189, 248, 0.65)"; g.lineWidth = 2; g.setLineDash([5, 4]);
+        g.beginPath(); g.moveTo(10, h / 2); g.lineTo(w - 10, h / 2); g.stroke(); g.setLineDash([]);
+        drawSinglePlatform(g, { x: Math.round(w / 2 - 28), y: Math.round(h / 2 - 9), w: 56, h: 16, style: "gold" }, 1, 0, 0, "sky");
+      } else if (subId === "pendulum") {
+        g.strokeStyle = "#94a3b8"; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(w / 2, 6); g.lineTo(w / 2 + 12, h - 18); g.stroke();
+        g.fillStyle = "#facc15"; g.fillRect(w / 2 - 12, 2, 24, 8);
+        g.fillStyle = "#334155"; g.strokeStyle = "#facc15"; g.lineWidth = 2;
+        g.beginPath(); g.arc(w / 2 + 12, h - 18, 13, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.fillStyle = "#ef4444"; g.beginPath(); g.arc(w / 2 + 12, h - 18, 5, 0, Math.PI * 2); g.fill();
+      } else if (subId === "sawblade") {
+        g.strokeStyle = "#38bdf8"; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(10, h / 2); g.lineTo(w - 10, h / 2); g.stroke();
+        g.translate(w / 2, h / 2);
+        const r = 16;
+        g.fillStyle = "#e0f2fe"; g.strokeStyle = "#0f172a"; g.lineWidth = 1.5;
+        g.beginPath();
+        for (let t = 0; t < 10; t++) {
+          const a0 = (t / 10) * Math.PI * 2, a1 = ((t + 0.5) / 10) * Math.PI * 2;
+          if (t === 0) g.moveTo(Math.cos(a0) * (r * 0.72), Math.sin(a0) * (r * 0.72));
+          else g.lineTo(Math.cos(a0) * (r * 0.72), Math.sin(a0) * (r * 0.72));
+          g.lineTo(Math.cos(a1) * (r + 4), Math.sin(a1) * (r + 4));
+        }
+        g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = "#0284c7"; g.beginPath(); g.arc(0, 0, 7, 0, Math.PI * 2); g.fill();
+      } else if (subId === "crusher") {
+        g.fillStyle = "#64748b"; g.fillRect(w / 2 - 7, 2, 14, 14);
+        g.fillStyle = "#334155"; g.fillRect(w / 2 - 22, 14, 44, 28);
+        for (let x = w / 2 - 22; x < w / 2 + 20; x += 12) {
+          g.fillStyle = "#facc15"; g.fillRect(x, 34, 6, 8);
+          g.fillStyle = "#111827"; g.fillRect(x + 6, 34, 6, 8);
+        }
+        g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.strokeRect(w / 2 - 22, 14, 44, 28);
+      } else if (subId === "geyser") {
+        g.fillStyle = "rgba(220, 38, 38, 0.85)"; g.fillRect(w / 2 - 14, 12, 28, h - 16);
+        g.fillStyle = "#f97316"; g.fillRect(w / 2 - 9, 14, 18, h - 18);
+        g.fillStyle = "#fef08a"; g.fillRect(w / 2 - 4, 18, 8, h - 22);
+        g.fillStyle = "#fde047"; g.beginPath(); g.arc(w / 2, 14, 10, 0, Math.PI * 2); g.fill();
+      } else if (subId === "laser_spinner") {
+        g.strokeStyle = "rgba(244, 63, 94, 0.35)"; g.lineWidth = 10;
+        g.beginPath(); g.moveTo(10, h - 10); g.lineTo(w - 10, 10); g.stroke();
+        g.strokeStyle = "#f43f5e"; g.lineWidth = 4;
+        g.beginPath(); g.moveTo(10, h - 10); g.lineTo(w - 10, 10); g.stroke();
+        g.strokeStyle = "#ffffff"; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(10, h - 10); g.lineTo(w - 10, 10); g.stroke();
+        g.fillStyle = "#0f172a"; g.strokeStyle = "#f43f5e"; g.lineWidth = 2;
+        g.fillRect(w / 2 - 10, h / 2 - 8, 20, 16); g.strokeRect(w / 2 - 10, h / 2 - 8, 20, 16);
+      }
+    }
+    g.restore();
   }
 
   /* ========================================================================
@@ -2684,11 +2970,15 @@
         spawnPopText(ev.x, ev.y - 46, "🎳 连环撞飞!", "#fde047", true);
       } else if (ev.kind === "hazard_hit") {
         const labelMap = {
-          pendulum: ["⛓️ 巨锤暴扣!", "#facc15", "hit_pow"],
-          sawblade: ["🪚 寒冰锯飞!", "#67e8f9", "hit_crit"],
-          crusher:  ["🔨 液压碾飞!", "#fb923c", "hit_pow"],
-          geyser:   ["🌋 熔岩冲天!", "#fb923c", "blast_rocket"],
-          laser:    ["⚡ 死光横扫!", "#f0abfc", "hit_zap"]
+          pendulum:   ["⛓️ 巨锤暴扣!", "#facc15", "hit_pow"],
+          sawblade:   ["🪚 寒冰锯飞!", "#67e8f9", "hit_crit"],
+          crusher:    ["🔨 液压碾飞!", "#fb923c", "hit_pow"],
+          geyser:     ["🌋 熔岩冲天!", "#fb923c", "blast_rocket"],
+          laser:      ["⚡ 死光横扫!", "#f0abfc", "hit_zap"],
+          spikes:     ["🔺 钢刺穿心!", "#fb7185", "hit_crit"],
+          bumper:     ["🌟 弹珠暴弹!", "#f472b6", "hit_pow"],
+          tesla:      ["⚡ 高压电爆!", "#67e8f9", "hit_zap"],
+          flame_vent: ["🔥 烈焰喷飞!", "#fb923c", "blast_rocket"]
         };
         const [txt, col, vkey] = labelMap[ev.hazardType] || ["💥 机关暴击!", "#facc15", "hit_pow"];
         spawnVfx(vkey, ev.x, ev.y, { flipX: vkey === "hit_pow" ? false : (ev.dir || 1) < 0, scale: vkey === "blast_rocket" ? 0.92 : 1.18 });
@@ -5150,25 +5440,65 @@
             for (const pd of ct.pendulums) pts.push({ x: Math.round(pd.bx), y: Math.round(pd.by), kind: "unlock" });
             for (const sw of ct.sawblades) pts.push({ x: Math.round(sw.x), y: Math.round(sw.y), kind: "emp" });
             for (const ls of ct.lasers) pts.push({ x: Math.round(ls.cx), y: Math.round(ls.cy), kind: "emp" });
-            pushPtEvent({ kind: "traps_activate", mapId: map.id, points: pts });
+            for (const sp of (ct.spikes || [])) pts.push({ x: Math.round(sp.x + sp.w / 2), y: Math.round(sp.y), kind: "unlock" });
+            for (const bm of (ct.bumpers || [])) pts.push({ x: Math.round(bm.x), y: Math.round(bm.y), kind: "emp" });
+            for (const tc of (ct.teslaCoils || [])) pts.push({ x: Math.round(tc.x), y: Math.round(tc.y - 28), kind: "emp" });
+            for (const fv of (ct.flameVents || [])) pts.push({ x: Math.round(fv.x), y: Math.round(fv.y), kind: "unlock" });
+            pushPtEvent({ kind: "traps_activate", mapId: map.id, points: pts.slice(0, 14) });
           }
+          if (!pt.trapHitCd) pt.trapHitCd = new Map();
+          const ptCanHit = (uid, tid, cd = 440) => {
+            const k = `${uid}|${tid}`;
+            if ((pt.trapHitCd.get(k) || 0) > now) return false;
+            pt.trapHitCd.set(k, now + cd);
+            return true;
+          };
           for (const p of pt.players) {
             if (!p.alive) continue;
             const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+            const blastP = (kx, ky, type, ex, ey) => {
+              p.kvx = clamp(kx, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+              p.vy = ky; p.grounded = false; p.knockSeq++;
+              p.lastKnock = { seq: p.knockSeq, kx: Math.round(kx), ky: Math.round(ky), stunMs: 280, heavy: true, mega: true };
+              pushPtEvent({ kind: "hazard_hit", hazardType: type, x: Math.round(ex), y: Math.round(ey), dir: kx >= 0 ? 1 : -1 });
+            };
             for (const pd of ct.pendulums) {
-              if (Math.hypot(cx - pd.bx, cy - pd.by) <= pd.radius + 16) {
-                const dir = cx >= pd.bx ? 1 : -1;
-                p.kvx = dir * 1350; p.vy = -520; p.grounded = false; p.knockSeq++;
-                p.lastKnock = { seq: p.knockSeq, kx: dir * 1350, ky: -520, stunMs: 320, heavy: true, mega: true };
-                pushPtEvent({ kind: "hazard_hit", hazardType: "pendulum", x: Math.round(cx), y: Math.round(cy), dir });
+              if (Math.hypot(cx - pd.bx, cy - pd.by) <= pd.radius + 16 && ptCanHit(p.userId, pd.id)) {
+                blastP((cx >= pd.bx ? 1 : -1) * 1350, -520, "pendulum", cx, cy);
               }
             }
             for (const sw of ct.sawblades) {
-              if (Math.hypot(cx - sw.x, cy - sw.y) <= sw.radius + 15) {
-                const dir = cx >= sw.x ? 1 : -1;
-                p.kvx = dir * 1240; p.vy = -540; p.grounded = false; p.knockSeq++;
-                p.lastKnock = { seq: p.knockSeq, kx: dir * 1240, ky: -540, stunMs: 320, heavy: true, mega: true };
-                pushPtEvent({ kind: "hazard_hit", hazardType: "sawblade", x: Math.round(cx), y: Math.round(cy), dir });
+              if (Math.hypot(cx - sw.x, cy - sw.y) <= sw.radius + 15 && ptCanHit(p.userId, sw.id)) {
+                blastP((cx >= sw.x ? 1 : -1) * 1240, -540, "sawblade", cx, cy);
+              }
+            }
+            for (const sp of (ct.spikes || [])) {
+              if (p.x + p.w >= sp.x + 4 && p.x <= sp.x + sp.w - 4 && p.y + p.h >= sp.y - 2 && p.y <= sp.y + sp.h + 4 && ptCanHit(p.userId, sp.id)) {
+                blastP((cx >= sp.x + sp.w / 2 ? 1 : -1) * 680, -820, "spikes", cx, sp.y);
+              }
+            }
+            for (const bm of (ct.bumpers || [])) {
+              const dx = cx - bm.x, dy = cy - bm.y, d = Math.hypot(dx, dy);
+              if (d <= bm.radius + 20 && ptCanHit(p.userId, bm.id, 320)) {
+                const a = d > 1 ? Math.atan2(dy, dx) : -Math.PI / 2;
+                blastP(Math.cos(a) * bm.power, Math.min(-360, Math.sin(a) * bm.power * 0.85), "bumper", bm.x, bm.y);
+              }
+            }
+            for (const tc of (ct.teslaCoils || [])) {
+              if (tc.active && Math.hypot(cx - tc.x, cy - (tc.y - 34)) <= tc.radius + 14 && ptCanHit(p.userId, tc.id, 600)) {
+                blastP((cx >= tc.x ? 1 : -1) * 1120, -480, "tesla", cx, cy);
+              }
+            }
+            for (const fv of (ct.flameVents || [])) {
+              if (!fv.active || fv.curLen < 28) continue;
+              const hitVent = fv.dir === "left"
+                ? (p.x + p.w >= fv.x - fv.curLen && p.x <= fv.x && p.y + p.h >= fv.y - 24 && p.y <= fv.y + 24)
+                : (fv.dir === "up"
+                  ? (p.x + p.w >= fv.x - 24 && p.x <= fv.x + 24 && p.y + p.h >= fv.y - fv.curLen && p.y <= fv.y)
+                  : (p.x + p.w >= fv.x && p.x <= fv.x + fv.curLen && p.y + p.h >= fv.y - 24 && p.y <= fv.y + 24));
+              if (hitVent && ptCanHit(p.userId, fv.id)) {
+                const kx = fv.dir === "left" ? -1080 : (fv.dir === "up" ? (cx >= fv.x ? 480 : -480) : 1080);
+                blastP(kx, fv.dir === "up" ? -920 : -360, "flame_vent", cx, cy);
               }
             }
           }
@@ -5268,6 +5598,8 @@
     drawSinglePlatform,
     renderMapBackdropTo,
     drawCustomMapExtras,
+    drawExtendedTrapsTo,
+    drawAssetPreview,
     drawMapPropSprite,
     loadBgImage,
     loadMapPropSheet,

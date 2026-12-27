@@ -89,9 +89,10 @@ test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + F
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm11"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm11"/);
-  assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm11"/);
+  assert.match(indexHtml, /href="style\.css\?v=gm12"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm12"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm12"/);
+  assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm12"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 49);
@@ -844,7 +845,9 @@ test("Gun Mayhem v11 dual-engine map asset library (10 AI pixel BGs + 10 thumbs 
   assert.equal(aiBgs.length, 10, "must expose 10 AI pixel-art 16:9 backgrounds");
   assert.equal(Shared.MAP_BACKGROUNDS.length, 15, "10 AI backgrounds + 5 procedural themes");
   assert.equal(Shared.PLATFORM_STYLES.length, 12, "must expose 12 modular platform material styles");
-  assert.equal(Shared.MAP_TEMPLATES.length, 3, "must expose 3 starter templates");
+  assert.equal(Shared.MAP_TEMPLATES.length, 4, "must expose 4 starter templates incl. trap park");
+  assert.equal(Shared.CUSTOM_MAP_LIMITS.maxContraptions, 24, "students must be allowed up to 24 traps/contraptions");
+  assert.equal(Shared.CUSTOM_MAP_LIMITS.maxPlatforms, 40, "students must be allowed up to 40 platforms");
 
   for (const bg of aiBgs) {
     const fullPath = path.join(ROOT, "public", bg.file);
@@ -1027,4 +1030,89 @@ test("Gun Mayhem v11 gm_map_store CRUD, 6-map student quota, likes, teacher feat
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("Gun Mayhem v12 expanded traps (spikes, bumper, tesla_coil, flame_vent) stay dormant <10s, support up to 24 traps, and trigger knockback/zap/burn after 10s", () => {
+  const trapPark = Shared.MAP_TEMPLATES.find((t) => t.id === "tpl_trap_park");
+  assert.ok(trapPark, "must include tpl_trap_park starter template");
+  const clean = Shared.sanitizeCustomMap(trapPark.map, { forceId: "custom_trap_park" });
+  assert.equal(clean.ok, true);
+  assert.ok(clean.map.contraptions.length >= 8);
+
+  // Verify up to 24 traps are accepted by sanitizeCustomMap
+  const twentyTraps = Array.from({ length: 20 }, (_, i) => ({
+    id: `sp_${i}`, type: "spikes", x: 100 + (i % 10) * 130, y: 680 - Math.floor(i / 10) * 180, w: 100
+  }));
+  const manyRes = Shared.sanitizeCustomMap({
+    name: "二十陷阱阵",
+    platforms: [{ id: "p1", x: 120, y: 700, w: 1360, h: 24, style: "hazard" }],
+    contraptions: twentyTraps
+  }, { forceId: "custom_many_traps" });
+  assert.equal(manyRes.ok, true);
+  assert.equal(manyRes.map.contraptions.length, 20, "must preserve 20 traps without capping at 8");
+
+  // Dormant at 4s, active at 13.1s (covers spikes, bumper, tesla_coil active pulse, flame_vent active jet!)
+  const ctEarly = Shared.computeMapContraptions(clean.map, 4000, false);
+  assert.equal(ctEarly.trapsActive, false);
+  assert.equal(ctEarly.spikes.every((s) => !s.active), true);
+  assert.equal(ctEarly.bumpers.every((b) => !b.active), true);
+
+  const ctLate = Shared.computeMapContraptions(clean.map, 12800, false);
+  assert.equal(ctLate.trapsActive, true);
+  assert.equal(ctLate.spikes.length, 2);
+  assert.equal(ctLate.bumpers.length, 2);
+  assert.equal(ctLate.teslaCoils.length, 1);
+  assert.equal(ctLate.flameVents.length, 2);
+  assert.equal(ctLate.spikes[0].active, true);
+  assert.equal(ctLate.bumpers[0].active, true);
+
+  // Authoritative server collision checks for spikes, bumper, tesla_coil, and flame_vent
+  const wsMap = new Map();
+  const makeSock = (u) => {
+    const s = { readyState: 1, bufferedAmount: 0, send(d, cb) { if (cb) cb(); }, terminate() {} };
+    wsMap.set(s, u);
+    return s;
+  };
+  const engine = createGunMayhemEngine({
+    safeSend() {},
+    getSocketUser(ws) { return wsMap.get(ws); },
+    getGameConfig() { return { arenaEnabled: true }; },
+    getCustomMap(id) { return id === "custom_trap_park" ? clean.map : null; }
+  });
+  const s1 = makeSock({ userId: "t1", username: "陷阱测试员" });
+  engine.handleMessage(s1, { type: "arena_join", payload: { roomId: "arena_lobby", mapId: "custom_trap_park" } });
+  const room = engine.getOrCreateRoom("arena_lobby");
+  const p = room.players.get("t1");
+  p.spawnShieldUntil = 0;
+
+  // Hit spikes -> strong upward launch
+  const sp0 = ctLate.spikes[0];
+  p.x = sp0.x + 20; p.y = sp0.y - p.h + 10; p.kvx = 0; p.vy = 0;
+  engine._test.updateContraptions(room, ctLate);
+  assert.ok(p.vy < -500, `spikes must launch fighter skyward, got vy=${p.vy}`);
+  assert.ok(room.events.some((ev) => ev.kind === "hazard_hit" && ev.hazardType === "spikes"));
+
+  // Hit bumper -> radial pinball blast
+  const bm0 = ctLate.bumpers[0];
+  p.x = bm0.x + 12; p.y = bm0.y - p.h / 2; p.kvx = 0; p.vy = 0;
+  engine._test.updateContraptions(room, ctLate);
+  assert.ok(Math.abs(p.kvx) > 700, `bumper must pinball-blast fighter, got kvx=${p.kvx}`);
+  assert.ok(room.events.some((ev) => ev.kind === "hazard_hit" && ev.hazardType === "bumper"));
+
+  // Hit active Tesla coil -> zapUntil + knockback
+  const ctTesla = { ...ctLate, teslaCoils: [{ ...ctLate.teslaCoils[0], active: true }] };
+  p.x = ctTesla.teslaCoils[0].x + 30; p.y = ctTesla.teslaCoils[0].y - 34; p.kvx = 0; p.zapUntil = 0;
+  engine._test.updateContraptions(room, ctTesla);
+  assert.ok(p.zapUntil > room.logicalNowMs, "active tesla_coil must apply zap paralysis");
+  assert.ok(room.events.some((ev) => ev.kind === "hazard_hit" && ev.hazardType === "tesla"));
+
+  // Hit active Flame vent -> burnUntil + directional knockback
+  const ctFlame = { ...ctLate, flameVents: [{ ...ctLate.flameVents[0], active: true, curLen: 200, dir: "right" }] };
+  p.x = ctFlame.flameVents[0].x + 80; p.y = ctFlame.flameVents[0].y - p.h / 2; p.kvx = 0; p.burnUntil = 0;
+  engine._test.updateContraptions(room, ctFlame);
+  assert.ok(p.burnUntil > room.logicalNowMs, "active flame_vent must ignite victim");
+  assert.ok(p.kvx > 700, "rightward flame_vent must push fighter right");
+  assert.ok(room.events.some((ev) => ev.kind === "hazard_hit" && ev.hazardType === "flame_vent"));
+
+  engine.shutdownAllRooms();
 });

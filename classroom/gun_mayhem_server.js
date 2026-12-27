@@ -1873,7 +1873,11 @@ function createGunMayhemEngine(deps = {}) {
       for (const cr of contraptions.crushers) points.push({ x: Math.round(cr.x + cr.w / 2), y: Math.round(cr.y + cr.h / 2), kind: "unlock" });
       for (const gy of contraptions.geysers) points.push({ x: Math.round(gy.x), y: Math.round(gy.baseY - 40), kind: "unlock" });
       for (const ls of contraptions.lasers) points.push({ x: Math.round(ls.cx), y: Math.round(ls.cy), kind: "emp" });
-      pushEvent(room, { kind: "traps_activate", mapId: map.id, points });
+      for (const sp of (contraptions.spikes || [])) points.push({ x: Math.round(sp.x + sp.w / 2), y: Math.round(sp.y), kind: "unlock" });
+      for (const bm of (contraptions.bumpers || [])) points.push({ x: Math.round(bm.x), y: Math.round(bm.y), kind: "emp" });
+      for (const tc of (contraptions.teslaCoils || [])) points.push({ x: Math.round(tc.x), y: Math.round(tc.y - 26), kind: "emp" });
+      for (const fv of (contraptions.flameVents || [])) points.push({ x: Math.round(fv.x), y: Math.round(fv.y), kind: "unlock" });
+      pushEvent(room, { kind: "traps_activate", mapId: map.id, points: points.slice(0, 14) });
     }
     const alivePlayers = [];
     room.players.forEach((p) => {
@@ -2014,7 +2018,91 @@ function createGunMayhemEngine(deps = {}) {
       }
     }
 
-    // 6. 狂暴加时（40s 后）底部高能熔岩浪潮抬升，迫使所有玩家向高台中央集结决胜！
+    // 6. 伸缩钢刺排 (spikes)：踏中立即冲天弹飞！
+    for (const sp of (contraptions.spikes || [])) {
+      if (!sp.active) continue;
+      for (const p of alivePlayers) {
+        if (p.x + p.w >= sp.x + 4 && p.x <= sp.x + sp.w - 4 && p.y + p.h >= sp.y - 2 && p.y <= sp.y + sp.h + 4) {
+          if (canHit(p.userId, sp.id, 480)) {
+            const cx = p.x + p.w / 2;
+            const cy = p.y + p.h / 2;
+            const dir = cx >= sp.x + sp.w / 2 ? 1 : -1;
+            const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+            applyKnockback(room, p, owner, dir * 680, -820, "spikes", cx, cy);
+            pushEvent(room, { kind: "hazard_hit", hazardType: "spikes", x: Math.round(cx), y: Math.round(sp.y), dir });
+          }
+        }
+      }
+    }
+
+    // 7. 弹力星形碰碰球 (bumpers)：360° 弹珠式暴反弹，连环弹跳极度搞笑！
+    for (const bm of (contraptions.bumpers || [])) {
+      if (!bm.active) continue;
+      for (const p of alivePlayers) {
+        const cx = p.x + p.w / 2;
+        const cy = p.y + p.h / 2;
+        const dx = cx - bm.x;
+        const dy = cy - bm.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= bm.radius + 20 && canHit(p.userId, bm.id, 340)) {
+          const ang = dist > 1 ? Math.atan2(dy, dx) : -Math.PI * 0.5;
+          const kx = Math.cos(ang) * bm.power;
+          const ky = Math.min(-360, Math.sin(ang) * bm.power * 0.85);
+          const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+          applyKnockback(room, p, owner, kx, ky, "bumper", cx, cy);
+          pushEvent(room, { kind: "hazard_hit", hazardType: "bumper", x: Math.round(bm.x), y: Math.round(bm.y), dir: kx >= 0 ? 1 : -1 });
+        }
+      }
+    }
+
+    // 8. 高压电弧塔 (tesla_coil)：周期性 360° EMP 环形雷暴电晕并震飞周围目标！
+    for (const tc of (contraptions.teslaCoils || [])) {
+      if (!tc.active) continue;
+      const tcy = tc.y - 34;
+      for (const p of alivePlayers) {
+        const cx = p.x + p.w / 2;
+        const cy = p.y + p.h / 2;
+        const dist = Math.hypot(cx - tc.x, cy - tcy);
+        if (dist <= tc.radius + 14 && canHit(p.userId, tc.id, 620)) {
+          const dir = cx >= tc.x ? 1 : -1;
+          const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+          p.zapUntil = Math.max(p.zapUntil || 0, now + 1350);
+          applyKnockback(room, p, owner, dir * 1120, -480, "laser", cx, cy);
+          pushEvent(room, { kind: "hazard_hit", hazardType: "tesla", x: Math.round(cx), y: Math.round(cy), dir });
+        }
+      }
+    }
+
+    // 9. 烈焰喷火口 (flame_vent)：定向喷射炽热火柱，点燃并猛推对手！
+    for (const fv of (contraptions.flameVents || [])) {
+      if (!fv.active || fv.curLen < 28) continue;
+      let rx1, ry1, rx2, ry2, pushKx, pushKy, hDir;
+      if (fv.dir === "left") {
+        rx1 = fv.x - fv.curLen; rx2 = fv.x; ry1 = fv.y - 24; ry2 = fv.y + 24;
+        pushKx = -1080; pushKy = -360; hDir = -1;
+      } else if (fv.dir === "up") {
+        rx1 = fv.x - 24; rx2 = fv.x + 24; ry1 = fv.y - fv.curLen; ry2 = fv.y;
+        pushKx = 0; pushKy = -940; hDir = 1;
+      } else {
+        rx1 = fv.x; rx2 = fv.x + fv.curLen; ry1 = fv.y - 24; ry2 = fv.y + 24;
+        pushKx = 1080; pushKy = -360; hDir = 1;
+      }
+      for (const p of alivePlayers) {
+        if (p.x + p.w >= rx1 && p.x <= rx2 && p.y + p.h >= ry1 && p.y <= ry2) {
+          if (canHit(p.userId, fv.id, 460)) {
+            const cx = p.x + p.w / 2;
+            const cy = p.y + p.h / 2;
+            const owner = p.lastHitBy && now - p.lastHitAt <= LAST_HIT_CREDIT_MS ? (room.players.get(p.lastHitBy) || null) : null;
+            p.burnUntil = Math.max(p.burnUntil || 0, now + 2200);
+            const kx = pushKx || ((cx >= fv.x ? 1 : -1) * 520);
+            applyKnockback(room, p, owner, kx, pushKy, "flamer", cx, cy);
+            pushEvent(room, { kind: "hazard_hit", hazardType: "flame_vent", x: Math.round(cx), y: Math.round(cy), dir: hDir });
+          }
+        }
+      }
+    }
+
+    // 10. 狂暴加时（40s 后）底部高能熔岩浪潮抬升，迫使所有玩家向高台中央集结决胜！
     if (contraptions.lavaTideY < WORLD.height) {
       for (const p of alivePlayers) {
         if (p.y + p.h >= contraptions.lavaTideY + 8 && canHit(p.userId, "lava_tide", 520)) {

@@ -771,14 +771,14 @@
   });
 
   const CUSTOM_MAP_LIMITS = Object.freeze({
-    maxPlatforms: 28,
-    maxBouncePads: 8,
-    maxContraptions: 8,
-    maxPortals: 6,
-    maxUpdrafts: 6,
-    maxProps: 24,
+    maxPlatforms: 40,
+    maxBouncePads: 16,
+    maxContraptions: 24,
+    maxPortals: 10,
+    maxUpdrafts: 10,
+    maxProps: 32,
     maxSpawns: 8,
-    maxCrateAnchors: 12
+    maxCrateAnchors: 16
   });
 
   const customMapRegistry = new Map();
@@ -941,6 +941,43 @@
           cycleMs: Math.round(clamp(Number(c.cycleMs) || 3600, 1800, 8000)),
           activeRatio: clamp(Number(c.activeRatio) || 0.65, 0.35, 0.85),
           phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0.3
+        });
+      } else if (c.type === "spikes") {
+        const w = Math.round(clamp(Number(c.w) || 120, 48, 280));
+        contraptions.push({
+          id: cid, type: "spikes",
+          x: Math.round(clamp(Number(c.x) || 740, 30, WORLD.width - w - 30)),
+          y: Math.round(clamp(Number(c.y) || 662, 120, WORLD.height - 40)),
+          w, h: 18
+        });
+      } else if (c.type === "bumper") {
+        contraptions.push({
+          id: cid, type: "bumper",
+          x: Math.round(clamp(Number(c.x) || 800, 70, WORLD.width - 70)),
+          y: Math.round(clamp(Number(c.y) || 440, 110, WORLD.height - 80)),
+          radius: Math.round(clamp(Number(c.radius) || 34, 22, 56)),
+          power: Math.round(clamp(Number(c.power) || 1280, 820, 1650))
+        });
+      } else if (c.type === "tesla_coil") {
+        contraptions.push({
+          id: cid, type: "tesla_coil",
+          x: Math.round(clamp(Number(c.x) || 800, 70, WORLD.width - 70)),
+          y: Math.round(clamp(Number(c.y) || 680, 140, WORLD.height - 50)),
+          radius: Math.round(clamp(Number(c.radius) || 135, 85, 220)),
+          periodMs: Math.round(clamp(Number(c.periodMs) || 3600, 2000, 7500)),
+          phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0.1
+        });
+      } else if (c.type === "flame_vent") {
+        const dirRaw = String(c.dir || "right");
+        const dir = (dirRaw === "left" || dirRaw === "up" || dirRaw === "right") ? dirRaw : "right";
+        contraptions.push({
+          id: cid, type: "flame_vent",
+          x: Math.round(clamp(Number(c.x) || 400, 50, WORLD.width - 50)),
+          y: Math.round(clamp(Number(c.y) || 540, 120, WORLD.height - 50)),
+          dir,
+          length: Math.round(clamp(Number(c.length) || 230, 120, 360)),
+          periodMs: Math.round(clamp(Number(c.periodMs) || 3800, 2000, 7500)),
+          phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0.2
         });
       }
     }
@@ -1184,6 +1221,53 @@
           { x: 450, y: 680 }, { x: 800, y: 450 }, { x: 1150, y: 680 }
         ]
       }
+    },
+    {
+      id: "tpl_trap_park",
+      label: "⚡ 陷阱狂欢乐园",
+      map: {
+        name: "齿轮陷阱乐园",
+        icon: "⚡",
+        desc: "弹力碰碰球 + 伸缩钢刺 + 高压电弧塔 + 烈焰喷口全套齐发！",
+        bgId: "bg_clockwork_tower",
+        platforms: [
+          { id: "p1", x: 140, y: 700, w: 420, h: 24, style: "hazard", destructible: false },
+          { id: "p2", x: 1040, y: 700, w: 420, h: 24, style: "hazard", destructible: false },
+          { id: "p3", x: 580, y: 700, w: 440, h: 22, style: "wood", destructible: true, maxHp: 60 },
+          { id: "p4", x: 240, y: 440, w: 320, h: 22, style: "steel", destructible: false },
+          { id: "p5", x: 1040, y: 440, w: 320, h: 22, style: "steel", destructible: false },
+          { id: "p6", x: 640, y: 260, w: 320, h: 22, style: "gold", destructible: false }
+        ],
+        bouncePads: [
+          { id: "b1", x: 170, y: 686, w: 76, boostVy: -980, boostVx: 240 },
+          { id: "b2", x: 1354, y: 686, w: 76, boostVy: -980, boostVx: -240 }
+        ],
+        contraptions: [
+          { id: "c_sp1", type: "spikes", x: 640, y: 682, w: 120, h: 18 },
+          { id: "c_sp2", type: "spikes", x: 840, y: 682, w: 120, h: 18 },
+          { id: "c_bm1", type: "bumper", x: 620, y: 470, radius: 34, power: 1320 },
+          { id: "c_bm2", type: "bumper", x: 980, y: 470, radius: 34, power: 1320 },
+          { id: "c_tc1", type: "tesla_coil", x: 800, y: 260, radius: 140, periodMs: 3600, phase: 0.1 },
+          { id: "c_fv1", type: "flame_vent", x: 250, y: 422, dir: "right", length: 220, periodMs: 3800, phase: 0.0 },
+          { id: "c_fv2", type: "flame_vent", x: 1350, y: 422, dir: "left", length: 220, periodMs: 3800, phase: 0.5 },
+          { id: "c_sw1", type: "sawblade", x0: 260, y0: 560, x1: 1340, y1: 560, radius: 30, periodMs: 5200 }
+        ],
+        portals: [
+          { id: "pt1", x: 180, y: 436 },
+          { id: "pt2", x: 1420, y: 436 }
+        ],
+        updrafts: [],
+        props: [
+          { id: "pr1", propId: "prop_torch", x: 400, y: 700, scale: 1.0 },
+          { id: "pr2", propId: "prop_torch", x: 1200, y: 700, scale: 1.0 }
+        ],
+        spawns: [
+          { x: 300, y: 610 }, { x: 1260, y: 610 }, { x: 380, y: 350 }, { x: 1180, y: 350 }
+        ],
+        crateAnchors: [
+          { x: 350, y: 700 }, { x: 800, y: 260 }, { x: 1250, y: 700 }, { x: 800, y: 700 }
+        ]
+      }
     }
   ]);
 
@@ -1197,16 +1281,20 @@
       `2. 平台 style 可选：${platStyles}`,
       "   每块平台格式：{ \"x\": 140, \"y\": 680, \"w\": 360, \"h\": 24, \"style\": \"space\", \"destructible\": false, \"ice\": false, \"maxHp\": 60 }",
       "   （建议至少留 2 块不可破坏平台作为落脚点，平台总计 4~14 块，y 在 180~760 之间）",
-      "3. 弹跳板 bouncePads（最多 8 个）：{ \"x\": 180, \"y\": 666, \"w\": 76, \"boostVy\": -980, \"boostVx\": 240 }",
-      "4. 动态机关 contraptions（最多 8 个，伤害机关开局 10 秒后激活）：",
+      "3. 弹跳板 bouncePads（最多 16 个）：{ \"x\": 180, \"y\": 666, \"w\": 76, \"boostVy\": -980, \"boostVx\": 240 }",
+      "4. 动态机关与陷阱 contraptions（最多 24 个！伤害陷阱开局 10 秒后觉醒）：",
+      "   - 伸缩钢刺排：{ \"type\": \"spikes\", \"x\": 640, \"y\": 662, \"w\": 120, \"h\": 18 }",
+      "   - 弹力碰碰球：{ \"type\": \"bumper\", \"x\": 800, \"y\": 440, \"radius\": 34, \"power\": 1320 }",
+      "   - 高压电弧塔：{ \"type\": \"tesla_coil\", \"x\": 800, \"y\": 680, \"radius\": 140, \"periodMs\": 3600 }",
+      "   - 烈焰喷火口：{ \"type\": \"flame_vent\", \"x\": 260, \"y\": 420, \"dir\": \"right\"(\"left\"/\"up\"), \"length\": 230, \"periodMs\": 3800 }",
       "   - 移动渡船：{ \"type\": \"moving_plat\", \"x0\": 480, \"y0\": 520, \"x1\": 960, \"y1\": 520, \"w\": 160, \"h\": 20, \"periodMs\": 4600, \"style\": \"gold\" }",
       "   - 大摆锤：{ \"type\": \"pendulum\", \"pivotX\": 800, \"pivotY\": 46, \"length\": 460, \"radius\": 42, \"maxAngle\": 1.0, \"periodMs\": 3600 }",
       "   - 轨道巨锯：{ \"type\": \"sawblade\", \"x0\": 220, \"y0\": 660, \"x1\": 1380, \"y1\": 660, \"radius\": 32, \"periodMs\": 5000 }",
       "   - 液压冲压锤：{ \"type\": \"crusher\", \"x\": 260, \"w\": 160, \"h\": 110, \"topY\": 420, \"bottomY\": 590, \"periodMs\": 4200, \"phase\": 0 }",
       "   - 熔岩喷泉：{ \"type\": \"geyser\", \"x\": 520, \"maxH\": 520, \"w\": 88, \"periodMs\": 4800, \"phase\": 0.2 }",
       "   - 旋转死光炮：{ \"type\": \"laser_spinner\", \"cx\": 800, \"cy\": 450, \"length\": 680, \"periodMs\": 6800, \"cycleMs\": 3600 }",
-      "5. 双向传送门 portals（放 2~6 个自动串联互传）：{ \"x\": 260, \"y\": 380 }",
-      "6. 上升风道 updrafts（放 0~6 个，自动托举角色起飞）：{ \"x\": 800, \"y\": 680, \"w\": 96, \"h\": 340, \"boostAccel\": 2900 }",
+      "5. 双向传送门 portals（放 2~10 个自动串联互传）：{ \"x\": 260, \"y\": 380 }",
+      "6. 上升风道 updrafts（放 0~10 个，自动托举角色起飞）：{ \"x\": 800, \"y\": 680, \"w\": 96, \"h\": 340, \"boostAccel\": 2900 }",
       "7. 动态像素装饰 props（propId 可选 \"prop_torch\"火把、\"prop_crystal\"冰晶、\"prop_hologram\"全息投影、\"prop_rune\"琥珀符文）：{ \"propId\": \"prop_torch\", \"x\": 300, \"y\": 680, \"scale\": 1.0 }",
       "8. 出生点 spawns（放 4~8 个在平台上方约 85px 处）与空投点 crateAnchors（放 3~8 个在平台顶面 y 处）。",
       "请发挥创意，把地图名字(name ≤14字)、图标(icon)、简介(desc ≤40字)和关卡地形机关设计得有趣又平衡！"
@@ -1277,6 +1365,10 @@
       crushers: [],
       geysers: [],
       lasers: [],
+      spikes: [],
+      bumpers: [],
+      teslaCoils: [],
+      flameVents: [],
       lavaTideY: WORLD.height + 120
     };
     // 狂暴加时（40s 后）所有机关提速 1.38 倍，且底部高能熔岩浪潮缓慢抬升！
@@ -1464,6 +1556,93 @@
             { x1: c.cx, y1: c.cy, x2: c.cx + cosA * len, y2: c.cy + sinA * len },
             { x1: c.cx, y1: c.cy, x2: c.cx - cosA * len, y2: c.cy - sinA * len }
           ]
+        });
+      } else if (c.type === "spikes") {
+        // 伸缩钢刺排：0~7s 潜伏缩回金属槽，7~10s 探头闪烁充能，10s 完全伸出！
+        const extend = trapsActive ? 1 : (trapPhase === "arming" ? 0.25 + armProgress * 0.45 : 0.14);
+        out.spikes.push({
+          id: c.id,
+          x: c.x, y: c.y, w: c.w || 120, h: c.h || 18,
+          extend,
+          active: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
+        });
+      } else if (c.type === "bumper") {
+        // 弹力星形碰碰球：10s 激活后 360° 弹珠式暴反弹，连续弹跳趣味拉满！
+        const pulse = trapsActive ? (0.5 + 0.5 * Math.sin(rawMs / 130 + i)) : 0;
+        out.bumpers.push({
+          id: c.id,
+          x: c.x, y: c.y,
+          radius: c.radius || 34,
+          power: c.power || 1280,
+          pulse,
+          active: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
+        });
+      } else if (c.type === "tesla_coil") {
+        // 高压电弧塔：10s 后周期性充能 -> 释放 360° EMP 环形电弧！
+        const period = Math.max(1800, c.periodMs || 3600);
+        let warning = false;
+        let active = false;
+        let charge = 0;
+        if (trapsActive) {
+          const u = ((hazardT / period) + (c.phase || 0)) % 1;
+          if (u >= 0.48 && u < 0.72) {
+            warning = true;
+            charge = (u - 0.48) / 0.24;
+          } else if (u >= 0.72 && u < 0.94) {
+            active = true;
+            charge = 1;
+          }
+        } else if (trapPhase === "arming") {
+          warning = true;
+          charge = armProgress * 0.7;
+        }
+        out.teslaCoils.push({
+          id: c.id,
+          x: c.x, y: c.y,
+          radius: c.radius || 135,
+          warning, active, charge,
+          unlocked: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
+        });
+      } else if (c.type === "flame_vent") {
+        // 烈焰喷火口：向左 / 向右 / 向上周期喷射炽热火柱，点燃并击退路过对手！
+        const period = Math.max(1800, c.periodMs || 3800);
+        const dir = c.dir || "right";
+        const maxLen = c.length || 230;
+        let warning = false;
+        let active = false;
+        let curLen = 0;
+        if (trapsActive) {
+          const u = ((hazardT / period) + (c.phase || 0)) % 1;
+          if (u >= 0.44 && u < 0.62) {
+            warning = true;
+            curLen = 28 + Math.sin(u * 90) * 8;
+          } else if (u >= 0.62 && u < 0.90) {
+            active = true;
+            const k = clamp((u - 0.62) / 0.06, 0, 1);
+            curLen = maxLen * k;
+          } else if (u >= 0.90) {
+            active = true;
+            curLen = maxLen * (1 - (u - 0.90) / 0.10);
+          }
+        } else if (trapPhase === "arming") {
+          warning = true;
+          curLen = 14 + armProgress * 22;
+        }
+        out.flameVents.push({
+          id: c.id,
+          x: c.x, y: c.y, dir,
+          length: maxLen,
+          curLen,
+          warning, active,
+          unlocked: trapsActive,
+          arming: trapPhase === "arming",
+          armProgress
         });
       }
     }

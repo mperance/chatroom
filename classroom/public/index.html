@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=perf1">
+  <link rel="stylesheet" href="style.css?v=gm12">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -2847,14 +2847,14 @@
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1"></script>
   <script src="game-fullscreen.js?v=perf1"></script>
-  <script src="app.js?v=gm11"></script>
+  <script src="app.js?v=gm12"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=perf1"></script>
   <script src="magepk-stage.js?v=perf1"></script>
-  <script src="gun-mayhem-shared.js?v=gm11"></script>
-  <script src="arena.js?v=gm11"></script>
+  <script src="gun-mayhem-shared.js?v=gm12"></script>
+  <script src="arena.js?v=gm12"></script>
 
   <!-- 🗺️ 混乱大枪战 · 官方选图与班级自制地图库弹窗 -->
   <div id="gm-gallery-modal" class="im-modal-overlay gm-studio-overlay" role="dialog" aria-modal="true" aria-label="混乱大枪战地图库" style="display:none;">
@@ -2879,53 +2879,72 @@
     </div>
   </div>
 
-  <!-- 🎨 混乱大枪战 · 学生可视化自制地图工坊弹窗 -->
+  <!-- 🎨 混乱大枪战 · 学生可视化拖拽自制地图工坊弹窗 (v12) -->
   <div id="gm-studio-modal" class="im-modal-overlay gm-studio-overlay" role="dialog" aria-modal="true" aria-label="混乱大枪战自制地图工坊" style="display:none;">
     <div class="gm-studio-shell">
       <div class="gm-studio-topbar">
         <div class="gm-studio-meta-inputs">
-          <input type="text" id="gm-studio-icon" class="gm-input-icon" maxlength="4" value="🌌" aria-label="地图图标">
+          <input type="text" id="gm-studio-icon" class="gm-input-icon" maxlength="4" value="⚡" aria-label="地图图标">
           <input type="text" id="gm-studio-name" class="gm-input-name" maxlength="18" placeholder="输入地图名称..." aria-label="地图名称">
           <input type="text" id="gm-studio-desc" class="gm-input-desc" maxlength="60" placeholder="一句话介绍地图玩法或亮点..." aria-label="地图简介">
         </div>
         <div class="gm-studio-top-actions">
           <select id="gm-studio-template" class="gm-top-select" aria-label="载入模板">
-            <option value="">📋 载入模板…</option>
+            <option value="">📋 换模板…</option>
           </select>
-          <button type="button" class="gm-top-btn is-active" id="gm-studio-grid-btn">📐 网格:开</button>
-          <button type="button" class="gm-top-btn" id="gm-studio-undo-btn" disabled>↩️ 撤销</button>
-          <button type="button" class="gm-top-btn" id="gm-studio-autospawn-btn" title="根据平台自动生成4个安全出生点与空投点">✨ 补出生/空投</button>
-          <button type="button" class="gm-top-btn is-purple" id="gm-studio-ai-btn">🤖 AI导入/导出</button>
+          <button type="button" class="gm-top-btn is-purple" id="gm-studio-ai-btn">🤖 AI生成/导入</button>
           <button type="button" class="gm-top-btn is-green" id="gm-studio-test-btn">🎮 单人试玩</button>
           <button type="button" class="gm-top-btn is-accent" id="gm-studio-publish-btn">🚀 发布到班级图库</button>
-          <button type="button" class="gm-top-btn" id="gm-studio-close">✕</button>
+          <button type="button" class="gm-top-btn gm-close-x" id="gm-studio-close" aria-label="关闭">✕</button>
         </div>
       </div>
 
       <div class="gm-studio-workspace">
         <aside class="gm-studio-dock">
-          <div id="gm-studio-tools"></div>
-          <div class="gm-dock-section">
-            <div class="gm-dock-title">🧱 12 种平台积木材质</div>
-            <div class="gm-mat-grid" id="gm-studio-materials"></div>
+          <div class="gm-palette-tabs" id="gm-palette-tabs" role="tablist">
+            <button type="button" class="gm-tab-btn is-active" data-gm-tab="traps" role="tab">⚙️ 陷阱<em>10</em></button>
+            <button type="button" class="gm-tab-btn" data-gm-tab="platforms" role="tab">🧱 积木<em>12</em></button>
+            <button type="button" class="gm-tab-btn" data-gm-tab="props" role="tab">✨ 道具<em>9</em></button>
+            <button type="button" class="gm-tab-btn" data-gm-tab="bgs" role="tab">🖼️ 背景<em>15</em></button>
           </div>
-          <div class="gm-dock-section">
-            <div class="gm-dock-title">🖼️ 15 套场景背景（含 10 张像素风远景）</div>
-            <div class="gm-bg-grid" id="gm-studio-bgs"></div>
+          <div class="gm-drag-hint" id="gm-palette-hint">✋ <b>直接拖拽</b>下方素材模型到画布松手放置，点画布物体可随时移动、右键秒删！</div>
+          <div class="gm-palette-body">
+            <div class="gm-palette-panel is-active" data-gm-panel="traps">
+              <div class="gm-visual-grid" id="gm-studio-traps"></div>
+            </div>
+            <div class="gm-palette-panel" data-gm-panel="platforms">
+              <div class="gm-visual-grid" id="gm-studio-materials"></div>
+            </div>
+            <div class="gm-palette-panel" data-gm-panel="props">
+              <div class="gm-visual-grid" id="gm-studio-props"></div>
+            </div>
+            <div class="gm-palette-panel" data-gm-panel="bgs">
+              <div class="gm-bg-grid" id="gm-studio-bgs"></div>
+            </div>
           </div>
         </aside>
 
         <div class="gm-studio-stage-col">
-          <div class="gm-studio-canvas-wrap">
+          <div class="gm-studio-canvas-wrap" id="gm-studio-canvas-wrap">
             <canvas id="gm-studio-canvas" width="1600" height="900"></canvas>
           </div>
           <div class="gm-studio-inspector" id="gm-studio-inspector"></div>
-          <div class="gm-studio-statusbar">
-            <span id="gm-studio-tip">🧱 拖拽画平台：在画布上按住横向拖拽画出平台</span>
-            <span id="gm-studio-counts">平台 0/28</span>
+          <div class="gm-studio-quickbar">
+            <div class="gm-quick-actions">
+              <button type="button" class="gm-mini-btn" id="gm-studio-undo-btn" disabled title="Ctrl+Z">↩️ 撤销</button>
+              <button type="button" class="gm-mini-btn is-active" id="gm-studio-grid-btn">📐 网格:开</button>
+              <button type="button" class="gm-mini-btn is-active" id="gm-studio-anim-btn">▶️ 机关预览:开</button>
+              <button type="button" class="gm-mini-btn" id="gm-studio-autospawn-btn" title="根据平台自动补全4个安全出生点与空投箱">✨ 补出生/空投</button>
+              <button type="button" class="gm-mini-btn is-warn" id="gm-studio-cleartraps-btn" title="一键清空所有陷阱重新布置">🧹 清空陷阱</button>
+            </div>
+            <span class="gm-studio-counts" id="gm-studio-counts">陷阱 0/24 · 平台 0/40</span>
           </div>
         </div>
       </div>
+    </div>
+    <div id="gm-drag-ghost" class="gm-drag-ghost" style="display:none;" aria-hidden="true">
+      <canvas id="gm-drag-ghost-canvas" width="140" height="72"></canvas>
+      <span id="gm-drag-ghost-label"></span>
     </div>
   </div>
 
@@ -2947,7 +2966,7 @@
       </div>
     </div>
   </div>
-  <script src="gm-map-studio.js?v=gm11"></script>
+  <script src="gm-map-studio.js?v=gm12"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
     <div class="im-modal-card cases-center-card">
