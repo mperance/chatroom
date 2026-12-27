@@ -869,3 +869,22 @@ test("molotov utility and upgraded CS throw gravity wire cleanly into client HUD
   assert.match(fps3dSrc, /function cancelGrenadePrime\(\)/);
   assert.match(fps3dSrc, /playMolotovIgnite\(\)/);
 });
+
+test("top-left tactical minimap renders cached map geometry, live entities, and shifts top HUD below it", () => {
+  const fps3dSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  const styleCss = fs.readFileSync(path.join(__dirname, "../public/style.css"), "utf8");
+
+  assert.match(indexHtml, /id="fps3d-minimap-wrap"/);
+  assert.match(indexHtml, /id="fps3d-minimap"/);
+  assert.match(indexHtml, /id="fps3d-minimap-label"/);
+  assert.match(styleCss, /\.fps3d-minimap-wrap\s*\{[\s\S]*?top:\s*12px;[\s\S]*?left:\s*14px;/);
+  assert.match(styleCss, /\.fps3d-top-hud\s*\{[\s\S]*?top:\s*194px;[\s\S]*?left:\s*14px;/);
+  assert.match(fps3dSrc, /function ensureMinimapBaseCanvas\(mapId, pxSize, isDemoMode\)/);
+  assert.match(fps3dSrc, /function drawMinimap\(nowMs\)/);
+  assert.match(fps3dSrc, /function recordRadarGunfire\(tr\)/);
+  assert.match(fps3dSrc, /function hasRadarLineOfSight\(/);
+  assert.match(fps3dSrc, /drawMinimap\(nowMs\);/);
+  assert.match(fps3dSrc, /recordRadarGunfire\(tr\);/);
+  assert.match(fps3dSrc, /setDisplayCached\(ui\.minimapWrap,\s*"minimapDisplay",\s*ended\s*\?\s*"none"\s*:\s*"block"\);/);
+});

@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=gm13">
+  <link rel="stylesheet" href="style.css?v=gm13_minimap1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -1597,6 +1597,13 @@
                 <button type="button" class="fps3d-deploy-btn fps3d-menu-go-btn" id="fps3d-menu-confirm-btn">进入阵营与配装部署 →</button>
               </div>
             </div>
+          </div>
+
+          <!-- 左上角战术小地图（雷达） -->
+          <div class="fps3d-minimap-wrap" id="fps3d-minimap-wrap" aria-hidden="true">
+            <canvas id="fps3d-minimap" class="fps3d-minimap-canvas" width="352" height="352"></canvas>
+            <span class="fps3d-minimap-north">N</span>
+            <span class="fps3d-minimap-label" id="fps3d-minimap-label">DUST II</span>
           </div>
 
           <!-- 左上角阵营与状态条 -->
@@ -3562,7 +3569,7 @@
   </div>
 
   <script src="fps3d-boss-model.js"></script>
-  <script src="fps3d.js?v=perf1"></script>
+  <script src="fps3d.js?v=perf1_minimap1"></script>
   <script src="cases.js?v=perf1"></script>
 </body>
 </html>

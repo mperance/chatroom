@@ -265,6 +265,9 @@
     vitalsHud: document.getElementById("fps3d-vitals-hud"),
     weaponHud: document.getElementById("fps3d-weapon-hud"),
     topHud: playfield?.querySelector(".fps3d-top-hud") || null,
+    minimapWrap: document.getElementById("fps3d-minimap-wrap"),
+    minimapCanvas: document.getElementById("fps3d-minimap"),
+    minimapLabel: document.getElementById("fps3d-minimap-label"),
     scopeOverlay: document.getElementById("fps3d-scope-overlay"),
     scopeZoom: document.getElementById("fps3d-scope-zoom"),
     fireOverlay: document.getElementById("fps3d-fire-overlay"),
@@ -552,6 +555,7 @@
     lastDamageEventAt: 0,
     hpDeltaTimer: null,
     damageIndicators: [],
+    radarGunfirePings: [],
     renderFrameId: null,
     inputTimer: null,
     lastFrameTime: 0,
@@ -7505,6 +7509,7 @@
     obj.mesh.position.copy(_tracerStart).lerp(_tracerEnd, 0.5);
     obj.mesh.lookAt(_tracerEnd);
     activeTracers.push(obj);
+    recordRadarGunfire(tr);
 
     // Voxel Impact Pixel Cube Burst at Hit Endpoint
     _tracerDir.copy(_tracerStart).sub(_tracerEnd).normalize();
@@ -11253,6 +11258,769 @@
       }
       previewRenderer.render(previewScene, previewCamera);
     }
+    drawMinimap(nowMs);
+  }
+
+  // ========================================================================
+  // Tactical Top-Left Minimap (Radar) — Cached Base Geometry + Live Entities
+  // ========================================================================
+  const minimapCache = {
+    key: "",
+    canvas: null,
+    pxSize: 0,
+    scale: 1,
+    offsetX: 0,
+    offsetZ: 0,
+    mapId: "dust2",
+    lastSelfPos: null
+  };
+
+  function getMinimapShortLabel(mapId) {
+    if (mapId === "inferno") return "INFERNO";
+    if (mapId === "duel") return "1V1 DUEL";
+    if (mapId === "reactor_core") return "REACTOR";
+    return "DUST II";
+  }
+
+  function recordRadarGunfire(tr) {
+    if (!tr || !tr.ownerId) return;
+    if (tr.ownerId === getActiveSelfUserId()) return;
+    let gx = Number(tr.sx);
+    let gz = Number(tr.sz);
+    const snapPlayers = state.snapshot?.players;
+    if (Array.isArray(snapPlayers)) {
+      const shooter = snapPlayers.find((p) => p.userId === tr.ownerId);
+      if (shooter && Number.isFinite(shooter.x) && Number.isFinite(shooter.z)) {
+        gx = shooter.x;
+        gz = shooter.z;
+      }
+    }
+    if (!Number.isFinite(gx) || !Number.isFinite(gz)) return;
+    const nowMs = performance.now();
+    const durationMs = 1800;
+    const existing = state.radarGunfirePings.find((p) => p.ownerId === tr.ownerId);
+    if (existing) {
+      existing.x = gx;
+      existing.z = gz;
+      existing.team = tr.team || existing.team;
+      existing.durationMs = durationMs;
+      existing.expiresAt = nowMs + durationMs;
+    } else {
+      if (state.radarGunfirePings.length >= 24) state.radarGunfirePings.shift();
+      state.radarGunfirePings.push({
+        ownerId: tr.ownerId,
+        team: tr.team || "",
+        x: gx,
+        z: gz,
+        durationMs,
+        expiresAt: nowMs + durationMs
+      });
+    }
+  }
+
+  function segmentIntersectsRectXZ(ax, az, bx, bz, minX, maxX, minZ, maxZ) {
+    const dx = bx - ax;
+    const dz = bz - az;
+    let t0 = 0;
+    let t1 = 1;
+    const clip = (p, q) => {
+      if (Math.abs(p) < 1e-8) return q >= 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+      return true;
+    };
+    return (
+      clip(-dx, ax - minX) &&
+      clip(dx, maxX - ax) &&
+      clip(-dz, az - minZ) &&
+      clip(dz, maxZ - az) &&
+      t0 <= t1
+    );
+  }
+
+  function hasRadarLineOfSight(ax, az, bx, bz, mapId, smokes) {
+    const cfg = SHARED?.getMapConfig?.(mapId) || SHARED?.MAPS?.dust2;
+    const solids = cfg?.solidBlocks || [];
+    for (let i = 0; i < solids.length; i++) {
+      const b = solids[i];
+      if (b.kind === "ramp") continue;
+      if (b.y > 1.7 || b.y + b.h < 1.38) continue;
+      if (segmentIntersectsRectXZ(ax, az, bx, bz, b.x, b.x + b.w, b.z, b.z + b.d)) {
+        return false;
+      }
+    }
+    if (Array.isArray(smokes) && smokes.length > 0) {
+      const abx = bx - ax;
+      const abz = bz - az;
+      const abLenSq = abx * abx + abz * abz;
+      if (abLenSq > 0.001) {
+        for (let i = 0; i < smokes.length; i++) {
+          const s = smokes[i];
+          const r = Math.max(1.5, Number(s.radius) || 6.4) * 0.78;
+          const t = clamp(((s.x - ax) * abx + (s.z - az) * abz) / abLenSq, 0, 1);
+          const cx = ax + abx * t;
+          const cz = az + abz * t;
+          if ((cx - s.x) * (cx - s.x) + (cz - s.z) * (cz - s.z) <= r * r) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function getMinimapPalette(mapId) {
+    if (mapId === "inferno") {
+      return {
+        bg: "#0b1119",
+        floor: "#2d323b",
+        grid: "rgba(255, 255, 255, 0.045)",
+        plat: "#4d525e",
+        platEdge: "rgba(226, 200, 170, 0.28)",
+        crate: "#8d6b4e",
+        blueCrate: "#4b79a1",
+        wall: "#151a22",
+        wallRim: "rgba(224, 172, 132, 0.42)",
+        roofHint: "rgba(186, 178, 166, 0.14)"
+      };
+    }
+    if (mapId === "reactor_core") {
+      return {
+        bg: "#061019",
+        floor: "#172533",
+        grid: "rgba(56, 189, 248, 0.08)",
+        plat: "#243b4f",
+        platEdge: "rgba(56, 189, 248, 0.26)",
+        crate: "#596a7a",
+        blueCrate: "#0e7490",
+        wall: "#0c141d",
+        wallRim: "rgba(56, 189, 248, 0.45)",
+        roofHint: "rgba(56, 189, 248, 0.1)"
+      };
+    }
+    return {
+      bg: "#0c1219",
+      floor: "#2e353d",
+      grid: "rgba(232, 206, 152, 0.055)",
+      plat: "#4b535c",
+      platEdge: "rgba(232, 206, 152, 0.26)",
+      crate: "#8c7252",
+      blueCrate: "#46759c",
+      wall: "#141a21",
+      wallRim: "rgba(232, 206, 152, 0.46)",
+      roofHint: "rgba(214, 198, 165, 0.14)"
+    };
+  }
+
+  function ensureMinimapBaseCanvas(mapId, pxSize, isDemoMode) {
+    const key = `${mapId}:${pxSize}:${isDemoMode ? 1 : 0}`;
+    if (minimapCache.key === key && minimapCache.canvas) return minimapCache;
+    const cfg = SHARED?.getMapConfig?.(mapId) || SHARED?.MAPS?.dust2;
+    if (!cfg || !cfg.bounds) return null;
+
+    const bounds = cfg.bounds;
+    const off = minimapCache.canvas || document.createElement("canvas");
+    off.width = pxSize;
+    off.height = pxSize;
+    const ctx = off.getContext("2d");
+    if (!ctx) return null;
+
+    const pal = getMinimapPalette(mapId);
+    const pad = Math.round(pxSize * 0.088);
+    const spanX = Math.max(1, bounds.maxX - bounds.minX);
+    const spanZ = Math.max(1, bounds.maxZ - bounds.minZ);
+    const scale = Math.min((pxSize - pad * 2) / spanX, (pxSize - pad * 2) / spanZ);
+    const offsetX = (pxSize - spanX * scale) * 0.5 - bounds.minX * scale;
+    const offsetZ = (pxSize - spanZ * scale) * 0.5 - bounds.minZ * scale;
+    const toX = (wx) => wx * scale + offsetX;
+    const toY = (wz) => wz * scale + offsetZ;
+
+    // Background + vignette
+    const bgGrad = ctx.createRadialGradient(pxSize * 0.5, pxSize * 0.5, pxSize * 0.12, pxSize * 0.5, pxSize * 0.5, pxSize * 0.72);
+    bgGrad.addColorStop(0, "#15202b");
+    bgGrad.addColorStop(1, pal.bg);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, pxSize, pxSize);
+
+    // Playable floor
+    const fx = toX(bounds.minX);
+    const fy = toY(bounds.minZ);
+    const fw = spanX * scale;
+    const fh = spanZ * scale;
+    ctx.fillStyle = pal.floor;
+    ctx.fillRect(fx, fy, fw, fh);
+
+    // Tactical 10m grid
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(fx, fy, fw, fh);
+    ctx.clip();
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = Math.max(1, pxSize / 352);
+    for (let gx = Math.ceil(bounds.minX / 10) * 10; gx <= bounds.maxX; gx += 10) {
+      ctx.beginPath();
+      ctx.moveTo(toX(gx), fy);
+      ctx.lineTo(toX(gx), fy + fh);
+      ctx.stroke();
+    }
+    for (let gz = Math.ceil(bounds.minZ / 10) * 10; gz <= bounds.maxZ; gz += 10) {
+      ctx.beginPath();
+      ctx.moveTo(fx, toY(gz));
+      ctx.lineTo(fx + fw, toY(gz));
+      ctx.stroke();
+    }
+
+    // Soft T / CT spawn washes on PvP maps
+    if (mapId !== "reactor_core") {
+      const sp = (isDemoMode && cfg.demolitionSpawns) ? cfg.demolitionSpawns : cfg.spawns;
+      const drawSpawnWash = (list, fill) => {
+        if (!Array.isArray(list) || !list.length) return;
+        let sx = 0;
+        let sz = 0;
+        for (let i = 0; i < list.length; i++) {
+          sx += list[i].x || 0;
+          sz += list[i].z || 0;
+        }
+        const cx = toX(sx / list.length);
+        const cy = toY(sz / list.length);
+        const r = Math.max(pxSize * 0.06, 5.2 * scale);
+        const g = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+        g.addColorStop(0, fill);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      drawSpawnWash(sp?.red, "rgba(239, 68, 68, 0.24)");
+      drawSpawnWash(sp?.blue, "rgba(59, 130, 246, 0.24)");
+    }
+
+    const blocks = Array.isArray(cfg.blocks) ? cfg.blocks : [];
+    const lw = Math.max(1, pxSize / 320);
+
+    // Pass 1: Walkable platforms & ramps
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      const isFloorMat =
+        b.kind === "ramp" ||
+        b.mat === "sandstone_floor" ||
+        b.mat === "inferno_paving" ||
+        b.mat === "inferno_cobble" ||
+        b.mat === "inferno_terracotta_tile" ||
+        b.mat === "concrete_floor";
+      if (!isFloorMat || b.y >= 2.8) continue;
+      const x = toX(b.x);
+      const y = toY(b.z);
+      const w = Math.max(1, b.w * scale);
+      const d = Math.max(1, b.d * scale);
+      ctx.fillStyle = b.kind === "ramp" ? "rgba(116, 128, 142, 0.65)" : pal.plat;
+      ctx.fillRect(x, y, w, d);
+      ctx.strokeStyle = pal.platEdge;
+      ctx.lineWidth = lw;
+      ctx.strokeRect(x, y, w, d);
+      if (b.kind === "ramp") {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+        ctx.lineWidth = Math.max(1, lw * 0.9);
+        const step = Math.max(4, pxSize * 0.02);
+        const horiz = b.rampAxis === "x";
+        ctx.beginPath();
+        if (horiz) {
+          for (let rx = x + step; rx < x + w - 1; rx += step) {
+            ctx.moveTo(rx, y + 1);
+            ctx.lineTo(rx, y + d - 1);
+          }
+        } else {
+          for (let ry = y + step; ry < y + d - 1; ry += step) {
+            ctx.moveTo(x + 1, ry);
+            ctx.lineTo(x + w - 1, ry);
+          }
+        }
+        ctx.stroke();
+      }
+    }
+
+    // Pass 2: Crates & low cover
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.kind === "ramp" || b.y >= 2.8) continue;
+      const isCrate =
+        b.mat === "crate" ||
+        b.mat === "blue_crate" ||
+        b.mat === "inferno_wood" ||
+        b.mat === "inferno_fountain" ||
+        b.mat === "inferno_blue_tarp" ||
+        b.mat === "inferno_red_wall" ||
+        b.mat === "trim_hazard" ||
+        (b.h < 2.1 && b.mat !== "sandstone_floor" && b.mat !== "inferno_paving" && b.mat !== "inferno_cobble" && b.mat !== "inferno_terracotta_tile" && b.mat !== "concrete_floor");
+      if (!isCrate) continue;
+      const x = toX(b.x);
+      const y = toY(b.z);
+      const w = Math.max(1.5, b.w * scale);
+      const d = Math.max(1.5, b.d * scale);
+      ctx.fillStyle = (b.mat === "blue_crate" || b.mat === "inferno_blue_tarp") ? pal.blueCrate : pal.crate;
+      if (b.mat === "inferno_fountain") ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(x, y, w, d);
+      ctx.strokeStyle = "rgba(10, 15, 22, 0.72)";
+      ctx.lineWidth = lw;
+      ctx.strokeRect(x, y, w, d);
+    }
+
+    // Pass 3: Solid walls & doors
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.kind === "ramp" || b.y >= 2.8 || b.h < 2.1) continue;
+      if (
+        b.mat === "sandstone_floor" ||
+        b.mat === "inferno_paving" ||
+        b.mat === "inferno_cobble" ||
+        b.mat === "inferno_terracotta_tile" ||
+        b.mat === "concrete_floor" ||
+        b.mat === "crate" ||
+        b.mat === "blue_crate" ||
+        b.mat === "inferno_wood" ||
+        b.mat === "inferno_fountain" ||
+        b.mat === "inferno_blue_tarp" ||
+        b.mat === "inferno_red_wall" ||
+        b.mat === "trim_hazard"
+      ) continue;
+      const x = toX(b.x);
+      const y = toY(b.z);
+      const w = Math.max(1.5, b.w * scale);
+      const d = Math.max(1.5, b.d * scale);
+      ctx.fillStyle = b.mat === "metal_door" ? "#52606d" : pal.wall;
+      ctx.fillRect(x, y, w, d);
+      ctx.strokeStyle = b.mat === "metal_door" ? "rgba(203, 213, 225, 0.55)" : pal.wallRim;
+      ctx.lineWidth = lw;
+      ctx.strokeRect(x, y, w, d);
+    }
+
+    // Pass 4: Subtle overhead roof / tunnel outlines so arches stay legible
+    ctx.save();
+    ctx.setLineDash([Math.max(2, pxSize * 0.012), Math.max(2, pxSize * 0.012)]);
+    ctx.strokeStyle = pal.roofHint;
+    ctx.lineWidth = lw;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.y < 3.2 || b.y > 6.5 || b.w * b.d < 12) continue;
+      ctx.strokeRect(toX(b.x), toY(b.z), b.w * scale, b.d * scale);
+    }
+    ctx.restore();
+
+    // Bombsites A / B
+    if (Array.isArray(cfg.bombsites)) {
+      for (let i = 0; i < cfg.bombsites.length; i++) {
+        const s = cfg.bombsites[i];
+        const sx = toX(s.minX);
+        const sy = toY(s.minZ);
+        const sw = (s.maxX - s.minX) * scale;
+        const sh = (s.maxZ - s.minZ) * scale;
+        ctx.fillStyle = isDemoMode ? "rgba(239, 68, 68, 0.22)" : "rgba(251, 191, 36, 0.12)";
+        ctx.fillRect(sx, sy, sw, sh);
+        ctx.save();
+        ctx.setLineDash([Math.max(3, pxSize * 0.016), Math.max(2, pxSize * 0.01)]);
+        ctx.strokeStyle = isDemoMode ? "rgba(248, 113, 113, 0.85)" : "rgba(252, 211, 77, 0.45)";
+        ctx.lineWidth = Math.max(1.2, pxSize / 230);
+        ctx.strokeRect(sx, sy, sw, sh);
+        ctx.restore();
+
+        const cx = s.center ? toX(s.center.x) : sx + sw * 0.5;
+        const cy = s.center ? toY(s.center.z) : sy + sh * 0.5;
+        const fontPx = Math.max(14, Math.round(pxSize * 0.072));
+        ctx.font = `900 ${fontPx}px ui-sans-serif, system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = Math.max(2.5, fontPx * 0.22);
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.88)";
+        ctx.strokeText(s.id, cx, cy);
+        ctx.fillStyle = isDemoMode ? "#fca5a5" : "#fde68a";
+        ctx.fillText(s.id, cx, cy);
+      }
+    }
+
+    // Reactor Core PvE landmarks (supply stations + turrets)
+    if (mapId === "reactor_core") {
+      if (Array.isArray(cfg.supplyStations)) {
+        for (const st of cfg.supplyStations) {
+          const sx = toX(st.x);
+          const sy = toY(st.z);
+          const r = Math.max(3.5, pxSize * 0.016);
+          ctx.fillStyle = "#22c55e";
+          ctx.fillRect(sx - r, sy - r * 0.35, r * 2, r * 0.7);
+          ctx.fillRect(sx - r * 0.35, sy - r, r * 0.7, r * 2);
+        }
+      }
+      if (Array.isArray(cfg.turrets)) {
+        for (const tr of cfg.turrets) {
+          const tx = toX(tr.x);
+          const ty = toY(tr.z);
+          const r = Math.max(3.5, pxSize * 0.016);
+          ctx.fillStyle = "#38bdf8";
+          ctx.beginPath();
+          ctx.moveTo(tx, ty - r);
+          ctx.lineTo(tx + r, ty);
+          ctx.lineTo(tx, ty + r);
+          ctx.lineTo(tx - r, ty);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = lw;
+    ctx.strokeRect(fx, fy, fw, fh);
+
+    minimapCache.key = key;
+    minimapCache.canvas = off;
+    minimapCache.pxSize = pxSize;
+    minimapCache.scale = scale;
+    minimapCache.offsetX = offsetX;
+    minimapCache.offsetZ = offsetZ;
+    minimapCache.mapId = mapId;
+    return minimapCache;
+  }
+
+  function drawMinimap(nowMs) {
+    const cvs = ui.minimapCanvas;
+    const wrap = ui.minimapWrap;
+    if (!cvs || !wrap || wrap.style.display === "none") return;
+
+    const rect = wrap.getBoundingClientRect();
+    const cssSize = Math.round(rect.width || 176);
+    if (cssSize < 40) return;
+    const dpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+    const pxSize = clamp(Math.round(cssSize * dpr), 264, 440);
+    if (cvs.width !== pxSize || cvs.height !== pxSize) {
+      cvs.width = pxSize;
+      cvs.height = pxSize;
+    }
+    const ctx = cvs.getContext("2d");
+    if (!ctx) return;
+
+    const snap = state.snapshot;
+    const mapId = snap?.mapId || state.activeMapId || "dust2";
+    const isDemoMode = Boolean((snap?.mode || state.activeMode) === "demolition");
+    const isPveMode = Boolean((snap?.mode || state.activeMode) === "pve_boss");
+    if (ui.minimapLabel) {
+      setTextCached(ui.minimapLabel, "minimapLabelText", getMinimapShortLabel(mapId));
+    }
+
+    const base = ensureMinimapBaseCanvas(mapId, pxSize, isDemoMode);
+    if (!base) return;
+    ctx.clearRect(0, 0, pxSize, pxSize);
+    ctx.drawImage(base.canvas, 0, 0, pxSize, pxSize);
+
+    const { scale, offsetX, offsetZ } = base;
+    const toX = (wx) => wx * scale + offsetX;
+    const toY = (wz) => wz * scale + offsetZ;
+    const sPx = pxSize / 176;
+
+    // 1. Active Smoke Clouds
+    if (snap && Array.isArray(snap.smokes)) {
+      for (let i = 0; i < snap.smokes.length; i++) {
+        const s = snap.smokes[i];
+        const ageSec = Math.max(0, Number(s.ageMs || 0) / 1000);
+        const bloom = 0.28 + 0.72 * (1 - Math.pow(1 - clamp(ageSec / 0.55, 0, 1), 3));
+        const fade = Number(s.remainingMs || 0) < 2600 ? clamp(Number(s.remainingMs || 0) / 2600, 0, 1) : 1;
+        const r = Math.max(3, (Number(s.radius) || 6.4) * bloom * scale);
+        const sx = toX(s.x);
+        const sy = toY(s.z);
+        ctx.save();
+        ctx.globalAlpha = 0.72 * fade;
+        ctx.fillStyle = "#cbd5e1";
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.setLineDash([3 * sPx, 2 * sPx]);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.lineWidth = Math.max(1, 0.9 * sPx);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 2. Active Molotov Fires
+    if (snap && Array.isArray(snap.fires)) {
+      for (let i = 0; i < snap.fires.length; i++) {
+        const f = snap.fires[i];
+        const fade = Number(f.remainingMs || 0) < 700 ? clamp(Number(f.remainingMs || 0) / 700, 0, 1) : 1;
+        const pulse = 0.92 + 0.08 * Math.sin(nowMs * 0.02 + i * 1.7);
+        const r = Math.max(3, (Number(f.radius) || 3.6) * pulse * scale);
+        const fx = toX(f.x);
+        const fy = toY(f.z);
+        ctx.save();
+        ctx.globalAlpha = 0.78 * fade;
+        const fg = ctx.createRadialGradient(fx, fy, r * 0.15, fx, fy, r);
+        fg.addColorStop(0, "rgba(254, 240, 138, 0.95)");
+        fg.addColorStop(0.55, "rgba(249, 115, 22, 0.78)");
+        fg.addColorStop(1, "rgba(185, 28, 28, 0.35)");
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(fx, fy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(253, 186, 116, 0.88)";
+        ctx.lineWidth = Math.max(1, 0.8 * sPx);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 3. Thrown Grenade Projectiles
+    if (snap && Array.isArray(snap.grenades)) {
+      for (let i = 0; i < snap.grenades.length; i++) {
+        const g = snap.grenades[i];
+        const gx = toX(g.x);
+        const gy = toY(g.z);
+        ctx.fillStyle = g.kind === "molotov" ? "#f97316" : (g.kind === "hegrenade" ? "#a3e635" : (g.kind === "flashbang" ? "#f8fafc" : "#94a3b8"));
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 0.9 * sPx;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 2.2 * sPx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Determine viewer anchor (self if alive, spectated teammate if dead in demolition)
+    const me = getSelfPlayer();
+    const specTarget = (state.joined && me && !me.alive && isDemoMode) ? getSpectateTeammate(snap, me) : null;
+    const focus = (state.joined && me && me.alive)
+      ? { x: state.localPos.x, z: state.localPos.z, yaw: state.yaw, team: me.team, userId: me.userId, isSelf: true }
+      : (specTarget
+        ? { x: specTarget.x, z: specTarget.z, yaw: Number(specTarget.yaw || 0), team: specTarget.team, userId: specTarget.userId, isSelf: false }
+        : null);
+    const viewerTeam = focus ? focus.team : (me?.team || "");
+
+    // 4. Demolition C4 Marker (dropped / planted / friendly carrier halo)
+    const bomb = isDemoMode ? snap?.demolition?.bomb : null;
+    if (bomb) {
+      if (bomb.state === "planted") {
+        const bx = toX(bomb.x);
+        const by = toY(bomb.z);
+        const pingT = (nowMs % 900) / 900;
+        ctx.save();
+        ctx.strokeStyle = `rgba(239, 68, 68, ${(1 - pingT) * 0.9})`;
+        ctx.lineWidth = 1.6 * sPx;
+        ctx.beginPath();
+        ctx.arc(bx, by, (4 + pingT * 11) * sPx, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = pingT < 0.35 ? "#ffffff" : "#ef4444";
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.2 * sPx;
+        ctx.beginPath();
+        ctx.rect(bx - 3.6 * sPx, by - 3.6 * sPx, 7.2 * sPx, 7.2 * sPx);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (bomb.state === "dropped") {
+        const bx = toX(bomb.x);
+        const by = toY(bomb.z);
+        ctx.save();
+        ctx.fillStyle = "#facc15";
+        ctx.strokeStyle = "#7f1d1d";
+        ctx.lineWidth = 1.2 * sPx;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 4.4 * sPx);
+        ctx.lineTo(bx + 4.4 * sPx, by);
+        ctx.lineTo(bx, by + 4.4 * sPx);
+        ctx.lineTo(bx - 4.4 * sPx, by);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 5. PvE Boss & Mobs
+    if (isPveMode && snap?.pve) {
+      if (Array.isArray(snap.pve.mobs)) {
+        for (let i = 0; i < snap.pve.mobs.length; i++) {
+          const m = snap.pve.mobs[i];
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.arc(toX(m.x), toY(m.z), 2.1 * sPx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const boss = snap.pve.boss;
+      if (boss && snap.pve.phase !== "prep" && (boss.hp || 0) > 0) {
+        const bx = toX(boss.x);
+        const by = toY(boss.z);
+        const pulse = 1 + 0.14 * Math.sin(nowMs * 0.01);
+        ctx.save();
+        ctx.fillStyle = "#ef4444";
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 1.4 * sPx;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 5.5 * pulse * sPx);
+        ctx.lineTo(bx + 5.5 * pulse * sPx, by);
+        ctx.lineTo(bx, by + 5.5 * pulse * sPx);
+        ctx.lineTo(bx - 5.5 * pulse * sPx, by);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 6. Prune & render fading gunfire pings from enemies
+    for (let i = state.radarGunfirePings.length - 1; i >= 0; i--) {
+      const pg = state.radarGunfirePings[i];
+      if (pg.expiresAt <= nowMs) {
+        state.radarGunfirePings.splice(i, 1);
+        continue;
+      }
+      if (viewerTeam && pg.team === viewerTeam) continue;
+      const ratio = clamp((pg.expiresAt - nowMs) / Math.max(1, pg.durationMs), 0, 1);
+      const px = toX(pg.x);
+      const py = toY(pg.z);
+      ctx.save();
+      ctx.globalAlpha = ratio;
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 1.2 * sPx;
+      ctx.beginPath();
+      ctx.arc(px, py, (3 + (1 - ratio) * 5.5) * sPx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#f87171";
+      ctx.beginPath();
+      ctx.arc(px, py, 2.7 * sPx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 7. Players (always show teammates; show enemies fairly via LOS+FOV or free-cam overview)
+    if (snap && Array.isArray(snap.players)) {
+      const fwdX = focus ? -Math.sin(focus.yaw) : 0;
+      const fwdZ = focus ? -Math.cos(focus.yaw) : -1;
+      for (let i = 0; i < snap.players.length; i++) {
+        const p = snap.players[i];
+        if (!p.alive) continue;
+        if (focus && p.userId === focus.userId) continue;
+
+        const sameTeam = Boolean(viewerTeam && p.team === viewerTeam);
+        const isOverview = !state.joined;
+        let visible = isOverview || sameTeam || isPveMode;
+        if (!visible && focus) {
+          const dx = p.x - focus.x;
+          const dz = p.z - focus.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= 34) {
+            const dot = dist < 0.01 ? 1 : (dx * fwdX + dz * fwdZ) / dist;
+            if (dot > 0.16 && hasRadarLineOfSight(focus.x, focus.z, p.x, p.z, mapId, snap.smokes)) {
+              visible = true;
+            }
+          }
+        }
+        if (!visible) continue;
+
+        const px = toX(p.x);
+        const py = toY(p.z);
+
+        // Friendly C4 carrier ring
+        if (sameTeam && bomb && bomb.state === "carried" && bomb.carrierId === p.userId) {
+          ctx.save();
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 1.4 * sPx;
+          ctx.beginPath();
+          ctx.arc(px, py, 5.4 * sPx, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (sameTeam || isPveMode) {
+          const pyaw = Number(p.yaw || 0);
+          const pfX = -Math.sin(pyaw);
+          const pfZ = -Math.cos(pyaw);
+          ctx.save();
+          ctx.strokeStyle = "rgba(15, 23, 42, 0.8)";
+          ctx.lineWidth = 2.6 * sPx;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + pfX * 5.6 * sPx, py + pfZ * 5.6 * sPx);
+          ctx.stroke();
+
+          const dotColor = p.team === "blue" ? "#38bdf8" : "#fb923c";
+          ctx.fillStyle = p.downed ? "#f43f5e" : dotColor;
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.1 * sPx;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.2 * sPx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.fillStyle = isOverview ? (p.team === "blue" ? "#38bdf8" : "#f87171") : "#ef4444";
+          ctx.strokeStyle = "#0f172a";
+          ctx.lineWidth = 1.1 * sPx;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.2 * sPx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    // 8. Focus Player (Self / Spectated Teammate) FOV Vision Cone + Directional Chevron
+    if (focus) {
+      const fx = toX(focus.x);
+      const fy = toY(focus.z);
+      const fwdX = -Math.sin(focus.yaw);
+      const fwdZ = -Math.cos(focus.yaw);
+      const screenAng = Math.atan2(fwdZ, fwdX);
+      const fovDeg = (camera ? camera.fov : 75) || 75;
+      const halfCone = clamp(((fovDeg * Math.PI) / 180) * 0.56, 0.14, 0.92);
+      const coneLen = 28 * sPx;
+
+      ctx.save();
+      const cg = ctx.createRadialGradient(fx, fy, 1, fx, fy, coneLen);
+      cg.addColorStop(0, "rgba(255, 255, 255, 0.34)");
+      cg.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.arc(fx, fy, coneLen, screenAng - halfCone, screenAng + halfCone);
+      ctx.closePath();
+      ctx.fill();
+
+      // Friendly C4 carrier ring on self
+      if (bomb && bomb.state === "carried" && bomb.carrierId === focus.userId) {
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 1.5 * sPx;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 6.2 * sPx, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Directional arrow
+      ctx.translate(fx, fy);
+      ctx.rotate(screenAng + Math.PI * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(0, -5.2 * sPx);
+      ctx.lineTo(3.9 * sPx, 3.8 * sPx);
+      ctx.lineTo(0, 1.9 * sPx);
+      ctx.lineTo(-3.9 * sPx, 3.8 * sPx);
+      ctx.closePath();
+      ctx.fillStyle = "#fef08a";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.35 * sPx;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      minimapCache.lastSelfPos = { x: Number(fx.toFixed(1)), y: Number(fy.toFixed(1)) };
+    } else {
+      minimapCache.lastSelfPos = null;
+    }
   }
 
   // ========================================================================
@@ -12303,6 +13071,7 @@
       setDisplayCached(ui.vitalsHud, "vitalsDisplay", ended ? "none" : "flex");
       setDisplayCached(ui.weaponHud, "weaponHudDisplay", ended ? "none" : "flex");
       setDisplayCached(ui.topHud, "topHudDisplay", ended ? "none" : "flex");
+      setDisplayCached(ui.minimapWrap, "minimapDisplay", ended ? "none" : "block");
       if (ended) {
         if (!state.lastRoundEnded) {
           state.lastRoundEnded = true;
@@ -13487,6 +14256,7 @@
     if (ui.stimVignette) ui.stimVignette.classList.remove("is-active");
     state.prevLocalJump = false;
     state.lastSpawnedTracerId = 0;
+    state.radarGunfirePings = [];
     state.lastKillFeedSig = "";
     hudCache.roundSig = "";
     syncActiveViewmodelWeapon("");
@@ -15473,6 +16243,17 @@
       };
     },
     get damageIndicatorCount() { return state.damageIndicators.length; },
+    getMinimapState() {
+      return {
+        visible: Boolean(ui.minimapWrap && ui.minimapWrap.style.display !== "none"),
+        mapId: minimapCache.mapId,
+        width: ui.minimapCanvas?.width || 0,
+        height: ui.minimapCanvas?.height || 0,
+        scale: Number(minimapCache.scale.toFixed(3)),
+        pingCount: state.radarGunfirePings.length,
+        selfScreenPos: minimapCache.lastSelfPos
+      };
+    },
     setAdsMode,
     setQualityMode,
     setSensitivity(sens, adsSens) {

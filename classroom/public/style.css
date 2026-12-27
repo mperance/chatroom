@@ -7266,9 +7266,60 @@ html.has-game-presentation body {
   margin: auto !important;
 }
 
-.fps3d-top-hud {
+.fps3d-minimap-wrap {
   position: absolute;
   top: 12px;
+  left: 14px;
+  width: 176px;
+  height: 176px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(9, 14, 22, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.fps3d-minimap-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.fps3d-minimap-north {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(12, 18, 25, 0.86);
+  color: rgba(248, 250, 252, 0.9);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 12px;
+  letter-spacing: 0.08em;
+}
+
+.fps3d-minimap-label {
+  position: absolute;
+  bottom: 2px;
+  left: 5px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(12, 18, 25, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(226, 232, 240, 0.92);
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 12px;
+  letter-spacing: 0.06em;
+}
+
+.fps3d-top-hud {
+  position: absolute;
+  top: 194px;
   left: 14px;
   display: inline-flex;
   align-items: center;
@@ -7281,6 +7332,23 @@ html.has-game-presentation body {
   font-size: 12px;
   font-weight: 600;
   pointer-events: none;
+  z-index: 6;
+}
+
+@media (max-width: 720px) {
+  .fps3d-minimap-wrap {
+    top: 10px;
+    left: 10px;
+    width: 124px;
+    height: 124px;
+  }
+
+  .fps3d-top-hud {
+    top: 140px;
+    left: 10px;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
 }
 
 .fps3d-team-badge {
