@@ -492,6 +492,7 @@ function syncUserCache(acct) {
     coolingUntil,
     isNameLocked: !!acct.isNameLocked,
     disabled: !!acct.disabled,
+    gameBanned: isAdminRole(acct.role) ? false : !!acct.gameBanned,
     mustChangePassword: !!acct.mustChangePassword,
     isOnline,
     lastSeen: isOnline ? Date.now() : Number(existing?.lastSeen || acct.lastLoginAt || acct.updatedAt || 0),
@@ -1760,6 +1761,71 @@ function requireSuperAdminSession(req, res) {
   return admin;
 }
 
+function isUserGameBanned(userIdOrAcct) {
+  if (!userIdOrAcct) return false;
+  const uid = typeof userIdOrAcct === "string" ? userIdOrAcct : userIdOrAcct.userId;
+  if (!uid) return false;
+  const acct = authStore.getAccountByUserId(uid);
+  if (!acct || isAdminRole(acct.role)) return false;
+  return !!acct.gameBanned;
+}
+
+function kickUserFromAllGames(userId) {
+  const uid = String(userId || "");
+  if (!uid) return;
+  const socks = userSockets.get(uid);
+  if (socks) {
+    for (const s of Array.from(socks)) {
+      fps3dEngine.detachController(s, { explicit: true });
+      fps3dEngine.unsubscribeViewer(s);
+      gunMayhemEngine.handleDisconnect(s, { explicit: true });
+      spireRelay.disconnect(s);
+      magepkEngine.handleDisconnect(s, uid);
+      unsubscribeSnakeViewer(s);
+    }
+  }
+  for (const room of snakeRooms.values()) {
+    const snake = room.snakes.get(uid);
+    if (snake) {
+      snake.isAlive = false;
+      room.snakes.delete(uid);
+      stopSnakeLoopIfEmpty(room);
+    }
+  }
+  for (const game of drawGames.values()) {
+    if (game.status === "drawing" && game.drawerId === uid) {
+      revealDrawRound(game, `画师已被老师限制游戏权限，本轮自动跳过，答案是【${game.word}】。`);
+    }
+  }
+  for (const inv of duelInvites.values()) {
+    if (inv.status === "pending" && (inv.fromUserId === uid || inv.toUserId === uid)) {
+      updateAndBroadcastDuelInvite(inv, "cancelled");
+    }
+  }
+}
+
+function applyUserGameBan(targetUserId, gameBanned, actor = { isSuperAdmin: true }) {
+  const result = authStore.updateAccountByAdmin(targetUserId, { gameBanned: !!gameBanned }, actor);
+  if (!result.ok) return result;
+  const cached = syncUserCache(result.account);
+  const banned = !!result.account.gameBanned;
+  if (banned) {
+    kickUserFromAllGames(targetUserId);
+  }
+  safeSendUser(targetUserId, {
+    type: "admin_game_ban_update",
+    payload: {
+      targetUserId,
+      gameBanned: banned,
+      message: banned
+        ? "老师已禁止你游玩游戏，请先专心完成课堂任务。"
+        : "老师已恢复你的游戏权限！"
+    }
+  });
+  broadcastRosterSync();
+  return { ok: true, account: result.account, cached, gameBanned: banned };
+}
+
 function forceDisconnectUserSockets(userId, payload, closeCode = 4008, exceptWs = null) {
   const socks = userSockets.get(String(userId));
   if (!socks) return;
@@ -2048,7 +2114,8 @@ app.get("/api/knowledge-duel/profile", (req, res) => {
     profile: kdProfileStore.getProfile(auth.account.userId),
     csPoints: ecoSnap ? Number(ecoSnap.points) || 0 : 0,
     csUnlimited: isTeacher,
-    gameEnabled: !!gameConfig.knowledgeDuelEnabled
+    gameEnabled: !!gameConfig.knowledgeDuelEnabled && !isUserGameBanned(auth.account),
+    gameBanned: isUserGameBanned(auth.account)
   });
 });
 
@@ -2056,6 +2123,13 @@ function handleSaveKdProfile(req, res) {
   res.set("Cache-Control", "no-store, private");
   const auth = requireAuthSessionAllowCookie(req, res);
   if (!auth) return;
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_BANNED",
+      message: "老师已禁止你游玩游戏，当前不可保存或同步游戏进度"
+    });
+  }
   const payload = (req.body && req.body.profile && typeof req.body.profile === "object")
     ? req.body.profile
     : req.body;
@@ -2089,6 +2163,13 @@ app.post("/api/knowledge-duel/campaign-clear-reward", (req, res) => {
       reason: "TEACHER_UNLIMITED",
       pointsAwarded: 0,
       message: "教师/超管账号在 CS 武器库已享 ∞ 无限积分"
+    });
+  }
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_BANNED",
+      message: "老师已禁止你游玩游戏，当前暂不可领取闯关奖励"
     });
   }
   if (!gameConfig.knowledgeDuelEnabled) {
@@ -2184,6 +2265,13 @@ app.post("/api/knowledge-duel/exchange", (req, res) => {
       status: "error",
       code: "TEACHER_UNLIMITED",
       message: "老师 / 超管账号在 CS 武器库和知识大乱斗均已享 ∞ 无限资源，无需兑换"
+    });
+  }
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_BANNED",
+      message: "老师已禁止你游玩游戏，当前暂不可兑换积分或金币"
     });
   }
   if (!gameConfig.knowledgeDuelEnabled) {
@@ -2320,7 +2408,8 @@ app.get("/api/squire/profile", (req, res) => {
     authenticated: true,
     self: { ...self, isTeacher, isSuperAdmin },
     profile: squireProfileStore.getProfile(auth.account.userId),
-    gameEnabled: !!gameConfig.squireEnabled
+    gameEnabled: !!gameConfig.squireEnabled && !isUserGameBanned(auth.account),
+    gameBanned: isUserGameBanned(auth.account)
   });
 });
 
@@ -2328,6 +2417,13 @@ function handleSaveSquireProfile(req, res) {
   res.set("Cache-Control", "no-store, private");
   const auth = requireAuthSessionAllowCookie(req, res);
   if (!auth) return;
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_BANNED",
+      message: "老师已禁止你游玩游戏，当前不可保存骑士团存档"
+    });
+  }
   if (req.body && req.body.reset === true) {
     const fresh = squireProfileStore.resetProfile(auth.account.userId);
     return res.json({
@@ -2478,6 +2574,7 @@ app.patch("/api/admin/accounts/:userId", (req, res) => {
   if (req.body?.note !== undefined) patch.note = req.body.note;
   if (req.body?.isNameLocked !== undefined) patch.isNameLocked = req.body.isNameLocked;
   if (req.body?.disabled !== undefined) patch.disabled = req.body.disabled;
+  if (req.body?.gameBanned !== undefined) patch.gameBanned = req.body.gameBanned;
 
   const result = authStore.updateAccountByAdmin(targetUserId, patch, { isSuperAdmin: !!admin.isSuperAdmin });
   if (!result.ok) {
@@ -2492,25 +2589,43 @@ app.patch("/api/admin/accounts/:userId", (req, res) => {
   }
   const cached = syncUserCache(result.account);
   if (result.account.disabled) {
+    kickUserFromAllGames(targetUserId);
     forceDisconnectUserSockets(targetUserId, {
       code: "ACCOUNT_DISABLED",
       message: isAdminRole(result.account.role)
         ? "你的教师管理员账号已被本机超级管理员禁用，已下线。"
         : "你的账号已被教师禁用，已下线。"
     }, 4008);
-  } else if (patch.username !== undefined || patch.isNameLocked !== undefined) {
-    safeSendUser(targetUserId, {
-      type: "profile_force_update",
-      payload: {
-        username: cached.username,
-        isNameLocked: !!cached.isNameLocked,
-        reasonTip: isAdminRole(result.account.role)
-          ? `本机超级管理员已将你的显示姓名更新为【${cached.username}】。`
-          : (cached.isNameLocked
-              ? `老师已协助完成实名核验，当前课堂代号为【${cached.username}】。`
-              : "老师已解锁你的昵称修改权限，可在个人资料中修改。")
+  } else {
+    if (patch.gameBanned !== undefined) {
+      if (result.account.gameBanned) {
+        kickUserFromAllGames(targetUserId);
       }
-    });
+      safeSendUser(targetUserId, {
+        type: "admin_game_ban_update",
+        payload: {
+          targetUserId,
+          gameBanned: !!result.account.gameBanned,
+          message: result.account.gameBanned
+            ? "老师已禁止你游玩游戏，请先专心完成课堂任务。"
+            : "老师已恢复你的游戏权限！"
+        }
+      });
+    }
+    if (patch.username !== undefined || patch.isNameLocked !== undefined) {
+      safeSendUser(targetUserId, {
+        type: "profile_force_update",
+        payload: {
+          username: cached.username,
+          isNameLocked: !!cached.isNameLocked,
+          reasonTip: isAdminRole(result.account.role)
+            ? `本机超级管理员已将你的显示姓名更新为【${cached.username}】。`
+            : (cached.isNameLocked
+                ? `老师已协助完成实名核验，当前课堂代号为【${cached.username}】。`
+                : "老师已解锁你的昵称修改权限，可在个人资料中修改。")
+        }
+      });
+    }
   }
   broadcastRosterSync();
   res.json({
@@ -4056,6 +4171,9 @@ app.get("/api/gm-maps", (req, res) => {
 app.post("/api/gm-maps", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({ status: "error", code: "GAME_BANNED", message: "老师已禁止你游玩游戏，暂不可保存或发布地图" });
+  }
   const result = gmMapStore.saveMap(auth.account, req.body || {}, {
     isAdmin: isAdminRole(auth.account.role)
   });
@@ -4069,6 +4187,9 @@ app.post("/api/gm-maps", (req, res) => {
 app.post("/api/gm-maps/:mapId/like", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({ status: "error", code: "GAME_BANNED", message: "老师已禁止你游玩游戏，暂不可点赞地图" });
+  }
   const result = gmMapStore.toggleLike(req.params.mapId, auth.account.userId);
   if (!result.ok) {
     return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({ status: "error", code: result.code, message: result.message });
@@ -4865,6 +4986,7 @@ function startServer(port, remainingAttempts) {
       const ADMIN_COMMAND_TYPES = new Set([
         "admin_rename_user",
         "admin_mute_user",
+        "admin_game_ban_user",
         "admin_global_mute",
         "admin_toggle_game",
         "admin_clear_hand_raise"
@@ -4957,6 +5079,14 @@ function startServer(port, remainingAttempts) {
       if (String(msg.type || "").startsWith("spire_")) {
         const currentProfile = socketUser.get(ws);
         if (!currentProfile) return;
+        if (isUserGameBanned(currentProfile) && msg.type !== "spire_leave") {
+          if (msg.type === "spire_list") {
+            safeSend(ws, { type: "spire_room_list", payload: { requestId: String(msg.payload?.requestId || ""), rooms: [] } });
+          } else {
+            safeSend(ws, { type: "spire_warning", payload: { message: "老师已禁止你游玩游戏，请先专心完成课堂任务。" } });
+          }
+          return;
+        }
         if (!gameConfig.spireEnabled) {
           if (msg.type === "spire_list") {
             safeSend(ws, { type: "spire_room_list", payload: { requestId: String(msg.payload?.requestId || ""), rooms: [] } });
@@ -5228,6 +5358,10 @@ function startServer(port, remainingAttempts) {
       if (msg.type === "draw_game_start") {
         const currentProfile = socketUser.get(ws);
         if (!currentProfile) return;
+        if (isUserGameBanned(currentProfile)) {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
+          return;
+        }
         if (!gameConfig.drawEnabled) {
           safeSend(ws, {
             type: "warning",
@@ -5269,7 +5403,7 @@ function startServer(port, remainingAttempts) {
 
       if (msg.type === "draw_game_stroke") {
         const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
+        if (!currentProfile || isUserGameBanned(currentProfile)) return;
         const p = msg.payload || {};
         const roomId = String(p.roomId || "grp_lobby").trim();
         const game = drawGames.get(roomId);
@@ -5295,7 +5429,7 @@ function startServer(port, remainingAttempts) {
 
       if (msg.type === "draw_game_skip") {
         const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
+        if (!currentProfile || isUserGameBanned(currentProfile)) return;
         const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
         const game = drawGames.get(roomId);
 
@@ -5353,6 +5487,10 @@ function startServer(port, remainingAttempts) {
       if (msg.type === "snake_join" || msg.type === "snake_respawn") {
         const currentProfile = socketUser.get(ws);
         if (!currentProfile) return;
+        if (isUserGameBanned(currentProfile)) {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
+          return;
+        }
         const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
         const existingRoom = snakeRooms.get(roomId);
         const isGraceRespawn = msg.type === "snake_respawn" &&
@@ -5431,7 +5569,7 @@ function startServer(port, remainingAttempts) {
 
       if (msg.type === "snake_input") {
         const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
+        if (!currentProfile || isUserGameBanned(currentProfile)) return;
         const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
         const room = snakeRooms.get(roomId);
         if (!room) return;
@@ -5492,11 +5630,21 @@ function startServer(port, remainingAttempts) {
 
       if (typeof msg.type === "string" && msg.type.startsWith("magepk_")) {
         const currentProfile = socketUser.get(ws);
-        if (currentProfile) magepkEngine.handleMessage(ws, currentProfile, msg);
+        if (!currentProfile) return;
+        if (isUserGameBanned(currentProfile) && msg.type !== "magepk_leave" && msg.type !== "magepk_unwatch") {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
+          return;
+        }
+        magepkEngine.handleMessage(ws, currentProfile, msg);
         return;
       }
 
       if (typeof msg.type === "string" && msg.type.startsWith("arena_")) {
+        const currentProfile = socketUser.get(ws);
+        if (currentProfile && isUserGameBanned(currentProfile) && msg.type !== "arena_leave" && msg.type !== "arena_unwatch") {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
+          return;
+        }
         gunMayhemEngine.handleMessage(ws, msg);
         return;
       }
@@ -5504,6 +5652,10 @@ function startServer(port, remainingAttempts) {
       if (msg.type === "fps3d_duel_invite") {
         const currentProfile = socketUser.get(ws);
         if (!currentProfile) return;
+        if (isUserGameBanned(currentProfile)) {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，暂不可发起 1v1 单挑。" });
+          return;
+        }
         const targetUserId = String(msg.payload?.targetUserId || "").trim();
         if (!targetUserId || targetUserId === currentProfile.userId) {
           safeSend(ws, { type: "warning", content: "不能向自己发起 1v1 单挑邀请。" });
@@ -5512,6 +5664,10 @@ function startServer(port, remainingAttempts) {
         const targetAcct = authStore.getAccountByUserId(targetUserId);
         if (!targetAcct || targetAcct.disabled) {
           safeSend(ws, { type: "warning", content: "目标玩家不存在或已被禁用。" });
+          return;
+        }
+        if (isUserGameBanned(targetAcct)) {
+          safeSend(ws, { type: "warning", content: `「${targetAcct.username}」已被老师禁止游戏，暂不可发起 1v1 单挑。` });
           return;
         }
         if (!gameConfig.fps3dEnabled) {
@@ -5605,6 +5761,11 @@ function startServer(port, remainingAttempts) {
           });
           return;
         }
+        if (isUserGameBanned(currentProfile) || isUserGameBanned(invite.fromUserId)) {
+          updateAndBroadcastDuelInvite(invite, "cancelled");
+          safeSend(ws, { type: "warning", content: "有一方已被老师禁止游戏，无法开启 1v1 单挑。" });
+          return;
+        }
         if (!gameConfig.fps3dEnabled) {
           safeSend(ws, { type: "warning", content: "3D 枪战已被老师关闭或正在封盘，无法开启决斗。" });
           return;
@@ -5641,6 +5802,13 @@ function startServer(port, remainingAttempts) {
         return;
       }
 
+      if (typeof msg.type === "string" && msg.type.startsWith("fps3d_")) {
+        const currentProfile = socketUser.get(ws);
+        if (currentProfile && isUserGameBanned(currentProfile) && msg.type !== "fps3d_leave" && msg.type !== "fps3d_unwatch" && msg.type !== "fps3d_sync") {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
+          return;
+        }
+      }
       if (fps3dEngine.handleMessage(ws, msg, socketUser.get(ws))) {
         return;
       }
@@ -5869,6 +6037,31 @@ function startServer(port, remainingAttempts) {
             userId: targetUserId,
             username: targetUser.username,
             clearedAt: Date.now()
+          }
+        });
+        return;
+      }
+
+      // 管理员单独禁止/恢复某个学生玩游戏
+      if (msg.type === "admin_game_ban_user") {
+        const targetUserId = String(msg.payload?.targetUserId || "").trim().slice(0, 64);
+        const gameBanned = !!msg.payload?.gameBanned;
+        if (!targetUserId) return;
+        const result = applyUserGameBan(targetUserId, gameBanned, { isSuperAdmin: isAdminSocket(ws) && !!socketUser.get(ws)?.isSuperAdmin });
+        if (!result.ok) {
+          safeSend(ws, {
+            type: "warning",
+            content: result.message || "操作失败",
+            timestamp: Date.now()
+          });
+          return;
+        }
+        safeSend(ws, {
+          type: "admin_action_ack",
+          payload: {
+            action: "game_ban",
+            targetUserId,
+            gameBanned: result.gameBanned
           }
         });
         return;

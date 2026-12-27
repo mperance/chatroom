@@ -721,6 +721,36 @@ function handleIncomingMessage(data) {
     return;
   }
 
+  if (data.type === "admin_game_ban_update") {
+    const { targetUserId, gameBanned, message } = data.payload || {};
+    const banned = !!gameBanned;
+    if (targetUserId && targetUserId === myIdentity.userId) {
+      myIdentity.gameBanned = banned;
+      if (banned && !myIdentity.isAdmin) {
+        if (typeof showToast === "function") {
+          showToast(message || "老师已禁止你游玩游戏，请先专心完成课堂任务。", "error", 4000);
+        }
+        if (typeof window.AppRouter?.handleGameBanChanged === "function") {
+          window.AppRouter.handleGameBanChanged(true);
+        }
+      } else if (!banned) {
+        if (typeof showToast === "function") {
+          showToast(message || "老师已恢复你的游戏权限！", "success", 3200);
+        }
+        if (typeof window.AppRouter?.handleGameBanChanged === "function") {
+          window.AppRouter.handleGameBanChanged(false);
+        }
+      }
+      updateGameControlsUI();
+    }
+    const peer = rosterUsersMap.get(targetUserId);
+    if (peer) {
+      peer.gameBanned = banned;
+      renderDirectorySidebar();
+    }
+    return;
+  }
+
   if (data.type === "admin_global_mute_update") {
     isGlobalMuted = !!data.payload?.isGlobalMuted;
     globalMuteUndoUntil = Number(data.payload?.undoAvailableUntil || 0);
@@ -882,6 +912,15 @@ function handleIncomingMessage(data) {
   if (data.type === "roster_sync") {
     const payload = data.payload || {};
     syncRosterCollections(payload.rosterUsers, payload.onlineUsers);
+    const selfInRoster = myIdentity.userId ? rosterUsersMap.get(myIdentity.userId) : null;
+    if (selfInRoster && typeof selfInRoster.gameBanned === "boolean") {
+      const prevBanned = !!myIdentity.gameBanned;
+      myIdentity.gameBanned = selfInRoster.gameBanned;
+      if (prevBanned !== myIdentity.gameBanned && typeof window.AppRouter?.handleGameBanChanged === "function") {
+        window.AppRouter.handleGameBanChanged(myIdentity.gameBanned);
+      }
+      updateGameControlsUI();
+    }
     renderDirectorySidebar();
     if (typeof window.AppRouter?.syncPortalUI === "function") window.AppRouter.syncPortalUI();
     if (createGroupModal && createGroupModal.classList.contains("active")) {
@@ -1781,6 +1820,13 @@ function buildDirectoryUserCard(u) {
     muteBadge.title = "定向静思中";
     nameWrap.appendChild(muteBadge);
   }
+  if (u.gameBanned && !u.isAdmin && u.role !== "teacher" && u.role !== "super_admin") {
+    const banBadge = document.createElement("span");
+    banBadge.className = "user-role-badge game-ban-badge";
+    banBadge.textContent = "禁游";
+    banBadge.title = "已被老师禁止游玩游戏";
+    nameWrap.appendChild(banBadge);
+  }
   if (u.isNameLocked && !u.isAdmin && u.role !== "teacher" && u.role !== "super_admin") {
     const lockBadge = document.createElement("span");
     lockBadge.className = "user-role-badge lock-badge";
@@ -1825,6 +1871,8 @@ function buildDirectoryUserCard(u) {
   let statusText = u.isOnline ? (normalizeLegacyStatus(u.statusText) || "在线") : "离线";
   if (u.handRaise && myIdentity.isAdmin && u.isOnline) {
     statusText = `需协助：${u.handRaise.reasonText || "举手"}`;
+  } else if (u.gameBanned && !u.isAdmin && u.role !== "teacher" && u.role !== "super_admin") {
+    statusText = u.isOnline ? (u.isMuted ? "静思 · 禁游" : "禁游") : "离线 · 禁游";
   } else if (u.isMuted) {
     statusText = "静思";
   } else if (!u.isOnline && conv && conv.lastPreview) {
@@ -1888,6 +1936,24 @@ function buildDirectoryUserCard(u) {
       });
       actions.appendChild(muteBtn);
     }
+
+    const gameBanBtn = document.createElement("button");
+    gameBanBtn.type = "button";
+    gameBanBtn.className = `admin-user-action-btn${u.gameBanned ? " btn-game-unban" : ""}`;
+    gameBanBtn.textContent = u.gameBanned ? "解游" : "禁游";
+    gameBanBtn.title = u.gameBanned ? "恢复该学生玩游戏权限" : "单独禁止该学生玩所有游戏";
+    gameBanBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({
+        type: "admin_game_ban_user",
+        payload: {
+          targetUserId: u.userId,
+          gameBanned: !u.gameBanned
+        }
+      }));
+    });
+    actions.appendChild(gameBanBtn);
   }
   card.appendChild(actions);
 
@@ -5609,6 +5675,12 @@ function renderAdminAccountsTable() {
         disBadge.textContent = "已禁用";
         title.appendChild(disBadge);
       }
+      if (acct.gameBanned && acct.role === "student") {
+        const banBadge = document.createElement("span");
+        banBadge.className = "acct-badge acct-badge-game-banned";
+        banBadge.textContent = "禁止游戏";
+        title.appendChild(banBadge);
+      }
     }
 
     const sub = document.createElement("div");
@@ -5682,6 +5754,17 @@ function renderAdminAccountsTable() {
           });
           const data = await res.json();
           showAdminFeedback(adminRosterFeedback, res.ok ? `${acct.username} 已${data.account.isNameLocked ? "锁定实名" : "允许自改昵称"}` : (data.message || "操作失败"), !res.ok);
+          if (res.ok) await refreshAdminAccountsData();
+        }));
+
+        actions.appendChild(createAdminActionButton(acct.gameBanned ? "允许游戏" : "禁止游戏", acct.gameBanned ? "admin-btn-unban" : "admin-btn-danger", async () => {
+          const res = await authFetch(`/api/admin/accounts/${encodeURIComponent(acct.userId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ gameBanned: !acct.gameBanned })
+          });
+          const data = await res.json();
+          showAdminFeedback(adminRosterFeedback, res.ok ? `已${data.account.gameBanned ? "禁止" : "恢复"}「${acct.username}」游玩游戏` : (data.message || "操作失败"), !res.ok);
           if (res.ok) await refreshAdminAccountsData();
         }));
       }
@@ -7294,6 +7377,7 @@ window.AppRouter = (() => {
   }
 
   function isGameUnavailable(gameId) {
+    if (myIdentity.gameBanned && !myIdentity.isAdmin) return true;
     if (gameId === "fps3d") return !gameConfig.fps3dEnabled || pendingGameShutdowns.fps3d > Date.now();
     if (gameId === "arena") return !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
     if (gameId === "snake") return !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
@@ -7306,6 +7390,7 @@ window.AppRouter = (() => {
   }
 
   function isGameHardClosed(gameId) {
+    if (myIdentity.gameBanned && !myIdentity.isAdmin) return true;
     if (gameId === "fps3d") return !gameConfig.fps3dEnabled && pendingGameShutdowns.fps3d <= Date.now();
     if (gameId === "arena") return !gameConfig.arenaEnabled && pendingGameShutdowns.arena <= Date.now();
     if (gameId === "snake") return !gameConfig.snakeEnabled && pendingGameShutdowns.snake <= Date.now();
@@ -7504,7 +7589,12 @@ window.AppRouter = (() => {
       }
       if (isGameUnavailable(parsed.gameId)) {
         if (typeof showToast === "function") {
-          showToast("管理员已暂停或正在封盘该游戏，已返回游戏中心。", "info");
+          showToast(
+            myIdentity.gameBanned && !myIdentity.isAdmin
+              ? "老师已限制你的游戏权限，请先完成课堂任务。"
+              : "管理员已暂停或正在封盘该游戏，已返回游戏中心。",
+            myIdentity.gameBanned && !myIdentity.isAdmin ? "error" : "info"
+          );
         }
         try { window.history.replaceState({ path: "/games" }, "", "/games"); } catch (_) {}
         runWithZTransition(() => {
@@ -7822,15 +7912,27 @@ window.AppRouter = (() => {
 
     const focusTip = document.getElementById("games-hub-focus-tip");
     if (focusTip) {
-      focusTip.textContent = isGlobalMuted && !myIdentity.isAdmin
-        ? "老师已开启专注模式（聊天禁言中）"
-        : "选择一款课堂联机游戏开始专注对战";
+      if (myIdentity.gameBanned && !myIdentity.isAdmin) {
+        focusTip.textContent = "⚠ 老师已限制你的游戏权限，请先专心完成课堂任务";
+        focusTip.classList.add("is-game-banned");
+      } else {
+        focusTip.classList.remove("is-game-banned");
+        focusTip.textContent = isGlobalMuted && !myIdentity.isAdmin
+          ? "老师已开启专注模式（聊天禁言中）"
+          : "选择一款课堂联机游戏开始专注对战";
+      }
     }
 
     // If user is currently inside a game stage whose game got hard-stopped by teacher, return to /games
     if (currentRoute === "games" && VALID_GAMES.has(currentActiveGame) && isGameHardClosed(currentActiveGame)) {
       if (typeof showToast === "function") {
-        showToast("老师已暂停当前游戏，已退回游戏中心。", "info", 3200);
+        showToast(
+          myIdentity.gameBanned && !myIdentity.isAdmin
+            ? "老师已禁止你游玩游戏，已退回游戏中心。"
+            : "老师已暂停当前游戏，已退回游戏中心。",
+          myIdentity.gameBanned && !myIdentity.isAdmin ? "error" : "info",
+          3400
+        );
       }
       navigateTo("/games", { replace: true, skipTransition: true });
     }
@@ -8209,6 +8311,18 @@ window.AppRouter = (() => {
       returnRouteAfterGame = "/chat";
       try { window.history.pushState({ path: "/games/fps3d" }, "", "/games/fps3d"); } catch (_) {}
       applyBodyRouteAttrs("games", "fps3d");
+    },
+    handleGameBanChanged(banned) {
+      if (banned && !myIdentity.isAdmin) {
+        closeAllStagesSilently();
+        if (currentRoute === "games" && currentActiveGame !== "none") {
+          navigateTo("/games", { replace: true, skipTransition: true });
+        } else {
+          syncPortalUI();
+        }
+      } else {
+        syncPortalUI();
+      }
     }
   };
 })();

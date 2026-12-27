@@ -9345,9 +9345,14 @@ html.has-game-presentation body {
 .acct-badge-offline { background: #f1f5f9; color: #64748b; }
 .acct-badge-pending { background: #fef3c7; color: #b45309; }
 .acct-badge-disabled { background: #fee2e2; color: #b91c1c; }
+.acct-badge-game-banned { background: #ffedd5; color: #c2410c; border: 1px solid #fdba74; }
 .acct-badge-locked { background: #e0e7ff; color: #3730a3; }
 .acct-badge-super { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
 .user-role-badge.super-badge { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.user-role-badge.game-ban-badge { background: #ffedd5; color: #c2410c; border: 1px solid #fdba74; }
+.admin-user-action-btn.btn-game-unban { color: #c2410c; border-color: rgba(234, 88, 12, 0.45); background: rgba(255, 237, 213, 0.72); }
+.admin-btn-unban { border: 1px solid #86efac !important; background: #f0fdf4 !important; color: #15803d !important; }
+#games-hub-focus-tip.is-game-banned { color: #fca5a5; font-weight: 700; }
 
 .admin-btn-danger {
   border: 1px solid #fecaca !important;

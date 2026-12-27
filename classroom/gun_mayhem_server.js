@@ -2817,8 +2817,8 @@ function createGunMayhemEngine(deps = {}) {
     }
   }
 
-  function handleDisconnect(ws) {
-    detachController(ws, { explicit: false });
+  function handleDisconnect(ws, options = {}) {
+    detachController(ws, { explicit: !!options?.explicit });
     unsubscribeViewer(ws);
   }
 

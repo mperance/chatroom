@@ -314,6 +314,7 @@ function createAuthStore(options = {}) {
       mustChangePassword: process.env.CHAT_TEACHER_MUST_CHANGE === "1",
       isNameLocked: true,
       disabled: false,
+      gameBanned: false,
       createdAt: now,
       updatedAt: now,
       lastLoginAt: 0
@@ -365,6 +366,7 @@ function createAuthStore(options = {}) {
             mustChangePassword: !!rawAcct.mustChangePassword,
             isNameLocked: resolvedRole === ROLE_STUDENT ? rawAcct.isNameLocked !== false : false,
             disabled: isMaster ? false : !!rawAcct.disabled,
+            gameBanned: resolvedRole === ROLE_STUDENT ? !!rawAcct.gameBanned : false,
             createdAt: Number(rawAcct.createdAt || Date.now()),
             updatedAt: Number(rawAcct.updatedAt || Date.now()),
             lastLoginAt: Number(rawAcct.lastLoginAt || 0)
@@ -640,6 +642,7 @@ function createAuthStore(options = {}) {
       mustChangePassword: true,
       isNameLocked: role === ROLE_STUDENT,
       disabled: false,
+      gameBanned: false,
       createdAt: now,
       updatedAt: now,
       lastLoginAt: 0
@@ -751,6 +754,12 @@ function createAuthStore(options = {}) {
       if (acct.disabled) {
         revokedTokens = revokeUserTokens(acct.userId);
       }
+    }
+    if (patch.gameBanned !== undefined) {
+      if (isAdminRole(acct.role)) {
+        return { ok: false, code: "FORBIDDEN", message: "管理员账号不可设置为禁止游戏" };
+      }
+      acct.gameBanned = !!patch.gameBanned;
     }
     acct.updatedAt = Date.now();
     scheduleFlush("accounts");
@@ -1072,6 +1081,7 @@ function createAuthStore(options = {}) {
       isMuted: !!overrides.isMuted,
       isNameLocked: !!acct.isNameLocked,
       disabled: !!acct.disabled,
+      gameBanned: isAdminRole(acct.role) ? false : !!acct.gameBanned,
       mustChangePassword: !!acct.mustChangePassword,
       coolingUntil: Number(overrides.coolingUntil || 0),
       isOnline: overrides.isOnline !== false,
@@ -1096,6 +1106,7 @@ function createAuthStore(options = {}) {
       statusText: acct.statusText || "",
       isNameLocked: !!acct.isNameLocked,
       disabled: !!acct.disabled,
+      gameBanned: isAdminRole(acct.role) ? false : !!acct.gameBanned,
       mustChangePassword: !!acct.mustChangePassword,
       createdAt: acct.createdAt,
       updatedAt: acct.updatedAt,
