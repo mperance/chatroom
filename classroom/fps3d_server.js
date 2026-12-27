@@ -1318,9 +1318,20 @@ function createFps3dEngine(deps) {
     const oz = shooter.z;
 
     const horizSpeed = Math.hypot(shooter.vx, shooter.vz);
+    const isScopedSniper = weapon.adsType === "scope" && shooter.adsLevel > 0;
     let baseSpread = shooter.adsLevel > 0 ? weapon.adsSpread : weapon.hipSpread;
-    if (!shooter.grounded || horizSpeed > 1.2) baseSpread += weapon.moveSpreadPenalty;
-    baseSpread += shooter.recoilHeat * 0.008;
+    if (!shooter.grounded) {
+      baseSpread += weapon.moveSpreadPenalty;
+    } else if (isScopedSniper) {
+      // Allow crisp counter-strafing / stopping deadzone before ramping inaccuracy
+      const moveRatio = clamp((horizSpeed - 1.8) / 3.2, 0, 1);
+      baseSpread += weapon.moveSpreadPenalty * moveRatio;
+    } else if (horizSpeed > 1.2) {
+      baseSpread += weapon.moveSpreadPenalty;
+    }
+    if (!isScopedSniper) {
+      baseSpread += shooter.recoilHeat * 0.008;
+    }
     if (shooter.crouch) baseSpread *= 0.72;
 
     const pellets = weapon.pellets || 1;
@@ -1330,7 +1341,7 @@ function createFps3dEngine(deps) {
 
     for (let pIdx = 0; pIdx < pellets; pIdx++) {
       const spreadYaw = (Math.random() - 0.5) * 2 * baseSpread;
-      const spreadPitch = (Math.random() - 0.5) * 2 * baseSpread + shooter.recoilHeat * 0.006;
+      const spreadPitch = (Math.random() - 0.5) * 2 * baseSpread + (isScopedSniper ? 0 : shooter.recoilHeat * 0.006);
 
       const effYaw = shooter.yaw + spreadYaw;
       const effPitch = clamp(shooter.pitch + spreadPitch, -1.48, 1.48);
@@ -1355,10 +1366,12 @@ function createFps3dEngine(deps) {
         const tz = histPose ? histPose.z : target.z;
         const tCrouch = histPose ? histPose.crouch : target.crouch;
 
-        const headCenterY = ty + (tCrouch ? SHARED.CROUCH_EYE_HEIGHT + 0.02 : SHARED.EYE_HEIGHT + 0.05);
+        // Align head/torso hitboxes with rendered voxel mesh (standing head center 1.62, crouch scale 0.72 -> 1.166)
+        const headCenterY = ty + (tCrouch ? 1.166 : 1.62);
+        const headRadius = tCrouch ? 0.225 : 0.235;
         const tHead = rayIntersectSphere(
           ox, oy, oz, dx, dy, dz,
-          tx, headCenterY, tz, SHARED.HEAD_RADIUS,
+          tx, headCenterY, tz, headRadius,
           hitDist
         );
         if (tHead !== null && tHead < hitDist) {
@@ -1368,7 +1381,7 @@ function createFps3dEngine(deps) {
           continue;
         }
 
-        const bodyTop = ty + (tCrouch ? SHARED.CROUCH_EYE_HEIGHT - 0.1 : SHARED.EYE_HEIGHT - 0.1);
+        const bodyTop = ty + (tCrouch ? 1.04 : 1.44);
         const tBody = rayIntersectAABB(
           ox, oy, oz, dx, dy, dz,
           tx - 0.34, ty, tz - 0.34,
@@ -2225,6 +2238,7 @@ function createFps3dEngine(deps) {
           player.activeSlot = p.slot;
           player.reloadingUntil = 0;
           player.adsLevel = 0;
+          player.recoilHeat = 0;
         }
       }
       if (p.shoot && player.alive && !player.downed && !freezeLocked) {

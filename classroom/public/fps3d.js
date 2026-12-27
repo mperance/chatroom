@@ -461,6 +461,7 @@
     localVelY: 0,
     localGrounded: true,
     adsLevel: 0,
+    lastAdsChangedAt: 0,
     adsBlend: 0,
     recoilVisual: 0,
     recoilPitchKick: 0,
@@ -13731,7 +13732,10 @@
     if (num < 1 || num > 5) return;
     state.pendingSlot = num;
     state.adsLevel = 0;
+    state.lastAdsChangedAt = performance.now();
     state.holdingAds = false;
+    state.recoilPitchKick = 0;
+    state.recoilYawKick = 0;
     state.localReloadUntil = 0;
     state.localStimUntil = 0;
     cancelInspect();
@@ -13898,6 +13902,7 @@
         state.holdingAds = true;
         if (state.adsLevel === 0) {
           state.adsLevel = 1;
+          state.lastAdsChangedAt = performance.now();
           fpsAudio.playScope();
           publishInput();
           updateHUD();
@@ -13906,6 +13911,7 @@
         state.holdingAds = false;
         if (state.adsLevel > 0) {
           state.adsLevel = 0;
+          state.lastAdsChangedAt = performance.now();
           publishInput();
           updateHUD();
         }
@@ -13919,6 +13925,7 @@
     } else {
       state.adsLevel = state.adsLevel > 0 ? 0 : 1;
     }
+    state.lastAdsChangedAt = performance.now();
     fpsAudio.playScope();
     publishInput();
     updateHUD();
@@ -14861,8 +14868,9 @@
         return;
       }
       state.input.shoot = true;
-      triggerClientShotFeedback();
+      // Send exact untouched aim/adsLevel BEFORE recoil kicks state.pitch/state.yaw
       publishInput();
+      triggerClientShotFeedback();
     }
   });
 
@@ -14967,8 +14975,8 @@
     else if (matchesKeyAction(e, "shoot")) {
       if (!state.input.shoot) {
         state.input.shoot = true;
-        triggerClientShotFeedback();
         if (state.joined) publishInput();
+        triggerClientShotFeedback();
       }
     } else if (matchesKeyAction(e, "inspect")) {
       e.preventDefault();
@@ -15326,7 +15334,10 @@
         state.localReloadUntil = 0;
       }
       if (me && me.adsLevel !== state.adsLevel && me.weaponId === "awp" && me.adsLevel === 0) {
-        state.adsLevel = 0;
+        const awpJustFired = Boolean(prevMe && prevMe.weaponId === "awp" && Number(me.ammo) < Number(prevMe.ammo));
+        if (awpJustFired || receivedAt - (state.lastAdsChangedAt || 0) > 250) {
+          state.adsLevel = 0;
+        }
       }
 
       updateHUD();

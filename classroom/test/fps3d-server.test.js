@@ -1318,3 +1318,74 @@ test("flashbang blinds unobstructed targets at long CS sightlines while rewardin
 
   h.engine.shutdown();
 });
+
+test("scoped AWP hits standing/crouched visual headboxes accurately without recoilHeat drift or harsh micro-move penalty", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
+  const h = makeHarness();
+  const wsA = h.makeSocket("10.13.1.1");
+  const wsB = h.makeSocket("10.13.1.2");
+  const profA = { userId: "u_awp_a", username: "Sniper" };
+  const profB = { userId: "u_awp_b", username: "Target" };
+
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_join",
+    payload: { mapId: "dust2", team: "red", loadout: { primary: "awp", secondary: "deagle", melee: "knife" } }
+  }, profA);
+  h.engine.handleMessage(wsB, {
+    type: "fps3d_join",
+    payload: { mapId: "dust2", team: "blue" }
+  }, profB);
+  const tokA = h.lastMsg(wsA, "fps3d_joined_ack").payload.controlToken;
+  const room = h.engine._getRooms().get(FPS3D_ROOM_ID);
+  const shooter = room.players.get("u_awp_a");
+  const target = room.players.get("u_awp_b");
+
+  // Open unobstructed north-south lane at x = 0 (Wait: use x = -4? Use south lane z = 29, x = -20 -> x = +15!)
+  const setupDuel = (crouched, targetHeadOffsetY) => {
+    // Open 28m lane along top of T platform (y=1.2, z=32, clear of cover/pillars at z=25..28.8)
+    shooter.x = -14; shooter.y = 1.2; shooter.z = 32;
+    shooter.vx = 0; shooter.vz = 0; shooter.vy = 0; shooter.grounded = true;
+    shooter.spawnShieldUntil = 0; shooter.fireCooldownUntil = 0; shooter.reloadingUntil = 0;
+    shooter.ammo[1] = 5; shooter.activeSlot = 1; shooter.prevShoot = false;
+    shooter.recoilHeat = 3.0; // Residual heat must NOT drift scoped AWP upward!
+    shooter.adsLevel = 2;
+
+    target.alive = true; target.hp = 100; target.armor = 50; target.spawnShieldUntil = 0;
+    target.x = 14; target.y = 1.2; target.z = 32; target.crouch = crouched; // 28m straight +X
+    target.vx = 0; target.vy = 0; target.vz = 0; target.grounded = true;
+
+    room.poseHistory = [];
+    const eyeY = shooter.y + 1.52;
+    const dist = target.x - shooter.x;
+    const pitch = Math.atan2(target.y + targetHeadOffsetY - eyeY, dist);
+    const yaw = -Math.PI / 2; // facing +X
+    return { yaw, pitch };
+  };
+
+  // 1) Standing head top / helmet (y = 1.82) at 30m with residual recoilHeat = 3.0
+  let aim = setupDuel(false, 1.82);
+  shooter.vx = 1.4; // slow counter-strafe deadzone (<= 1.8 m/s)
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, adsLevel: 2, yaw: aim.yaw, pitch: aim.pitch }
+  }, profA);
+  assert.equal(target.alive, false, "scoped AWP aiming at standing helmet (y=1.82) must hit headshot at 30m");
+
+  // 2) Crouched visual head center (y = 1.166, which missed old 1.04 hitbox!) at 30m
+  aim = setupDuel(true, 1.166);
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, adsLevel: 2, yaw: aim.yaw, pitch: aim.pitch }
+  }, profA);
+  assert.equal(target.alive, false, "scoped AWP aiming at crouched visual head (y=1.166) must hit headshot at 30m");
+
+  // 3) Weapon switch clears recoilHeat
+  shooter.recoilHeat = 2.8;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, slot: 2, yaw: 0, pitch: 0 }
+  }, profA);
+  assert.equal(shooter.recoilHeat, 0, "switching weapon slot must clear residual recoilHeat");
+
+  h.engine.shutdown();
+});

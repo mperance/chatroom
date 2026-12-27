@@ -888,3 +888,16 @@ test("top-left tactical minimap renders cached map geometry, live entities, and 
   assert.match(fps3dSrc, /recordRadarGunfire\(tr\);/);
   assert.match(fps3dSrc, /setDisplayCached\(ui\.minimapWrap,\s*"minimapDisplay",\s*ended\s*\?\s*"none"\s*:\s*"block"\);/);
 });
+
+test("AWP client sends untouched aim before recoil kick and guards scope against stale snapshots", () => {
+  const fps3dSrc = fs.readFileSync(path.join(__dirname, "../public/fps3d.js"), "utf8");
+  const serverSrc = fs.readFileSync(path.join(__dirname, "../fps3d_server.js"), "utf8");
+  const pveSrc = fs.readFileSync(path.join(__dirname, "../fps3d_pve.js"), "utf8");
+
+  assert.match(fps3dSrc, /state\.input\.shoot\s*=\s*true;[\s\S]{0,120}publishInput\(\);\s*triggerClientShotFeedback\(\);/);
+  assert.match(fps3dSrc, /if\s*\(state\.joined\)\s*publishInput\(\);\s*triggerClientShotFeedback\(\);/);
+  assert.match(fps3dSrc, /lastAdsChangedAt/);
+  assert.match(fps3dSrc, /awpJustFired/);
+  assert.match(serverSrc, /const isScopedSniper = weapon\.adsType === "scope" && shooter\.adsLevel > 0;/);
+  assert.match(pveSrc, /const isScopedSniper = weapon\.adsType === "scope" && shooter\.adsLevel > 0;/);
+});
