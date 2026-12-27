@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-27-gunmayhem-v12";
+const LOCAL_CLIENT_VERSION = "2026-12-27-gunmayhem-v13";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -5186,6 +5186,24 @@ function closeChangelogModal() {
   modal.classList.remove("active");
 }
 
+function getBountyPosterModalEl() {
+  return document.getElementById("bounty-poster-modal");
+}
+
+function openBountyPosterModal() {
+  const modal = getBountyPosterModalEl();
+  if (!modal) return;
+  modal.classList.add("active");
+}
+
+function closeBountyPosterModal() {
+  const modal = getBountyPosterModalEl();
+  if (!modal) return;
+  modal.classList.remove("active");
+}
+window.openBountyPosterModal = openBountyPosterModal;
+window.closeBountyPosterModal = closeBountyPosterModal;
+
 function maybeAutoShowChangelog() {
   if (changelogShownThisLoad) return;
   if (document.body.getAttribute("data-auth-locked") === "true") return;
@@ -7882,12 +7900,36 @@ window.AppRouter = (() => {
     document.addEventListener("click", (e) => {
       const target = e.target;
       if (!target || typeof target.closest !== "function") return;
+      if (target.closest("[data-open-bounty='true']")) {
+        openBountyPosterModal();
+        return;
+      }
+      if (target.closest("#bounty-poster-close") || target.closest("#bounty-poster-ok")) {
+        closeBountyPosterModal();
+        return;
+      }
+      if (target.closest("#bounty-go-vibe-btn")) {
+        closeBountyPosterModal();
+        closeChangelogModal();
+        if (typeof navigateTo === "function") navigateTo("/vibe");
+        return;
+      }
+      if (target.id === "bounty-poster-modal") {
+        closeBountyPosterModal();
+        return;
+      }
       if (target.closest("#changelog-modal-close") || target.closest("#changelog-modal-ok")) {
         closeChangelogModal();
         return;
       }
       if (target.id === "changelog-modal") {
         closeChangelogModal();
+      }
+    });
+    document.getElementById("changelog-bounty-card")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openBountyPosterModal();
       }
     });
     document.getElementById("hub-loadout-cases-btn")?.addEventListener("click", () => navigateTo("/cases"));
@@ -8037,6 +8079,11 @@ window.AppRouter = (() => {
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        const bm = getBountyPosterModalEl();
+        if (bm?.classList.contains("active")) {
+          closeBountyPosterModal();
+          return;
+        }
         const cm = getChangelogModalEl();
         if (cm?.classList.contains("active")) {
           closeChangelogModal();

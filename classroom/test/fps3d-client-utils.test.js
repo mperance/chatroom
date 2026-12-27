@@ -766,6 +766,15 @@ test("demolition client snaps survivors on sub-round/team/freeze transitions and
 
   assert.match(indexHtml, /id="changelog-modal"/);
   assert.match(indexHtml, /id="hub-changelog-btn"/);
+  assert.match(indexHtml, /id="bounty-poster-modal"/);
+  assert.match(indexHtml, /id="changelog-bounty-card"/);
+  assert.match(indexHtml, /id="sidebar-bounty-card"/);
+  assert.match(indexHtml, /id="chat-header-bounty-btn"/);
+  // Bounty section must appear as the very first card inside changelog modal
+  const bountyIdx = indexHtml.indexOf('id="changelog-bounty-card"');
+  const gunMayhemIdx = indexHtml.indexOf('assets/changelog/gun_mayhem.jpg');
+  const magepkIdx = indexHtml.indexOf('assets/changelog/magepk.webp');
+  assert.ok(bountyIdx > 0 && gunMayhemIdx > bountyIdx && magepkIdx > gunMayhemIdx, "bounty must be #1 and gun mayhem #2 in changelog");
   assert.match(appSrc, /let changelogShownThisLoad = false;/);
   assert.match(appSrc, /maybeAutoShowChangelog\(\);/);
   // Must NOT suppress reopening via persistent localStorage key
@@ -780,6 +789,8 @@ test("demolition client snaps survivors on sub-round/team/freeze transitions and
 
   const changelogDir = path.join(__dirname, "../public/assets/changelog");
   for (const file of [
+    "bounty_poster.jpg",
+    "gun_mayhem.jpg",
     "magepk.webp",
     "demolition.webp",
     "inferno.webp",

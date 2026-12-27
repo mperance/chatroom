@@ -89,7 +89,7 @@ test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + F
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /href="style\.css\?v=gm12"/);
+  assert.match(indexHtml, /href="style\.css\?v=gm13"/);
   assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm12"/);
   assert.match(indexHtml, /src="arena\.js\?v=gm12"/);
   assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm12"/);

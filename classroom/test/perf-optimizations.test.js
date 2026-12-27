@@ -44,7 +44,7 @@ test("PvZ is completely removed and static cache headers + WS deflate + hidden l
     const infoRes = await fetchRaw(`${baseUrl}/api/info`);
     assert.equal(infoRes.status, 200);
     const info = JSON.parse(infoRes.body);
-    assert.equal(info.clientVersion, "2026-12-27-gunmayhem-v12");
+    assert.equal(info.clientVersion, "2026-12-27-gunmayhem-v13");
     assert.equal("pvzEnabled" in info.gameConfig, false);
     assert.equal("pvz" in info.gameShutdowns, false);
 
@@ -82,9 +82,10 @@ test("PvZ is completely removed and static cache headers + WS deflate + hidden l
     assert.equal(studioJsRes.status, 200);
     assert.match(String(studioJsRes.headers["cache-control"] || ""), /max-age=604800/);
 
-    const styleRes = await fetchRaw(`${baseUrl}/style.css?v=gm12`);
+    const styleRes = await fetchRaw(`${baseUrl}/style.css?v=gm13`);
     assert.equal(styleRes.status, 200);
     assert.match(styleRes.body, /\.gm-asset-card/);
+    assert.match(styleRes.body, /\.bounty-poster-sheet/);
 
     // 4. WebSocket server enables lightweight perMessageDeflate
     assert.ok(wss.options.perMessageDeflate, "perMessageDeflate should be enabled");

@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=gm12">
+  <link rel="stylesheet" href="style.css?v=gm13">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -159,6 +159,10 @@
             <span class="spatial-kpi-unit">CREDITS · 武器积分</span>
           </div>
           <div class="spatial-kpi-sep" aria-hidden="true"></div>
+          <button type="button" class="hub-bounty-btn" id="hub-bounty-btn" data-open-bounty="true" title="查看本周原创游戏悬赏令海报（最高赢 10,000 积分）">
+            <span class="bounty-spark" aria-hidden="true">🏆</span>
+            <span>1万分悬赏</span>
+          </button>
           <button type="button" class="hub-changelog-btn" id="hub-changelog-btn" title="查看本周图文更新公告">
             <span class="hub-changelog-dot" aria-hidden="true"></span>
             <span>本周更新公告</span>
@@ -361,6 +365,10 @@
         </div>
 
         <div class="portal-user-bar">
+          <button type="button" class="portal-action-btn portal-btn-bounty" id="games-bounty-btn" data-open-bounty="true" title="做一款新游戏上线聊天室，最高赢 10,000 积分">
+            <span aria-hidden="true">🏆</span>
+            <span>新游戏悬赏</span>
+          </button>
           <div class="portal-stat-pill" id="games-points-pill">
             <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
             <span id="games-points-text">0 积分</span>
@@ -775,6 +783,16 @@
           </div>
         </div>
 
+        <!-- 🏆 本周新游戏悬赏令（显眼置顶但不改变原有频道格局） -->
+        <button type="button" class="sidebar-bounty-card" id="sidebar-bounty-card" data-open-bounty="true" title="点击展开本周原创游戏悬赏海报">
+          <span class="sidebar-bounty-badge" aria-hidden="true">🏆</span>
+          <span class="sidebar-bounty-copy">
+            <strong>本周悬赏 · 原创游戏征集</strong>
+            <span>人气上线聊天室 · 最高赢 <b>10,000</b> 积分</span>
+          </span>
+          <span class="sidebar-bounty-cta">海报 ›</span>
+        </button>
+
         <!-- 🎮 游戏大厅 -->
         <div class="channel-group-header" id="sidebar-games-header">
           <span class="channel-group-title" style="padding:0;">
@@ -946,6 +964,10 @@
                 <span>发布任务</span>
               </button>
               <span id="online-count" class="online-pill">1 人在线</span>
+              <button type="button" class="chat-header-bounty-pill" id="chat-header-bounty-btn" data-open-bounty="true" title="点击打开本周原创游戏悬赏令海报">
+                <span aria-hidden="true">🏆</span>
+                <span>新游戏悬赏 · 最高1万分</span>
+              </button>
             </div>
             <div class="chat-topic" style="display:none;">
               <span class="topic-dot"></span>
@@ -2847,7 +2869,7 @@
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1"></script>
   <script src="game-fullscreen.js?v=perf1"></script>
-  <script src="app.js?v=gm12"></script>
+  <script src="app.js?v=gm13"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
@@ -3294,9 +3316,9 @@
     <div class="im-modal-card changelog-modal-card">
       <div class="changelog-modal-header">
         <div class="changelog-header-copy">
-          <span class="changelog-eyebrow">WEEKLY UPDATE · 2026.12.19 – 12.25</span>
+          <span class="changelog-eyebrow">WEEKLY UPDATE · 2026.12.21 – 12.27</span>
           <h3 class="changelog-title" id="changelog-modal-title">云课堂本周新内容公告</h3>
-          <p class="changelog-subtitle">两款新游戏、CS 爆破模式与炼狱小镇、2 把全新刀型、5 大专属武器箱及 10 款新皮肤正式上线！</p>
+          <p class="changelog-subtitle">本周重磅「原创游戏悬赏令」最高赢 10,000 积分！混乱大枪战可视化地图工坊与 10 大陷阱同步上线！</p>
         </div>
         <button type="button" class="im-modal-close changelog-close-btn" id="changelog-modal-close" aria-label="关闭更新公告">
           <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
@@ -3305,6 +3327,47 @@
 
       <div class="changelog-modal-body">
         <div class="changelog-grid">
+          <!-- 第 1 板块：本周重磅悬赏（可点开查看完整精美好看海报） -->
+          <article class="changelog-card changelog-bounty-hero" id="changelog-bounty-card" data-open-bounty="true" role="button" tabindex="0" aria-label="点开查看本周原创游戏悬赏海报">
+            <div class="changelog-bounty-media">
+              <img src="assets/changelog/bounty_poster.jpg" alt="本周原创游戏悬赏令主视觉海报" loading="eager">
+              <span class="changelog-tag is-bounty">🏆 本周重磅悬赏</span>
+              <span class="changelog-bounty-click-tip">点击展开高清海报 ↗</span>
+            </div>
+            <div class="changelog-bounty-body">
+              <span class="changelog-bounty-kicker">CREATOR BOUNTY · 你的游戏，全班来玩！</span>
+              <h4>原创游戏征集令 · 做新游戏赢 10,000 积分大奖！</h4>
+              <p class="changelog-bounty-lead">
+                自己构思或指挥 AI 做一款全新小游戏！只要你的作品被大部分同学认可、觉得好玩，就能<b>正式上线云课堂聊天室游戏中心</b>，并瓜分丰厚积分大奖！
+              </p>
+              <div class="changelog-bounty-prizes">
+                <span class="bounty-mini-prize is-first">🥇 第一名 <b>10,000</b> 积分</span>
+                <span class="bounty-mini-prize is-second">🥈 第二名 <b>5,000</b> 积分</span>
+                <span class="bounty-mini-prize is-third">🥉 第三名 <b>2,000</b> 积分</span>
+              </div>
+              <div class="changelog-bounty-foot">
+                <span class="changelog-bounty-note">不限题材与玩法 · 认可达标直接上线聊天室</span>
+                <span class="changelog-bounty-cta-pill">📜 点开查看悬赏海报 →</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- 第 2 板块：混乱大枪战重大更新 -->
+          <article class="changelog-card">
+            <div class="changelog-card-media">
+              <img src="assets/changelog/gun_mayhem.jpg" alt="混乱大枪战可视化地图工坊与10大陷阱实机画面" loading="lazy">
+              <span class="changelog-tag is-hot">重磅升级</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>混乱大枪战 · 地图工坊与 10 大陷阱</h4>
+              <ul>
+                <li>全新<b>可视化素材拖拽地图工坊</b>：10 大陷阱（钢刺排 / 碰碰球 / 高压电弧塔 / 烈焰喷火口等，最多放 24 个）、12 种积木、15 套像素远景与 AI 协同制图。</li>
+                <li>支持<b>单人零负担即时试玩</b>与<b>班级共享地图库</b>，同学自制图可点赞、仿制并一键拉全班联机开打。</li>
+                <li>升级 360° 鼠标瞄准与反向后坐力起飞、17 种空投武器、10 秒机关觉醒与一条命 5 回合决 MVP。</li>
+              </ul>
+            </div>
+          </article>
+
           <article class="changelog-card">
             <div class="changelog-card-media">
               <img src="assets/changelog/magepk.webp" alt="贵族魔法 PK 场星穹大露台画面" loading="lazy">
@@ -3382,8 +3445,8 @@
           <div class="changelog-extra-title">本周同步上线的其他新内容</div>
           <div class="changelog-mini-grid">
             <div class="changelog-mini-item">
-              <strong>平台枪战像素特效</strong>
-              <span>引入 pixelfx 粒子精灵表，新增枪口火光、命中火花、火箭爆炸与打击震感</span>
+              <strong>混乱大枪战 49 套 pixelfx 特效</strong>
+              <span>涵盖 17 种武器、终结慢动作定格、星门传送门与反重力上升风道</span>
             </div>
             <div class="changelog-mini-item">
               <strong>再派见习骑士来 v6</strong>
@@ -3402,8 +3465,98 @@
       </div>
 
       <div class="changelog-modal-footer">
-        <span class="changelog-footer-tip">每次重新打开聊天室都会弹出 · 也可随时点击大厅右上角「本周更新公告」查看</span>
+        <span class="changelog-footer-tip">每次重新打开聊天室都会弹出 · 也可随时点击大厅与聊天室顶栏「悬赏 / 本周更新公告」查看</span>
         <button type="button" class="changelog-confirm-btn" id="changelog-modal-ok">我知道了，进入大厅</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🏆 本周原创游戏悬赏令 · 高清精美活动海报弹窗 -->
+  <div id="bounty-poster-modal" class="im-modal-overlay bounty-poster-overlay" role="dialog" aria-modal="true" aria-labelledby="bounty-poster-title">
+    <div class="bounty-poster-sheet">
+      <button type="button" class="bounty-poster-close" id="bounty-poster-close" aria-label="关闭悬赏海报">
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+      </button>
+
+      <div class="bounty-poster-scroll">
+        <!-- 海报顶部主视觉画幅 -->
+        <div class="bounty-poster-hero">
+          <img class="bounty-poster-art" src="assets/changelog/bounty_poster.jpg" alt="云课堂原创游戏悬赏令奖杯与全息游戏手柄主视觉">
+          <div class="bounty-poster-scrim" aria-hidden="true"></div>
+          <span class="bounty-corner tl" aria-hidden="true"></span>
+          <span class="bounty-corner tr" aria-hidden="true"></span>
+          <div class="bounty-poster-hero-content">
+            <span class="bounty-poster-badge">⚡ 本周重磅悬赏令 · CLOUD CLASSROOM BOUNTY</span>
+            <h2 class="bounty-poster-title" id="bounty-poster-title">做一款新游戏，上线聊天室！</h2>
+            <p class="bounty-poster-subtitle">
+              只要你做的游戏<b>被大部分同学认可、大家觉得好玩</b>，就能直接上线云课堂游戏中心，让全班一起玩，还能抱走最高 <b>10,000 积分</b> 大奖！
+            </p>
+          </div>
+        </div>
+
+        <!-- 海报中段：三大积分领奖台 -->
+        <div class="bounty-poster-body">
+          <div class="bounty-section-heading">
+            <span class="bounty-heading-line" aria-hidden="true"></span>
+            <span>🏆 悬赏积分奖励榜单</span>
+            <span class="bounty-heading-line" aria-hidden="true"></span>
+          </div>
+
+          <div class="bounty-podium-grid">
+            <div class="bounty-podium-card is-second">
+              <div class="bounty-rank-pill">🥈 第二名</div>
+              <div class="bounty-points-num">5,000<span>积分</span></div>
+              <p class="bounty-podium-perk">亚军高额积分奖<br>人气达标同样上线聊天室</p>
+            </div>
+
+            <div class="bounty-podium-card is-first">
+              <div class="bounty-crown-tag">👑 冠军大奖</div>
+              <div class="bounty-rank-pill">🥇 第一名</div>
+              <div class="bounty-points-num">10,000<span>积分</span></div>
+              <p class="bounty-podium-perk"><b>直接上线聊天室游戏中心</b><br>全班游玩 + 专属作者署名</p>
+            </div>
+
+            <div class="bounty-podium-card is-third">
+              <div class="bounty-rank-pill">🥉 第三名</div>
+              <div class="bounty-points-num">2,000<span>积分</span></div>
+              <p class="bounty-podium-perk">季军高额积分奖<br>人气达标同样上线聊天室</p>
+            </div>
+          </div>
+
+          <!-- 超通俗 3 步怎么玩 -->
+          <div class="bounty-section-heading is-steps">
+            <span class="bounty-heading-line" aria-hidden="true"></span>
+            <span>🚀 怎么参加？三步超简单</span>
+            <span class="bounty-heading-line" aria-hidden="true"></span>
+          </div>
+
+          <div class="bounty-steps-grid">
+            <div class="bounty-step-card">
+              <span class="bounty-step-num">01</span>
+              <strong>做出你的新游戏</strong>
+              <p>类型不限！对战、闯关、卡牌、像素、3D、整活都欢迎，可以自己写，也可以<b>指挥 AI 一起做</b>。</p>
+            </div>
+            <div class="bounty-step-card">
+              <span class="bounty-step-num">02</span>
+              <strong>发给同学们试玩</strong>
+              <p>提交到「VibeCoding 实验室」作品墙或在聊天室分享给同学试玩，好玩有趣最关键！</p>
+            </div>
+            <div class="bounty-step-card">
+              <span class="bounty-step-num">03</span>
+              <strong>认可即上线领大奖</strong>
+              <p>获得大多数玩家点赞认可，老师验收后正式上线聊天室，按排名直接发放 <b>1万 / 5千 / 2千积分</b>！</p>
+            </div>
+          </div>
+
+          <div class="bounty-poster-tip">
+            <span>💎 积分超实用：可在 CS 武器库买箱子、买钥匙、换限定皮肤与珍藏刀具！</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bounty-poster-footer">
+        <button type="button" class="bounty-poster-btn is-primary" id="bounty-go-vibe-btn">✨ 去 VibeCoding 实验室投稿 / 找灵感 →</button>
+        <button type="button" class="bounty-poster-btn is-ghost" id="bounty-poster-ok">我知道了</button>
       </div>
     </div>
   </div>
