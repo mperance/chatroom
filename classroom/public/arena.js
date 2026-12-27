@@ -36,7 +36,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm14";
+  const GM_VFX_VERSION = "gm15";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -165,12 +165,15 @@
   };
 
   /* ========================================================================
-   * 1. 程序化 WebAudio 复古街机枪战音效（零网络资源、零卡顿）
+   * 1. 程序化 WebAudio 街机枪战音效引擎 v2（动态压限母线 + 多层瞬态/低频冲击/微随机音高）
    * ======================================================================== */
   const sfx = (() => {
     let actx = null;
+    let masterBus = null;
     let noiseBuf = null;
+    let warmNoiseBuf = null;
     let muted = false;
+    const lastShotAt = new Map();
 
     function ensure() {
       if (muted) return null;
@@ -182,50 +185,110 @@
       if (actx.state === "suspended") {
         actx.resume().catch(() => {});
       }
+      if (!masterBus && actx) {
+        try {
+          const mg = actx.createGain();
+          mg.gain.setValueAtTime(0.88, actx.currentTime);
+          if (typeof actx.createDynamicsCompressor === "function") {
+            const comp = actx.createDynamicsCompressor();
+            comp.threshold.setValueAtTime(-14, actx.currentTime);
+            comp.knee.setValueAtTime(16, actx.currentTime);
+            comp.ratio.setValueAtTime(6, actx.currentTime);
+            comp.attack.setValueAtTime(0.002, actx.currentTime);
+            comp.release.setValueAtTime(0.11, actx.currentTime);
+            mg.connect(comp);
+            comp.connect(actx.destination);
+          } else {
+            mg.connect(actx.destination);
+          }
+          masterBus = mg;
+        } catch (_) {
+          masterBus = actx.destination;
+        }
+      }
       if (!noiseBuf && actx) {
-        const len = Math.floor(actx.sampleRate * 0.5);
+        const len = Math.floor(actx.sampleRate * 1.0);
         noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+        warmNoiseBuf = actx.createBuffer(1, len, actx.sampleRate);
         const ch = noiseBuf.getChannelData(0);
-        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+        const wch = warmNoiseBuf.getChannelData(0);
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          ch[i] = white;
+          lp = lp * 0.72 + white * 0.28;
+          wch[i] = lp * 1.75;
+        }
       }
       return actx;
     }
 
-    function playNoise(dur, freq, q, gainVal, type = "bandpass") {
-      const c = ensure();
-      if (!c || !noiseBuf) return;
-      const now = c.currentTime;
-      const src = c.createBufferSource();
-      src.buffer = noiseBuf;
-      const flt = c.createBiquadFilter();
-      flt.type = type;
-      flt.frequency.setValueAtTime(freq, now);
-      flt.Q.value = q;
-      const g = c.createGain();
-      g.gain.setValueAtTime(gainVal, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      src.connect(flt);
-      flt.connect(g);
-      g.connect(c.destination);
-      src.start(now);
-      src.stop(now + dur + 0.02);
+    function jitter(base, span = 0.055) {
+      return base * (1 + (Math.random() * 2 - 1) * span);
     }
 
-    function playTone(f0, f1, dur, wave, gainVal) {
+    function playNoise(dur, freq, q, gainVal, type = "bandpass", opts = null) {
       const c = ensure();
-      if (!c) return;
-      const now = c.currentTime;
+      if (!c || !noiseBuf || !masterBus) return;
+      const delay = opts && opts.delay ? opts.delay : 0;
+      const t0 = c.currentTime + delay;
+      const buf = (opts && opts.warm && warmNoiseBuf) ? warmNoiseBuf : noiseBuf;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const flt = c.createBiquadFilter();
+      flt.type = type;
+      const f0 = Math.max(40, freq);
+      const f1 = opts && opts.freqEnd ? Math.max(40, opts.freqEnd) : f0;
+      flt.frequency.setValueAtTime(f0, t0);
+      if (f1 !== f0) {
+        flt.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+      }
+      flt.Q.value = q;
+      const g = c.createGain();
+      const peak = Math.max(0.002, gainVal);
+      const atk = Math.min(0.004, dur * 0.15);
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(masterBus);
+      const offset = Math.random() * Math.max(0, Math.min(0.45, buf.duration - dur - 0.05));
+      src.start(t0, offset);
+      src.stop(t0 + dur + 0.025);
+    }
+
+    function playTone(f0, f1, dur, wave, gainVal, opts = null) {
+      const c = ensure();
+      if (!c || !masterBus) return;
+      const delay = opts && opts.delay ? opts.delay : 0;
+      const t0 = c.currentTime + delay;
       const osc = c.createOscillator();
       osc.type = wave;
-      osc.frequency.setValueAtTime(f0, now);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+      osc.frequency.setValueAtTime(Math.max(20, f0), t0);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
       const g = c.createGain();
-      g.gain.setValueAtTime(gainVal, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      osc.connect(g);
-      g.connect(c.destination);
-      osc.start(now);
-      osc.stop(now + dur + 0.02);
+      const peak = Math.max(0.002, gainVal);
+      const atk = Math.min(0.004, dur * 0.15);
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+      if (opts && opts.filterFreq) {
+        const flt = c.createBiquadFilter();
+        flt.type = opts.filterType || "lowpass";
+        flt.frequency.setValueAtTime(opts.filterFreq, t0);
+        if (opts.filterEnd) {
+          flt.frequency.exponentialRampToValueAtTime(Math.max(60, opts.filterEnd), t0 + dur);
+        }
+        flt.Q.value = opts.filterQ || 1.2;
+        osc.connect(flt);
+        flt.connect(g);
+      } else {
+        osc.connect(g);
+      }
+      g.connect(masterBus);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.025);
     }
 
     return {
@@ -234,51 +297,111 @@
         muted = !muted;
         return muted;
       },
-      shot(weaponId) {
+      shot(weaponId, isSelf = true) {
         if (muted) return;
+        const nowMs = performance.now();
+        const gateKey = `${isSelf ? "s" : "r"}:${weaponId || "pistol"}`;
+        const minGap = weaponId === "flamer" ? 48 : (isSelf ? 18 : 34);
+        if (nowMs - (lastShotAt.get(gateKey) || 0) < minGap) return;
+        lastShotAt.set(gateKey, nowMs);
+
+        const vol = isSelf ? 1.0 : 0.56;
         if (weaponId === "shotgun") {
-          playNoise(0.18, 520, 0.7, 0.28, "lowpass");
-          playTone(170, 42, 0.14, "triangle", 0.26);
+          // 轰雷双管霰弹：厚重胸腔低频轰鸣 + 宽频扫频火药爆响 + 清脆上膛泵动声！
+          playTone(jitter(168), jitter(34), 0.19, "sine", 0.40 * vol);
+          playTone(jitter(295), jitter(62), 0.11, "triangle", 0.22 * vol);
+          playNoise(0.24, jitter(2100), 0.65, 0.36 * vol, "lowpass", { warm: true, freqEnd: jitter(240) });
+          playNoise(0.036, jitter(3200), 0.9, 0.24 * vol, "highpass", { freqEnd: 1400 });
+          if (isSelf) {
+            playNoise(0.034, 2200, 2.2, 0.08 * vol, "bandpass", { delay: 0.14, freqEnd: 1400 });
+            playNoise(0.032, 2700, 2.4, 0.09 * vol, "bandpass", { delay: 0.21, freqEnd: 1800 });
+          }
         } else if (weaponId === "sniper") {
-          playNoise(0.24, 1500, 0.6, 0.30, "bandpass");
-          playTone(460, 58, 0.22, "sawtooth", 0.22);
-        } else if (weaponId === "smg" || weaponId === "minigun") {
-          playNoise(0.055, 1800, 1.1, 0.13, "bandpass");
-          playTone(290, 110, 0.05, "square", 0.09);
+          // 巴雷特重狙：超音速尖锐破空爆裂 + 震撼低音炮击 + 悠长尾响 + 拉栓金属声
+          playNoise(0.048, jitter(3800), 0.8, 0.34 * vol, "highpass", { freqEnd: 1200 });
+          playTone(jitter(230), jitter(30), 0.28, "sine", 0.42 * vol);
+          playTone(jitter(520), jitter(72), 0.18, "sawtooth", 0.20 * vol, { filterFreq: 1850, filterEnd: 320 });
+          playNoise(0.32, jitter(1150), 0.7, 0.24 * vol, "lowpass", { warm: true, delay: 0.02, freqEnd: 220 });
+          if (isSelf) {
+            playTone(1620, 880, 0.032, "triangle", 0.07 * vol, { delay: 0.22 });
+          }
+        } else if (weaponId === "smg") {
+          // 狂风冲锋枪：干净利落的高频脆响 + 紧致弹跳低频 + 机栓滴答（连射丝滑不刺耳）
+          playNoise(0.030, jitter(2650, 0.07), 1.3, 0.16 * vol, "bandpass", { freqEnd: 1180 });
+          playTone(jitter(310, 0.07), jitter(92, 0.07), 0.056, "triangle", 0.19 * vol);
+          playTone(jitter(1420, 0.06), 520, 0.018, "square", 0.055 * vol, { filterFreq: 2800 });
+        } else if (weaponId === "minigun") {
+          // 火神加特林：浑厚转管敲击低音 + 粗粝枪口爆音 + 金属转筒共鸣
+          playTone(jitter(215, 0.06), jitter(68, 0.06), 0.064, "triangle", 0.21 * vol);
+          playNoise(0.040, jitter(1950, 0.06), 1.1, 0.18 * vol, "bandpass", { freqEnd: 720 });
+          playTone(jitter(540, 0.05), 400, 0.044, "sawtooth", 0.06 * vol, { filterFreq: 1550 });
         } else if (weaponId === "laser") {
-          playTone(1180, 260, 0.11, "sawtooth", 0.14);
+          // 高能电弧激光枪：滤波丝滑科幻双振能量脉冲 + 电弧瞬态嘶鸣
+          playTone(jitter(1680), jitter(240), 0.135, "sawtooth", 0.16 * vol, { filterFreq: 2800, filterEnd: 520, filterQ: 2.0 });
+          playTone(jitter(840), jitter(175), 0.115, "sine", 0.19 * vol);
+          playNoise(0.026, jitter(4200), 1.5, 0.12 * vol, "highpass", { freqEnd: 1800 });
         } else if (weaponId === "flamer") {
-          playNoise(0.09, 950, 0.8, 0.12, "bandpass");
-        } else if (weaponId === "rocket" || weaponId === "nuke") {
-          playNoise(0.22, 420, 0.8, 0.22, "lowpass");
-          playTone(150, 320, 0.16, "sawtooth", 0.12);
+          // 龙息喷火器：暖噪声高压烈焰呼啸 + 火星噼啪声
+          playNoise(0.145, jitter(540, 0.08), 0.9, 0.17 * vol, "bandpass", { warm: true, freqEnd: jitter(1360, 0.08) });
+          playNoise(0.075, jitter(2600, 0.09), 1.4, 0.06 * vol, "bandpass", { freqEnd: 920 });
+        } else if (weaponId === "rocket") {
+          // RPG 火箭筒：炮管沉闷“嘭”发射 + 上扬喷气推进呼啸！
+          playTone(jitter(162), jitter(46), 0.16, "sine", 0.31 * vol);
+          playNoise(0.28, jitter(340), 1.1, 0.25 * vol, "bandpass", { warm: true, freqEnd: 1650 });
+          playTone(jitter(135), jitter(285), 0.18, "sawtooth", 0.10 * vol, { filterFreq: 960 });
+        } else if (weaponId === "nuke") {
+          // 末日核爆炮：超深沉重炮发射轰鸣 + 强压排气嘶啸
+          playTone(jitter(125), jitter(26), 0.36, "sine", 0.44 * vol);
+          playTone(jitter(210), jitter(54), 0.26, "sawtooth", 0.18 * vol, { filterFreq: 720 });
+          playNoise(0.36, jitter(260), 0.8, 0.30 * vol, "lowpass", { warm: true, freqEnd: 980 });
         } else if (weaponId === "plasma") {
-          playTone(540, 140, 0.18, "sine", 0.18);
-          playTone(810, 220, 0.14, "triangle", 0.10);
+          // 超载等离子炮：谐波共鸣能量球弹射
+          playTone(jitter(680), jitter(130), 0.20, "sine", 0.26 * vol);
+          playTone(jitter(1020), jitter(210), 0.16, "triangle", 0.16 * vol);
+          playNoise(0.085, jitter(2400), 2.2, 0.14 * vol, "bandpass", { freqEnd: 620 });
         } else if (weaponId === "sawgun") {
-          playTone(720, 1460, 0.12, "sawtooth", 0.16);
-          playNoise(0.11, 2200, 1.4, 0.12, "bandpass");
+          // 弹射链锯盘炮：高转速金属锯刃撕裂飞出
+          playTone(jitter(520), jitter(1560), 0.13, "sawtooth", 0.17 * vol, { filterFreq: 2800 });
+          playTone(jitter(1560), jitter(860), 0.09, "triangle", 0.12 * vol, { delay: 0.05 });
+          playNoise(0.12, jitter(3200), 1.8, 0.14 * vol, "bandpass", { freqEnd: 1400 });
         } else if (weaponId === "frostgun") {
-          playTone(1380, 560, 0.14, "triangle", 0.16);
-          playNoise(0.12, 3200, 1.6, 0.14, "highpass");
+          // 极寒冰矛炮：晶莹冰晶风铃泛音 + 极寒气爆 + 发射推力
+          playTone(jitter(1760), jitter(680), 0.15, "triangle", 0.17 * vol);
+          playTone(jitter(2640), jitter(1120), 0.13, "sine", 0.11 * vol);
+          playNoise(0.14, jitter(4400), 1.4, 0.15 * vol, "highpass", { freqEnd: 2000 });
+          playTone(jitter(210), jitter(75), 0.08, "sine", 0.18 * vol);
         } else if (weaponId === "railgun") {
-          playNoise(0.22, 2400, 0.9, 0.28, "bandpass");
-          playTone(1120, 160, 0.24, "sawtooth", 0.22);
+          // 雷神电磁枪：瞬间高压电弧闪爆 + 电磁线圈轰鸣 + 闷雷余震
+          playNoise(0.06, jitter(4600), 0.9, 0.30 * vol, "highpass", { freqEnd: 1200 });
+          playTone(jitter(1480), jitter(130), 0.26, "sawtooth", 0.22 * vol, { filterFreq: 2400, filterEnd: 380 });
+          playTone(jitter(190), jitter(36), 0.28, "sine", 0.34 * vol);
+          playNoise(0.28, jitter(1200), 0.7, 0.22 * vol, "lowpass", { warm: true, delay: 0.03, freqEnd: 260 });
         } else if (weaponId === "blackhole") {
-          playTone(220, 52, 0.34, "sine", 0.26);
-          playTone(440, 95, 0.28, "triangle", 0.14);
+          // 虚空黑洞炮：深空引力坍缩低频震颤
+          playTone(jitter(240), jitter(36), 0.38, "sine", 0.36 * vol);
+          playTone(jitter(360), jitter(72), 0.32, "triangle", 0.18 * vol);
+          playNoise(0.28, jitter(220), 1.6, 0.16 * vol, "bandpass", { warm: true, freqEnd: 820 });
         } else if (weaponId === "meteor") {
-          playNoise(0.24, 380, 0.7, 0.30, "lowpass");
-          playTone(165, 42, 0.22, "sawtooth", 0.24);
+          // 炎龙熔岩大炮：火山迫击炮轰击
+          playTone(jitter(150), jitter(34), 0.25, "sine", 0.38 * vol);
+          playTone(jitter(240), jitter(56), 0.18, "sawtooth", 0.18 * vol, { filterFreq: 880 });
+          playNoise(0.28, jitter(1100), 0.7, 0.28 * vol, "lowpass", { warm: true, freqEnd: 220 });
         } else if (weaponId === "arcane") {
-          playTone(660, 1240, 0.11, "sine", 0.14);
-          playTone(990, 540, 0.10, "triangle", 0.10);
+          // 星穹追踪魔导炮：清亮星光魔法双音弹射
+          playTone(jitter(740), jitter(1380), 0.12, "sine", 0.17 * vol);
+          playTone(jitter(1110), jitter(660), 0.11, "triangle", 0.12 * vol, { delay: 0.025 });
+          playNoise(0.07, jitter(3600), 1.8, 0.08 * vol, "highpass", { freqEnd: 1800 });
         } else if (weaponId === "grenade") {
-          playTone(460, 220, 0.10, "triangle", 0.15);
-          playNoise(0.08, 1200, 1.2, 0.11, "bandpass");
+          // 高爆手雷：清脆炮筒“咚！”抛射 + 气浪噗声
+          playTone(jitter(320), jitter(88), 0.13, "sine", 0.28 * vol);
+          playTone(jitter(540), jitter(210), 0.07, "triangle", 0.14 * vol);
+          playNoise(0.09, jitter(1350), 1.2, 0.14 * vol, "bandpass", { warm: true, freqEnd: 480 });
         } else {
-          playNoise(0.075, 1650, 1.0, 0.16, "bandpass");
-          playTone(340, 95, 0.07, "triangle", 0.15);
+          // 经典重手枪（高频使用核心枪感！）：清脆瞬态爆裂 + 扎实低中频重击 + 金属击锤 + 干脆火药尾音
+          playNoise(0.034, jitter(2900), 1.0, 0.24 * vol, "bandpass", { freqEnd: 1100 });
+          playTone(jitter(235), jitter(58), 0.098, "triangle", 0.30 * vol);
+          playTone(jitter(1150), jitter(320), 0.026, "square", 0.08 * vol, { filterFreq: 2600 });
+          playNoise(0.11, jitter(920), 0.8, 0.14 * vol, "lowpass", { warm: true, delay: 0.012, freqEnd: 320 });
         }
       },
       trapBeep(isFinal) {
@@ -383,12 +506,15 @@
       hit(heavy, shielded) {
         if (muted) return;
         if (shielded) {
-          playTone(880, 1320, 0.09, "sine", 0.13);
+          playTone(jitter(880, 0.04), jitter(1380, 0.04), 0.10, "sine", 0.15);
+          playTone(jitter(1320, 0.04), jitter(1760, 0.04), 0.08, "triangle", 0.09);
         } else if (heavy) {
-          playNoise(0.11, 900, 0.9, 0.22, "bandpass");
-          playTone(190, 55, 0.12, "square", 0.18);
+          playNoise(0.11, jitter(1150), 0.9, 0.24, "bandpass", { warm: true, freqEnd: 340 });
+          playTone(jitter(200), jitter(46), 0.14, "sine", 0.26);
+          playTone(jitter(360), jitter(110), 0.08, "triangle", 0.14);
         } else {
-          playTone(260, 110, 0.055, "square", 0.09);
+          playNoise(0.045, jitter(1650), 1.2, 0.13, "bandpass", { freqEnd: 620 });
+          playTone(jitter(275), jitter(95), 0.065, "triangle", 0.15);
         }
       },
       pickup() {
@@ -2717,38 +2843,110 @@
     }
   }
 
+  function traceCapsule(c, xLeft, xRight, radius) {
+    c.beginPath();
+    c.arc(xRight, 0, radius, -Math.PI * 0.5, Math.PI * 0.5);
+    c.arc(xLeft, 0, radius, Math.PI * 0.5, Math.PI * 1.5);
+    c.closePath();
+  }
+
   function drawBullet(b, now) {
     const vx = Number(b.vx) || 0;
     const vy = Number(b.vy) || 0;
     const ang = Math.atan2(vy, vx || 1);
+    const w = getWeapon(b.weaponId);
+
     if (b.weaponId === "flamer") {
-      // 超大炫酷火焰浪团（配合巨型 flamer_inferno 炮口火焰，整条火海压迫感拉满！）
-      const r = 13 + (Math.sin(now / 40 + b.x) * 3);
-      ctx.fillStyle = "rgba(234, 88, 12, 0.72)";
-      ctx.fillRect(Math.round(b.x - r), Math.round(b.y - r * 0.85), Math.round(r * 2), Math.round(r * 1.7));
+      // 超大炫酷火焰浪团（外圈暗红光晕 + 橘红厚火球 + 炽白中心，视觉体积扎实饱满！）
+      const r = 20 + (Math.sin(now / 36 + b.x) * 4);
+      ctx.save();
+      ctx.translate(Math.round(b.x), Math.round(b.y));
+      ctx.rotate(ang);
+      ctx.fillStyle = "rgba(185, 28, 28, 0.42)";
+      ctx.beginPath();
+      ctx.arc(-6, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(234, 88, 12, 0.86)";
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = "#fb923c";
-      ctx.fillRect(Math.round(b.x - r * 0.72), Math.round(b.y - r * 0.62), Math.round(r * 1.44), Math.round(r * 1.24));
+      ctx.beginPath();
+      ctx.arc(3, 0, r * 0.74, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = "#fef08a";
-      ctx.fillRect(Math.round(b.x - r * 0.42), Math.round(b.y - r * 0.35), Math.round(r * 0.84), Math.round(r * 0.7));
+      ctx.beginPath();
+      ctx.arc(5, 0, r * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
       return;
     }
-    const sheetKey = b.weaponId === "laser" ? "proj_laser" : "proj_tracer";
+
+    const isLaser = b.weaponId === "laser";
+    const sheetKey = isLaser ? "proj_laser" : "proj_tracer";
     const def = GM_VFX_DEFS[sheetKey];
     const fi = Math.floor((now / 1000) * def.fps) % def.frames;
-    const drawn = drawSheetFrame(sheetKey, fi, b.x, b.y, {
-      scale: b.weaponId === "laser" ? 0.85 : 0.62,
+    const spriteScale = w.visualScale || (isLaser ? 1.38 : 1.2);
+
+    // 1. 先绘制放大的 PixelFX 像素拖尾精灵，保留动态火星与烟尘质感
+    drawSheetFrame(sheetKey, fi, b.x, b.y, {
+      scale: spriteScale,
       rotation: ang,
       flipX: false,
       flipY: Math.cos(ang) < 0
     });
-    if (!drawn) {
-      ctx.save();
-      ctx.translate(Math.round(b.x), Math.round(b.y));
-      ctx.rotate(ang);
-      ctx.fillStyle = b.color || "#fde68a";
-      ctx.fillRect(-7, -2, 14, 4);
-      ctx.restore();
-    }
+
+    // 2. 叠加高对比度大号街机弹头 + 发光尾迹（无论明暗地图，飞来子弹都清晰醒目！）
+    const style = isLaser
+      ? { tailLen: 68, bodyHalf: 15, radius: 7.8, glow: "rgba(56, 189, 248, 0.36)", tail: "rgba(125, 211, 252, 0.58)", body: "#38bdf8", rim: "#082f49", core: "#ffffff" }
+      : (b.weaponId === "shotgun"
+        ? { tailLen: 42, bodyHalf: 8.5, radius: 7.8, glow: "rgba(251, 146, 60, 0.38)", tail: "rgba(253, 186, 116, 0.56)", body: "#fb923c", rim: "#431407", core: "#fff7ed" }
+        : (b.weaponId === "smg"
+          ? { tailLen: 48, bodyHalf: 10.5, radius: 6.6, glow: "rgba(56, 189, 248, 0.34)", tail: "rgba(103, 232, 249, 0.54)", body: "#38bdf8", rim: "#0c4a6e", core: "#ffffff" }
+          : (b.weaponId === "minigun"
+            ? { tailLen: 54, bodyHalf: 11.5, radius: 7.0, glow: "rgba(245, 158, 11, 0.38)", tail: "rgba(251, 191, 36, 0.58)", body: "#f59e0b", rim: "#451a03", core: "#fefce8" }
+            : { tailLen: 58, bodyHalf: 12.5, radius: 8.4, glow: "rgba(250, 204, 21, 0.40)", tail: "rgba(253, 224, 71, 0.60)", body: "#fbbf24", rim: "#0f172a", core: "#ffffff" })));
+
+    ctx.save();
+    ctx.translate(Math.round(b.x), Math.round(b.y));
+    ctx.rotate(ang);
+
+    // 2a. 渐变锥形发光尾流，强化弹道飞行方向与轨迹可读性
+    ctx.fillStyle = style.tail;
+    ctx.beginPath();
+    ctx.moveTo(0, -style.radius * 0.88);
+    ctx.lineTo(-style.tailLen, 0);
+    ctx.lineTo(0, style.radius * 0.88);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.68)";
+    ctx.beginPath();
+    ctx.moveTo(-2, -style.radius * 0.38);
+    ctx.lineTo(-style.tailLen * 0.62, 0);
+    ctx.lineTo(-2, style.radius * 0.38);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2b. 柔和外发光光晕（纯填充，零 shadowBlur，保持 120fps 丝滑）
+    ctx.fillStyle = style.glow;
+    traceCapsule(ctx, -style.bodyHalf - 3, style.bodyHalf + 2, style.radius + 5.5);
+    ctx.fill();
+
+    // 2c. 粗黑高对比描边 + 饱满高亮弹头主体
+    traceCapsule(ctx, -style.bodyHalf, style.bodyHalf, style.radius);
+    ctx.fillStyle = style.body;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = style.rim;
+    ctx.stroke();
+
+    // 2d. 弹头炽白高光核心
+    ctx.fillStyle = style.core;
+    traceCapsule(ctx, -style.bodyHalf * 0.45, style.bodyHalf * 0.68, style.radius * 0.44);
+    ctx.fill();
+
+    ctx.restore();
   }
 
   function drawProjectile(pr, now) {
@@ -2760,25 +2958,32 @@
       const urgent = pr.fuseInMs > 0 && pr.fuseInMs < 420 && Math.floor(now / 55) % 2 === 0;
       ctx.save();
       ctx.translate(Math.round(pr.x), Math.round(pr.y));
+      // 醒目外圈警告光环，飞来手雷一眼看清
+      ctx.fillStyle = urgent ? "rgba(239, 68, 68, 0.34)" : "rgba(132, 204, 22, 0.28)";
+      ctx.beginPath();
+      ctx.arc(0, 0, urgent ? 20 : 16, 0, Math.PI * 2);
+      ctx.fill();
       ctx.rotate((now / 90) * dir);
-      ctx.fillStyle = urgent ? "#ef4444" : "#365314";
-      ctx.fillRect(-6, -6, 12, 12);
+      ctx.fillStyle = urgent ? "#ef4444" : "#4d7c0f";
+      ctx.fillRect(-9, -9, 18, 18);
       ctx.strokeStyle = urgent ? "#fef08a" : "#0f172a";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(-6, -6, 12, 12);
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-9, -9, 18, 18);
+      ctx.fillStyle = "#bef264";
+      ctx.fillRect(-5, -5, 10, 4);
       ctx.fillStyle = "#facc15";
-      ctx.fillRect(-2, -9, 4, 4);
+      ctx.fillRect(-3, -13, 6, 5);
       ctx.restore();
       return;
     }
 
     if (pr.kind === "blackhole") {
-      // 黑洞引力吸扯外圈呼吸环 + 旋转吸积盘精灵表！
+      // 黑洞引力吸扯外圈呼吸环 + 放大旋转吸积盘精灵表！
       ctx.save();
-      const pulseR = 66 + Math.sin(now / 70) * 14;
-      ctx.strokeStyle = "rgba(168, 85, 247, 0.38)";
-      ctx.lineWidth = 3;
-      ctx.setLineDash([10, 8]);
+      const pulseR = 78 + Math.sin(now / 70) * 16;
+      ctx.strokeStyle = "rgba(168, 85, 247, 0.48)";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
       ctx.beginPath();
       ctx.arc(Math.round(pr.x), Math.round(pr.y), pulseR, 0, Math.PI * 2);
       ctx.stroke();
@@ -2786,10 +2991,10 @@
       ctx.restore();
       const def = GM_VFX_DEFS.proj_blackhole;
       const fi = Math.floor((now / 1000) * def.fps) % def.frames;
-      const drawn = drawSheetFrame("proj_blackhole", fi, pr.x, pr.y, { scale: 1.08 });
+      const drawn = drawSheetFrame("proj_blackhole", fi, pr.x, pr.y, { scale: 1.38 });
       if (!drawn) {
         ctx.fillStyle = "#020617";
-        ctx.beginPath(); ctx.arc(pr.x, pr.y, 18, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, 24, 0, Math.PI * 2); ctx.fill();
       }
       return;
     }
@@ -2801,11 +3006,37 @@
       fireball: "proj_fireball",
       arcane: "proj_arcane"
     };
+    const glowMap = {
+      nuke:     { glow: "rgba(250, 204, 21, 0.36)", tail: "rgba(251, 146, 60, 0.52)", r: 22, len: 86 },
+      plasma:   { glow: "rgba(192, 132, 252, 0.38)", tail: "rgba(216, 180, 254, 0.52)", r: 18, len: 74 },
+      sawdisc:  { glow: "rgba(56, 189, 248, 0.34)", tail: "rgba(125, 211, 252, 0.48)", r: 19, len: 64 },
+      frost:    { glow: "rgba(125, 211, 252, 0.38)", tail: "rgba(186, 230, 253, 0.55)", r: 16, len: 78 },
+      fireball: { glow: "rgba(249, 115, 22, 0.38)", tail: "rgba(251, 191, 36, 0.56)", r: 19, len: 76 },
+      arcane:   { glow: "rgba(192, 132, 252, 0.36)", tail: "rgba(233, 213, 255, 0.54)", r: 15, len: 66 },
+      rocket:   { glow: "rgba(251, 146, 60, 0.34)", tail: "rgba(253, 186, 116, 0.54)", r: 16, len: 78 }
+    };
+    const gStyle = glowMap[pr.kind] || glowMap.rocket;
+    ctx.save();
+    ctx.translate(Math.round(pr.x), Math.round(pr.y));
+    ctx.rotate(ang);
+    ctx.fillStyle = gStyle.tail;
+    ctx.beginPath();
+    ctx.moveTo(0, -gStyle.r * 0.62);
+    ctx.lineTo(-gStyle.len, 0);
+    ctx.lineTo(0, gStyle.r * 0.62);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = gStyle.glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, gStyle.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     const sheetKey = projMap[pr.kind] || "proj_rocket";
     const def = GM_VFX_DEFS[sheetKey];
     const fi = Math.floor((now / 1000) * def.fps) % def.frames;
-    const scaleMap = { nuke: 1.05, plasma: 0.92, sawdisc: 1.05, frost: 0.95, fireball: 1.15, arcane: 0.88 };
-    const scale = scaleMap[pr.kind] || 0.74;
+    const scaleMap = { nuke: 1.55, plasma: 1.38, sawdisc: 1.42, frost: 1.38, fireball: 1.48, arcane: 1.30 };
+    const scale = scaleMap[pr.kind] || 1.24;
     const drawn = drawSheetFrame(sheetKey, fi, pr.x, pr.y, {
       scale,
       rotation: pr.kind === "arcane" ? 0 : ang,
@@ -2813,8 +3044,16 @@
       flipY: pr.kind === "arcane" ? false : Math.cos(ang) < 0
     });
     if (!drawn) {
+      ctx.save();
+      ctx.translate(Math.round(pr.x), Math.round(pr.y));
+      ctx.rotate(ang);
+      traceCapsule(ctx, -14, 14, 9);
       ctx.fillStyle = pr.kind === "frost" ? "#7dd3fc" : (pr.kind === "arcane" || pr.kind === "plasma" ? "#c084fc" : "#fb923c");
-      ctx.fillRect(Math.round(pr.x - 10), Math.round(pr.y - 5), 20, 10);
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#0f172a";
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -2834,7 +3073,7 @@
     if (weaponId === "sniper") {
       spawnVfx("beam_sniper", x, y, { rotation: ang, flipX: false, flipY, localOffsetY: 22, scale: 1.95 });
       if (Number.isFinite(endX)) {
-        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, y2: Number.isFinite(endY) ? endY : y, life: 0.18, maxLife: 0.18, color: "#fef08a" });
+        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, y2: Number.isFinite(endY) ? endY : y, life: 0.25, maxLife: 0.25, color: "#fef08a" });
       }
       spawnShellCasing(x, y, dir);
       return;
@@ -2842,7 +3081,7 @@
     if (weaponId === "railgun") {
       spawnVfx("beam_lightning", x, y, { rotation: ang, flipX: false, flipY, localOffsetY: 8, scale: 1.45 });
       if (Number.isFinite(endX)) {
-        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, y2: Number.isFinite(endY) ? endY : y, life: 0.22, maxLife: 0.22, color: "#67e8f9" });
+        pushParticle({ kind: "rail", x1: x, y1: y, x2: endX, y2: Number.isFinite(endY) ? endY : y, life: 0.28, maxLife: 0.28, color: "#67e8f9" });
       }
       return;
     }
@@ -2919,7 +3158,7 @@
         a.shootFaceUntil = now + 200;
         const shotAng = Number.isFinite(ev.angle) ? ev.angle : (ev.dir < 0 ? Math.PI : 0);
         spawnWeaponMuzzle(ev.weaponId, ev.x, ev.y, shotAng, ev.endX, ev.endY, ev.ownerId);
-        sfx.shot(ev.weaponId);
+        sfx.shot(ev.weaponId, ev.ownerId === state.selfUserId);
       } else if (ev.kind === "round_fight") {
         triggerRoundFightCue(now);
       } else if (ev.kind === "traps_activate") {
@@ -3339,7 +3578,7 @@
     const endX = isRay ? clamp(mx + cosA * w.range, -40, WORLD.width + 40) : undefined;
     const endY = isRay ? clamp(my + sinA * w.range, -40, WORLD.height + 40) : undefined;
     spawnWeaponMuzzle(w.id, mx, my, ang, endX, endY, loc.userId);
-    sfx.shot(w.id);
+    sfx.shot(w.id, true);
     addTrauma(w.shake || 0.14);
     if (w.recoil >= 240) punchCamera(-cosA * 10, -sinA * 10);
     if (w.hitstopMs && isRay) triggerHitstop(28);
@@ -3579,13 +3818,17 @@
       ctx.globalAlpha = ratio;
       if (pt.kind === "rail") {
         ctx.strokeStyle = pt.color;
-        ctx.lineWidth = Math.max(2, Math.round(7 * ratio));
+        ctx.globalAlpha = ratio * 0.35;
+        ctx.lineWidth = Math.max(6, Math.round(18 * ratio));
         ctx.beginPath();
         ctx.moveTo(pt.x1, pt.y1);
         ctx.lineTo(pt.x2, pt.y2);
         ctx.stroke();
+        ctx.globalAlpha = ratio;
+        ctx.lineWidth = Math.max(3, Math.round(10 * ratio));
+        ctx.stroke();
         ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = Math.max(1, Math.round(3 * ratio));
+        ctx.lineWidth = Math.max(2, Math.round(4.5 * ratio));
         ctx.stroke();
       } else if (pt.kind === "casing") {
         ctx.fillStyle = "#b45309";
@@ -5744,7 +5987,8 @@
         pt.bullets.push({
           id: `pt_b_${pt.eventId++}`, ownerId: shooter.userId, weaponId: w.id, kind: w.kind,
           color: w.color, x: mx, y: my, vx: Math.cos(ang + sp) * spd, vy: Math.sin(ang + sp) * spd,
-          knockX: w.knockX || 520, knockY: w.knockY || -240, platDmg: w.platDmg || 20, expiresAt: now + (w.lifetimeMs || 1400)
+          radius: w.bulletRadius || (w.kind === "flame" ? 28 : 14),
+          knockX: w.knockX || 520, knockY: w.knockY || -240, platDmg: w.platDmg || 20, expiresAt: now + (w.lifetimeMs || 2200)
         });
       }
     }
@@ -5821,11 +6065,17 @@
         const keepB = [];
         for (const b of pt.bullets) {
           if (now >= b.expiresAt) continue;
+          const x1 = b.x, y1 = b.y;
           b.x += b.vx * dt; b.y += b.vy * dt;
+          const pad = Number(b.radius) || (b.kind === "flame" ? 28 : 14);
+          const segMinX = Math.min(x1, b.x) - pad;
+          const segMaxX = Math.max(x1, b.x) + pad;
+          const segMinY = Math.min(y1, b.y) - pad;
+          const segMaxY = Math.max(y1, b.y) + pad;
           let hit = false;
           for (const p of pt.players) {
             if (p.userId === b.ownerId || !p.alive) continue;
-            if (b.x >= p.x && b.x <= p.x + p.w && b.y >= p.y && b.y <= p.y + p.h) {
+            if (segMaxX >= p.x && segMinX <= p.x + p.w && segMaxY >= p.y && segMinY <= p.y + p.h) {
               const spd = Math.max(1, Math.hypot(b.vx, b.vy));
               const wDef = getWeapon(b.weaponId);
               const pctGain = Number(wDef?.damagePct || 10);
@@ -5998,7 +6248,7 @@
         damagedPlats,
         barrels: [],
         players: pt.players.map((p) => ({ ...p, respawnInMs: p.alive ? 0 : Math.max(0, p.respawnAt - now) })),
-        bullets: pt.bullets.map((b) => ({ id: b.id, ownerId: b.ownerId, weaponId: b.weaponId, kind: b.kind, color: b.color, x: Math.round(b.x), y: Math.round(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy) })),
+        bullets: pt.bullets.map((b) => ({ id: b.id, ownerId: b.ownerId, weaponId: b.weaponId, kind: b.kind, color: b.color, x: Math.round(b.x), y: Math.round(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy), r: Math.round(b.radius || 14) })),
         projectiles: [],
         crates: pt.crates.map((cr) => ({ id: cr.id, crateKind: cr.crateKind, itemId: cr.itemId, x: cr.x, targetY: cr.targetY, ageMs: Math.max(0, now - cr.spawnedAt), fallMs: 680, expiresInMs: Math.max(0, cr.expiresAt - now) })),
         events: pt.events,
@@ -6091,6 +6341,7 @@
     get transitionInfo() { return state.transition ? { mode: state.transition.mode, key: state.transition.key, frame: Math.floor(state.transition.frame) } : null; },
     get contraptions() { return state.contraptions; },
     get renderDurations() { return state.renderDurationSamples.slice(); },
-    get input() { return { ...state.input }; }
+    get input() { return { ...state.input }; },
+    playShotSfx(weaponId, isSelf = true) { sfx.shot(weaponId, isSelf); }
   };
 })();

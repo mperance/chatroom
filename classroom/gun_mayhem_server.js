@@ -69,8 +69,8 @@ const BARREL_KNOCK_X = 1480;
 const BARREL_KNOCK_Y = -540;
 const BARREL_PLAT_DMG = 115;
 const BODY_SLAM_COOLDOWN_MS = 320;
-const MAX_BULLETS = 112;
-const MAX_PROJECTILES = 36;
+const MAX_BULLETS = 160;
+const MAX_PROJECTILES = 48;
 const MAX_EVENTS = 42;
 const EVENT_TTL_MS = 750;
 
@@ -1180,6 +1180,7 @@ function createGunMayhemEngine(deps = {}) {
           vx: cosA * w.speed + player.vx * 0.22,
           vy: sinA * w.speed - 95,
           bounces: 0,
+          hitRadius: w.bulletRadius || 14,
           radius: w.blastRadius || PHYSICS.grenadeRadius,
           knockX: w.knockX || PHYSICS.grenadeKnockX,
           knockY: w.knockY || PHYSICS.grenadeKnockY,
@@ -1214,6 +1215,7 @@ function createGunMayhemEngine(deps = {}) {
           pullRadius: w.pullRadius || 0,
           homingAccel: w.homingAccel || 0,
           speed: w.speed,
+          hitRadius: w.bulletRadius || 18,
           radius: w.blastRadius || 0,
           knockX: w.knockX,
           knockY: w.knockY,
@@ -1244,6 +1246,7 @@ function createGunMayhemEngine(deps = {}) {
         y: muzzleY,
         vx: Math.cos(fireAng) * speed,
         vy: Math.sin(fireAng) * speed,
+        radius: w.bulletRadius || (w.kind === "flame" ? 28 : 14),
         knockX: w.knockX,
         knockY: w.knockY,
         platDmg: w.platDmg || 14,
@@ -1466,7 +1469,7 @@ function createGunMayhemEngine(deps = {}) {
       const y2 = y1 + b.vy * TICK_DT;
 
       let hitTarget = null;
-      const pad = b.kind === "flame" ? 22 : 7;
+      const pad = Number(b.radius) || (b.kind === "flame" ? 28 : 14);
       const segMinX = Math.min(x1, x2) - pad;
       const segMaxX = Math.max(x1, x2) + pad;
       const segMinY = Math.min(y1, y2) - pad;
@@ -1511,8 +1514,8 @@ function createGunMayhemEngine(deps = {}) {
       let hitPlat = null;
       for (const pl of map.platforms) {
         if (!pl.destructible || (pl.id && room.brokenPlatIds.has(pl.id))) continue;
-        const hitPadY = b.kind === "flame" ? 12 : 0;
-        if (x2 >= pl.x && x2 <= pl.x + pl.w && y2 >= pl.y - hitPadY && y2 <= pl.y + pl.h + hitPadY) {
+        const hitPadY = b.kind === "flame" ? 16 : Math.min(8, Math.round(pad * 0.45));
+        if (x2 >= pl.x - 4 && x2 <= pl.x + pl.w + 4 && y2 >= pl.y - hitPadY && y2 <= pl.y + pl.h + hitPadY) {
           hitPlat = pl;
           break;
         }
@@ -1561,10 +1564,11 @@ function createGunMayhemEngine(deps = {}) {
           }
         }
         let directEnemy = false;
+        const gPad = Number(pr.hitRadius) || 14;
         if (now > pr.fuseAt - PHYSICS.grenadeFuseMs + 140) {
           for (const p of room.players.values()) {
             if (p.userId === pr.ownerId || !p.connected || !p.alive || p.eliminated) continue;
-            if (pr.x >= p.x - 6 && pr.x <= p.x + p.w + 6 && pr.y >= p.y - 6 && pr.y <= p.y + p.h + 6) {
+            if (pr.x >= p.x - gPad && pr.x <= p.x + p.w + gPad && pr.y >= p.y - gPad && pr.y <= p.y + p.h + gPad) {
               directEnemy = true;
               break;
             }
@@ -1597,9 +1601,10 @@ function createGunMayhemEngine(deps = {}) {
 
         // 命中敌人：强力暴击击飞并耗掉 1 次弹射继续乱飞！
         let hitEnemy = false;
+        const sawPad = Number(pr.hitRadius) || 22;
         for (const p of room.players.values()) {
           if (p.userId === pr.ownerId || !p.connected || !p.alive || p.eliminated) continue;
-          if (x2 >= p.x - 14 && x2 <= p.x + p.w + 14 && y2 >= p.y - 14 && y2 <= p.y + p.h + 14) {
+          if (x2 >= p.x - sawPad && x2 <= p.x + p.w + sawPad && y2 >= p.y - sawPad && y2 <= p.y + p.h + sawPad) {
             const dir = pr.vx >= 0 ? 1 : -1;
             applyKnockback(room, p, owner, dir * pr.knockX, pr.knockY, "sawgun", p.x + p.w / 2, p.y + p.h / 2);
             pr.vx = -pr.vx * 0.92;
@@ -1682,9 +1687,10 @@ function createGunMayhemEngine(deps = {}) {
         const x2 = pr.x + pr.vx * TICK_DT;
         const y2 = pr.y + pr.vy * TICK_DT;
         let detonate = false;
+        const bhPad = Number(pr.hitRadius) || 38;
         for (const p of room.players.values()) {
           if (p.userId === pr.ownerId || !p.connected || !p.alive || p.eliminated) continue;
-          if (Math.hypot((p.x + p.w / 2) - x2, (p.y + p.h / 2) - y2) <= 34) { detonate = true; break; }
+          if (Math.hypot((p.x + p.w / 2) - x2, (p.y + p.h / 2) - y2) <= bhPad) { detonate = true; break; }
         }
         if (detonate || x2 < 30 || x2 > WORLD.width - 30) {
           triggerExplosion(room, owner, "void", x2, y2, pr.radius, pr.knockX, pr.knockY, pr.platDmg || 155);
@@ -1734,22 +1740,25 @@ function createGunMayhemEngine(deps = {}) {
       const y2 = y1 + pr.vy * TICK_DT;
 
       let impacted = false;
-      const minX = Math.min(x1, x2) - 10;
-      const maxX = Math.max(x1, x2) + 10;
+      const hitPad = Number(pr.hitRadius) || 18;
+      const minX = Math.min(x1, x2) - hitPad;
+      const maxX = Math.max(x1, x2) + hitPad;
+      const minY = Math.min(y1, y2) - hitPad;
+      const maxY = Math.max(y1, y2) + hitPad;
       for (const p of room.players.values()) {
         if (p.userId === pr.ownerId || !p.connected || !p.alive || p.eliminated) continue;
-        if (maxX >= p.x && minX <= p.x + p.w && y2 >= p.y - 8 && y2 <= p.y + p.h + 8) { impacted = true; break; }
+        if (maxX >= p.x && minX <= p.x + p.w && maxY >= p.y && minY <= p.y + p.h) { impacted = true; break; }
       }
       if (!impacted) {
         for (const br of room.barrels) {
-          if (br.alive && maxX >= br.x - 16 && minX <= br.x + 16 && y2 >= br.y - 40 && y2 <= br.y + 4) { impacted = true; break; }
+          if (br.alive && maxX >= br.x - 16 && minX <= br.x + 16 && maxY >= br.y - 40 && minY <= br.y + 4) { impacted = true; break; }
         }
       }
       if (!impacted) {
         for (const pl of map.platforms) {
           // 直射飞弹穿透不可破坏平台，命中并引爆可破坏平台！
           if (!pl.destructible || (pl.id && room.brokenPlatIds.has(pl.id))) continue;
-          if (x2 >= pl.x && x2 <= pl.x + pl.w && y2 >= pl.y && y2 <= pl.y + pl.h) { impacted = true; break; }
+          if (maxX >= pl.x && minX <= pl.x + pl.w && maxY >= pl.y && minY <= pl.y + pl.h) { impacted = true; break; }
         }
       }
       if (impacted) {
@@ -2528,11 +2537,13 @@ function createGunMayhemEngine(deps = {}) {
       players,
       bullets: room.bullets.map((b) => ({
         id: b.id, ownerId: b.ownerId, weaponId: b.weaponId, kind: b.kind, color: b.color,
-        x: Math.round(b.x), y: Math.round(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy)
+        x: Math.round(b.x), y: Math.round(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy),
+        r: Math.round(b.radius || 14)
       })),
       projectiles: room.projectiles.map((pr) => ({
         id: pr.id, ownerId: pr.ownerId, kind: pr.kind, weaponId: pr.weaponId,
         x: Math.round(pr.x), y: Math.round(pr.y), vx: Math.round(pr.vx), vy: Math.round(pr.vy),
+        r: Math.round(pr.hitRadius || 18),
         fuseInMs: pr.kind === "grenade" ? Math.max(0, pr.fuseAt - now) : 0
       })),
       crates: room.crates.map((cr) => ({
@@ -2947,6 +2958,8 @@ function createGunMayhemEngine(deps = {}) {
       startRound,
       endRound,
       updateRoom,
+      updateBullets,
+      updateProjectiles,
       buildSnapshot,
       spawnCrate,
       applyKnockback,

@@ -29,7 +29,7 @@
   } = Shared;
 
   const DRAFT_STORAGE_KEY = "chat_gm_map_draft_v2";
-  const GM_VER = "gm14";
+  const GM_VER = "gm15";
 
   const TRAP_CARDS = [
     { id: "spikes",        previewKind: "trap", name: "伸缩钢刺排", tag: "10s觉醒", tagTone: "is-hot",    tip: "踩上直接穿心弹飞！选中后可拖右柄调宽或按 Ctrl+D 快速铺一排" },

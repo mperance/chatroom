@@ -91,9 +91,9 @@ test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + F
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
   assert.match(indexHtml, /href="style\.css\?v=gm13(?:_[^"]*)?"/);
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm14"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm14"/);
-  assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm14"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm15"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm15"/);
+  assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm15"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 49);
@@ -1220,4 +1220,172 @@ test("Gun Mayhem v14 Smash % knockback scaling, dynamic MVP crown handoff, legac
   assert.equal(snapR2.payload.players.find((x) => x.userId === "p1").isMvp, false);
 
   engine.shutdownAllRooms();
+});
+
+test("Gun Mayhem v15 lowered bullet speed, enlarged physical/visual bullet volume, and WebAudio compressor + 17-weapon SFX", () => {
+  // 1. Verify lowered readable projectile travel speeds + enlarged collision/visual sizing
+  assert.ok(Shared.WEAPONS.pistol.speed <= 900 && Shared.WEAPONS.pistol.speed >= 700, `pistol speed=${Shared.WEAPONS.pistol.speed}`);
+  assert.ok(Shared.WEAPONS.smg.speed <= 950, `smg speed=${Shared.WEAPONS.smg.speed}`);
+  assert.ok(Shared.WEAPONS.shotgun.speed <= 850, `shotgun speed=${Shared.WEAPONS.shotgun.speed}`);
+  assert.ok(Shared.WEAPONS.minigun.speed <= 980, `minigun speed=${Shared.WEAPONS.minigun.speed}`);
+  assert.ok(Shared.WEAPONS.laser.speed <= 1150, `laser speed=${Shared.WEAPONS.laser.speed}`);
+  assert.ok(Shared.WEAPONS.rocket.speed <= 700, `rocket speed=${Shared.WEAPONS.rocket.speed}`);
+  assert.ok((Shared.WEAPONS.pistol.speed * Shared.WEAPONS.pistol.lifetimeMs) / 1000 >= 1900, "pistol range must cover 1920px arena");
+  for (const w of Object.values(Shared.WEAPONS)) {
+    assert.ok(w.bulletRadius >= 13, `weapon ${w.id} must have enlarged bulletRadius >= 13`);
+    assert.ok(w.visualScale >= 1.1, `weapon ${w.id} must have enlarged visualScale >= 1.1`);
+  }
+
+  // 2. Verify enlarged server bullet hitbox hits a fighter 11px above head (previously missed with pad=7) & serializes r
+  const wsMap = new Map();
+  const makeSock = (u) => {
+    const s = { readyState: 1, bufferedAmount: 0, send(d, cb) { if (cb) cb(); }, terminate() {} };
+    wsMap.set(s, u);
+    return s;
+  };
+  const engine = createGunMayhemEngine({
+    safeSend() {},
+    getSocketUser(ws) { return wsMap.get(ws); },
+    getGameConfig() { return { arenaEnabled: true }; }
+  });
+  try {
+    const s1 = makeSock({ userId: "a1", username: "射手甲" });
+    const s2 = makeSock({ userId: "a2", username: "靶子乙" });
+    engine.handleMessage(s1, { type: "arena_join", payload: { roomId: "arena_lobby" } });
+    engine.handleMessage(s2, { type: "arena_join", payload: { roomId: "arena_lobby" } });
+    const room = engine.getOrCreateRoom("arena_lobby");
+    room.botsEnabled = false;
+    engine._test.syncBots(room);
+    const a1 = room.players.get("a1");
+    const a2 = room.players.get("a2");
+    a1.spawnShieldUntil = 0;
+    a2.spawnShieldUntil = 0;
+    a2.x = 700;
+    a2.y = 400;
+    a2.kvx = 0;
+    a2.damagePct = 0;
+
+    // Spawn an enlarged pistol bullet passing 11px above a2's head (within bulletRadius=15!)
+    room.bullets.push({
+      id: "test_b_big",
+      ownerId: "a1",
+      weaponId: "pistol",
+      kind: "bullet",
+      color: "#fde68a",
+      x: 685,
+      y: a2.y - 11,
+      vx: Shared.WEAPONS.pistol.speed,
+      vy: 0,
+      radius: Shared.WEAPONS.pistol.bulletRadius,
+      knockX: Shared.WEAPONS.pistol.knockX,
+      knockY: Shared.WEAPONS.pistol.knockY,
+      platDmg: 22,
+      expiresAt: room.logicalNowMs + 2000
+    });
+    const snapWithBullet = engine._test.buildSnapshot(room, { includeLeaderboard: false });
+    assert.equal(snapWithBullet.payload.bullets[0].r, Shared.WEAPONS.pistol.bulletRadius);
+    engine._test.updateBullets(room);
+    assert.ok(a2.kvx > 500, `enlarged pistol bullet (r=${Shared.WEAPONS.pistol.bulletRadius}) must hit target 11px off edge, got kvx=${a2.kvx}`);
+    assert.equal(a2.damagePct, Shared.WEAPONS.pistol.damagePct);
+  } finally {
+    engine.shutdownAllRooms();
+  }
+
+  // 3. Verify upgraded WebAudio master compressor bus & all 17 weapon shooting SFX execute cleanly
+  const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
+  const audioStats = { compressors: 0, filters: 0, oscs: 0, noiseSources: 0, gains: 0 };
+  const makeParam = () => ({
+    value: 0,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {}
+  });
+  class MockAudioContext {
+    constructor() {
+      this.state = "running";
+      this.currentTime = 1.0;
+      this.sampleRate = 44100;
+      this.destination = { connect() {} };
+    }
+    resume() { return Promise.resolve(); }
+    createGain() { audioStats.gains += 1; return { gain: makeParam(), connect() {} }; }
+    createDynamicsCompressor() {
+      audioStats.compressors += 1;
+      return { threshold: makeParam(), knee: makeParam(), ratio: makeParam(), attack: makeParam(), release: makeParam(), connect() {} };
+    }
+    createBiquadFilter() {
+      audioStats.filters += 1;
+      return { type: "lowpass", frequency: makeParam(), Q: makeParam(), connect() {} };
+    }
+    createOscillator() {
+      audioStats.oscs += 1;
+      return { type: "sine", frequency: makeParam(), connect() {}, start() {}, stop() {} };
+    }
+    createBuffer(ch, len, sr) {
+      const data = new Float32Array(len);
+      return { duration: len / sr, getChannelData() { return data; } };
+    }
+    createBufferSource() {
+      audioStats.noiseSources += 1;
+      return { buffer: null, connect() {}, start() {}, stop() {} };
+    }
+  }
+
+  let sfxNow = 5000;
+  const elements = new Map();
+  const canvasEl = { ...createStubElement("arena-canvas"), getContext: () => createCanvas2dStub() };
+  elements.set("arena-game-stage", createStubElement("arena-game-stage"));
+  elements.set("arena-canvas", canvasEl);
+  const sandbox = {
+    console, Math, Date, Number, String, Boolean, Array, Object, Map, Set, JSON, Float32Array,
+    performance: { now: () => sfxNow },
+    sessionStorage: { getItem: () => "", setItem() {} },
+    localStorage: { getItem: () => "", setItem() {} },
+    myIdentity: { userId: "u1", username: "音效测试员" },
+    gameConfig: { arenaEnabled: true },
+    pendingGameShutdowns: { arena: 0 },
+    WebSocket: { OPEN: 1 },
+    ws: { readyState: 1, send() {} },
+    showToast() {},
+    document: {
+      activeElement: null, hidden: false, body: createStubElement("body"),
+      createTextNode(t) { return { textContent: String(t || "") }; },
+      getElementById(id) { if (!elements.has(id)) elements.set(id, createStubElement(id)); return elements.get(id); },
+      querySelector() { return createStubElement("q"); },
+      querySelectorAll() { return []; },
+      createElement(tag) {
+        const el = createStubElement(tag);
+        if (tag === "canvas") el.getContext = () => createCanvas2dStub();
+        return el;
+      },
+      addEventListener() {}
+    },
+    window: null
+  };
+  sandbox.window = {
+    GunMayhemShared: Shared,
+    AudioContext: MockAudioContext,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    innerWidth: 1280,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    addEventListener() {}
+  };
+  Object.assign(sandbox, sandbox.window);
+  vm.runInNewContext(arenaSrc, sandbox, { filename: "arena.js" });
+
+  for (const wid of Object.keys(Shared.WEAPONS)) {
+    sfxNow += 120;
+    sandbox.window.__arenaDebug.playShotSfx(wid, true);
+    sfxNow += 120;
+    sandbox.window.__arenaDebug.playShotSfx(wid, false);
+  }
+  assert.equal(audioStats.compressors, 1, "SFX engine must initialize a master DynamicsCompressorNode");
+  assert.ok(audioStats.oscs >= 30, `expected layered oscillator synthesis across 17 weapons, got ${audioStats.oscs}`);
+  assert.ok(audioStats.noiseSources >= 30, `expected layered noise transients across 17 weapons, got ${audioStats.noiseSources}`);
+  assert.ok(audioStats.filters >= 30, `expected swept filters across 17 weapons, got ${audioStats.filters}`);
 });
