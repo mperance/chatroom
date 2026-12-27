@@ -1379,7 +1379,45 @@ test("scoped AWP hits standing/crouched visual headboxes accurately without reco
   }, profA);
   assert.equal(target.alive, false, "scoped AWP aiming at crouched visual head (y=1.166) must hit headshot at 30m");
 
-  // 3) Weapon switch clears recoilHeat
+  // 3) Torso (chest/stomach) one-shot kills even through full 100 armor; leg & outer arm shots do NOT one-shot!
+  aim = setupDuel(false, 1.10); // chest/torso center (1.10m above floor)
+  target.armor = 100;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, adsLevel: 2, yaw: aim.yaw, pitch: aim.pitch }
+  }, profA);
+  assert.equal(target.alive, false, "scoped AWP chest shot must one-shot kill through 100 armor");
+  assert.equal(target.hp, 0);
+
+  aim = setupDuel(false, 0.78); // pelvis/lower stomach (0.78m >= 0.72m pelvisY)
+  target.armor = 100;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, adsLevel: 2, yaw: aim.yaw, pitch: aim.pitch }
+  }, profA);
+  assert.equal(target.alive, false, "scoped AWP stomach/pelvis shot must one-shot kill through 100 armor");
+
+  aim = setupDuel(false, 0.42); // legs (0.42m < 0.72m pelvisY)
+  target.armor = 100;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, adsLevel: 2, yaw: aim.yaw, pitch: aim.pitch }
+  }, profA);
+  assert.equal(target.alive, true, "scoped AWP leg shot must NOT one-shot kill");
+  assert.equal(target.hp, 26, "AWP limb shot (85 raw -> 74 through armor) must leave 26 HP");
+
+  // Outer arm graze (offset z = 32 + 0.30, outside 0.25 core torso box)
+  aim = setupDuel(false, 1.15);
+  target.armor = 100;
+  target.z = 32.30;
+  h.engine.handleMessage(wsA, {
+    type: "fps3d_input",
+    payload: { controlToken: tokA, shoot: true, adsLevel: 2, yaw: aim.yaw, pitch: aim.pitch }
+  }, profA);
+  assert.equal(target.alive, true, "scoped AWP outer arm graze must NOT one-shot kill");
+  assert.equal(target.hp, 26);
+
+  // 4) Weapon switch clears recoilHeat
   shooter.recoilHeat = 2.8;
   h.engine.handleMessage(wsA, {
     type: "fps3d_input",

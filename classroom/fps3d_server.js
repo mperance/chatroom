@@ -1355,6 +1355,7 @@ function createFps3dEngine(deps) {
       let hitTarget = null;
       let hitDist = wallDist;
       let hitHeadshot = false;
+      let hitLimb = false;
 
       for (const target of room.players.values()) {
         if (!target.alive || target.team === shooter.team) continue;
@@ -1366,7 +1367,7 @@ function createFps3dEngine(deps) {
         const tz = histPose ? histPose.z : target.z;
         const tCrouch = histPose ? histPose.crouch : target.crouch;
 
-        // Align head/torso hitboxes with rendered voxel mesh (standing head center 1.62, crouch scale 0.72 -> 1.166)
+        // Align head/torso/limb hitboxes with rendered voxel mesh (standing head 1.62, crouch scale 0.72 -> 1.166)
         const headCenterY = ty + (tCrouch ? 1.166 : 1.62);
         const headRadius = tCrouch ? 0.225 : 0.235;
         const tHead = rayIntersectSphere(
@@ -1378,20 +1379,39 @@ function createFps3dEngine(deps) {
           hitDist = tHead;
           hitTarget = target;
           hitHeadshot = true;
+          hitLimb = false;
           continue;
         }
 
+        // Core torso/pelvis (chest + stomach + pelvis) — bullets passing through arms into core count as torso
+        const pelvisY = ty + (tCrouch ? 0.52 : 0.72);
         const bodyTop = ty + (tCrouch ? 1.04 : 1.44);
-        const tBody = rayIntersectAABB(
+        const tTorso = rayIntersectAABB(
+          ox, oy, oz, dx, dy, dz,
+          tx - 0.25, pelvisY, tz - 0.25,
+          tx + 0.25, bodyTop, tz + 0.25,
+          hitDist
+        );
+        if (tTorso !== null && tTorso < hitDist) {
+          hitDist = tTorso;
+          hitTarget = target;
+          hitHeadshot = false;
+          hitLimb = false;
+          continue;
+        }
+
+        // Outer limbs (legs below pelvis + outer arms outside core torso width)
+        const tLimb = rayIntersectAABB(
           ox, oy, oz, dx, dy, dz,
           tx - 0.34, ty, tz - 0.34,
           tx + 0.34, bodyTop, tz + 0.34,
           hitDist
         );
-        if (tBody !== null && tBody < hitDist) {
-          hitDist = tBody;
+        if (tLimb !== null && tLimb < hitDist) {
+          hitDist = tLimb;
           hitTarget = target;
           hitHeadshot = false;
+          hitLimb = true;
         }
       }
 
@@ -1426,7 +1446,9 @@ function createFps3dEngine(deps) {
       }
 
       if (hitTarget) {
-        let pelletDmg = hitHeadshot ? weapon.headDamage : weapon.bodyDamage;
+        let pelletDmg = hitHeadshot
+          ? weapon.headDamage
+          : (hitLimb && Number.isFinite(weapon.limbDamage) ? weapon.limbDamage : weapon.bodyDamage);
         if (weapon.type === "shotgun") {
           const falloff = clamp(1 - Math.max(0, hitDist - 4) / Math.max(1, weapon.range - 4), 0.25, 1.0);
           pelletDmg = Math.max(2, Math.round(pelletDmg * falloff));
