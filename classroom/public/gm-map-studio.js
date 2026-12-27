@@ -29,7 +29,7 @@
   } = Shared;
 
   const DRAFT_STORAGE_KEY = "chat_gm_map_draft_v2";
-  const GM_VER = "gm12";
+  const GM_VER = "gm14";
 
   const TRAP_CARDS = [
     { id: "spikes",        previewKind: "trap", name: "伸缩钢刺排", tag: "10s觉醒", tagTone: "is-hot",    tip: "踩上直接穿心弹飞！选中后可拖右柄调宽或按 Ctrl+D 快速铺一排" },
@@ -106,6 +106,8 @@
   };
 
   if (!ui.studioModal || !ui.studioCanvas) return;
+  ui.studioCanvas.width = WORLD.width;
+  ui.studioCanvas.height = WORLD.height;
   const sCtx = ui.studioCanvas.getContext("2d");
   if (!sCtx) return;
 
@@ -296,7 +298,7 @@
       st.paletteDrag = {
         brushKind, brushId, previewKind, subId, label: name,
         startX: ev.clientX, startY: ev.clientY,
-        active: false, overCanvas: false, worldX: 800, worldY: 450
+        active: false, overCanvas: false, worldX: WORLD.width / 2, worldY: WORLD.height / 2
       };
     });
 
@@ -667,7 +669,7 @@
       const pl = d.platforms[index];
       const matName = PLATFORM_STYLE_BY_ID[pl.style]?.name || pl.style;
       title.textContent = `🧱 平台 #${index + 1} (${matName})`;
-      addSlider("宽度", 60, 1000, 20, pl.w, (v) => { pl.w = clamp(v, 60, WORLD.width - pl.x - 20); });
+      addSlider("宽度", 60, 1280, 20, pl.w, (v) => { pl.w = clamp(v, 60, WORLD.width - pl.x - 20); });
       addCheck("可破坏", pl.destructible, (v) => {
         pl.destructible = v;
         if (v) { pl.maxHp = pl.maxHp || 60; pl.material = PLATFORM_STYLE_BY_ID[pl.style]?.material || "wood"; }
@@ -711,19 +713,19 @@
         addSlider("宽度", 100, 320, 20, c.w, (v) => { c.w = v; });
         addSlider("往返周期ms", 2000, 10000, 200, c.periodMs, (v) => { c.periodMs = v; });
       } else if (c.type === "pendulum") {
-        addSlider("摆长", 200, 600, 20, c.length, (v) => { c.length = v; });
+        addSlider("摆长", 200, 720, 20, c.length, (v) => { c.length = v; });
         addSlider("摆速周期ms", 2000, 8000, 200, c.periodMs, (v) => { c.periodMs = v; });
       } else if (c.type === "sawblade") {
-        addSlider("锯半径", 22, 46, 2, c.radius || 32, (v) => { c.radius = v; });
+        addSlider("锯半径", 22, 48, 2, c.radius || 34, (v) => { c.radius = v; });
         addSlider("巡航周期ms", 2000, 9000, 200, c.periodMs, (v) => { c.periodMs = v; });
       } else if (c.type === "crusher") {
-        addSlider("砸落行程", 90, 380, 20, c.bottomY - c.topY, (v) => { c.bottomY = clamp(c.topY + v, c.topY + 80, WORLD.height - c.h - 40); });
+        addSlider("砸落行程", 90, 460, 20, c.bottomY - c.topY, (v) => { c.bottomY = clamp(c.topY + v, c.topY + 80, WORLD.height - c.h - 40); });
         addSlider("砸地周期ms", 2400, 8000, 200, c.periodMs, (v) => { c.periodMs = v; });
       } else if (c.type === "geyser") {
-        addSlider("喷高", 240, 720, 20, c.maxH, (v) => { c.maxH = v; });
+        addSlider("喷高", 240, 860, 20, c.maxH, (v) => { c.maxH = v; });
         addSlider("喷发周期ms", 2400, 8000, 200, c.periodMs, (v) => { c.periodMs = v; });
       } else if (c.type === "laser_spinner") {
-        addSlider("光束长", 240, 800, 20, c.length, (v) => { c.length = v; });
+        addSlider("光束长", 240, 960, 20, c.length, (v) => { c.length = v; });
         addSlider("旋转周期ms", 3000, 12000, 300, c.periodMs, (v) => { c.periodMs = v; });
       }
     } else if (kind === "bouncePad" && d.bouncePads[index]) {

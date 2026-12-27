@@ -1,8 +1,8 @@
 /* ==========================================================================
- * 混乱大枪战 (Gun Mayhem × Stick Fight) 共享核心 v5
- * - 1600×900 更大悬空战场 · 5 张特色地图（每张含可破坏平台 + 大型动态机关）
- * - 一条命一张图（5 回合极速换图决 MVP）· 夸张武器击退/后坐力/喷火巨浪
- * - 火柴人大乱斗式物理：高速受击撞台弹跳砸碎平台、双层击飞动量、确定性预测
+ * 混乱大枪战 (Gun Mayhem × Stick Fight × Smash) 共享核心 v14
+ * - 1920×1080 超大悬空战场 · 5 张特色扩建地图（可破坏平台 + 大型动态机关）
+ * - 任天堂大乱斗百分比击飞曲线 · 强击退重手枪 · 5秒静默空投武器箱 · 10秒机关觉醒
+ * - 一条命一张图（5 回合极速换图决 MVP）· 动态 MVP 皇冠 · 确定性物理预测
  * ========================================================================== */
 
 (function (root, factory) {
@@ -17,29 +17,29 @@
   "use strict";
 
   const WORLD = Object.freeze({
-    width: 1600,
-    height: 900,
-    blastLeft: -135,
-    blastRight: 1735,
-    blastTop: -210,
-    blastBottom: 1020
+    width: 1920,
+    height: 1080,
+    blastLeft: -170,
+    blastRight: 2090,
+    blastTop: -240,
+    blastBottom: 1220
   });
 
   const PHYSICS = Object.freeze({
     playerW: 32,
     playerH: 48,
-    moveSpeed: 385,
+    moveSpeed: 395,
     groundAccel: 3900,
     groundFriction: 3100,
     iceAccel: 1300,
     iceFriction: 360,
-    airAccel: 2400,
-    airDrag: 1.35,
+    airAccel: 2450,
+    airDrag: 1.32,
     gravityUp: 1500,
     gravityDown: 1960,
-    maxFallSpeed: 880,
-    jumpSpeed: 670,
-    doubleJumpSpeed: 625,
+    maxFallSpeed: 900,
+    jumpSpeed: 680,
+    doubleJumpSpeed: 635,
     jumpCutFactor: 0.58,
     jumpCutThreshold: -220,
     maxAirJumps: 1,
@@ -48,10 +48,12 @@
     dropThroughMs: 225,
     knockGroundDecay: 0.045,
     knockIceDecay: 0.42,
-    knockAirDecay: 0.34,
+    knockAirDecay: 0.36,
     knockCounterAccel: 380,
-    maxKnockSpeed: 1900,
-    maxRecoilUpVy: -790,
+    maxKnockSpeed: 2500,
+    maxKnockUpVy: -1050,
+    maxDamagePct: 999,
+    maxRecoilUpVy: -820,
     stunSpeedThreshold: 460,
     slamBounceSpeedX: 520,
     slamBounceSpeedY: 340,
@@ -60,6 +62,7 @@
     minFighters: 4,    // 每局至少 4 人（不足自动补 AI，满 4 人自动撤除 AI）
     roundIntroMs: 1800,// 每回合开场定位定格时长（1.8s：空降聚光灯 -> READY -> FIGHT!）
     selfMarkerPostMs: 1600, // FIGHT! 后头顶「▼ 我」金色提示箭头额外保留淡出时长
+    crateDelayMs: 5000,// 武器/补给空投箱开局 5 秒后静默出现（前 5 秒纯手枪火拼！）
     trapDelayMs: 10000,// 所有伤害性机关开局 10 秒后解锁激活（从 FIGHT! 后开始计时）
     trapWarnMs: 3000,  // 第 7~10 秒进入红灯充能抖动预警期！
     totalRounds: 5,
@@ -67,11 +70,11 @@
     grenadeRegenMs: 4600,
     grenadeCooldownMs: 480,
     grenadeFuseMs: 960,
-    grenadeSpeedX: 840,
+    grenadeSpeedX: 880,
     grenadeSpeedY: -360,
     grenadeGravity: 1120,
     grenadeBounce: 0.62,
-    grenadeRadius: 185,
+    grenadeRadius: 195,
     grenadeKnockX: 1420,
     grenadeKnockY: -520,
     grenadePlatDmg: 105
@@ -99,7 +102,7 @@
     { body: "#ec4899", shade: "#9d174d", head: "#fce7f3", visor: "#500724", accent: "#f9a8d4" }
   ]);
 
-  // 全面加强枪械强度、击退距离、后坐力推进、平台破坏力与夸张特效表现！
+  // 全面加强枪械强度、手枪击退距离、任天堂大乱斗百分比累积、后坐力推进与夸张特效表现！
   const WEAPONS = Object.freeze({
     pistol: Object.freeze({
       id: "pistol",
@@ -111,14 +114,15 @@
       kind: "bullet",
       pellets: 1,
       spread: 0.015,
-      speed: 1340,
-      lifetimeMs: 1380,
-      knockX: 440,
-      knockY: -180,
-      recoil: 120,
-      shake: 0.20,
+      speed: 1480,
+      lifetimeMs: 1650,
+      knockX: 640,
+      knockY: -275,
+      damagePct: 12,
+      recoil: 145,
+      shake: 0.24,
       hitstopMs: 0,
-      platDmg: 18,
+      platDmg: 22,
       color: "#fde68a",
       muzzleVfx: "muzzle_pistol",
       projVfx: "proj_tracer",
@@ -134,10 +138,11 @@
       kind: "bullet",
       pellets: 1,
       spread: 0.085,
-      speed: 1420,
-      lifetimeMs: 1200,
-      knockX: 325,
-      knockY: -115,
+      speed: 1520,
+      lifetimeMs: 1420,
+      knockX: 340,
+      knockY: -125,
+      damagePct: 5,
       recoil: 92,
       shake: 0.14,
       hitstopMs: 0,
@@ -157,10 +162,11 @@
       kind: "bullet",
       pellets: 7,
       spread: 0.27,
-      speed: 1240,
-      lifetimeMs: 460,
-      knockX: 270,
-      knockY: -225,
+      speed: 1340,
+      lifetimeMs: 520,
+      knockX: 280,
+      knockY: -235,
+      damagePct: 6,
       recoil: 490,
       shake: 0.62,
       hitstopMs: 32,
@@ -178,9 +184,10 @@
       maxAmmo: 5,
       cooldownMs: 720,
       kind: "hitscan",
-      range: 1700,
-      knockX: 1520,
-      knockY: -410,
+      range: 2150,
+      knockX: 1540,
+      knockY: -420,
+      damagePct: 34,
       recoil: 580,
       shake: 0.80,
       hitstopMs: 52,
@@ -200,10 +207,11 @@
       kind: "bullet",
       pellets: 1,
       spread: 0.105,
-      speed: 1460,
-      lifetimeMs: 1050,
-      knockX: 380,
-      knockY: -108,
+      speed: 1560,
+      lifetimeMs: 1260,
+      knockX: 390,
+      knockY: -115,
+      damagePct: 4,
       recoil: 225,
       shake: 0.22,
       hitstopMs: 0,
@@ -221,11 +229,12 @@
       maxAmmo: 5,
       cooldownMs: 640,
       kind: "rocket",
-      speed: 920,
-      lifetimeMs: 2200,
-      blastRadius: 180,
+      speed: 980,
+      lifetimeMs: 2500,
+      blastRadius: 190,
       knockX: 1380,
       knockY: -500,
+      damagePct: 30,
       recoil: 420,
       shake: 0.76,
       hitstopMs: 42,
@@ -247,10 +256,11 @@
       kind: "flame",
       pellets: 2,
       spread: 0.28,
-      speed: 820,
-      lifetimeMs: 520,
-      knockX: 350,
-      knockY: -225,
+      speed: 860,
+      lifetimeMs: 560,
+      knockX: 360,
+      knockY: -230,
+      damagePct: 4,
       recoil: 98,
       shake: 0.19,
       hitstopMs: 0,
@@ -271,10 +281,11 @@
       kind: "bullet",
       pellets: 1,
       spread: 0.012,
-      speed: 1800,
-      lifetimeMs: 1050,
-      knockX: 700,
-      knockY: -200,
+      speed: 1920,
+      lifetimeMs: 1260,
+      knockX: 720,
+      knockY: -215,
+      damagePct: 12,
       recoil: 118,
       shake: 0.28,
       hitstopMs: 16,
@@ -293,11 +304,12 @@
       maxAmmo: 5,
       cooldownMs: 560,
       kind: "plasma",
-      speed: 780,
-      lifetimeMs: 2100,
-      blastRadius: 192,
+      speed: 840,
+      lifetimeMs: 2450,
+      blastRadius: 200,
       knockX: 1440,
       knockY: -475,
+      damagePct: 28,
       recoil: 350,
       shake: 0.72,
       hitstopMs: 38,
@@ -317,11 +329,12 @@
       maxAmmo: 2,
       cooldownMs: 880,
       kind: "nuke",
-      speed: 650,
-      lifetimeMs: 2300,
-      blastRadius: 290,
+      speed: 700,
+      lifetimeMs: 2700,
+      blastRadius: 310,
       knockX: 1840,
       knockY: -650,
+      damagePct: 48,
       recoil: 580,
       shake: 1.0,
       hitstopMs: 68,
@@ -333,7 +346,7 @@
       blastVfx: "blast_nuke",
       weight: 7
     }),
-    // ---- v7 全新 6 大特色奇趣武器（总计 16 把！）----
+    // ---- v7 全新 6 大特色奇趣武器（总计 17 把！）----
     sawgun: Object.freeze({
       id: "sawgun",
       label: "弹射链锯盘炮",
@@ -342,11 +355,12 @@
       maxAmmo: 9,
       cooldownMs: 410,
       kind: "sawdisc",
-      speed: 1080,
-      lifetimeMs: 2400,
+      speed: 1140,
+      lifetimeMs: 2800,
       maxBounces: 3,
       knockX: 1120,
       knockY: -440,
+      damagePct: 22,
       recoil: 210,
       shake: 0.42,
       hitstopMs: 26,
@@ -364,11 +378,12 @@
       maxAmmo: 7,
       cooldownMs: 470,
       kind: "frost",
-      speed: 1220,
-      lifetimeMs: 1700,
-      blastRadius: 132,
+      speed: 1300,
+      lifetimeMs: 2000,
+      blastRadius: 142,
       knockX: 980,
       knockY: -390,
+      damagePct: 18,
       recoil: 200,
       shake: 0.45,
       hitstopMs: 28,
@@ -388,11 +403,12 @@
       maxAmmo: 6,
       cooldownMs: 620,
       kind: "chain_lightning",
-      range: 1650,
-      blastRadius: 155,
-      chainRadius: 320,
+      range: 2080,
+      blastRadius: 165,
+      chainRadius: 360,
       knockX: 1360,
       knockY: -400,
+      damagePct: 32,
       recoil: 380,
       shake: 0.72,
       hitstopMs: 42,
@@ -412,12 +428,13 @@
       maxAmmo: 3,
       cooldownMs: 820,
       kind: "blackhole",
-      speed: 340,
-      lifetimeMs: 2100,
-      pullRadius: 285,
-      blastRadius: 248,
+      speed: 370,
+      lifetimeMs: 2450,
+      pullRadius: 310,
+      blastRadius: 265,
       knockX: 1720,
       knockY: -610,
+      damagePct: 36,
       recoil: 440,
       shake: 0.88,
       hitstopMs: 58,
@@ -436,13 +453,14 @@
       maxAmmo: 5,
       cooldownMs: 640,
       kind: "fireball",
-      speed: 840,
-      launchVy: -275,
+      speed: 900,
+      launchVy: -290,
       gravity: 760,
-      lifetimeMs: 2500,
-      blastRadius: 196,
+      lifetimeMs: 2800,
+      blastRadius: 208,
       knockX: 1460,
       knockY: -550,
+      damagePct: 32,
       recoil: 460,
       shake: 0.78,
       hitstopMs: 44,
@@ -462,12 +480,13 @@
       maxAmmo: 12,
       cooldownMs: 260,
       kind: "arcane",
-      speed: 720,
-      homingAccel: 1150,
-      lifetimeMs: 2200,
-      blastRadius: 112,
-      knockX: 820,
-      knockY: -330,
+      speed: 780,
+      homingAccel: 1220,
+      lifetimeMs: 2550,
+      blastRadius: 120,
+      knockX: 840,
+      knockY: -340,
+      damagePct: 12,
       recoil: 115,
       shake: 0.28,
       hitstopMs: 14,
@@ -486,12 +505,13 @@
       maxAmmo: 6,
       cooldownMs: 420,
       kind: "grenade",
-      speed: 860,
+      speed: 900,
       gravity: 1120,
       fuseMs: 960,
-      blastRadius: 185,
+      blastRadius: 195,
       knockX: 1420,
       knockY: -520,
+      damagePct: 28,
       recoil: 260,
       shake: 0.48,
       hitstopMs: 22,
@@ -512,46 +532,46 @@
     life:   { id: "life",   label: "替身+1命", durationMs: 0,    color: "#4ade80" }
   });
 
-  // 5 张围绕「大型动态机关 + 可破坏平台」构建的 1600×900 零僵局战场！（已移除地图油桶，战斗更清爽！）
+  // 5 张围绕「大型动态机关 + 可破坏平台」构建的 1920×1080 超大悬空战场！（扩建 +44% 战斗空间！）
   // 即使所有可破坏桥/玻璃全部打碎，每张图都有移动渡船/缆车/定向弹射板 + 大型扫场机关，绝不卡死发呆！
   const MAPS = Object.freeze({
     sky_island: Object.freeze({
       id: "sky_island",
       name: "巨锤浮岛",
       badge: "⛓️ 巨锤浮岛",
-      desc: "四座稳固浮岛 + 中心巨型尖刺大摆锤 + 穿梭云梯，永不冷场",
+      desc: "四座稳固浮岛 + 侧翼云桥 + 中心巨型大摆锤，超大空域混战",
       theme: "sky",
       platforms: Object.freeze([
-        // 4 座对称不可破坏石台（左下/右下/左上/右上）+ 顶部金台
-        { id: "sky_base_l", x: 130,  y: 700, w: 350, h: 26, style: "stone", ice: false, destructible: false },
-        { id: "sky_bridge", x: 480,  y: 700, w: 640, h: 24, style: "wood",  ice: false, destructible: true, maxHp: 75, material: "wood" },
-        { id: "sky_base_r", x: 1120, y: 700, w: 350, h: 26, style: "stone", ice: false, destructible: false },
-        { id: "sky_hi_l",   x: 130,  y: 380, w: 340, h: 24, style: "stone", ice: false, destructible: false },
-        { id: "sky_mid_br", x: 470,  y: 380, w: 660, h: 20, style: "wood",  ice: false, destructible: true, maxHp: 58, material: "wood" },
-        { id: "sky_hi_r",   x: 1130, y: 380, w: 340, h: 24, style: "stone", ice: false, destructible: false },
-        { id: "sky_crown",  x: 660,  y: 196, w: 280, h: 18, style: "gold",  ice: false, destructible: false }
+        { id: "sky_base_l", x: 110,  y: 860, w: 430, h: 28, style: "stone", ice: false, destructible: false },
+        { id: "sky_bridge", x: 540,  y: 860, w: 840, h: 24, style: "wood",  ice: false, destructible: true, maxHp: 80, material: "wood" },
+        { id: "sky_base_r", x: 1380, y: 860, w: 430, h: 28, style: "stone", ice: false, destructible: false },
+        { id: "sky_mid_l",  x: 180,  y: 650, w: 280, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 65, material: "wood" },
+        { id: "sky_mid_r",  x: 1460, y: 650, w: 280, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 65, material: "wood" },
+        { id: "sky_hi_l",   x: 120,  y: 440, w: 410, h: 24, style: "stone", ice: false, destructible: false },
+        { id: "sky_mid_br", x: 530,  y: 440, w: 860, h: 20, style: "wood",  ice: false, destructible: true, maxHp: 62, material: "wood" },
+        { id: "sky_hi_r",   x: 1390, y: 440, w: 410, h: 24, style: "stone", ice: false, destructible: false },
+        { id: "sky_crown",  x: 770,  y: 225, w: 380, h: 20, style: "gold",  ice: false, destructible: false }
       ]),
       bouncePads: Object.freeze([
-        { id: "sky_pad_l", x: 168,  y: 686, w: 74, h: 14, boostVy: -940, boostVx: 240 },
-        { id: "sky_pad_r", x: 1358, y: 686, w: 74, h: 14, boostVy: -940, boostVx: -240 }
+        { id: "sky_pad_l", x: 150,  y: 846, w: 84, h: 14, boostVy: -1020, boostVx: 260 },
+        { id: "sky_pad_r", x: 1686, y: 846, w: 84, h: 14, boostVy: -1020, boostVx: -260 }
       ]),
       contraptions: Object.freeze([
-        // 大型机关 ①：中心巨型铁球大摆锤（扫荡四座浮岛中央空域，撞人秒飞+砸爆红桶！）
-        { id: "sky_pendulum", type: "pendulum", pivotX: 800, pivotY: 46, length: 530, radius: 46, maxAngle: 1.05, periodMs: 3600, phase: 0 },
-        // 大型机关 ②：底部穿梭黄金云梯（木桥全毁后照样丝滑横渡深渊）
-        { id: "sky_ferry",    type: "moving_plat", x0: 495, y0: 545, x1: 935, y1: 545, w: 170, h: 20, periodMs: 5200, phase: 0, style: "gold" }
+        { id: "sky_pendulum", type: "pendulum", pivotX: 960, pivotY: 48, length: 650, radius: 52, maxAngle: 1.06, periodMs: 3600, phase: 0 },
+        { id: "sky_ferry",    type: "moving_plat", x0: 560, y0: 660, x1: 1150, y1: 660, w: 210, h: 20, periodMs: 5200, phase: 0, style: "gold" }
       ]),
       barrels: Object.freeze([]),
       spawns: Object.freeze([
-        { x: 285, y: 615 }, { x: 1275, y: 615 },
-        { x: 280, y: 295 }, { x: 1385, y: 295 },
-        { x: 640, y: 615 }, { x: 930, y: 615 },
-        { x: 785, y: 112 }, { x: 785, y: 295 }
+        { x: 290, y: 770 }, { x: 1590, y: 770 },
+        { x: 290, y: 350 }, { x: 1590, y: 350 },
+        { x: 730, y: 770 }, { x: 1150, y: 770 },
+        { x: 940, y: 135 }, { x: 940, y: 350 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 310, y: 700 }, { x: 800, y: 700 }, { x: 1290, y: 700 },
-        { x: 300, y: 380 }, { x: 800, y: 380 }, { x: 1300, y: 380 },
-        { x: 800, y: 196 }
+        { x: 325, y: 860 }, { x: 960, y: 860 }, { x: 1595, y: 860 },
+        { x: 320, y: 650 }, { x: 1600, y: 650 },
+        { x: 325, y: 440 }, { x: 960, y: 440 }, { x: 1595, y: 440 },
+        { x: 960, y: 225 }
       ])
     }),
 
@@ -559,40 +579,40 @@
       id: "frost_peak",
       name: "冰锯绝壁",
       badge: "❄️ 冰锯绝壁",
-      desc: "双轨巡航寒冰巨锯扫荡全场 + 冰筏渡船，龟缩必挨锯",
+      desc: "双轨巡航寒冰巨锯扫荡大峡谷 + 冰筏渡船，龟缩必挨锯",
       theme: "frost",
       platforms: Object.freeze([
-        { id: "fr_low_l",   x: 130,  y: 720, w: 350, h: 24, style: "ice", ice: true, destructible: false },
-        { id: "fr_bridge",  x: 480,  y: 720, w: 640, h: 22, style: "ice", ice: true, destructible: true, maxHp: 55, material: "ice" },
-        { id: "fr_low_r",   x: 1120, y: 720, w: 350, h: 24, style: "ice", ice: true, destructible: false },
-        { id: "fr_side_l",  x: 110,  y: 410, w: 320, h: 22, style: "ice", ice: true, destructible: false },
-        { id: "fr_mid_br",  x: 430,  y: 410, w: 740, h: 20, style: "ice", ice: true, destructible: true, maxHp: 50, material: "ice" },
-        { id: "fr_side_r",  x: 1170, y: 410, w: 320, h: 22, style: "ice", ice: true, destructible: false },
-        { id: "fr_top",     x: 560,  y: 235, w: 480, h: 20, style: "ice", ice: true, destructible: true, maxHp: 55, material: "ice" }
+        { id: "fr_low_l",   x: 110,  y: 880, w: 430, h: 26, style: "ice", ice: true, destructible: false },
+        { id: "fr_bridge",  x: 540,  y: 880, w: 840, h: 22, style: "ice", ice: true, destructible: true, maxHp: 60, material: "ice" },
+        { id: "fr_low_r",   x: 1380, y: 880, w: 430, h: 26, style: "ice", ice: true, destructible: false },
+        { id: "fr_mid_l",   x: 210,  y: 675, w: 270, h: 20, style: "ice", ice: true, destructible: true, maxHp: 52, material: "ice" },
+        { id: "fr_mid_r",   x: 1440, y: 675, w: 270, h: 20, style: "ice", ice: true, destructible: true, maxHp: 52, material: "ice" },
+        { id: "fr_side_l",  x: 90,   y: 475, w: 400, h: 24, style: "ice", ice: true, destructible: false },
+        { id: "fr_mid_br",  x: 490,  y: 475, w: 940, h: 20, style: "ice", ice: true, destructible: true, maxHp: 54, material: "ice" },
+        { id: "fr_side_r",  x: 1430, y: 475, w: 400, h: 24, style: "ice", ice: true, destructible: false },
+        { id: "fr_top",     x: 640,  y: 265, w: 640, h: 22, style: "ice", ice: true, destructible: true, maxHp: 60, material: "ice" }
       ]),
       bouncePads: Object.freeze([
-        { id: "fr_vent_l", x: 165,  y: 706, w: 74, h: 14, boostVy: -980, boostVx: 330 },
-        { id: "fr_vent_r", x: 1361, y: 706, w: 74, h: 14, boostVy: -980, boostVx: -330 }
+        { id: "fr_vent_l", x: 150,  y: 866, w: 84, h: 14, boostVy: -1040, boostVx: 360 },
+        { id: "fr_vent_r", x: 1686, y: 866, w: 84, h: 14, boostVy: -1040, boostVx: -360 }
       ]),
       contraptions: Object.freeze([
-        // 大型机关 ①：下层寒冰巨锯沿钢轨全图横扫（直接扫过左右锚点平台，杜绝发呆）
-        { id: "fr_saw_bot", type: "sawblade", x0: 190, y0: 696, x1: 1410, y1: 696, radius: 34, periodMs: 5600, phase: 0 },
-        // 大型机关 ②：上层反相寒冰巨锯
-        { id: "fr_saw_top", type: "sawblade", x0: 170, y0: 386, x1: 1430, y1: 386, radius: 32, periodMs: 4900, phase: 3.14159 },
-        // 大型机关 ③：浮冰穿梭渡船
-        { id: "fr_raft",    type: "moving_plat", x0: 470, y0: 568, x1: 950, y1: 568, w: 180, h: 20, periodMs: 4600, phase: 1.57, style: "ice" }
+        { id: "fr_saw_bot", type: "sawblade", x0: 190, y0: 856, x1: 1730, y1: 856, radius: 38, periodMs: 5800, phase: 0 },
+        { id: "fr_saw_top", type: "sawblade", x0: 170, y0: 451, x1: 1750, y1: 451, radius: 36, periodMs: 5000, phase: 3.14159 },
+        { id: "fr_raft",    type: "moving_plat", x0: 540, y0: 685, x1: 1170, y1: 685, w: 210, h: 20, periodMs: 4800, phase: 1.57, style: "ice" }
       ]),
       barrels: Object.freeze([]),
       spawns: Object.freeze([
-        { x: 290, y: 635 }, { x: 1270, y: 635 },
-        { x: 250, y: 325 }, { x: 1310, y: 325 },
-        { x: 640, y: 635 }, { x: 940, y: 635 },
-        { x: 680, y: 150 }, { x: 900, y: 150 }
+        { x: 300, y: 790 }, { x: 1580, y: 790 },
+        { x: 260, y: 385 }, { x: 1620, y: 385 },
+        { x: 740, y: 790 }, { x: 1140, y: 790 },
+        { x: 800, y: 175 }, { x: 1090, y: 175 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 320, y: 720 }, { x: 800, y: 720 }, { x: 1280, y: 720 },
-        { x: 270, y: 410 }, { x: 800, y: 410 }, { x: 1330, y: 410 },
-        { x: 800, y: 235 }
+        { x: 325, y: 880 }, { x: 960, y: 880 }, { x: 1595, y: 880 },
+        { x: 345, y: 675 }, { x: 1575, y: 675 },
+        { x: 290, y: 475 }, { x: 960, y: 475 }, { x: 1630, y: 475 },
+        { x: 960, y: 265 }
       ])
     }),
 
@@ -600,40 +620,40 @@
       id: "mech_factory",
       name: "液压碾压厂",
       badge: "⚙️ 液压碾压厂",
-      desc: "左右双巨型液压冲压锤交替砸地 + 中心升降货梯，无处可躲",
+      desc: "左右双巨型液压冲压锤交替砸地 + 中心升降货梯 + 高架天桥",
       theme: "mech",
       platforms: Object.freeze([
-        { id: "mc_bay_l",   x: 110,  y: 724, w: 380, h: 26, style: "steel",  ice: false, destructible: false },
-        { id: "mc_mid_br",  x: 490,  y: 724, w: 620, h: 22, style: "wood",   ice: false, destructible: true, maxHp: 65, material: "wood" },
-        { id: "mc_bay_r",   x: 1110, y: 724, w: 380, h: 26, style: "steel",  ice: false, destructible: false },
-        { id: "mc_cat_l",   x: 448,  y: 496, w: 225, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 72, material: "metal" },
-        { id: "mc_cat_r",   x: 927,  y: 496, w: 225, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 72, material: "metal" },
-        { id: "mc_top_l",   x: 190,  y: 318, w: 330, h: 22, style: "steel",  ice: false, destructible: false },
-        { id: "mc_top_r",   x: 1080, y: 318, w: 330, h: 22, style: "steel",  ice: false, destructible: false }
+        { id: "mc_bay_l",    x: 90,   y: 885, w: 460, h: 28, style: "steel",  ice: false, destructible: false },
+        { id: "mc_mid_br",   x: 550,  y: 885, w: 820, h: 22, style: "wood",   ice: false, destructible: true, maxHp: 70, material: "wood" },
+        { id: "mc_bay_r",    x: 1370, y: 885, w: 460, h: 28, style: "steel",  ice: false, destructible: false },
+        { id: "mc_cat_l",    x: 470,  y: 630, w: 300, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 75, material: "metal" },
+        { id: "mc_cat_r",    x: 1150, y: 630, w: 300, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 75, material: "metal" },
+        { id: "mc_top_l",    x: 150,  y: 390, w: 420, h: 24, style: "steel",  ice: false, destructible: false },
+        { id: "mc_top_r",    x: 1350, y: 390, w: 420, h: 24, style: "steel",  ice: false, destructible: false },
+        { id: "mc_overpass", x: 750,  y: 230, w: 420, h: 20, style: "hazard", ice: false, destructible: true, maxHp: 70, material: "metal" }
       ]),
       bouncePads: Object.freeze([
-        { id: "pad_l", x: 134,  y: 710, w: 80, h: 14, boostVy: -1010, boostVx: 220 },
-        { id: "pad_r", x: 1386, y: 710, w: 80, h: 14, boostVy: -1010, boostVx: -220 }
+        { id: "pad_l", x: 120,  y: 871, w: 88, h: 14, boostVy: -1080, boostVx: 240 },
+        { id: "pad_r", x: 1712, y: 871, w: 88, h: 14, boostVy: -1080, boostVx: -240 }
       ]),
       contraptions: Object.freeze([
-        // 大型机关 ①：左右巨型液压冲压锤（10秒后激活，交替重砸固定钢台，谁敢蹲边直接压飞！）
-        { id: "mc_press_l", type: "crusher", x: 250, w: 180, h: 120, topY: 495, bottomY: 604, periodMs: 4200, phase: 0.0 },
-        { id: "mc_press_r", type: "crusher", x: 1170, w: 180, h: 120, topY: 495, bottomY: 604, periodMs: 4200, phase: 0.36 },
-        // 大型机关 ②：中央升降钢铁货梯 + 中层水平穿梭板（桥塌也能自由垂直/水平穿梭）
-        { id: "mc_lift",    type: "moving_plat", x0: 710, y0: 690, x1: 710, y1: 270, w: 180, h: 22, periodMs: 5200, phase: 0, style: "hazard" },
-        { id: "mc_shuttle", type: "moving_plat", x0: 470, y0: 460, x1: 950, y1: 460, w: 165, h: 18, periodMs: 4400, phase: 1.2, style: "steel" }
+        { id: "mc_press_l", type: "crusher", x: 280,  w: 200, h: 130, topY: 615, bottomY: 755, periodMs: 4200, phase: 0.0 },
+        { id: "mc_press_r", type: "crusher", x: 1440, w: 200, h: 130, topY: 615, bottomY: 755, periodMs: 4200, phase: 0.36 },
+        { id: "mc_lift",    type: "moving_plat", x0: 855, y0: 845, x1: 855, y1: 310, w: 210, h: 22, periodMs: 5200, phase: 0, style: "hazard" },
+        { id: "mc_shuttle", type: "moving_plat", x0: 540, y0: 550, x1: 1180, y1: 550, w: 200, h: 20, periodMs: 4600, phase: 1.2, style: "steel" }
       ]),
       barrels: Object.freeze([]),
       spawns: Object.freeze([
-        { x: 340, y: 635 }, { x: 1240, y: 635 },
-        { x: 340, y: 235 }, { x: 1240, y: 235 },
-        { x: 540, y: 410 }, { x: 1030, y: 410 },
-        { x: 640, y: 635 }, { x: 940, y: 635 }
+        { x: 360, y: 795 }, { x: 1520, y: 795 },
+        { x: 340, y: 300 }, { x: 1540, y: 300 },
+        { x: 600, y: 540 }, { x: 1280, y: 540 },
+        { x: 760, y: 795 }, { x: 1120, y: 795 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 340, y: 724 }, { x: 800, y: 724 }, { x: 1260, y: 724 },
-        { x: 560, y: 496 }, { x: 1040, y: 496 },
-        { x: 355, y: 318 }, { x: 1245, y: 318 }
+        { x: 350, y: 885 }, { x: 960, y: 885 }, { x: 1570, y: 885 },
+        { x: 620, y: 630 }, { x: 1300, y: 630 },
+        { x: 360, y: 390 }, { x: 1560, y: 390 },
+        { x: 960, y: 230 }
       ])
     }),
 
@@ -641,40 +661,41 @@
       id: "lava_bridge",
       name: "熔岩喷泉桥",
       badge: "🌋 熔岩喷泉桥",
-      desc: "双巨型熔岩喷泉柱 + 往复铁索缆车，吊桥炸毁照样贴脸火拼",
+      desc: "双巨型熔岩喷泉柱 + 往复铁索缆车 + 双翼玄武岩崖，超大纵深",
       theme: "lava",
       platforms: Object.freeze([
-        { id: "lv_cliff_l", x: 80,   y: 685, w: 290, h: 28, style: "stone", ice: false, destructible: false },
-        { id: "lv_br_1",    x: 370,  y: 692, w: 285, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 52, material: "wood" },
-        { id: "lv_br_2",    x: 655,  y: 698, w: 290, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 52, material: "wood" },
-        { id: "lv_br_3",    x: 945,  y: 692, w: 285, h: 22, style: "wood",  ice: false, destructible: true, maxHp: 52, material: "wood" },
-        { id: "lv_cliff_r", x: 1230, y: 685, w: 290, h: 28, style: "stone", ice: false, destructible: false },
-        { id: "lv_ruin_l",  x: 260,  y: 470, w: 290, h: 22, style: "stone", ice: false, destructible: true, maxHp: 75, material: "stone" },
-        { id: "lv_ruin_r",  x: 1050, y: 470, w: 290, h: 22, style: "stone", ice: false, destructible: true, maxHp: 75, material: "stone" },
-        { id: "lv_altar",   x: 620,  y: 326, w: 360, h: 22, style: "hazard",ice: false, destructible: false }
+        { id: "lv_cliff_l", x: 70,   y: 840, w: 350, h: 30, style: "stone",     ice: false, destructible: false },
+        { id: "lv_br_1",    x: 420,  y: 848, w: 360, h: 22, style: "wood",      ice: false, destructible: true, maxHp: 56, material: "wood" },
+        { id: "lv_br_2",    x: 780,  y: 856, w: 360, h: 22, style: "wood",      ice: false, destructible: true, maxHp: 56, material: "wood" },
+        { id: "lv_br_3",    x: 1140, y: 848, w: 360, h: 22, style: "wood",      ice: false, destructible: true, maxHp: 56, material: "wood" },
+        { id: "lv_cliff_r", x: 1500, y: 840, w: 350, h: 30, style: "stone",     ice: false, destructible: false },
+        { id: "lv_ruin_l",  x: 250,  y: 585, w: 370, h: 24, style: "stone",     ice: false, destructible: true, maxHp: 78, material: "stone" },
+        { id: "lv_ruin_r",  x: 1300, y: 585, w: 370, h: 24, style: "stone",     ice: false, destructible: true, maxHp: 78, material: "stone" },
+        { id: "lv_altar",   x: 720,  y: 380, w: 480, h: 24, style: "hazard",    ice: false, destructible: false },
+        { id: "lv_wing_l",  x: 140,  y: 360, w: 250, h: 20, style: "lava_rock", ice: false, destructible: false },
+        { id: "lv_wing_r",  x: 1530, y: 360, w: 250, h: 20, style: "lava_rock", ice: false, destructible: false }
       ]),
       bouncePads: Object.freeze([
-        { id: "lv_vent_l", x: 126,  y: 671, w: 74, h: 14, boostVy: -960, boostVx: 390 },
-        { id: "lv_vent_r", x: 1400, y: 671, w: 74, h: 14, boostVy: -960, boostVx: -390 }
+        { id: "lv_vent_l", x: 115,  y: 826, w: 84, h: 14, boostVy: -1020, boostVx: 420 },
+        { id: "lv_vent_r", x: 1721, y: 826, w: 84, h: 14, boostVy: -1020, boostVx: -420 }
       ]),
       contraptions: Object.freeze([
-        // 大型机关 ①：双火山熔岩喷泉柱（10秒后激活，底部冒泡红光预警，随后冲天火柱把对手顶飞点燃！）
-        { id: "lv_geyser_l", type: "geyser", x: 515, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.15 },
-        { id: "lv_geyser_r", type: "geyser", x: 1085, baseY: 900, maxH: 560, w: 92, periodMs: 4800, phase: 0.42 },
-        // 大型机关 ②：两辆防爆铁索缆车，分别连接左崖↔中坛与中坛↔右崖（吊桥全塌也能自由穿行！）
-        { id: "lv_car_l",    type: "moving_plat", x0: 365, y0: 572, x1: 685, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 0, style: "steel" },
-        { id: "lv_car_r",    type: "moving_plat", x0: 1085, y0: 572, x1: 765, y1: 420, w: 150, h: 20, periodMs: 4800, phase: 3.14159, style: "steel" }
+        { id: "lv_geyser_l", type: "geyser", x: 600,  baseY: 1080, maxH: 680, w: 104, periodMs: 4800, phase: 0.15 },
+        { id: "lv_geyser_r", type: "geyser", x: 1320, baseY: 1080, maxH: 680, w: 104, periodMs: 4800, phase: 0.42 },
+        { id: "lv_car_l",    type: "moving_plat", x0: 410,  y0: 710, x1: 790, y1: 500, w: 185, h: 20, periodMs: 4800, phase: 0, style: "steel" },
+        { id: "lv_car_r",    type: "moving_plat", x0: 1325, y0: 710, x1: 945, y1: 500, w: 185, h: 20, periodMs: 4800, phase: 3.14159, style: "steel" }
       ]),
       barrels: Object.freeze([]),
       spawns: Object.freeze([
-        { x: 230, y: 598 }, { x: 1340, y: 598 },
-        { x: 390, y: 384 }, { x: 1180, y: 384 },
-        { x: 700, y: 240 }, { x: 880, y: 240 },
-        { x: 640, y: 608 }, { x: 940, y: 608 }
+        { x: 230, y: 750 }, { x: 1650, y: 750 },
+        { x: 420, y: 495 }, { x: 1460, y: 495 },
+        { x: 840, y: 290 }, { x: 1050, y: 290 },
+        { x: 740, y: 760 }, { x: 1140, y: 760 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 255, y: 685 }, { x: 800, y: 698 }, { x: 1345, y: 685 },
-        { x: 405, y: 470 }, { x: 1195, y: 470 }, { x: 800, y: 326 }
+        { x: 250, y: 840 }, { x: 960, y: 856 }, { x: 1670, y: 840 },
+        { x: 435, y: 585 }, { x: 1485, y: 585 },
+        { x: 960, y: 380 }, { x: 265, y: 360 }, { x: 1655, y: 360 }
       ])
     }),
 
@@ -682,41 +703,39 @@
       id: "neon_tower",
       name: "霓虹死光塔",
       badge: "💎 霓虹死光塔",
-      desc: "中心 360° 旋转双面死光炮 + 脆玻璃塔 + 反重力弹射，极限跑酷",
+      desc: "中心 360° 旋转双面死光炮 + 超大脆玻璃高塔 + 反重力弹射",
       theme: "neon",
       platforms: Object.freeze([
-        { id: "nn_pad_l",   x: 110,  y: 742, w: 300, h: 24, style: "steel", ice: false, destructible: false },
-        { id: "nn_g_bot",   x: 450,  y: 742, w: 700, h: 20, style: "glass", ice: false, destructible: true, maxHp: 42, material: "glass" },
-        { id: "nn_pad_r",   x: 1190, y: 742, w: 300, h: 24, style: "steel", ice: false, destructible: false },
-        { id: "nn_g_m1",    x: 220,  y: 560, w: 400, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
-        { id: "nn_g_m2",    x: 980,  y: 560, w: 400, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
-        { id: "nn_top_l",   x: 140,  y: 310, w: 300, h: 22, style: "steel", ice: false, destructible: false },
-        { id: "nn_g_hi_c",  x: 470,  y: 310, w: 660, h: 18, style: "glass", ice: false, destructible: true, maxHp: 40, material: "glass" },
-        { id: "nn_top_r",   x: 1160, y: 310, w: 300, h: 22, style: "steel", ice: false, destructible: false },
-        { id: "nn_apex",    x: 680,  y: 176, w: 240, h: 18, style: "gold",  ice: false, destructible: false }
+        { id: "nn_pad_l",   x: 90,   y: 900, w: 370, h: 26, style: "steel", ice: false, destructible: false },
+        { id: "nn_g_bot",   x: 490,  y: 900, w: 940, h: 20, style: "glass", ice: false, destructible: true, maxHp: 46, material: "glass" },
+        { id: "nn_pad_r",   x: 1460, y: 900, w: 370, h: 26, style: "steel", ice: false, destructible: false },
+        { id: "nn_g_m1",    x: 200,  y: 690, w: 500, h: 18, style: "glass", ice: false, destructible: true, maxHp: 44, material: "glass" },
+        { id: "nn_g_m2",    x: 1220, y: 690, w: 500, h: 18, style: "glass", ice: false, destructible: true, maxHp: 44, material: "glass" },
+        { id: "nn_top_l",   x: 120,  y: 435, w: 380, h: 24, style: "steel", ice: false, destructible: false },
+        { id: "nn_g_hi_c",  x: 530,  y: 435, w: 860, h: 18, style: "glass", ice: false, destructible: true, maxHp: 44, material: "glass" },
+        { id: "nn_top_r",   x: 1420, y: 435, w: 380, h: 24, style: "steel", ice: false, destructible: false },
+        { id: "nn_apex",    x: 780,  y: 225, w: 360, h: 20, style: "gold",  ice: false, destructible: false }
       ]),
       bouncePads: Object.freeze([
-        { id: "nn_pad_bl", x: 145,  y: 728, w: 78, h: 14, boostVy: -1020, boostVx: 440 },
-        { id: "nn_pad_br", x: 1377, y: 728, w: 78, h: 14, boostVy: -1020, boostVx: -440 }
+        { id: "nn_pad_bl", x: 130,  y: 886, w: 88, h: 14, boostVy: -1090, boostVx: 470 },
+        { id: "nn_pad_br", x: 1702, y: 886, w: 88, h: 14, boostVy: -1090, boostVx: -470 }
       ]),
       contraptions: Object.freeze([
-        // 大型机关 ①：中心 360° 旋转双面死光炮（扫过全塔四个角落，周期性充能/击发，激光扫过玻璃还会持续熔裂！）
-        { id: "nn_laser_core", type: "laser_spinner", cx: 800, cy: 486, length: 760, periodMs: 6800, cycleMs: 3600, activeRatio: 0.68, phase: 0.35 },
-        // 大型机关 ②：底部悬浮穿梭台（玻璃全碎照样轻松切入对侧！）
-        { id: "nn_hover",      type: "moving_plat", x0: 460, y0: 668, x1: 960, y1: 668, w: 180, h: 18, periodMs: 4500, phase: 0, style: "gold" }
+        { id: "nn_laser_core", type: "laser_spinner", cx: 960, cy: 590, length: 910, periodMs: 6800, cycleMs: 3600, activeRatio: 0.68, phase: 0.35 },
+        { id: "nn_hover",      type: "moving_plat", x0: 530, y0: 805, x1: 1180, y1: 805, w: 210, h: 18, periodMs: 4600, phase: 0, style: "gold" }
       ]),
       barrels: Object.freeze([]),
       spawns: Object.freeze([
-        { x: 270, y: 655 }, { x: 1290, y: 655 },
-        { x: 270, y: 224 }, { x: 1290, y: 224 },
-        { x: 420, y: 472 }, { x: 1150, y: 472 },
-        { x: 785, y: 224 }, { x: 785, y: 94 }
+        { x: 270, y: 810 }, { x: 1620, y: 810 },
+        { x: 290, y: 345 }, { x: 1590, y: 345 },
+        { x: 430, y: 600 }, { x: 1450, y: 600 },
+        { x: 945, y: 345 }, { x: 945, y: 135 }
       ]),
       crateAnchors: Object.freeze([
-        { x: 280, y: 742 }, { x: 800, y: 742 }, { x: 1320, y: 742 },
-        { x: 420, y: 560 }, { x: 1180, y: 560 },
-        { x: 290, y: 310 }, { x: 800, y: 310 }, { x: 1310, y: 310 },
-        { x: 800, y: 176 }
+        { x: 280, y: 900 }, { x: 960, y: 900 }, { x: 1640, y: 900 },
+        { x: 450, y: 690 }, { x: 1470, y: 690 },
+        { x: 310, y: 435 }, { x: 960, y: 435 }, { x: 1610, y: 435 },
+        { x: 960, y: 225 }
       ])
     })
   });
@@ -823,16 +842,32 @@
     const desc = cleanText(raw.desc, 60, "同学自制创意对战地图");
     const id = cleanText(opts.forceId || raw.id, 64, "custom_draft");
 
-    // 1. 平台列表（至少 1 块，最多 28 块）
+    // 兼容旧版 1600×900 存量学生自制地图：自动等比平滑放大 1.2× 适配 1920×1080 超大战场！
+    let scaleX = 1;
+    let scaleY = 1;
+    const explicitW = Number(raw.coordW || 0);
+    const explicitH = Number(raw.coordH || 0);
+    if (explicitW > 0 && explicitH > 0) {
+      scaleX = WORLD.width / explicitW;
+      scaleY = WORLD.height / explicitH;
+    } else if (raw.isCustom === true) {
+      scaleX = WORLD.width / 1600;
+      scaleY = WORLD.height / 900;
+    }
+    const sx = (v, fb = 0) => (Number.isFinite(Number(v)) ? Number(v) * scaleX : fb * scaleX);
+    const sy = (v, fb = 0) => (Number.isFinite(Number(v)) ? Number(v) * scaleY : fb * scaleY);
+    const sAvg = (scaleX + scaleY) * 0.5;
+
+    // 1. 平台列表（至少 1 块，最多 40 块）
     const rawPlats = Array.isArray(raw.platforms) ? raw.platforms : [];
     const platforms = [];
     for (let i = 0; i < Math.min(rawPlats.length, CUSTOM_MAP_LIMITS.maxPlatforms); i++) {
       const p = rawPlats[i];
       if (!p || typeof p !== "object") continue;
-      const w = Math.round(clamp(Number(p.w) || 180, 60, 1200));
+      const w = Math.round(clamp(sx(p.w, 180), 60, 1440));
       const h = Math.round(clamp(Number(p.h) || 22, 14, 48));
-      const x = Math.round(clamp(Number(p.x) || 0, 20, WORLD.width - w - 20));
-      const y = Math.round(clamp(Number(p.y) || 0, 110, WORLD.height - 60));
+      const x = Math.round(clamp(sx(p.x, 0), 20, WORLD.width - w - 20));
+      const y = Math.round(clamp(sy(p.y, 0), 110, WORLD.height - 60));
       const st = PLATFORM_STYLE_BY_ID[String(p.style || "stone")] || PLATFORM_STYLE_BY_ID.stone;
       const destructible = p.destructible === undefined ? st.defaultDestructible : Boolean(p.destructible);
       const ice = p.ice === undefined ? st.defaultIce : Boolean(p.ice);
@@ -850,22 +885,22 @@
       errors.push("地图至少需要放置 1 块平台，角色才能落脚！");
     }
 
-    // 2. 弹跳板（最多 8 个）
+    // 2. 弹跳板（最多 16 个）
     const rawPads = Array.isArray(raw.bouncePads) ? raw.bouncePads : [];
     const bouncePads = [];
     for (let i = 0; i < Math.min(rawPads.length, CUSTOM_MAP_LIMITS.maxBouncePads); i++) {
       const b = rawPads[i];
       if (!b || typeof b !== "object") continue;
-      const w = Math.round(clamp(Number(b.w) || 76, 48, 160));
+      const w = Math.round(clamp(sx(b.w, 76), 48, 160));
       const h = 14;
-      const x = Math.round(clamp(Number(b.x) || 200, 30, WORLD.width - w - 30));
-      const y = Math.round(clamp(Number(b.y) || 660, 140, WORLD.height - 50));
-      const boostVy = Math.round(clamp(Number(b.boostVy) || -960, -1180, -620));
-      const boostVx = Math.round(clamp(Number(b.boostVx) || 0, -520, 520));
+      const x = Math.round(clamp(sx(b.x, 200), 30, WORLD.width - w - 30));
+      const y = Math.round(clamp(sy(b.y, 660), 140, WORLD.height - 50));
+      const boostVy = Math.round(clamp(Number(b.boostVy) || -1020, -1240, -620));
+      const boostVx = Math.round(clamp(Number(b.boostVx) || 0, -560, 560));
       bouncePads.push({ id: cleanText(b.id, 24, `cb_${i + 1}`), x, y, w, h, boostVy, boostVx });
     }
 
-    // 3. 大型动态机关（最多 8 个）
+    // 3. 大型动态机关（最多 24 个）
     const rawCts = Array.isArray(raw.contraptions) ? raw.contraptions : [];
     const contraptions = [];
     for (let i = 0; i < Math.min(rawCts.length, CUSTOM_MAP_LIMITS.maxContraptions); i++) {
@@ -873,15 +908,15 @@
       if (!c || typeof c !== "object") continue;
       const cid = cleanText(c.id, 24, `cc_${i + 1}`);
       if (c.type === "moving_plat") {
-        const w = Math.round(clamp(Number(c.w) || 170, 80, 360));
+        const w = Math.round(clamp(sx(c.w, 180), 80, 420));
         const h = Math.round(clamp(Number(c.h) || 20, 14, 34));
         const st = PLATFORM_STYLE_BY_ID[String(c.style || "gold")] || PLATFORM_STYLE_BY_ID.gold;
         contraptions.push({
           id: cid, type: "moving_plat",
-          x0: Math.round(clamp(Number(c.x0) || 400, 40, WORLD.width - w - 40)),
-          y0: Math.round(clamp(Number(c.y0) || 520, 130, WORLD.height - 70)),
-          x1: Math.round(clamp(Number(c.x1) || 960, 40, WORLD.width - w - 40)),
-          y1: Math.round(clamp(Number(c.y1) || 520, 130, WORLD.height - 70)),
+          x0: Math.round(clamp(sx(c.x0, 400), 40, WORLD.width - w - 40)),
+          y0: Math.round(clamp(sy(c.y0, 520), 130, WORLD.height - 70)),
+          x1: Math.round(clamp(sx(c.x1, 960), 40, WORLD.width - w - 40)),
+          y1: Math.round(clamp(sy(c.y1, 520), 130, WORLD.height - 70)),
           w, h,
           periodMs: Math.round(clamp(Number(c.periodMs) || 4800, 1800, 12000)),
           phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0,
@@ -890,10 +925,10 @@
       } else if (c.type === "pendulum") {
         contraptions.push({
           id: cid, type: "pendulum",
-          pivotX: Math.round(clamp(Number(c.pivotX) || 800, 160, WORLD.width - 160)),
-          pivotY: Math.round(clamp(Number(c.pivotY) || 46, 20, 260)),
-          length: Math.round(clamp(Number(c.length) || 440, 180, 620)),
-          radius: Math.round(clamp(Number(c.radius) || 42, 26, 58)),
+          pivotX: Math.round(clamp(sx(c.pivotX, 800), 160, WORLD.width - 160)),
+          pivotY: Math.round(clamp(sy(c.pivotY, 46), 20, 300)),
+          length: Math.round(clamp((Number(c.length) || 480) * sAvg, 180, 740)),
+          radius: Math.round(clamp(Number(c.radius) || 46, 26, 62)),
           maxAngle: clamp(Number(c.maxAngle) || 1.0, 0.45, 1.25),
           periodMs: Math.round(clamp(Number(c.periodMs) || 3600, 1800, 9000)),
           phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0
@@ -901,22 +936,22 @@
       } else if (c.type === "sawblade") {
         contraptions.push({
           id: cid, type: "sawblade",
-          x0: Math.round(clamp(Number(c.x0) || 240, 80, WORLD.width - 80)),
-          y0: Math.round(clamp(Number(c.y0) || 660, 140, WORLD.height - 70)),
-          x1: Math.round(clamp(Number(c.x1) || 1360, 80, WORLD.width - 80)),
-          y1: Math.round(clamp(Number(c.y1) || Number(c.y0) || 660, 140, WORLD.height - 70)),
-          radius: Math.round(clamp(Number(c.radius) || 32, 22, 46)),
+          x0: Math.round(clamp(sx(c.x0, 240), 80, WORLD.width - 80)),
+          y0: Math.round(clamp(sy(c.y0, 660), 140, WORLD.height - 70)),
+          x1: Math.round(clamp(sx(c.x1, 1360), 80, WORLD.width - 80)),
+          y1: Math.round(clamp(sy(c.y1 !== undefined ? c.y1 : c.y0, 660), 140, WORLD.height - 70)),
+          radius: Math.round(clamp(Number(c.radius) || 34, 22, 48)),
           periodMs: Math.round(clamp(Number(c.periodMs) || 5200, 2000, 10000)),
           phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0
         });
       } else if (c.type === "crusher") {
-        const w = Math.round(clamp(Number(c.w) || 160, 90, 240));
-        const h = Math.round(clamp(Number(c.h) || 110, 70, 150));
-        const topY = Math.round(clamp(Number(c.topY) || 260, 90, 620));
-        const bottomY = Math.round(clamp(Number(c.bottomY) || (topY + 220), topY + 70, WORLD.height - h - 40));
+        const w = Math.round(clamp(sx(c.w, 160), 90, 260));
+        const h = Math.round(clamp(Number(c.h) || 110, 70, 160));
+        const topY = Math.round(clamp(sy(c.topY, 320), 90, 760));
+        const bottomY = Math.round(clamp(sy(c.bottomY, (Number(c.topY) || 320) + 220), topY + 70, WORLD.height - h - 40));
         contraptions.push({
           id: cid, type: "crusher",
-          x: Math.round(clamp(Number(c.x) || 720, 60, WORLD.width - w - 60)),
+          x: Math.round(clamp(sx(c.x, 720), 60, WORLD.width - w - 60)),
           w, h, topY, bottomY,
           periodMs: Math.round(clamp(Number(c.periodMs) || 4200, 2400, 9000)),
           phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0
@@ -924,46 +959,46 @@
       } else if (c.type === "geyser") {
         contraptions.push({
           id: cid, type: "geyser",
-          x: Math.round(clamp(Number(c.x) || 800, 90, WORLD.width - 90)),
+          x: Math.round(clamp(sx(c.x, 800), 90, WORLD.width - 90)),
           baseY: WORLD.height,
-          maxH: Math.round(clamp(Number(c.maxH) || 520, 220, 740)),
-          w: Math.round(clamp(Number(c.w) || 88, 56, 130)),
+          maxH: Math.round(clamp((Number(c.maxH) || 560) * scaleY, 220, 880)),
+          w: Math.round(clamp(sx(c.w, 88), 56, 140)),
           periodMs: Math.round(clamp(Number(c.periodMs) || 4800, 2400, 9000)),
           phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0.15
         });
       } else if (c.type === "laser_spinner") {
         contraptions.push({
           id: cid, type: "laser_spinner",
-          cx: Math.round(clamp(Number(c.cx) || 800, 180, WORLD.width - 180)),
-          cy: Math.round(clamp(Number(c.cy) || 450, 180, WORLD.height - 160)),
-          length: Math.round(clamp(Number(c.length) || 640, 220, 820)),
+          cx: Math.round(clamp(sx(c.cx, 800), 180, WORLD.width - 180)),
+          cy: Math.round(clamp(sy(c.cy, 450), 180, WORLD.height - 160)),
+          length: Math.round(clamp((Number(c.length) || 680) * sAvg, 220, 980)),
           periodMs: Math.round(clamp(Number(c.periodMs) || 6800, 3000, 14000)),
           cycleMs: Math.round(clamp(Number(c.cycleMs) || 3600, 1800, 8000)),
           activeRatio: clamp(Number(c.activeRatio) || 0.65, 0.35, 0.85),
           phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0.3
         });
       } else if (c.type === "spikes") {
-        const w = Math.round(clamp(Number(c.w) || 120, 48, 280));
+        const w = Math.round(clamp(sx(c.w, 120), 48, 320));
         contraptions.push({
           id: cid, type: "spikes",
-          x: Math.round(clamp(Number(c.x) || 740, 30, WORLD.width - w - 30)),
-          y: Math.round(clamp(Number(c.y) || 662, 120, WORLD.height - 40)),
+          x: Math.round(clamp(sx(c.x, 740), 30, WORLD.width - w - 30)),
+          y: Math.round(clamp(sy(c.y, 662), 120, WORLD.height - 40)),
           w, h: 18
         });
       } else if (c.type === "bumper") {
         contraptions.push({
           id: cid, type: "bumper",
-          x: Math.round(clamp(Number(c.x) || 800, 70, WORLD.width - 70)),
-          y: Math.round(clamp(Number(c.y) || 440, 110, WORLD.height - 80)),
+          x: Math.round(clamp(sx(c.x, 800), 70, WORLD.width - 70)),
+          y: Math.round(clamp(sy(c.y, 440), 110, WORLD.height - 80)),
           radius: Math.round(clamp(Number(c.radius) || 34, 22, 56)),
           power: Math.round(clamp(Number(c.power) || 1280, 820, 1650))
         });
       } else if (c.type === "tesla_coil") {
         contraptions.push({
           id: cid, type: "tesla_coil",
-          x: Math.round(clamp(Number(c.x) || 800, 70, WORLD.width - 70)),
-          y: Math.round(clamp(Number(c.y) || 680, 140, WORLD.height - 50)),
-          radius: Math.round(clamp(Number(c.radius) || 135, 85, 220)),
+          x: Math.round(clamp(sx(c.x, 800), 70, WORLD.width - 70)),
+          y: Math.round(clamp(sy(c.y, 680), 140, WORLD.height - 50)),
+          radius: Math.round(clamp(Number(c.radius) || 140, 85, 240)),
           periodMs: Math.round(clamp(Number(c.periodMs) || 3600, 2000, 7500)),
           phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0.1
         });
@@ -972,17 +1007,17 @@
         const dir = (dirRaw === "left" || dirRaw === "up" || dirRaw === "right") ? dirRaw : "right";
         contraptions.push({
           id: cid, type: "flame_vent",
-          x: Math.round(clamp(Number(c.x) || 400, 50, WORLD.width - 50)),
-          y: Math.round(clamp(Number(c.y) || 540, 120, WORLD.height - 50)),
+          x: Math.round(clamp(sx(c.x, 400), 50, WORLD.width - 50)),
+          y: Math.round(clamp(sy(c.y, 540), 120, WORLD.height - 50)),
           dir,
-          length: Math.round(clamp(Number(c.length) || 230, 120, 360)),
+          length: Math.round(clamp((Number(c.length) || 230) * sAvg, 120, 420)),
           periodMs: Math.round(clamp(Number(c.periodMs) || 3800, 2000, 7500)),
           phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0.2
         });
       }
     }
 
-    // 4. 互动传送门（最多 6 个，>=2 个即可环形互传！）
+    // 4. 互动传送门（最多 10 个，>=2 个即可环形互传！）
     const rawPortals = Array.isArray(raw.portals) ? raw.portals : [];
     const portals = [];
     for (let i = 0; i < Math.min(rawPortals.length, CUSTOM_MAP_LIMITS.maxPortals); i++) {
@@ -990,15 +1025,15 @@
       if (!pt || typeof pt !== "object") continue;
       portals.push({
         id: cleanText(pt.id, 24, `cpt_${i + 1}`),
-        x: Math.round(clamp(Number(pt.x) || 300, 70, WORLD.width - 70)),
-        y: Math.round(clamp(Number(pt.y) || 420, 130, WORLD.height - 70))
+        x: Math.round(clamp(sx(pt.x, 300), 70, WORLD.width - 70)),
+        y: Math.round(clamp(sy(pt.y, 420), 130, WORLD.height - 70))
       });
     }
     if (portals.length === 1) {
       warnings.push("只放了 1 个传送门，需要至少 2 个才能互相传送！");
     }
 
-    // 5. 互动上升气流风道（最多 6 个）
+    // 5. 互动上升气流风道（最多 10 个）
     const rawUpdrafts = Array.isArray(raw.updrafts) ? raw.updrafts : [];
     const updrafts = [];
     for (let i = 0; i < Math.min(rawUpdrafts.length, CUSTOM_MAP_LIMITS.maxUpdrafts); i++) {
@@ -1006,15 +1041,15 @@
       if (!u || typeof u !== "object") continue;
       updrafts.push({
         id: cleanText(u.id, 24, `cup_${i + 1}`),
-        x: Math.round(clamp(Number(u.x) || 800, 70, WORLD.width - 70)),
-        y: Math.round(clamp(Number(u.y) || 700, 220, WORLD.height - 40)),
-        w: Math.round(clamp(Number(u.w) || 88, 56, 150)),
-        h: Math.round(clamp(Number(u.h) || 260, 120, 520)),
+        x: Math.round(clamp(sx(u.x, 800), 70, WORLD.width - 70)),
+        y: Math.round(clamp(sy(u.y, 700), 220, WORLD.height - 40)),
+        w: Math.round(clamp(sx(u.w, 88), 56, 160)),
+        h: Math.round(clamp(sy(u.h, 260), 120, 620)),
         boostAccel: Math.round(clamp(Number(u.boostAccel) || 2850, 1800, 4200))
       });
     }
 
-    // 6. 动态像素装饰（火把 / 悬浮冰晶 / 全息投影 / 琥珀符文，最多 24 个）
+    // 6. 动态像素装饰（火把 / 悬浮冰晶 / 全息投影 / 琥珀符文，最多 32 个）
     const rawProps = Array.isArray(raw.props) ? raw.props : [];
     const props = [];
     for (let i = 0; i < Math.min(rawProps.length, CUSTOM_MAP_LIMITS.maxProps); i++) {
@@ -1025,8 +1060,8 @@
       props.push({
         id: cleanText(pr.id, 24, `cpr_${i + 1}`),
         propId: def.id,
-        x: Math.round(clamp(Number(pr.x) || 400, 40, WORLD.width - 40)),
-        y: Math.round(clamp(Number(pr.y) || 500, 90, WORLD.height - 40)),
+        x: Math.round(clamp(sx(pr.x, 400), 40, WORLD.width - 40)),
+        y: Math.round(clamp(sy(pr.y, 500), 90, WORLD.height - 40)),
         scale: clamp(Number(pr.scale) || 1, 0.65, 1.6)
       });
     }
@@ -1038,8 +1073,8 @@
       const sp = rawSpawns[i];
       if (!sp || typeof sp !== "object") continue;
       spawns.push({
-        x: Math.round(clamp(Number(sp.x) || 400, 60, WORLD.width - 60)),
-        y: Math.round(clamp(Number(sp.y) || 300, 80, WORLD.height - 140))
+        x: Math.round(clamp(sx(sp.x, 400), 60, WORLD.width - 60)),
+        y: Math.round(clamp(sy(sp.y, 300), 80, WORLD.height - 140))
       });
     }
     if (spawns.length < 4 && platforms.length > 0) {
@@ -1064,8 +1099,8 @@
       const a = rawAnchors[i];
       if (!a || typeof a !== "object") continue;
       crateAnchors.push({
-        x: Math.round(clamp(Number(a.x) || 800, 70, WORLD.width - 70)),
-        y: Math.round(clamp(Number(a.y) || 500, 120, WORLD.height - 50))
+        x: Math.round(clamp(sx(a.x, 800), 70, WORLD.width - 70)),
+        y: Math.round(clamp(sy(a.y, 500), 120, WORLD.height - 50))
       });
     }
     if (crateAnchors.length < 3 && platforms.length > 0) {
@@ -1097,6 +1132,8 @@
         bgThumb: bgDef.thumb,
         theme: bgDef.theme,
         isCustom: true,
+        coordW: WORLD.width,
+        coordH: WORLD.height,
         platforms,
         bouncePads,
         contraptions,
@@ -1110,7 +1147,7 @@
     };
   }
 
-  // 3 套开箱即用的学生制图 starter 模板
+  // 4 套开箱即用的学生制图 starter 模板（原生适配 1920×1080 大战场）
   const MAP_TEMPLATES = Object.freeze([
     {
       id: "tpl_space_portals",
@@ -1120,38 +1157,40 @@
         icon: "🌌",
         desc: "左右太空浮岛 + 双向星门瞬移 + 中心上升风道",
         bgId: "bg_space_station",
+        coordW: 1920,
+        coordH: 1080,
         platforms: [
-          { id: "p1", x: 140, y: 680, w: 420, h: 24, style: "space", destructible: false },
-          { id: "p2", x: 1040, y: 680, w: 420, h: 24, style: "space", destructible: false },
-          { id: "p3", x: 560, y: 680, w: 480, h: 20, style: "glass", destructible: true, maxHp: 50 },
-          { id: "p4", x: 260, y: 380, w: 320, h: 22, style: "space", destructible: false },
-          { id: "p5", x: 1020, y: 380, w: 320, h: 22, style: "space", destructible: false },
-          { id: "p6", x: 640, y: 240, w: 320, h: 20, style: "gold", destructible: false }
+          { id: "p1", x: 160, y: 840, w: 500, h: 24, style: "space", destructible: false },
+          { id: "p2", x: 1260, y: 840, w: 500, h: 24, style: "space", destructible: false },
+          { id: "p3", x: 660, y: 840, w: 600, h: 20, style: "glass", destructible: true, maxHp: 50 },
+          { id: "p4", x: 300, y: 460, w: 380, h: 22, style: "space", destructible: false },
+          { id: "p5", x: 1240, y: 460, w: 380, h: 22, style: "space", destructible: false },
+          { id: "p6", x: 770, y: 280, w: 380, h: 20, style: "gold", destructible: false }
         ],
         bouncePads: [
-          { id: "b1", x: 170, y: 666, w: 76, boostVy: -980, boostVx: 220 },
-          { id: "b2", x: 1354, y: 666, w: 76, boostVy: -980, boostVx: -220 }
+          { id: "b1", x: 200, y: 826, w: 84, boostVy: -1040, boostVx: 240 },
+          { id: "b2", x: 1636, y: 826, w: 84, boostVy: -1040, boostVx: -240 }
         ],
         contraptions: [
-          { id: "c1", type: "moving_plat", x0: 540, y0: 510, x1: 900, y1: 510, w: 160, h: 20, periodMs: 4600, style: "space" }
+          { id: "c1", type: "moving_plat", x0: 640, y0: 630, x1: 1080, y1: 630, w: 200, h: 20, periodMs: 4600, style: "space" }
         ],
         portals: [
-          { id: "pt1", x: 240, y: 376 },
-          { id: "pt2", x: 1360, y: 376 }
+          { id: "pt1", x: 280, y: 456 },
+          { id: "pt2", x: 1640, y: 456 }
         ],
         updrafts: [
-          { id: "up1", x: 800, y: 678, w: 96, h: 360, boostAccel: 2950 }
+          { id: "up1", x: 960, y: 836, w: 108, h: 430, boostAccel: 2950 }
         ],
         props: [
-          { id: "pr1", propId: "prop_hologram", x: 800, y: 240, scale: 1.0 },
-          { id: "pr2", propId: "prop_crystal", x: 420, y: 380, scale: 0.9 },
-          { id: "pr3", propId: "prop_crystal", x: 1180, y: 380, scale: 0.9 }
+          { id: "pr1", propId: "prop_hologram", x: 960, y: 280, scale: 1.0 },
+          { id: "pr2", propId: "prop_crystal", x: 490, y: 460, scale: 0.9 },
+          { id: "pr3", propId: "prop_crystal", x: 1430, y: 460, scale: 0.9 }
         ],
         spawns: [
-          { x: 280, y: 590 }, { x: 1280, y: 590 }, { x: 380, y: 290 }, { x: 1180, y: 290 }
+          { x: 340, y: 740 }, { x: 1540, y: 740 }, { x: 450, y: 370 }, { x: 1420, y: 370 }
         ],
         crateAnchors: [
-          { x: 350, y: 680 }, { x: 800, y: 240 }, { x: 1250, y: 680 }, { x: 800, y: 680 }
+          { x: 410, y: 840 }, { x: 960, y: 280 }, { x: 1510, y: 840 }, { x: 960, y: 840 }
         ]
       }
     },
@@ -1163,34 +1202,36 @@
         icon: "🌸",
         desc: "脆竹浮桥随时崩塌 + 中心巨锤 + 古塔火把",
         bgId: "bg_sakura_pagoda",
+        coordW: 1920,
+        coordH: 1080,
         platforms: [
-          { id: "p1", x: 140, y: 700, w: 340, h: 24, style: "stone", destructible: false },
-          { id: "p2", x: 480, y: 700, w: 640, h: 20, style: "bamboo", destructible: true, maxHp: 52 },
-          { id: "p3", x: 1120, y: 700, w: 340, h: 24, style: "stone", destructible: false },
-          { id: "p4", x: 220, y: 440, w: 300, h: 20, style: "bamboo", destructible: true, maxHp: 56 },
-          { id: "p5", x: 1080, y: 440, w: 300, h: 20, style: "bamboo", destructible: true, maxHp: 56 },
-          { id: "p6", x: 640, y: 280, w: 320, h: 22, style: "gold", destructible: false }
+          { id: "p1", x: 150, y: 860, w: 420, h: 24, style: "stone", destructible: false },
+          { id: "p2", x: 570, y: 860, w: 780, h: 20, style: "bamboo", destructible: true, maxHp: 56 },
+          { id: "p3", x: 1350, y: 860, w: 420, h: 24, style: "stone", destructible: false },
+          { id: "p4", x: 250, y: 540, w: 360, h: 20, style: "bamboo", destructible: true, maxHp: 56 },
+          { id: "p5", x: 1310, y: 540, w: 360, h: 20, style: "bamboo", destructible: true, maxHp: 56 },
+          { id: "p6", x: 770, y: 330, w: 380, h: 22, style: "gold", destructible: false }
         ],
         bouncePads: [
-          { id: "b1", x: 180, y: 686, w: 76, boostVy: -980, boostVx: 240 },
-          { id: "b2", x: 1344, y: 686, w: 76, boostVy: -980, boostVx: -240 }
+          { id: "b1", x: 200, y: 846, w: 84, boostVy: -1040, boostVx: 250 },
+          { id: "b2", x: 1636, y: 846, w: 84, boostVy: -1040, boostVx: -250 }
         ],
         contraptions: [
-          { id: "c1", type: "pendulum", pivotX: 800, pivotY: 46, length: 470, radius: 42, maxAngle: 1.0, periodMs: 3800 },
-          { id: "c2", type: "moving_plat", x0: 510, y0: 560, x1: 930, y1: 560, w: 160, h: 20, periodMs: 4800, style: "wood" }
+          { id: "c1", type: "pendulum", pivotX: 960, pivotY: 50, length: 570, radius: 46, maxAngle: 1.0, periodMs: 3800 },
+          { id: "c2", type: "moving_plat", x0: 610, y0: 680, x1: 1110, y1: 680, w: 200, h: 20, periodMs: 4800, style: "wood" }
         ],
         portals: [],
         updrafts: [],
         props: [
-          { id: "pr1", propId: "prop_torch", x: 220, y: 700, scale: 1.0 },
-          { id: "pr2", propId: "prop_torch", x: 1380, y: 700, scale: 1.0 },
-          { id: "pr3", propId: "prop_rune", x: 800, y: 280, scale: 1.05 }
+          { id: "pr1", propId: "prop_torch", x: 260, y: 860, scale: 1.0 },
+          { id: "pr2", propId: "prop_torch", x: 1660, y: 860, scale: 1.0 },
+          { id: "pr3", propId: "prop_rune", x: 960, y: 330, scale: 1.05 }
         ],
         spawns: [
-          { x: 260, y: 610 }, { x: 1300, y: 610 }, { x: 340, y: 350 }, { x: 1220, y: 350 }
+          { x: 310, y: 760 }, { x: 1560, y: 760 }, { x: 400, y: 450 }, { x: 1470, y: 450 }
         ],
         crateAnchors: [
-          { x: 300, y: 700 }, { x: 800, y: 700 }, { x: 1300, y: 700 }, { x: 800, y: 280 }
+          { x: 360, y: 860 }, { x: 960, y: 860 }, { x: 1560, y: 860 }, { x: 960, y: 330 }
         ]
       }
     },
@@ -1202,23 +1243,25 @@
         icon: "🍭",
         desc: "简洁三台起点，尽情发挥你的创意摆放机关！",
         bgId: "bg_candy_cloud",
+        coordW: 1920,
+        coordH: 1080,
         platforms: [
-          { id: "p1", x: 220, y: 680, w: 460, h: 26, style: "candy", destructible: false },
-          { id: "p2", x: 920, y: 680, w: 460, h: 26, style: "candy", destructible: false },
-          { id: "p3", x: 580, y: 450, w: 440, h: 24, style: "candy", destructible: false }
+          { id: "p1", x: 240, y: 830, w: 560, h: 26, style: "candy", destructible: false },
+          { id: "p2", x: 1120, y: 830, w: 560, h: 26, style: "candy", destructible: false },
+          { id: "p3", x: 700, y: 550, w: 520, h: 24, style: "candy", destructible: false }
         ],
         bouncePads: [],
         contraptions: [],
         portals: [],
         updrafts: [],
         props: [
-          { id: "pr1", propId: "prop_crystal", x: 800, y: 450, scale: 1.0 }
+          { id: "pr1", propId: "prop_crystal", x: 960, y: 550, scale: 1.0 }
         ],
         spawns: [
-          { x: 340, y: 590 }, { x: 1220, y: 590 }, { x: 680, y: 360 }, { x: 890, y: 360 }
+          { x: 400, y: 730 }, { x: 1460, y: 730 }, { x: 820, y: 460 }, { x: 1060, y: 460 }
         ],
         crateAnchors: [
-          { x: 450, y: 680 }, { x: 800, y: 450 }, { x: 1150, y: 680 }
+          { x: 520, y: 830 }, { x: 960, y: 550 }, { x: 1400, y: 830 }
         ]
       }
     },
@@ -1230,42 +1273,44 @@
         icon: "⚡",
         desc: "弹力碰碰球 + 伸缩钢刺 + 高压电弧塔 + 烈焰喷口全套齐发！",
         bgId: "bg_clockwork_tower",
+        coordW: 1920,
+        coordH: 1080,
         platforms: [
-          { id: "p1", x: 140, y: 700, w: 420, h: 24, style: "hazard", destructible: false },
-          { id: "p2", x: 1040, y: 700, w: 420, h: 24, style: "hazard", destructible: false },
-          { id: "p3", x: 580, y: 700, w: 440, h: 22, style: "wood", destructible: true, maxHp: 60 },
-          { id: "p4", x: 240, y: 440, w: 320, h: 22, style: "steel", destructible: false },
-          { id: "p5", x: 1040, y: 440, w: 320, h: 22, style: "steel", destructible: false },
-          { id: "p6", x: 640, y: 260, w: 320, h: 22, style: "gold", destructible: false }
+          { id: "p1", x: 160, y: 860, w: 500, h: 24, style: "hazard", destructible: false },
+          { id: "p2", x: 1260, y: 860, w: 500, h: 24, style: "hazard", destructible: false },
+          { id: "p3", x: 680, y: 860, w: 560, h: 22, style: "wood", destructible: true, maxHp: 60 },
+          { id: "p4", x: 280, y: 530, w: 380, h: 22, style: "steel", destructible: false },
+          { id: "p5", x: 1260, y: 530, w: 380, h: 22, style: "steel", destructible: false },
+          { id: "p6", x: 770, y: 310, w: 380, h: 22, style: "gold", destructible: false }
         ],
         bouncePads: [
-          { id: "b1", x: 170, y: 686, w: 76, boostVy: -980, boostVx: 240 },
-          { id: "b2", x: 1354, y: 686, w: 76, boostVy: -980, boostVx: -240 }
+          { id: "b1", x: 200, y: 846, w: 84, boostVy: -1040, boostVx: 260 },
+          { id: "b2", x: 1636, y: 846, w: 84, boostVy: -1040, boostVx: -260 }
         ],
         contraptions: [
-          { id: "c_sp1", type: "spikes", x: 640, y: 682, w: 120, h: 18 },
-          { id: "c_sp2", type: "spikes", x: 840, y: 682, w: 120, h: 18 },
-          { id: "c_bm1", type: "bumper", x: 620, y: 470, radius: 34, power: 1320 },
-          { id: "c_bm2", type: "bumper", x: 980, y: 470, radius: 34, power: 1320 },
-          { id: "c_tc1", type: "tesla_coil", x: 800, y: 260, radius: 140, periodMs: 3600, phase: 0.1 },
-          { id: "c_fv1", type: "flame_vent", x: 250, y: 422, dir: "right", length: 220, periodMs: 3800, phase: 0.0 },
-          { id: "c_fv2", type: "flame_vent", x: 1350, y: 422, dir: "left", length: 220, periodMs: 3800, phase: 0.5 },
-          { id: "c_sw1", type: "sawblade", x0: 260, y0: 560, x1: 1340, y1: 560, radius: 30, periodMs: 5200 }
+          { id: "c_sp1", type: "spikes", x: 750, y: 842, w: 140, h: 18 },
+          { id: "c_sp2", type: "spikes", x: 1020, y: 842, w: 140, h: 18 },
+          { id: "c_bm1", type: "bumper", x: 740, y: 570, radius: 36, power: 1320 },
+          { id: "c_bm2", type: "bumper", x: 1180, y: 570, radius: 36, power: 1320 },
+          { id: "c_tc1", type: "tesla_coil", x: 960, y: 310, radius: 155, periodMs: 3600, phase: 0.1 },
+          { id: "c_fv1", type: "flame_vent", x: 300, y: 510, dir: "right", length: 260, periodMs: 3800, phase: 0.0 },
+          { id: "c_fv2", type: "flame_vent", x: 1620, y: 510, dir: "left", length: 260, periodMs: 3800, phase: 0.5 },
+          { id: "c_sw1", type: "sawblade", x0: 300, y0: 690, x1: 1620, y1: 690, radius: 34, periodMs: 5200 }
         ],
         portals: [
-          { id: "pt1", x: 180, y: 436 },
-          { id: "pt2", x: 1420, y: 436 }
+          { id: "pt1", x: 210, y: 526 },
+          { id: "pt2", x: 1710, y: 526 }
         ],
         updrafts: [],
         props: [
-          { id: "pr1", propId: "prop_torch", x: 400, y: 700, scale: 1.0 },
-          { id: "pr2", propId: "prop_torch", x: 1200, y: 700, scale: 1.0 }
+          { id: "pr1", propId: "prop_torch", x: 460, y: 860, scale: 1.0 },
+          { id: "pr2", propId: "prop_torch", x: 1460, y: 860, scale: 1.0 }
         ],
         spawns: [
-          { x: 300, y: 610 }, { x: 1260, y: 610 }, { x: 380, y: 350 }, { x: 1180, y: 350 }
+          { x: 350, y: 760 }, { x: 1520, y: 760 }, { x: 450, y: 440 }, { x: 1420, y: 440 }
         ],
         crateAnchors: [
-          { x: 350, y: 700 }, { x: 800, y: 260 }, { x: 1250, y: 700 }, { x: 800, y: 700 }
+          { x: 410, y: 860 }, { x: 960, y: 310 }, { x: 1510, y: 860 }, { x: 960, y: 860 }
         ]
       }
     }
@@ -1276,33 +1321,52 @@
     const platStyles = PLATFORM_STYLES.map((s) => `"${s.id}"(${s.name})`).join("、");
     return [
       "请帮我设计一张《混乱大枪战》自制 2D 平台对战地图，并严格只输出纯 JSON（不要 markdown 代码块以外的多余解释）。",
-      "坐标系：宽 1600 × 高 900（左上角 0,0；右下角 1600,900；掉出边缘即 KO）。",
+      "坐标系：宽 1920 × 高 1080（左上角 0,0；右下角 1920,1080；掉出边缘即 KO；请带上 \"coordW\": 1920, \"coordH\": 1080）。",
       `1. 背景 bgId 可选：${bgIds}`,
       `2. 平台 style 可选：${platStyles}`,
-      "   每块平台格式：{ \"x\": 140, \"y\": 680, \"w\": 360, \"h\": 24, \"style\": \"space\", \"destructible\": false, \"ice\": false, \"maxHp\": 60 }",
-      "   （建议至少留 2 块不可破坏平台作为落脚点，平台总计 4~14 块，y 在 180~760 之间）",
-      "3. 弹跳板 bouncePads（最多 16 个）：{ \"x\": 180, \"y\": 666, \"w\": 76, \"boostVy\": -980, \"boostVx\": 240 }",
-      "4. 动态机关与陷阱 contraptions（最多 24 个！伤害陷阱开局 10 秒后觉醒）：",
-      "   - 伸缩钢刺排：{ \"type\": \"spikes\", \"x\": 640, \"y\": 662, \"w\": 120, \"h\": 18 }",
-      "   - 弹力碰碰球：{ \"type\": \"bumper\", \"x\": 800, \"y\": 440, \"radius\": 34, \"power\": 1320 }",
-      "   - 高压电弧塔：{ \"type\": \"tesla_coil\", \"x\": 800, \"y\": 680, \"radius\": 140, \"periodMs\": 3600 }",
-      "   - 烈焰喷火口：{ \"type\": \"flame_vent\", \"x\": 260, \"y\": 420, \"dir\": \"right\"(\"left\"/\"up\"), \"length\": 230, \"periodMs\": 3800 }",
-      "   - 移动渡船：{ \"type\": \"moving_plat\", \"x0\": 480, \"y0\": 520, \"x1\": 960, \"y1\": 520, \"w\": 160, \"h\": 20, \"periodMs\": 4600, \"style\": \"gold\" }",
-      "   - 大摆锤：{ \"type\": \"pendulum\", \"pivotX\": 800, \"pivotY\": 46, \"length\": 460, \"radius\": 42, \"maxAngle\": 1.0, \"periodMs\": 3600 }",
-      "   - 轨道巨锯：{ \"type\": \"sawblade\", \"x0\": 220, \"y0\": 660, \"x1\": 1380, \"y1\": 660, \"radius\": 32, \"periodMs\": 5000 }",
-      "   - 液压冲压锤：{ \"type\": \"crusher\", \"x\": 260, \"w\": 160, \"h\": 110, \"topY\": 420, \"bottomY\": 590, \"periodMs\": 4200, \"phase\": 0 }",
-      "   - 熔岩喷泉：{ \"type\": \"geyser\", \"x\": 520, \"maxH\": 520, \"w\": 88, \"periodMs\": 4800, \"phase\": 0.2 }",
-      "   - 旋转死光炮：{ \"type\": \"laser_spinner\", \"cx\": 800, \"cy\": 450, \"length\": 680, \"periodMs\": 6800, \"cycleMs\": 3600 }",
-      "5. 双向传送门 portals（放 2~10 个自动串联互传）：{ \"x\": 260, \"y\": 380 }",
-      "6. 上升风道 updrafts（放 0~10 个，自动托举角色起飞）：{ \"x\": 800, \"y\": 680, \"w\": 96, \"h\": 340, \"boostAccel\": 2900 }",
-      "7. 动态像素装饰 props（propId 可选 \"prop_torch\"火把、\"prop_crystal\"冰晶、\"prop_hologram\"全息投影、\"prop_rune\"琥珀符文）：{ \"propId\": \"prop_torch\", \"x\": 300, \"y\": 680, \"scale\": 1.0 }",
-      "8. 出生点 spawns（放 4~8 个在平台上方约 85px 处）与空投点 crateAnchors（放 3~8 个在平台顶面 y 处）。",
+      "   每块平台格式：{ \"x\": 160, \"y\": 840, \"w\": 420, \"h\": 24, \"style\": \"space\", \"destructible\": false, \"ice\": false, \"maxHp\": 60 }",
+      "   （建议至少留 2 块不可破坏平台作为落脚点，平台总计 4~14 块，y 在 200~920 之间）",
+      "3. 弹跳板 bouncePads（最多 16 个）：{ \"x\": 200, \"y\": 826, \"w\": 84, \"boostVy\": -1040, \"boostVx\": 250 }",
+      "4. 动态机关与陷阱 contraptions（最多 24 个！伤害陷阱开局 10 秒后激活）：",
+      "   - 伸缩钢刺排：{ \"type\": \"spikes\", \"x\": 760, \"y\": 822, \"w\": 140, \"h\": 18 }",
+      "   - 弹力碰碰球：{ \"type\": \"bumper\", \"x\": 960, \"y\": 540, \"radius\": 36, \"power\": 1320 }",
+      "   - 高压电弧塔：{ \"type\": \"tesla_coil\", \"x\": 960, \"y\": 840, \"radius\": 155, \"periodMs\": 3600 }",
+      "   - 烈焰喷火口：{ \"type\": \"flame_vent\", \"x\": 300, \"y\": 510, \"dir\": \"right\"(\"left\"/\"up\"), \"length\": 260, \"periodMs\": 3800 }",
+      "   - 移动渡船：{ \"type\": \"moving_plat\", \"x0\": 580, \"y0\": 630, \"x1\": 1140, \"y1\": 630, \"w\": 200, \"h\": 20, \"periodMs\": 4600, \"style\": \"gold\" }",
+      "   - 大摆锤：{ \"type\": \"pendulum\", \"pivotX\": 960, \"pivotY\": 50, \"length\": 580, \"radius\": 48, \"maxAngle\": 1.0, \"periodMs\": 3600 }",
+      "   - 轨道巨锯：{ \"type\": \"sawblade\", \"x0\": 220, \"y0\": 820, \"x1\": 1700, \"y1\": 820, \"radius\": 36, \"periodMs\": 5400 }",
+      "   - 液压冲压锤：{ \"type\": \"crusher\", \"x\": 300, \"w\": 190, \"h\": 125, \"topY\": 540, \"bottomY\": 730, \"periodMs\": 4200, \"phase\": 0 }",
+      "   - 熔岩喷泉：{ \"type\": \"geyser\", \"x\": 600, \"maxH\": 660, \"w\": 100, \"periodMs\": 4800, \"phase\": 0.2 }",
+      "   - 旋转死光炮：{ \"type\": \"laser_spinner\", \"cx\": 960, \"cy\": 560, \"length\": 860, \"periodMs\": 6800, \"cycleMs\": 3600 }",
+      "5. 双向传送门 portals（放 2~10 个自动串联互传）：{ \"x\": 280, \"y\": 460 }",
+      "6. 上升风道 updrafts（放 0~10 个，自动托举角色起飞）：{ \"x\": 960, \"y\": 840, \"w\": 108, \"h\": 420, \"boostAccel\": 2950 }",
+      "7. 动态像素装饰 props（propId 可选 \"prop_torch\"火把、\"prop_crystal\"冰晶、\"prop_hologram\"全息投影、\"prop_rune\"琥珀符文）：{ \"propId\": \"prop_torch\", \"x\": 340, \"y\": 840, \"scale\": 1.0 }",
+      "8. 出生点 spawns（放 4~8 个在平台上方约 90px 处）与空投点 crateAnchors（放 3~8 个在平台顶面 y 处）。",
       "请发挥创意，把地图名字(name ≤14字)、图标(icon)、简介(desc ≤40字)和关卡地形机关设计得有趣又平衡！"
     ].join("\n");
   }
 
   function getWeapon(weaponId) {
     return WEAPONS[weaponId] || WEAPONS.pistol;
+  }
+
+  /**
+   * 任天堂明星大乱斗式百分比击飞倍率：
+   * 0% -> 0.85× | 50% -> 1.35× | 100% -> 1.92× | 150% -> 2.55× | 200%+ -> 最高 3.4×
+   */
+  function computeSmashKnockbackMult(damagePct) {
+    const pct = clamp(Number(damagePct) || 0, 0, PHYSICS.maxDamagePct || 999);
+    const ratio = pct / 100;
+    return clamp(0.85 + ratio * 0.92 + Math.pow(ratio, 1.45) * 0.15, 0.85, 3.4);
+  }
+
+  function getSmashPctColor(damagePct) {
+    const pct = Math.max(0, Number(damagePct) || 0);
+    if (pct >= 160) return "#ef4444";
+    if (pct >= 110) return "#f97316";
+    if (pct >= 65)  return "#facc15";
+    if (pct >= 30)  return "#fef08a";
+    return "#f8fafc";
   }
 
   function approach(current, target, delta) {
@@ -1970,6 +2034,8 @@
     approach,
     getMap,
     getWeapon,
+    computeSmashKnockbackMult,
+    getSmashPctColor,
     apply2DRecoil,
     computeMapContraptions,
     stepFighterPhysics,

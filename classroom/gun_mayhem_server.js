@@ -20,6 +20,7 @@ const {
   clamp,
   getMap,
   getWeapon,
+  computeSmashKnockbackMult,
   apply2DRecoil,
   computeMapContraptions,
   stepFighterPhysics,
@@ -34,9 +35,10 @@ const ROUND_LIVES = PHYSICS.maxLives || 1;
 const MAX_BONUS_LIVES = PHYSICS.maxBonusLives || 2;
 const MIN_FIGHTERS = PHYSICS.minFighters || 4;
 const ROUND_INTRO_MS = PHYSICS.roundIntroMs || 1800;
+const CRATE_DELAY_MS = PHYSICS.crateDelayMs || 5000;
 const ROUND_MS = Math.max(10000, Number(process.env.ARENA_ROUND_MS) || 75000);
 const SUDDEN_DEATH_AT_MS = 40000;
-const ROUND_INTERMISSION_MS = Math.max(1200, Number(process.env.ARENA_ROUND_RESTART_MS) || 2750);
+const ROUND_INTERMISSION_MS = Math.max(1200, Number(process.env.ARENA_ROUND_RESTART_MS) || 3400);
 const MATCH_FINALE_MS = Math.max(2000, Number(process.env.ARENA_MATCH_FINALE_MS) || 9000);
 const INPUT_TTL_MS = Math.max(200, Math.min(2000, Number(process.env.ARENA_INPUT_TTL_MS) || 450));
 const SEAT_GRACE_MS = Math.max(1000, Math.min(30000, Number(process.env.ARENA_SEAT_GRACE_MS) || 7000));
@@ -174,6 +176,7 @@ function createGunMayhemEngine(deps = {}) {
         nextCrateId: 1,
         nextEventId: 1,
         nextCrateAt: 0,
+        openingCratesSpawned: false,
         trapsActivated: false,
         contraptionHitCooldowns: new Map(),
         crusherLastSlamAt: new Map(),
@@ -255,6 +258,7 @@ function createGunMayhemEngine(deps = {}) {
       // 当前回合状态
       lives: ROUND_LIVES,
       maxLives: ROUND_LIVES,
+      damagePct: 0,
       eliminated: false,
       waitingNextRound: false,
       eliminationOrder: 0,
@@ -367,6 +371,7 @@ function createGunMayhemEngine(deps = {}) {
     player.facing = sp.x < WORLD.width / 2 ? 1 : -1;
     player.aimAngle = player.facing >= 0 ? 0 : Math.PI;
     player.alive = true;
+    player.damagePct = 0;
     player.respawnAt = 0;
     const introEnd = room.introEndsAt || 0;
     player.spawnShieldUntil = introEnd > now ? (introEnd + INTRO_POST_SHIELD_MS) : (now + SPAWN_SHIELD_MS);
@@ -646,9 +651,22 @@ function createGunMayhemEngine(deps = {}) {
       if (p.connected) spawnFighter(room, p, { resetRound: true });
     });
 
-    // 1.8s 开场定格结束后（FIGHT! 瞬间）再空投首批 2 个补给箱，杜绝开场被 AI 偷箱！
-    room.nextCrateAt = room.introEndsAt + 2400;
+    // 武器空投箱延后 5 秒静默刷出（前 5 秒纯手枪对决，无文字提示）
+    room.openingCratesSpawned = false;
+    room.nextCrateAt = room.introEndsAt + CRATE_DELAY_MS;
     startLoop(room);
+  }
+
+  function getCurrentMvpUserId(room) {
+    const all = Array.from(room.players.values()).filter((p) => p.connected);
+    if (all.length === 0) return "";
+    const ranked = all.slice().sort(compareMatchRank);
+    const top = ranked[0];
+    if (!top) return "";
+    if ((top.matchPoints || 0) <= 0 && (top.roundWins || 0) <= 0 && (top.totalKo || 0) <= 0) {
+      return "";
+    }
+    return top.userId;
   }
 
   function compareMatchRank(a, b) {
@@ -736,6 +754,10 @@ function createGunMayhemEngine(deps = {}) {
           hat: winner.hat,
           paletteIdx: winner.paletteIdx,
           color: winner.color,
+          weaponId: winner.weaponId || "pistol",
+          damagePct: Math.round(winner.damagePct || 0),
+          x: Math.round(winner.x + winner.w / 2),
+          y: Math.round(winner.y + winner.h / 2),
           roundKo: winner.roundKo,
           lives: winner.lives,
           matchPoints: winner.matchPoints,
@@ -797,6 +819,7 @@ function createGunMayhemEngine(deps = {}) {
     room.bullets = [];
     room.projectiles = [];
     room.crates = [];
+    room.openingCratesSpawned = false;
     room.barrels = [];
     room.platHp.clear();
     room.brokenPlatIds.clear();
@@ -815,7 +838,45 @@ function createGunMayhemEngine(deps = {}) {
     return true;
   }
 
-  function applyKnockback(room, target, owner, kx, ky, weaponId, hitX, hitY) {
+  const SPECIAL_DAMAGE_PCT = Object.freeze({
+    pendulum: 30,
+    sawblade: 26,
+    crusher: 34,
+    geyser: 22,
+    laser_trap: 24,
+    spikes: 22,
+    bumper: 15,
+    tesla: 20,
+    flame_vent: 16,
+    lava_tide: 20,
+    body_slam: 16,
+    barrel: 34,
+    void: 36,
+    thunder: 28,
+    frost: 18,
+    fireball: 32,
+    rocket: 30,
+    grenade: 28,
+    plasma: 28,
+    nuke: 48,
+    arcane: 12
+  });
+
+  function resolveDamagePctGain(weaponId, customDamagePct = null) {
+    if (customDamagePct !== null && Number.isFinite(Number(customDamagePct))) {
+      return Math.max(0, Math.round(Number(customDamagePct)));
+    }
+    const wDef = WEAPONS[weaponId];
+    if (wDef && Number.isFinite(Number(wDef.damagePct))) {
+      return Math.max(0, Math.round(Number(wDef.damagePct)));
+    }
+    if (Object.prototype.hasOwnProperty.call(SPECIAL_DAMAGE_PCT, weaponId)) {
+      return SPECIAL_DAMAGE_PCT[weaponId];
+    }
+    return 10;
+  }
+
+  function applyKnockback(room, target, owner, kx, ky, weaponId, hitX, hitY, customDamagePct = null) {
     const now = room.logicalNowMs;
     if (!target.alive || target.eliminated || !target.connected) return false;
     if (now < target.spawnShieldUntil || now < target.starUntil) {
@@ -848,16 +909,21 @@ function createGunMayhemEngine(deps = {}) {
       return false;
     }
 
-    let mult = room.suddenDeath ? 1.65 : 1.0;
-    if (owner && now < owner.powerUntil) mult *= 1.62;
+    // 任天堂明星大乱斗机制：先叠加百分比损伤，百分比越高，本击与后续击飞威力越夸张！
+    const pctGain = resolveDamagePctGain(weaponId, customDamagePct);
+    target.damagePct = clamp(Math.round((target.damagePct || 0) + pctGain), 0, PHYSICS.maxDamagePct || 999);
+    const smashMult = computeSmashKnockbackMult(target.damagePct);
+
+    let mult = (room.suddenDeath ? 1.55 : 1.0) * smashMult;
+    if (owner && now < owner.powerUntil) mult *= 1.55;
     if (now < target.smokeUntil) mult *= 0.78;
-    if (now < target.burnUntil) mult *= 1.15;
+    if (now < target.burnUntil) mult *= 1.14;
 
     const finalKx = clamp(kx * mult, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
-    const finalKy = clamp(ky * Math.min(1.4, mult), -780, 280);
+    const finalKy = clamp(ky * Math.min(2.15, mult), PHYSICS.maxKnockUpVy || -1050, 340);
     const absKx = Math.abs(finalKx);
-    const heavy = absKx >= 520;
-    const mega = absKx >= 900 || weaponId === "sniper" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "body_slam" || weaponId === "pendulum" || weaponId === "sawblade" || weaponId === "crusher" || weaponId === "sawgun" || weaponId === "sawdisc" || weaponId === "void" || weaponId === "blackhole" || weaponId === "meteor" || weaponId === "fireball";
+    const heavy = absKx >= 540;
+    const mega = absKx >= 960 || target.damagePct >= 110 && absKx >= 740 || weaponId === "sniper" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "body_slam" || weaponId === "pendulum" || weaponId === "sawblade" || weaponId === "crusher" || weaponId === "sawgun" || weaponId === "sawdisc" || weaponId === "void" || weaponId === "blackhole" || weaponId === "meteor" || weaponId === "fireball";
 
     const wDef = WEAPONS[weaponId];
     const isBurn = Boolean(wDef?.ignites || weaponId === "flamer" || weaponId === "rocket" || weaponId === "nuke" || weaponId === "barrel" || weaponId === "geyser" || weaponId === "lava_tide" || weaponId === "meteor" || weaponId === "fireball");
@@ -883,7 +949,7 @@ function createGunMayhemEngine(deps = {}) {
     target.vy = Math.min(target.vy, finalKy);
     if (finalKy < -55) target.grounded = false;
     if (heavy || isZap) {
-      const stunGain = Math.min(480, Math.round(absKx * 0.36) + (isZap ? 90 : 0));
+      const stunGain = Math.min(620, Math.round(absKx * 0.36) + (isZap ? 90 : 0));
       target.stunMs = Math.max(target.stunMs, stunGain);
     }
     if (owner && owner.userId !== target.userId) {
@@ -896,6 +962,8 @@ function createGunMayhemEngine(deps = {}) {
       kx: Math.round(finalKx),
       ky: Math.round(finalKy),
       stunMs: target.stunMs,
+      damagePct: target.damagePct,
+      pctGain,
       heavy,
       mega,
       hitKind,
@@ -907,6 +975,8 @@ function createGunMayhemEngine(deps = {}) {
       ownerId: owner?.userId || "",
       weaponId,
       hitKind,
+      damagePct: target.damagePct,
+      pctGain,
       x: Math.round(hitX),
       y: Math.round(hitY),
       dir: finalKx >= 0 ? 1 : -1,
@@ -961,7 +1031,9 @@ function createGunMayhemEngine(deps = {}) {
       const falloff = clamp(1 - (dist / radius) * 0.52, 0.44, 1);
       const selfFactor = owner && target.userId === owner.userId ? 0.72 : 1.0;
       const dirX = Math.abs(dx) < 8 ? (target.facing >= 0 ? 1 : -1) : Math.sign(dx);
-      applyKnockback(room, target, owner, dirX * knockX * falloff * selfFactor, knockY * falloff * selfFactor, kindTag, cx, cy);
+      const baseDmg = resolveDamagePctGain(kindTag);
+      const blastDmg = Math.max(6, Math.round(baseDmg * falloff * selfFactor));
+      applyKnockback(room, target, owner, dirX * knockX * falloff * selfFactor, knockY * falloff * selfFactor, kindTag, cx, cy, blastDmg);
     });
   }
 
@@ -1188,6 +1260,7 @@ function createGunMayhemEngine(deps = {}) {
   function handleOutOfBoundsKO(room, victim, edgeInfo) {
     const now = room.logicalNowMs;
     victim.alive = false;
+    victim.damagePct = 0;
     victim.totalDeaths += 1;
     victim.deaths = victim.totalDeaths;
     victim.lives = Math.max(0, victim.lives - 1);
@@ -1695,7 +1768,14 @@ function createGunMayhemEngine(deps = {}) {
     const now = room.logicalNowMs;
     room.crates = room.crates.filter((c) => now < c.expiresAt);
     if (room.nextCrateAt > 0 && now >= room.nextCrateAt) {
-      spawnCrate(room);
+      if (!room.openingCratesSpawned) {
+        // 第 5 秒静默空投首批 2 个武器/补给箱（无文字提示）
+        room.openingCratesSpawned = true;
+        spawnCrate(room);
+        spawnCrate(room);
+      } else {
+        spawnCrate(room);
+      }
       scheduleNextCrate(room);
     }
     const remaining = [];
@@ -1764,7 +1844,7 @@ function createGunMayhemEngine(deps = {}) {
   }
 
   function updateBarrels(room) {
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     for (const br of room.barrels) {
       if (!br.alive) continue;
       // 飞行的受击玩家撞上红桶 -> 直接引爆！！
@@ -2142,10 +2222,9 @@ function createGunMayhemEngine(deps = {}) {
       if (!introActive && !room.introFinishedEmitted) {
         room.introFinishedEmitted = true;
         pushEvent(room, { kind: "round_fight", round: room.round, mapId: room.mapId });
-        // FIGHT! 瞬间空投开场 2 个补给箱，全员同一起跑线抢武器！
-        spawnCrate(room);
-        spawnCrate(room);
-        room.nextCrateAt = now + 2600;
+        // 武器库延后 5 秒后静默空投（前 5 秒先打增强击退重手枪，不弹任何文字提示！）
+        room.openingCratesSpawned = false;
+        room.nextCrateAt = now + CRATE_DELAY_MS;
       }
 
       const combatElapsedMs = introActive ? 0 : Math.max(0, now - (room.introEndsAt || room.roundStartedAt || now));
@@ -2313,16 +2392,19 @@ function createGunMayhemEngine(deps = {}) {
     const nextMap = getMap(MAP_ORDER[(room.mapCursor + 1) % MAP_ORDER.length]);
     const includeLeaderboard = options.includeLeaderboard !== false;
     const includeKillFeed = options.includeKillFeed !== false;
+    const currentMvpId = getCurrentMvpUserId(room);
     const players = [];
     const leaderboard = includeLeaderboard ? [] : null;
 
     room.players.forEach((p) => {
       if (!p.connected) return;
       const isInvincible = p.alive && (now < p.spawnShieldUntil || now < p.starUntil);
+      const isMvp = Boolean(currentMvpId && p.userId === currentMvpId);
       players.push({
         userId: p.userId,
         username: p.username,
         isBot: p.isBot,
+        isMvp,
         paletteIdx: p.paletteIdx,
         color: p.color,
         hat: p.hat,
@@ -2340,6 +2422,7 @@ function createGunMayhemEngine(deps = {}) {
         stunMs: Math.round(p.stunMs),
         lives: p.lives,
         maxLives: p.maxLives,
+        damagePct: Math.round(p.damagePct || 0),
         eliminated: p.eliminated,
         waitingNextRound: p.waitingNextRound,
         alive: p.alive,
@@ -2373,10 +2456,12 @@ function createGunMayhemEngine(deps = {}) {
           userId: p.userId,
           username: p.username,
           isBot: p.isBot,
+          isMvp,
           paletteIdx: p.paletteIdx,
           color: p.color,
           hat: p.hat,
           lives: p.lives,
+          damagePct: Math.round(p.damagePct || 0),
           eliminated: p.eliminated,
           waitingNextRound: p.waitingNextRound,
           alive: p.alive,
@@ -2457,6 +2542,7 @@ function createGunMayhemEngine(deps = {}) {
         expiresInMs: Math.max(0, cr.expiresAt - now)
       })),
       events: room.events,
+      currentMvpId,
       winner: room.roundWinner,
       mvp: room.mvp,
       matchAwards: room.matchAwards

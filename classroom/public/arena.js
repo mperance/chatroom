@@ -23,6 +23,8 @@
     clamp,
     getMap,
     getWeapon,
+    computeSmashKnockbackMult,
+    getSmashPctColor,
     apply2DRecoil,
     computeMapContraptions,
     stepFighterPhysics,
@@ -34,7 +36,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm12";
+  const GM_VFX_VERSION = "gm14";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -487,12 +489,15 @@
     slowMoUntil: 0,
     impactFrame: null,
     lastTrapWarnSec: 0,
-    // 开场聚光灯定位 & FIGHT! 演出状态
+    // 开场聚光灯定位 & FIGHT! 演出状态 & 动态 MVP / 回合胜者放大头像状态
     fightBannerUntil: 0,
     selfLocatorUntil: 0,
     lastIntroStage: 0,
     introWasActive: false,
     pendingOpeningCurtain: false,
+    lastMvpId: "",
+    roundWinShowAt: 0,
+    roundWinConfetti: [],
 
     // 远端玩家平滑插值表 + 角色弹性动画表 + 平台碎裂抖动表
     remoteLerp: new Map(), // userId -> { x, y, vx, vy, kvx, facing, aimAngle }
@@ -603,7 +608,9 @@
         spinVel: 0,
         blinkAt: performance.now() + 2000 + Math.random() * 2500,
         flashUntil: 0,
-        shootFaceUntil: 0
+        shootFaceUntil: 0,
+        pctPopAt: 0,
+        nextSmokeAt: 0
       };
       state.animMap.set(userId, a);
     }
@@ -1243,30 +1250,30 @@
       g.fillRect(0, 0, WORLD.width, WORLD.height);
 
       g.fillStyle = "rgba(254, 240, 138, 0.28)";
-      g.fillRect(1210, 56, 132, 132);
+      g.fillRect(1490, 68, 152, 152);
       g.fillStyle = "rgba(255, 251, 235, 0.85)";
-      g.fillRect(1238, 84, 76, 76);
+      g.fillRect(1522, 100, 88, 88);
 
       const clouds = [
-        [100, 105, 195, 28], [440, 74, 225, 32], [860, 128, 185, 26],
-        [1300, 210, 210, 28], [70, 340, 165, 22], [650, 265, 175, 24],
-        [200, 760, 290, 36], [720, 790, 340, 38], [1200, 750, 300, 34]
+        [110, 120, 220, 32], [510, 86, 260, 36], [1020, 146, 220, 30],
+        [1540, 230, 250, 34], [80, 410, 195, 26], [780, 315, 210, 28],
+        [210, 910, 340, 40], [840, 940, 390, 42], [1420, 900, 350, 38]
       ];
       for (const [cx, cy, cw, ch] of clouds) {
         g.fillStyle = "rgba(255, 255, 255, 0.52)";
         g.fillRect(cx, cy, cw, ch);
         g.fillStyle = "rgba(255, 255, 255, 0.82)";
-        g.fillRect(cx + 22, cy - 14, cw - 44, 16);
+        g.fillRect(cx + 26, cy - 16, cw - 52, 18);
         g.fillStyle = "rgba(186, 230, 253, 0.45)";
-        g.fillRect(cx + 10, cy + ch - 6, cw - 20, 6);
+        g.fillRect(cx + 12, cy + ch - 6, cw - 24, 6);
       }
 
-      const islets = [[150, 610, 120], [1340, 440, 104], [760, 585, 92]];
+      const islets = [[180, 740, 140], [1610, 520, 124], [910, 710, 110]];
       for (const [ix, iy, iw] of islets) {
         g.fillStyle = "rgba(30, 64, 175, 0.16)";
-        g.fillRect(ix, iy, iw, 18);
-        g.fillRect(ix + 16, iy + 18, iw - 32, 20);
-        g.fillRect(ix + 32, iy + 38, iw - 64, 18);
+        g.fillRect(ix, iy, iw, 20);
+        g.fillRect(ix + 18, iy + 20, iw - 36, 22);
+        g.fillRect(ix + 36, iy + 42, iw - 72, 20);
       }
     } else if (map.theme === "frost") {
       const sky = g.createLinearGradient(0, 0, 0, WORLD.height);
@@ -1276,22 +1283,22 @@
       g.fillStyle = sky;
       g.fillRect(0, 0, WORLD.width, WORLD.height);
 
-      for (let i = 0; i < 38; i++) {
+      for (let i = 0; i < 46; i++) {
         const ax = i * 44;
-        const ay = 78 + Math.round(Math.sin(i * 0.45) * 38);
+        const ay = 90 + Math.round(Math.sin(i * 0.45) * 44);
         g.fillStyle = i % 2 === 0 ? "rgba(52, 211, 153, 0.16)" : "rgba(56, 189, 248, 0.14)";
-        g.fillRect(ax, ay, 46, 130);
+        g.fillRect(ax, ay, 46, 155);
         g.fillStyle = "rgba(167, 243, 208, 0.12)";
-        g.fillRect(ax, ay + 18, 46, 40);
+        g.fillRect(ax, ay + 22, 46, 48);
       }
 
       g.fillStyle = "rgba(241, 245, 249, 0.72)";
-      for (let i = 0; i < 56; i++) {
-        g.fillRect((i * 197 + 29) % WORLD.width, (i * 107 + 17) % 410, i % 4 === 0 ? 3 : 2, i % 4 === 0 ? 3 : 2);
+      for (let i = 0; i < 68; i++) {
+        g.fillRect((i * 197 + 29) % WORLD.width, (i * 107 + 17) % 490, i % 4 === 0 ? 3 : 2, i % 4 === 0 ? 3 : 2);
       }
 
       g.fillStyle = "rgba(30, 58, 138, 0.34)";
-      const peaks = [[80, 860, 300, 260], [500, 860, 400, 310], [1000, 860, 360, 280], [1340, 860, 280, 240]];
+      const peaks = [[80, 1040, 360, 310], [580, 1040, 470, 370], [1180, 1040, 430, 330], [1600, 1040, 340, 290]];
       for (const [px, py, pw, ph] of peaks) {
         g.beginPath();
         g.moveTo(px, py);
@@ -1312,7 +1319,7 @@
 
       // 火山剪影与岩浆柱
       g.fillStyle = "rgba(15, 6, 8, 0.56)";
-      const spires = [[40, 880, 260, 420], [520, 880, 220, 280], [920, 880, 280, 340], [1320, 880, 260, 460]];
+      const spires = [[40, 1060, 310, 500], [600, 1060, 270, 340], [1100, 1060, 330, 410], [1580, 1060, 320, 540]];
       for (const [sx, sy, sw, sh] of spires) {
         g.beginPath();
         g.moveTo(sx, sy);
@@ -1324,8 +1331,8 @@
       }
       // 飘浮火山灰烬星点
       g.fillStyle = "rgba(253, 186, 116, 0.48)";
-      for (let i = 0; i < 48; i++) {
-        g.fillRect((i * 179 + 41) % WORLD.width, (i * 113 + 70) % 820, i % 3 === 0 ? 4 : 2, i % 3 === 0 ? 4 : 2);
+      for (let i = 0; i < 60; i++) {
+        g.fillRect((i * 179 + 41) % WORLD.width, (i * 113 + 70) % 980, i % 3 === 0 ? 4 : 2, i % 3 === 0 ? 4 : 2);
       }
     } else if (map.theme === "neon") {
       // 💎 赛博霓虹玻璃塔夜景
@@ -1346,12 +1353,12 @@
         g.beginPath(); g.moveTo(0, y); g.lineTo(WORLD.width, y); g.stroke();
       }
       g.fillStyle = "rgba(15, 23, 42, 0.65)";
-      const towers = [[60, 460, 120, 440], [220, 540, 95, 360], [1260, 500, 110, 400], [1410, 420, 130, 480]];
+      const towers = [[60, 540, 145, 540], [260, 640, 115, 440], [1500, 600, 130, 480], [1690, 500, 160, 580]];
       for (const [tx, ty, tw, th] of towers) {
         g.fillRect(tx, ty, tw, th);
         g.fillStyle = "rgba(232, 121, 249, 0.28)";
-        for (let wy = ty + 20; wy < WORLD.height - 40; wy += 28) {
-          g.fillRect(tx + 16, wy, tw - 32, 6);
+        for (let wy = ty + 20; wy < WORLD.height - 40; wy += 30) {
+          g.fillRect(tx + 18, wy, tw - 36, 6);
         }
         g.fillStyle = "rgba(15, 23, 42, 0.65)";
       }
@@ -1365,16 +1372,16 @@
       g.fillRect(0, 0, WORLD.width, WORLD.height);
 
       g.fillStyle = "rgba(15, 23, 42, 0.36)";
-      for (let x = 80; x < WORLD.width; x += 260) {
-        g.fillRect(x, 0, 26, WORLD.height);
-        g.fillRect(x - 18, 130, 62, 16);
-        g.fillRect(x - 18, 480, 62, 16);
+      for (let x = 90; x < WORLD.width; x += 300) {
+        g.fillRect(x, 0, 28, WORLD.height);
+        g.fillRect(x - 20, 160, 68, 18);
+        g.fillRect(x - 20, 580, 68, 18);
       }
       g.strokeStyle = "rgba(251, 146, 60, 0.14)";
-      g.lineWidth = 12;
+      g.lineWidth = 14;
       g.beginPath();
-      g.arc(310, 260, 110, 0, Math.PI * 2);
-      g.arc(1280, 300, 132, 0, Math.PI * 2);
+      g.arc(360, 310, 130, 0, Math.PI * 2);
+      g.arc(1540, 360, 155, 0, Math.PI * 2);
       g.stroke();
     }
 
@@ -1706,9 +1713,7 @@
         ctx.fillStyle = `rgba(249, 115, 22, ${pulse})`;
         ctx.fillRect(Math.round(gy.x - halfW), gy.baseY - Math.max(28, Math.round(gy.curH || 36)), Math.round(gy.w), Math.max(28, Math.round(gy.curH || 36)));
         ctx.fillStyle = "#fef08a";
-        ctx.font = '900 18px "Bahnschrift", "Microsoft YaHei", sans-serif';
-        ctx.textAlign = "center";
-        ctx.fillText(gy.unlocked ? "▲ 喷发预警 ▲" : "⚠️ 蓄压充能", Math.round(gy.x), gy.baseY - 46);
+        ctx.fillRect(Math.round(gy.x - halfW * 0.65), gy.baseY - Math.max(18, Math.round((gy.curH || 30) * 0.55)), Math.round(gy.w * 0.65), 6);
       }
       if (gy.active && gy.curH > 8) {
         const topY = Math.round(gy.topY);
@@ -2537,32 +2542,83 @@
       ctx.restore();
     }
 
-    // 8. 头顶简洁名牌 + 5格命数心条（一眼读战局！）
-    const topY = Math.round(footY - 56);
+    // 8. 头顶清爽分层：高帽顶(-50) -> 大乱斗百分比(-56) -> 简洁名牌(-74) -> 当前 MVP 黄金皇冠(-98)，绝不重叠！
+    const dmgPct = Math.max(0, Math.round(Number(p.damagePct) || 0));
+    const isCurrentMvp = Boolean(p.isMvp || (state.snapshot?.currentMvpId && state.snapshot.currentMvpId === p.userId));
+
+    // 高百分比损伤持续冒烟警告（>=120% 冒黑灰烟，高速击飞时拉出长烟尾！）
+    if (!state.reducedMotion && (dmgPct >= 120 || (panicked && dmgPct >= 65)) && now >= (anim.nextSmokeAt || 0)) {
+      anim.nextSmokeAt = now + (panicked ? 36 : (dmgPct >= 170 ? 110 : 180));
+      pushParticle({
+        kind: "spark",
+        x: footX + (Math.random() - 0.5) * 14,
+        y: footY - 18 - Math.random() * 14,
+        vx: panicked ? -(p.kvx || 0) * 0.12 + (Math.random() - 0.5) * 35 : (Math.random() - 0.5) * 28,
+        vy: panicked ? -25 - Math.random() * 35 : -55 - Math.random() * 40,
+        gravity: -15,
+        life: panicked ? 0.34 : 0.48,
+        maxLife: panicked ? 0.34 : 0.48,
+        size: panicked ? 6 : 5,
+        color: dmgPct >= 160 ? "#fca5a5" : (panicked ? "#e2e8f0" : "#94a3b8")
+      });
+    }
+
     ctx.save();
     ctx.textAlign = "center";
+
+    // 当前全场 MVP 头顶悬浮动态黄金小皇冠（会随 MVP 实时易主移动！）
+    if (isCurrentMvp) {
+      const crownBob = Math.sin(now / 170) * 2.8;
+      drawMvpCrown(ctx, footX, Math.round(footY - 98 + crownBob), now, 1.08);
+    }
+
+    // 名牌（位于百分比上方，清晰易读）
+    const nameTopY = Math.round(footY - 84);
     ctx.font = '800 11px "Microsoft YaHei", sans-serif';
     const label = p.isBot ? `🤖${p.username}` : String(p.username || "枪手").slice(0, 7);
-    ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
-    const tw = Math.max(46, label.length * 10 + 10);
-    ctx.fillRect(Math.round(footX - tw / 2), topY - 12, tw, 14);
+    ctx.fillStyle = isCurrentMvp ? "rgba(120, 53, 15, 0.88)" : "rgba(15, 23, 42, 0.80)";
+    const tw = Math.max(48, label.length * 10 + 12);
+    ctx.fillRect(Math.round(footX - tw / 2), nameTopY, tw, 14);
+    if (isCurrentMvp) {
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(Math.round(footX - tw / 2), nameTopY, tw, 14);
+    }
     ctx.fillStyle = isSelf ? "#fde047" : "#f8fafc";
-    ctx.fillText(label, Math.round(footX), topY - 1);
+    ctx.fillText(label, Math.round(footX), nameTopY + 11);
 
-    // 命数心条（一条命一张图显示宽条；若捡到额外命箱自动拆成2格）
+    // 任天堂大乱斗百分比徽章（位于帽子上方、名牌下方，零遮挡！随伤害白→黄→橙→红闪烁，受击弹跳！）
+    const popAge = now - (anim.pctPopAt || 0);
+    const pctScale = popAge >= 0 && popAge < 240 ? (1 + (1 - popAge / 240) * 0.46) : 1;
+    const pctJitterX = (popAge >= 0 && popAge < 160) || (dmgPct >= 150 && Math.floor(now / 80) % 2 === 0)
+      ? Math.round((Math.random() - 0.5) * (popAge < 160 ? 5 : 2))
+      : 0;
+    const pctCol = dmgPct >= 175 && Math.floor(now / 110) % 2 === 0 ? "#ffffff" : getSmashPctColor(dmgPct);
+
+    ctx.save();
+    ctx.translate(Math.round(footX + pctJitterX), Math.round(footY - 56));
+    if (pctScale > 1.01) ctx.scale(pctScale, pctScale);
+    ctx.font = '900 14px "Bahnschrift", "Microsoft YaHei", sans-serif';
+    const pctText = `${dmgPct}%`;
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 4;
+    ctx.strokeText(pctText, 0, 0);
+    ctx.fillStyle = pctCol;
+    ctx.fillText(pctText, 0, 0);
+    ctx.restore();
+
+    // 命数心条（仅当捡到额外命箱 >1 命时显示多格，放在名牌右侧外缘绝不遮挡帽子）
     const maxL = Math.max(1, p.maxLives || PHYSICS.maxLives || 1);
-    const pipW = maxL === 1 ? 16 : 8;
-    const pipH = maxL === 1 ? 5 : 4;
-    const gap = 3;
-    const totalW = maxL * pipW + (maxL - 1) * gap;
-    const startX = Math.round(footX - totalW / 2);
-    const lowLifePulse = (panicked || (maxL > 1 && p.lives === 1)) && Math.floor(now / 150) % 2 === 0;
-    for (let i = 0; i < maxL; i++) {
-      const filled = i < p.lives;
-      ctx.fillStyle = filled
-        ? (lowLifePulse ? "#ffffff" : (panicked ? "#ef4444" : (isSelf ? "#4ade80" : "#fb7185")))
-        : "rgba(15, 23, 42, 0.6)";
-      ctx.fillRect(startX + i * (pipW + gap), topY + 4, pipW, pipH);
+    if (maxL > 1) {
+      const pipW = 8;
+      const pipH = 4;
+      const gap = 3;
+      const totalW = maxL * pipW + (maxL - 1) * gap;
+      const startX = Math.round(footX - totalW / 2);
+      for (let i = 0; i < maxL; i++) {
+        ctx.fillStyle = i < p.lives ? (isSelf ? "#4ade80" : "#fb7185") : "rgba(15, 23, 42, 0.6)";
+        ctx.fillRect(startX + i * (pipW + gap), nameTopY - 6, pipW, pipH);
+      }
     }
     ctx.restore();
 
@@ -2876,10 +2932,10 @@
         }
         addTrauma(0.55);
         sfx.trapUnlock();
-        spawnPopText(WORLD.width / 2, 148, "⚡ 大型机关全开！小心脚下！", "#facc15", true);
       } else if (ev.kind === "hit") {
         const a = getAnim(ev.targetId);
         a.flashUntil = now + (ev.mega ? 130 : 85);
+        a.pctPopAt = now;
         a.scaleX = ev.mega ? 1.48 : (ev.heavy ? 1.32 : 1.18);
         a.scaleY = ev.mega ? 0.64 : (ev.heavy ? 0.74 : 0.86);
         if (ev.heavy || ev.mega) {
@@ -3188,6 +3244,12 @@
     loc.waitingNextRound = !!srv.waitingNextRound;
     loc.lives = srv.lives;
     loc.maxLives = srv.maxLives;
+    const prevPct = loc.damagePct || 0;
+    loc.damagePct = Math.round(srv.damagePct || 0);
+    if (loc.damagePct > prevPct) {
+      getAnim(loc.userId).pctPopAt = performance.now();
+    }
+    loc.isMvp = !!srv.isMvp;
     loc.koCount = srv.koCount;
     loc.totalKo = srv.totalKo;
     loc.roundKo = srv.roundKo;
@@ -3618,36 +3680,413 @@
     sfx.transition(key === "trans_shatter" ? (mode === "opening" ? "shatter_open" : "shatter_close") : (mode === "opening" ? "slash_open" : "slash_close"));
   }
 
-  function drawRoundWinnerRibbon(snap, now) {
+  /* ========================================================================
+   * 9B. 动态 MVP 黄金皇冠 · 任天堂大乱斗底部百分比卡槽 · 回合胜者放大头像聚光灯！
+   * ======================================================================== */
+  function drawMvpCrown(g, cx, cy, now, scale = 1) {
+    g.save();
+    g.translate(Math.round(cx), Math.round(cy));
+    if (scale !== 1) g.scale(scale, scale);
+
+    // 柔和金色光环，一眼锁定全场 MVP！
+    const glow = 0.24 + Math.sin(now / 190) * 0.10;
+    g.fillStyle = `rgba(250, 204, 21, ${glow.toFixed(3)})`;
+    g.beginPath();
+    g.arc(0, 0, 15, 0, Math.PI * 2);
+    g.fill();
+
+    // 像素三尖皇冠本体
+    g.fillStyle = "#facc15";
+    g.beginPath();
+    g.moveTo(-11, 7);
+    g.lineTo(-12, -5);
+    g.lineTo(-5, 0);
+    g.lineTo(0, -9);
+    g.lineTo(5, 0);
+    g.lineTo(12, -5);
+    g.lineTo(11, 7);
+    g.closePath();
+    g.fill();
+
+    // 高光边与深色描边
+    g.fillStyle = "#fef08a";
+    g.fillRect(-9, 3, 18, 2);
+    g.strokeStyle = "#78350f";
+    g.lineWidth = 2;
+    g.stroke();
+
+    // 三颗彩色皇冠宝石（中红宝石 + 侧蓝宝石）
+    g.fillStyle = "#ef4444";
+    g.fillRect(-2, 0, 4, 4);
+    g.fillStyle = "#38bdf8";
+    g.fillRect(-8, 1, 3, 3);
+    g.fillRect(5, 1, 3, 3);
+
+    // 皇冠顶闪耀星点
+    if (!state.reducedMotion) {
+      const tw = Math.sin(now / 140) > 0 ? 1 : 0;
+      g.fillStyle = "#ffffff";
+      g.fillRect(-14, -7 + tw, 2, 2);
+      g.fillRect(12, -8 - tw, 2, 2);
+      if (Math.floor(now / 260) % 2 === 0) {
+        g.fillRect(-1, -12, 2, 2);
+      }
+    }
+    g.restore();
+  }
+
+  /**
+   * 绘制放大版方块英雄胜利头像（复用实机帽子与武器造型，表情切换为超开心/眨眼胜利笑脸！）
+   */
+  function drawChampionBlockyHero(hatId, paletteIdx, weaponId, now, scale = 4.2, showWeapon = true) {
+    const pal = BODY_PALETTES[(Number(paletteIdx) || 0) % BODY_PALETTES.length] || BODY_PALETTES[0];
+    const bounce = Math.abs(Math.sin(now / 240)) * 2.4;
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.translate(0, 18 - bounce);
+
+    // 1. 躯干
+    ctx.fillStyle = pal.body;
+    ctx.fillRect(-11, -21, 22, 16);
+    ctx.fillStyle = pal.shade;
+    ctx.fillRect(-11, -10, 22, 5);
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-11, -12, 22, 2);
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(-2, -12, 4, 2);
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-11, -21, 22, 16);
+
+    // 2. 大号方块头
+    ctx.fillStyle = pal.head;
+    ctx.fillRect(-11, -35, 22, 17);
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-11, -35, 22, 17);
+
+    // 3. 胜利开心大笑表情（弯眼笑 + 粉红腮红 + 灿烂大嘴！）
+    ctx.fillStyle = "#fda4af";
+    ctx.fillRect(-8, -24, 3, 2);
+    ctx.fillRect(5, -24, 3, 2);
+
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    // 左弯笑眼 ^
+    ctx.moveTo(-7, -27); ctx.lineTo(-4, -30); ctx.lineTo(-1, -27);
+    // 右弯笑眼 ^
+    ctx.moveTo(2, -27); ctx.lineTo(5, -30); ctx.lineTo(8, -27);
+    ctx.stroke();
+
+    // 灿烂开心咧嘴
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-3, -24, 7, 4);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-2, -24, 5, 2);
+
+    // 4. 穿戴该玩家一模一样的个性帽子！
+    drawBlockyHat(hatId || "cowboy", 1, pal, now, 180);
+
+    // 5. 高举获胜武器！
+    if (showWeapon) {
+      drawBlockyWeapon(weaponId || "pistol", -0.35 + Math.sin(now / 260) * 0.08, 0);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * 每局获胜者超醒目「放大头像聚光灯特效」（弹跳 Zoom-In + 旋转黄金射线 + 4.3× 放大动态像素头像 + 彩带飘落！）
+   */
+  function drawRoundWinnerSpotlight(snap, now) {
     if (!snap || snap.status !== "round_end" || !state.joined) return;
     const w = snap.winner;
-    const hatB = w ? (HATS.find((h) => h.id === w.hat)?.badge || "🏆") : "⚔️";
-    const title = w ? `${hatB} ${w.username} 赢得第 ${snap.round}/${snap.totalRounds || 5} 回合！(+3分)` : `第 ${snap.round}/${snap.totalRounds || 5} 回合平局！`;
-    const sub = `下一图即将切入：${snap.nextMapBadge || snap.nextMapName || "新战场"}`;
-    const pulse = 1 + Math.sin(now / 120) * 0.025;
+    const elapsed = Math.max(0, (now - (state.roundWinShowAt || now)) / 1000);
+    // easeOutBack 弹跳放大入场 (0.42s)
+    const p = clamp(elapsed / 0.42, 0, 1);
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    const zoom = state.reducedMotion ? 1 : (1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2));
+    const idlePulse = 1 + Math.sin(now / 220) * 0.022;
+
+    const cx = WORLD.width / 2;
+    const cy = WORLD.height * 0.43;
+
+    // 1. 轻暗背景幕布 + 战场上胜者坐标聚光束
     ctx.save();
-    ctx.translate(WORLD.width / 2, 168);
-    ctx.scale(pulse, pulse);
-    // 漫画斜切胜利彩带（不遮挡下方战斗余波！）
-    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-    ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 4;
+    ctx.fillStyle = `rgba(6, 10, 24, ${(0.44 * clamp(elapsed / 0.25, 0, 1)).toFixed(3)})`;
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+
+    if (w && Number.isFinite(w.x) && Number.isFinite(w.y)) {
+      const beamGrad = ctx.createLinearGradient(w.x, 0, w.x, WORLD.height);
+      beamGrad.addColorStop(0, "rgba(250, 204, 21, 0.34)");
+      beamGrad.addColorStop(0.65, "rgba(250, 204, 21, 0.14)");
+      beamGrad.addColorStop(1, "rgba(250, 204, 21, 0)");
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(w.x - 42, 0);
+      ctx.lineTo(w.x + 42, 0);
+      ctx.lineTo(w.x + 115, WORLD.height);
+      ctx.lineTo(w.x - 115, WORLD.height);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 2. 飘舞像素胜利彩纸
+    if (!state.reducedMotion && state.roundWinConfetti.length > 0) {
+      for (const cf of state.roundWinConfetti) {
+        const py = (cf.y + elapsed * cf.vy) % (WORLD.height + 60) - 30;
+        const px = cf.x + Math.sin(elapsed * cf.wobble + cf.phase) * 32;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(elapsed * cf.rot + cf.phase);
+        ctx.fillStyle = cf.color;
+        ctx.fillRect(-cf.sz / 2, -cf.sz / 2, cf.sz, cf.sz * 0.65);
+        ctx.restore();
+      }
+    }
+
+    ctx.translate(cx, cy);
+    ctx.scale(zoom * idlePulse, zoom * idlePulse);
+
+    if (!w) {
+      // 平局兜底牌
+      ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 4;
+      ctx.fillRect(-290, -64, 580, 128);
+      ctx.strokeRect(-290, -64, 580, 128);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fde047";
+      ctx.font = '900 38px "Microsoft YaHei", sans-serif';
+      ctx.fillText(`第 ${snap.round}/${snap.totalRounds || 5} 回合平局！`, 0, 2);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = '700 20px "Microsoft YaHei", sans-serif';
+      ctx.fillText(`下一张地图：${snap.nextMapBadge || snap.nextMapName || "新战场"}`, 0, 42);
+      ctx.restore();
+      return;
+    }
+
+    const pal = BODY_PALETTES[(Number(w.paletteIdx) || 0) % BODY_PALETTES.length] || BODY_PALETTES[0];
+    const radius = 148;
+
+    // 3. 背后旋转黄金胜利光束射线（12道漫画星芒！）
+    ctx.save();
+    ctx.rotate(now / 1500);
+    const rays = 12;
+    for (let i = 0; i < rays; i++) {
+      const a0 = (i / rays) * Math.PI * 2;
+      const a1 = a0 + (Math.PI / rays) * 0.72;
+      ctx.fillStyle = i % 2 === 0 ? "rgba(250, 204, 21, 0.24)" : "rgba(254, 240, 138, 0.14)";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, radius + 165, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. 外环辉光 + 冠军头像圆形勋章框
+    ctx.fillStyle = "rgba(250, 204, 21, 0.28)";
     ctx.beginPath();
-    ctx.moveTo(-370, -46);
-    ctx.lineTo(392, -46);
-    ctx.lineTo(370, 48);
-    ctx.lineTo(-392, 48);
+    ctx.arc(0, 0, radius + 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 勋章内部背景（以胜者专属主题色渲染径向炫光）
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.clip();
+    const bgGrad = ctx.createRadialGradient(0, -24, 18, 0, 0, radius);
+    bgGrad.addColorStop(0, "#fef9c3");
+    bgGrad.addColorStop(0.38, pal.body);
+    bgGrad.addColorStop(1, "#0f172a");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+    // 内部斜纹动感底纹
+    ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
+    for (let sx = -radius * 2; sx < radius * 2; sx += 32) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -radius);
+      ctx.lineTo(sx + 14, -radius);
+      ctx.lineTo(sx - 46, radius);
+      ctx.lineTo(sx - 60, radius);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 5. 超大 4.4× 放大动态方块获胜者头像！
+    ctx.save();
+    ctx.translate(0, 24);
+    drawChampionBlockyHero(w.hat, w.paletteIdx, w.weaponId, now, 4.4, true);
+    ctx.restore();
+    ctx.restore();
+
+    // 三重黄金冠军边框
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 3, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#fef9c3";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 勋章正上方大号黄金皇冠 + 四角闪星
+    drawMvpCrown(ctx, 0, -radius - 16 + Math.sin(now / 150) * 4, now, 2.25);
+
+    // 6. 下方超醒目漫画斜切冠军铭牌横幅
+    const ribbonY = radius + 22;
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-360, ribbonY - 32);
+    ctx.lineTo(382, ribbonY - 32);
+    ctx.lineTo(358, ribbonY + 86);
+    ctx.lineTo(-382, ribbonY + 86);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
+    // 顶部红色/金色「本局胜者」角标
+    ctx.fillStyle = "#f59e0b";
+    ctx.fillRect(-130, ribbonY - 48, 260, 28);
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-130, ribbonY - 48, 260, 28);
     ctx.textAlign = "center";
-    ctx.fillStyle = "#fde047";
-    ctx.font = '900 30px "Microsoft YaHei", sans-serif';
-    ctx.fillText(title, 0, -4);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = '900 16px "Bahnschrift", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`🏆 第 ${snap.round} / ${snap.totalRounds || 5} 回合胜者 🏆`, 0, ribbonY - 28);
+
+    // 超大粗体胜者名字！
+    ctx.font = '900 44px "Microsoft YaHei", sans-serif';
+    ctx.strokeStyle = "#020617";
+    ctx.lineWidth = 7;
+    const winTitle = `${w.username} 获胜！`;
+    ctx.strokeText(winTitle, 0, ribbonY + 28);
+    ctx.fillStyle = "#fef08a";
+    ctx.fillText(winTitle, 0, ribbonY + 28);
+
+    // 战绩与下一图预告
     ctx.fillStyle = "#e2e8f0";
-    ctx.font = '700 17px "Microsoft YaHei", sans-serif';
-    ctx.fillText(sub, 0, 28);
+    ctx.font = '700 18px "Microsoft YaHei", sans-serif';
+    ctx.fillText(
+      `+3 积分 · 本局 ${w.roundKo || 0} 击飞 · 累计 ${w.matchPoints || 0} 分  |  下一图：${snap.nextMapBadge || snap.nextMapName || "新战场"}`,
+      0,
+      ribbonY + 64
+    );
+
+    ctx.restore();
+  }
+
+  /**
+   * 任天堂明星大乱斗风格：画布底部居中的实时百分比状态槽（位于所有平台下方的深渊区，零遮挡！）
+   */
+  function drawSmashPctDock(snap, now) {
+    if (!snap || snap.status !== "running" || !state.joined) return;
+    const list = (snap.players || []).filter((p) => !p.waitingNextRound);
+    if (list.length === 0) return;
+
+    const count = Math.min(list.length, 8);
+    const cardW = count <= 4 ? 178 : (count <= 6 ? 152 : 132);
+    const cardH = 62;
+    const gap = 12;
+    const totalW = count * cardW + (count - 1) * gap;
+    const startX = Math.round((WORLD.width - totalW) / 2);
+    const y = WORLD.height - cardH - 12;
+
+    ctx.save();
+    for (let i = 0; i < count; i++) {
+      const srvP = list[i];
+      const p = (srvP.userId === state.selfUserId && state.local) ? state.local : srvP;
+      const x = startX + i * (cardW + gap);
+      const pal = BODY_PALETTES[(Number(p.paletteIdx) || 0) % BODY_PALETTES.length] || BODY_PALETTES[0];
+      const isSelf = p.userId === state.selfUserId;
+      const isMvp = Boolean(p.isMvp || (snap.currentMvpId && snap.currentMvpId === p.userId));
+      const pct = Math.max(0, Math.round(Number(p.damagePct) || 0));
+      const anim = getAnim(p.userId);
+      const popAge = now - (anim.pctPopAt || 0);
+      const shaking = popAge >= 0 && popAge < 180;
+      const jx = shaking ? Math.round((Math.random() - 0.5) * 6) : 0;
+      const jy = shaking ? Math.round((Math.random() - 0.5) * 4) : 0;
+
+      ctx.save();
+      ctx.translate(x + jx, y + jy);
+      if (p.eliminated) ctx.globalAlpha = 0.44;
+
+      // 卡片底板
+      ctx.fillStyle = isSelf ? "rgba(15, 23, 42, 0.88)" : "rgba(15, 23, 42, 0.76)";
+      ctx.fillRect(0, 0, cardW, cardH);
+      // 左侧主题色竖条
+      ctx.fillStyle = pal.body;
+      ctx.fillRect(0, 0, 6, cardH);
+      // 边框（自己金边 / MVP 亮金边）
+      ctx.strokeStyle = isMvp ? "#facc15" : (isSelf ? "#38bdf8" : "rgba(148, 163, 184, 0.35)");
+      ctx.lineWidth = isMvp || isSelf ? 2.5 : 1.5;
+      ctx.strokeRect(0, 0, cardW, cardH);
+
+      // 左侧迷你方块头像
+      ctx.save();
+      ctx.translate(28, 42);
+      ctx.scale(0.82, 0.82);
+      ctx.fillStyle = pal.body;
+      ctx.fillRect(-10, -14, 20, 14);
+      ctx.fillStyle = pal.head;
+      ctx.fillRect(-10, -30, 20, 16);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-10, -30, 20, 16);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(-4, -25, 3, 4);
+      ctx.fillRect(3, -25, 3, 4);
+      drawBlockyHat(p.hat, 1, pal, now, 0);
+      ctx.restore();
+
+      // MVP 皇冠徽标
+      if (isMvp) {
+        drawMvpCrown(ctx, 28, 10, now, 0.72);
+      }
+
+      // 名字
+      ctx.textAlign = "left";
+      ctx.font = '800 12px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = isSelf ? "#fde047" : "#e2e8f0";
+      ctx.fillText(String(p.username || "枪手").slice(0, cardW < 145 ? 5 : 7), 50, 20);
+
+      // 大号任天堂大乱斗百分比！
+      ctx.textAlign = "right";
+      if (p.eliminated) {
+        ctx.font = '900 20px "Bahnschrift", sans-serif';
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText("K.O.", cardW - 10, 50);
+      } else {
+        const popScale = popAge >= 0 && popAge < 240 ? (1 + (1 - popAge / 240) * 0.28) : 1;
+        const pctCol = pct >= 175 && Math.floor(now / 110) % 2 === 0 ? "#ffffff" : getSmashPctColor(pct);
+        ctx.save();
+        ctx.translate(cardW - 10, 50);
+        if (popScale > 1.01) ctx.scale(popScale, popScale);
+        ctx.font = 'italic 900 28px "Bahnschrift", "Microsoft YaHei", sans-serif';
+        ctx.strokeStyle = "#020617";
+        ctx.lineWidth = 5;
+        ctx.strokeText(`${pct}%`, 0, 0);
+        ctx.fillStyle = pctCol;
+        ctx.fillText(`${pct}%`, 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -3723,54 +4162,7 @@
     }
   }
 
-  function drawTrapAwakeningBanner(snap, contraptions, now) {
-    if (!snap || snap.status !== "running" || !contraptions || contraptions.trapsActive) return;
-    if (getIntroRemainingMs(snap, now) > 0 || now < state.fightBannerUntil) return;
-    const secLeft = Math.max(1, Math.ceil((contraptions.trapCountdownMs || 0) / 1000));
-    const isArming = contraptions.trapPhase === "arming";
-
-    if (isArming && state.joined && secLeft !== state.lastTrapWarnSec) {
-      state.lastTrapWarnSec = secLeft;
-      sfx.trapBeep(secLeft === 1);
-    }
-
-    ctx.save();
-    const cx = WORLD.width / 2;
-    const cy = 96;
-    if (isArming) {
-      const pulse = 1 + Math.sin(now / 65) * 0.045;
-      ctx.translate(cx, cy);
-      ctx.scale(pulse, pulse);
-      const w = 310;
-      const h = 40;
-      ctx.fillStyle = Math.floor(now / 120) % 2 === 0 ? "rgba(153, 27, 27, 0.92)" : "rgba(15, 23, 42, 0.92)";
-      ctx.fillRect(-w / 2, -h / 2, w, h);
-      ctx.strokeStyle = "#facc15";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(-w / 2, -h / 2, w, h);
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#fef08a";
-      ctx.font = '900 18px "Bahnschrift", "Microsoft YaHei", sans-serif';
-      ctx.fillText(`⚠️ 大型机关即将全开 · ${secLeft}s`, 0, 6);
-    } else {
-      const w = 250;
-      const h = 30;
-      const delayMs = PHYSICS.trapDelayMs || 10000;
-      const fillRatio = clamp(1 - (contraptions.trapCountdownMs || 0) / delayMs, 0, 1);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-      ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
-      ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
-      ctx.fillRect(cx - w / 2 + 2, cy + h / 2 - 5, Math.round((w - 4) * fillRatio), 3);
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.55)";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(cx - w / 2, cy - h / 2, w, h);
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#e2e8f0";
-      ctx.font = '700 13px "Microsoft YaHei", sans-serif';
-      ctx.fillText(`🔒 大型机关锁定中 · ${secLeft}s 后激活`, cx, cy + 4);
-    }
-    ctx.restore();
-  }
+  // 陷阱开局延迟 10s 静默倒计时与激活（已按需求移除所有陷阱文字横幅提示，保留机关自身视觉充能发光与破锁粒子！）
 
   function drawRoundIntroOverlay(snap, now) {
     if (!snap || snap.status !== "running" || !state.joined) return;
@@ -3868,7 +4260,7 @@
         // (d) 头顶巨型跳动「▼ 你在这里 ▼」金色大箭头标牌
         const bob = Math.sin(now / 70) * 7;
         const tagX = clamp(sx, 96, WORLD.width - 96);
-        const tagY = clamp(Math.round(loc.y - 54 + bob), 96, WORLD.height - 96);
+        const tagY = clamp(Math.round(loc.y - 68 + bob), 96, WORLD.height - 96);
         ctx.save();
         ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
         ctx.strokeStyle = "#facc15";
@@ -3957,7 +4349,7 @@
       const alpha = clamp(remMs / 480, 0, 1);
       const sx = Math.round(loc.x + loc.w / 2);
       const bob = Math.sin(now / 80) * 4;
-      const ay = Math.round(loc.y - 42 + bob);
+      const ay = Math.round(loc.y - 56 + bob);
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
@@ -4222,9 +4614,12 @@
     drawVfxLayer("front");
     drawParticles();
     drawPopTexts();
-    drawRoundWinnerRibbon(snap, now);
 
     ctx.restore();
+
+    // 任天堂大乱斗底部百分比状态槽 + 回合获胜者放大头像聚光灯！
+    drawSmashPctDock(snap, now);
+    drawRoundWinnerSpotlight(snap, now);
 
     // 6. 最后一击慢动作暗角 + 动漫黑白冲击帧 (ko_impact)
     if (slowMoActive && !state.reducedMotion) {
@@ -4258,7 +4653,6 @@
     }
 
     drawRoundIntroOverlay(snap, now);
-    drawTrapAwakeningBanner(snap, contraptions, now);
     drawTacticalCrosshair(snap, now, rawDt);
     drawPixelTransition(rawDt);
     recordRenderMs(t0);
@@ -4361,8 +4755,8 @@
     const aliveFighters = activeContenders.filter((p) => !p.eliminated);
 
     setText(ui.alivePill, `第${curRound}/${totalRounds}回合 · 存活 ${aliveFighters.length}/${activeContenders.length}`);
-    setText(ui.scorePill, self ? `❤️×${self.lives} · 总分 ${self.matchPoints || 0}` : `❤️×${PHYSICS.maxLives} · 总分 0`);
-    setText(ui.compactScore, self ? `❤️×${self.lives} · ${self.matchPoints || 0}分` : "5 回合制");
+    setText(ui.scorePill, self ? `💥 ${Math.round(self.damagePct || 0)}% · 总分 ${self.matchPoints || 0}` : `💥 0% · 总分 0`);
+    setText(ui.compactScore, self ? `💥${Math.round(self.damagePct || 0)}% · ${self.matchPoints || 0}分` : "5 回合制");
 
     if (snap?.status === "running") {
       setText(ui.timePill, snap.suddenDeath ? `🔥${formatClock(snap.timeLeftMs)}` : formatClock(snap.timeLeftMs));
@@ -4465,10 +4859,11 @@
       }
     }
 
-    // 排行榜（同时显示当前回合命数 + 5回合累计积分）
+    // 排行榜（同时显示当前 MVP 皇冠、百分比伤害与 5 回合累计积分）
     if (ui.leaderboard && snap) {
       const rows = snap.leaderboard || [];
-      const sig = rows.map((r) => `${r.userId}:${r.lives}:${r.matchPoints || 0}:${r.roundWins || 0}:${r.eliminated ? 1 : 0}:${r.waitingNextRound ? 1 : 0}`).join("|");
+      const curMvpId = snap.currentMvpId || "";
+      const sig = `${curMvpId}#` + rows.map((r) => `${r.userId}:${r.lives}:${Math.round(r.damagePct || 0)}:${r.matchPoints || 0}:${r.roundWins || 0}:${r.eliminated ? 1 : 0}:${r.waitingNextRound ? 1 : 0}`).join("|");
       if (sig !== state.lastLeaderboardSig) {
         state.lastLeaderboardSig = sig;
         ui.leaderboard.textContent = "";
@@ -4483,9 +4878,10 @@
             row.className = "arena-rank-row";
             if (r.userId === state.selfUserId) row.classList.add("is-self");
             if (r.eliminated) row.style.opacity = "0.52";
+            const isMvpRow = Boolean(r.isMvp || (curMvpId && r.userId === curMvpId));
             const num = document.createElement("span");
             num.className = "arena-rank-number";
-            num.textContent = String(idx + 1).padStart(2, "0");
+            num.textContent = isMvpRow ? "👑" : String(idx + 1).padStart(2, "0");
             const name = document.createElement("span");
             name.className = "arena-rank-name";
             const hatB = HATS.find((h) => h.id === r.hat)?.badge || "";
@@ -4493,10 +4889,9 @@
             const score = document.createElement("span");
             score.className = "arena-rank-score";
             const isFin = snap.status === "match_end" || snap.status === "round_end";
-            const livesVal = Number.isFinite(Number(r.lives)) ? Number(r.lives) : 0;
             const stateTag = isFin
               ? `${r.roundWins || 0}胜`
-              : (r.waitingNextRound ? "待命" : (r.eliminated ? "观战" : `❤️${livesVal}`));
+              : (r.waitingNextRound ? "待命" : (r.eliminated ? "观战" : `${Math.round(r.damagePct || 0)}%`));
             score.textContent = `${stateTag} · ${r.matchPoints || 0}分`;
             row.appendChild(num);
             row.appendChild(name);
@@ -4938,6 +5333,36 @@
       state.local = null;
     }
 
+    // 回合结束时触发「放大获胜者头像聚光灯」入场计时与庆祝彩纸！
+    if (payload.status === "round_end" && prevSnap?.status !== "round_end") {
+      state.roundWinShowAt = performance.now();
+      const colors = ["#facc15", "#38bdf8", "#fb7185", "#4ade80", "#c084fc", "#fb923c"];
+      state.roundWinConfetti = Array.from({ length: 42 }, (_, i) => ({
+        x: (i * 193 + 60) % WORLD.width,
+        y: -((i * 79) % 420),
+        vy: 145 + (i % 5) * 38,
+        wobble: 2.2 + (i % 4) * 0.7,
+        rot: (i % 2 === 0 ? 1 : -1) * (3 + (i % 4)),
+        phase: i * 0.7,
+        sz: 8 + (i % 3) * 4,
+        color: colors[i % colors.length]
+      }));
+    } else if (payload.status !== "round_end") {
+      state.roundWinConfetti = [];
+    }
+
+    // 动态 MVP 皇冠易主时在新 MVP 头顶爆出一簇金色闪星！
+    const nextMvpId = String(payload.currentMvpId || "");
+    if (nextMvpId && nextMvpId !== state.lastMvpId) {
+      state.lastMvpId = nextMvpId;
+      const mvpTarget = (payload.players || []).find((p) => p.userId === nextMvpId);
+      if (mvpTarget && mvpTarget.alive && !mvpTarget.eliminated) {
+        spawnSparkBurst(mvpTarget.x + (mvpTarget.w || 32) / 2, mvpTarget.y - 30, "#facc15", 14, 0);
+      }
+    } else if (!nextMvpId) {
+      state.lastMvpId = "";
+    }
+
     // 丝滑衔接火柴人大乱斗像素转场动画 + 首局开场幕布拉开！
     if (state.joined && payload.status === "running") {
       const curMap = getMap(payload.mapId);
@@ -5214,13 +5639,14 @@
       startedAt: performance.now(),
       introEndsAt: performance.now() + 1400,
       introDone: false,
+      openingCratesSpawned: false,
       trapsActivated: false,
       platHp: new Map(),
       brokenPlatIds: new Set(),
       bullets: [],
       projectiles: [],
       crates: [],
-      nextCrateAt: performance.now() + 1700,
+      nextCrateAt: performance.now() + 1400 + (PHYSICS.crateDelayMs || 5000),
       players: [],
       events: [],
       timer: null
@@ -5237,6 +5663,7 @@
       pt.startedAt = now;
       pt.introEndsAt = now + 1400;
       pt.introDone = false;
+      pt.openingCratesSpawned = false;
       pt.trapsActivated = false;
       pt.platHp.clear();
       pt.brokenPlatIds.clear();
@@ -5247,7 +5674,7 @@
       pt.projectiles = [];
       pt.crates = [];
       pt.events = [];
-      pt.nextCrateAt = pt.introEndsAt + 400;
+      pt.nextCrateAt = pt.introEndsAt + (PHYSICS.crateDelayMs || 5000);
 
       const roster = [
         { userId: selfId, username: selfName, hat: state.myHat, paletteIdx: state.myPaletteIdx, isBot: false },
@@ -5264,7 +5691,7 @@
           aimAngle: sp.x < WORLD.width / 2 ? 0 : Math.PI,
           grounded: false, onIce: false, coyoteMs: 0, jumpBufferMs: 0, dropThroughMs: 0, portalCdMs: 0,
           airJumpsLeft: PHYSICS.maxAirJumps, prevJumpHeld: false, prevDownHeld: false, bounceImmune: false, stunMs: 0,
-          alive: true, eliminated: false, waitingNextRound: false, lives: 1, maxLives: 1,
+          alive: true, eliminated: false, waitingNextRound: false, lives: 1, maxLives: 1, damagePct: 0,
           weaponId: "pistol", ammo: -1, maxAmmo: -1, fireCd: 0, aiThink: 0,
           forcePosSeq: pt.seq, knockSeq: 0, lastKnock: null, respawnAt: 0
         };
@@ -5331,8 +5758,8 @@
       if (introRem <= 0 && !pt.introDone) {
         pt.introDone = true;
         pushPtEvent({ kind: "round_fight", round: 1, mapId: map.id });
-        spawnPtCrate();
-        spawnPtCrate();
+        pt.openingCratesSpawned = false;
+        pt.nextCrateAt = now + (PHYSICS.crateDelayMs || 5000);
       }
       const combatElapsed = introRem > 0 ? 0 : Math.max(0, now - pt.introEndsAt);
       const ct = computeMapContraptions(map, combatElapsed, combatElapsed >= 40000);
@@ -5355,8 +5782,8 @@
       for (const p of pt.players) {
         if (!p.alive) {
           if (now >= p.respawnAt) {
-            const sp = map.spawns[Math.floor(Math.random() * map.spawns.length)] || { x: 800, y: 260 };
-            p.x = sp.x; p.y = sp.y; p.vx = 0; p.vy = 0; p.kvx = 0; p.alive = true; p.weaponId = "pistol"; p.ammo = -1; p.forcePosSeq++;
+            const sp = map.spawns[Math.floor(Math.random() * map.spawns.length)] || { x: WORLD.width / 2, y: 280 };
+            p.x = sp.x; p.y = sp.y; p.vx = 0; p.vy = 0; p.kvx = 0; p.alive = true; p.damagePct = 0; p.weaponId = "pistol"; p.ammo = -1; p.forcePosSeq++;
             pushPtEvent({ kind: "respawn", userId: p.userId, x: sp.x + 16, y: sp.y + 48 });
           }
           continue;
@@ -5400,13 +5827,18 @@
             if (p.userId === b.ownerId || !p.alive) continue;
             if (b.x >= p.x && b.x <= p.x + p.w && b.y >= p.y && b.y <= p.y + p.h) {
               const spd = Math.max(1, Math.hypot(b.vx, b.vy));
-              const kx = (b.vx / spd) * b.knockX, ky = clamp((b.vy / spd) * b.knockX * 0.5 + b.knockY * 0.7, -650, 320);
+              const wDef = getWeapon(b.weaponId);
+              const pctGain = Number(wDef?.damagePct || 10);
+              p.damagePct = clamp(Math.round((p.damagePct || 0) + pctGain), 0, PHYSICS.maxDamagePct || 999);
+              const mult = computeSmashKnockbackMult(p.damagePct);
+              const kx = clamp((b.vx / spd) * b.knockX * mult, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+              const ky = clamp(((b.vy / spd) * b.knockX * 0.5 + b.knockY * 0.7) * Math.min(2.0, mult), PHYSICS.maxKnockUpVy || -1050, 320);
               p.kvx = clamp(p.kvx * 0.5 + kx, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
               p.vy = Math.min(p.vy, ky);
               p.grounded = false;
               p.knockSeq++;
-              p.lastKnock = { seq: p.knockSeq, kx: Math.round(kx), ky: Math.round(ky), stunMs: 180, heavy: Math.abs(kx) >= 520 };
-              pushPtEvent({ kind: "hit", targetId: p.userId, ownerId: b.ownerId, weaponId: b.weaponId, x: Math.round(b.x), y: Math.round(b.y), dir: kx >= 0 ? 1 : -1, heavy: Math.abs(kx) >= 520 });
+              p.lastKnock = { seq: p.knockSeq, kx: Math.round(kx), ky: Math.round(ky), damagePct: p.damagePct, stunMs: 180, heavy: Math.abs(kx) >= 540 };
+              pushPtEvent({ kind: "hit", targetId: p.userId, ownerId: b.ownerId, weaponId: b.weaponId, damagePct: p.damagePct, pctGain, x: Math.round(b.x), y: Math.round(b.y), dir: kx >= 0 ? 1 : -1, heavy: Math.abs(kx) >= 540 });
               hit = true;
               break;
             }
@@ -5457,10 +5889,14 @@
             if (!p.alive) continue;
             const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
             const blastP = (kx, ky, type, ex, ey) => {
-              p.kvx = clamp(kx, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
-              p.vy = ky; p.grounded = false; p.knockSeq++;
-              p.lastKnock = { seq: p.knockSeq, kx: Math.round(kx), ky: Math.round(ky), stunMs: 280, heavy: true, mega: true };
-              pushPtEvent({ kind: "hazard_hit", hazardType: type, x: Math.round(ex), y: Math.round(ey), dir: kx >= 0 ? 1 : -1 });
+              p.damagePct = clamp(Math.round((p.damagePct || 0) + 22), 0, PHYSICS.maxDamagePct || 999);
+              const mult = computeSmashKnockbackMult(p.damagePct);
+              const fkx = clamp(kx * mult, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+              const fky = clamp(ky * Math.min(1.8, mult), PHYSICS.maxKnockUpVy || -1050, 300);
+              p.kvx = fkx;
+              p.vy = fky; p.grounded = false; p.knockSeq++;
+              p.lastKnock = { seq: p.knockSeq, kx: Math.round(fkx), ky: Math.round(fky), damagePct: p.damagePct, stunMs: 280, heavy: true, mega: true };
+              pushPtEvent({ kind: "hazard_hit", hazardType: type, x: Math.round(ex), y: Math.round(ey), dir: fkx >= 0 ? 1 : -1 });
             };
             for (const pd of ct.pendulums) {
               if (Math.hypot(cx - pd.bx, cy - pd.by) <= pd.radius + 16 && ptCanHit(p.userId, pd.id)) {
@@ -5504,8 +5940,17 @@
           }
         }
 
-        // 空投武器拾取
-        if (now >= pt.nextCrateAt) { spawnPtCrate(); pt.nextCrateAt = now + 4800; }
+        // 空投武器拾取（开局 5s 静默首批双箱，之后定时刷新）
+        if (now >= pt.nextCrateAt) {
+          if (!pt.openingCratesSpawned) {
+            pt.openingCratesSpawned = true;
+            spawnPtCrate();
+            spawnPtCrate();
+          } else {
+            spawnPtCrate();
+          }
+          pt.nextCrateAt = now + 4800;
+        }
         pt.crates = pt.crates.filter((cr) => {
           if (now >= cr.expiresAt) return false;
           if (now < cr.landAt) return true;
@@ -5557,7 +6002,7 @@
         projectiles: [],
         crates: pt.crates.map((cr) => ({ id: cr.id, crateKind: cr.crateKind, itemId: cr.itemId, x: cr.x, targetY: cr.targetY, ageMs: Math.max(0, now - cr.spawnedAt), fallMs: 680, expiresInMs: Math.max(0, cr.expiresAt - now) })),
         events: pt.events,
-        leaderboard: pt.players.map((p) => ({ userId: p.userId, username: p.username, hat: p.hat, lives: p.lives, matchPoints: 0, roundWins: 0, eliminated: false })),
+        leaderboard: pt.players.map((p) => ({ userId: p.userId, username: p.username, hat: p.hat, lives: p.lives, damagePct: p.damagePct || 0, matchPoints: 0, roundWins: 0, eliminated: false })),
         killFeed: []
       });
     }
@@ -5619,6 +6064,8 @@
     get selfUserId() { return state.selfUserId; },
     get snapshot() { return state.snapshot; },
     get local() { return state.local; },
+    get currentMvpId() { return state.snapshot?.currentMvpId || ""; },
+    get damagePct() { return state.local ? (state.local.damagePct || 0) : 0; },
     get aimAngle() { return state.local ? state.local.aimAngle : 0; },
     get pointer() { return { ...state.pointer }; },
     get trapPhase() { return state.contraptions ? state.contraptions.trapPhase : "dormant"; },

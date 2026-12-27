@@ -71,6 +71,7 @@ function createCanvas2dStub() {
     moveTo() {},
     lineTo() {},
     arc() {},
+    clip() {},
     fill() {},
     stroke() {},
     setLineDash() {},
@@ -90,9 +91,9 @@ test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + F
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
   assert.match(indexHtml, /href="style\.css\?v=gm13(?:_[^"]*)?"/);
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm12"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm12"/);
-  assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm12"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm14"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm14"/);
+  assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm14"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 49);
@@ -131,16 +132,22 @@ test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + F
   }
 });
 
-test("Gun Mayhem v8 shared physics supports 1600x900 5 maps, 17 weapons (incl. grenade), 10s delayed trap awakening, 2D opposite recoil flight, destructible platforms, slam bounce, and 4-edge OOB KO", () => {
-  assert.equal(Shared.WORLD.width, 1600);
-  assert.equal(Shared.WORLD.height, 900);
+test("Gun Mayhem v14 shared physics supports 1920x1080 5 maps, 17 weapons, Smash % knockback curve, buffed pistol, 5s silent crates, 10s traps, 2D recoil, destructible platforms, slam bounce, and 4-edge OOB KO", () => {
+  assert.equal(Shared.WORLD.width, 1920);
+  assert.equal(Shared.WORLD.height, 1080);
   assert.equal(Shared.PHYSICS.maxLives, 1);
   assert.equal(Shared.PHYSICS.minFighters, 4);
   assert.equal(Shared.PHYSICS.roundIntroMs, 1800);
+  assert.equal(Shared.PHYSICS.crateDelayMs, 5000);
   assert.equal(Shared.PHYSICS.trapDelayMs, 10000);
   assert.equal(Shared.PHYSICS.grenadeMax, 0);
   assert.equal(Shared.MAP_ORDER.length, 5);
   assert.equal(Object.keys(Shared.WEAPONS).length, 17);
+  assert.ok(Shared.WEAPONS.pistol.knockX >= 600, "pistol knockback must be significantly strengthened");
+  assert.ok(Shared.WEAPONS.pistol.knockY <= -250, "pistol upward knockback must be strengthened");
+  assert.ok(Shared.computeSmashKnockbackMult(0) < Shared.computeSmashKnockbackMult(50));
+  assert.ok(Shared.computeSmashKnockbackMult(50) < Shared.computeSmashKnockbackMult(120));
+  assert.ok(Shared.computeSmashKnockbackMult(120) < Shared.computeSmashKnockbackMult(200));
   for (const wid of ["sawgun", "frostgun", "railgun", "blackhole", "meteor", "arcane", "grenade"]) {
     assert.ok(Shared.WEAPONS[wid], `missing v8 weapon ${wid}`);
   }
@@ -274,12 +281,12 @@ test("Gun Mayhem v8 shared physics supports 1600x900 5 maps, 17 weapons (incl. g
   assert.ok(fighter.vy < -800);
   assert.equal(fighter.airJumpsLeft, 1);
 
-  // 4-edge OOB detection for 1600x900 expanded maps
-  assert.equal(Shared.detectOutOfBounds({ x: 800, y: 1050 }).edge, "bottom");
-  assert.equal(Shared.detectOutOfBounds({ x: -160, y: 400 }).edge, "left");
-  assert.equal(Shared.detectOutOfBounds({ x: 1750, y: 400 }).edge, "right");
-  assert.equal(Shared.detectOutOfBounds({ x: 800, y: -250 }).edge, "top");
-  assert.equal(Shared.detectOutOfBounds({ x: 1450, y: 400 }), null);
+  // 4-edge OOB detection for 1920x1080 expanded maps
+  assert.equal(Shared.detectOutOfBounds({ x: 960, y: 1250 }).edge, "bottom");
+  assert.equal(Shared.detectOutOfBounds({ x: -200, y: 500 }).edge, "left");
+  assert.equal(Shared.detectOutOfBounds({ x: 2120, y: 500 }).edge, "right");
+  assert.equal(Shared.detectOutOfBounds({ x: 960, y: -270 }).edge, "top");
+  assert.equal(Shared.detectOutOfBounds({ x: 1760, y: 520 }), null);
 });
 
 test("Gun Mayhem v8 enforces 4-fighter auto-fill (3..0 AI bots), 10s delayed traps, 360 aim pass-through indestructible plats, and 5-round MVP finale", () => {
@@ -362,12 +369,22 @@ test("Gun Mayhem v8 enforces 4-fighter auto-fill (3..0 AI bots), 10s delayed tra
   assert.equal(room.projectiles.length, 0);
   assert.equal(u1.aimAngle, -0.65, "360° pre-aiming must remain responsive during intro");
 
-  // Advance past 1.8s intro -> emits round_fight & spawns 2 opening supply crates!
+  // Advance past 1.8s intro -> emits round_fight, weapon crates stay silent until 5s after FIGHT!
   room.logicalNowMs = room.introEndsAt + 10;
   u1.input.shoot = false;
   engine._test.updateRoom(room);
   assert.ok(room.events.some((ev) => ev.kind === "round_fight"), "must emit round_fight event when 1.8s intro ends");
-  assert.equal(room.crates.length, 2, "must drop 2 opening supply crates right on FIGHT!");
+  assert.equal(room.crates.length, 0, "weapon crates must NOT spawn immediately at FIGHT!; delayed 5s silently");
+
+  // At 3s after FIGHT! -> still 0 crates
+  room.logicalNowMs = room.introEndsAt + 3000;
+  engine._test.updateRoom(room);
+  assert.equal(room.crates.length, 0, "weapon crates must still wait before 5s");
+
+  // At 5.1s after FIGHT! -> opening 2 weapon crates silently drop in!
+  room.logicalNowMs = room.introEndsAt + 5100;
+  engine._test.updateRoom(room);
+  assert.equal(room.crates.length, 2, "must silently drop 2 opening weapon crates at 5s after FIGHT!");
 
   // 4c. Shield block + knockback + elemental burn/zap + destructible platform + TNT barrel + body-slam domino
   u1.spawnShieldUntil = 0;
@@ -1113,6 +1130,94 @@ test("Gun Mayhem v12 expanded traps (spikes, bumper, tesla_coil, flame_vent) sta
   assert.ok(p.burnUntil > room.logicalNowMs, "active flame_vent must ignite victim");
   assert.ok(p.kvx > 700, "rightward flame_vent must push fighter right");
   assert.ok(room.events.some((ev) => ev.kind === "hazard_hit" && ev.hazardType === "flame_vent"));
+
+  engine.shutdownAllRooms();
+});
+
+test("Gun Mayhem v14 Smash % knockback scaling, dynamic MVP crown handoff, legacy 1600x900 custom map auto-upgrade, and zero trap text prompts", () => {
+  // 1. Verify NO trap text prompts remain in arena.js
+  const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
+  assert.doesNotMatch(arenaSrc, /大型机关锁定中|大型机关即将全开|大型机关全开|喷发预警|蓄压充能/);
+  assert.match(arenaSrc, /function drawMvpCrown\(/);
+  assert.match(arenaSrc, /function drawRoundWinnerSpotlight\(/);
+  assert.match(arenaSrc, /function drawSmashPctDock\(/);
+
+  // 2. Legacy 1600x900 saved custom map (isCustom:true without coordW) auto-scales 1.2x to 1920x1080!
+  const legacyRes = Shared.sanitizeCustomMap({
+    name: "旧版1600图",
+    isCustom: true,
+    platforms: [{ id: "lp1", x: 200, y: 700, w: 500, h: 24, style: "space" }],
+    spawns: [{ x: 300, y: 600 }]
+  }, { forceId: "custom_legacy_1" });
+  assert.equal(legacyRes.ok, true);
+  assert.equal(legacyRes.map.coordW, 1920);
+  assert.equal(legacyRes.map.coordH, 1080);
+  assert.equal(legacyRes.map.platforms[0].x, 240, "legacy x=200 must auto-scale 1.2x to 240");
+  assert.equal(legacyRes.map.platforms[0].y, 840, "legacy y=700 must auto-scale 1.2x to 840");
+  assert.equal(legacyRes.map.platforms[0].w, 600, "legacy w=500 must auto-scale 1.2x to 600");
+
+  // 3. Server Smash % scaling & dynamic MVP crown leader handoff
+  const wsMap = new Map();
+  const makeSock = (u) => {
+    const s = { readyState: 1, bufferedAmount: 0, send(d, cb) { if (cb) cb(); }, terminate() {} };
+    wsMap.set(s, u);
+    return s;
+  };
+  const engine = createGunMayhemEngine({
+    safeSend() {},
+    getSocketUser(ws) { return wsMap.get(ws); },
+    getGameConfig() { return { arenaEnabled: true }; }
+  });
+  const s1 = makeSock({ userId: "p1", username: "甲同学" });
+  const s2 = makeSock({ userId: "p2", username: "乙同学" });
+  engine.handleMessage(s1, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "cowboy" } });
+  engine.handleMessage(s2, { type: "arena_join", payload: { roomId: "arena_lobby", hat: "ninja" } });
+  const room = engine.getOrCreateRoom("arena_lobby");
+  room.botsEnabled = false;
+  engine._test.syncBots(room);
+
+  // At 0 points / 0 kills -> no MVP crown yet
+  const snap0 = engine._test.buildSnapshot(room, { includeLeaderboard: true });
+  assert.equal(snap0.payload.currentMvpId, "", "no MVP crown at 0-0-0 start");
+
+  const p1 = room.players.get("p1");
+  const p2 = room.players.get("p2");
+  p1.spawnShieldUntil = 0;
+  p2.spawnShieldUntil = 0;
+  p2.damagePct = 0;
+  p2.kvx = 0;
+
+  // Pistol hit at 0% -> adds damagePct (+12%) & strong knockback
+  engine._test.applyKnockback(room, p2, p1, Shared.WEAPONS.pistol.knockX, Shared.WEAPONS.pistol.knockY, "pistol", p2.x, p2.y);
+  const lowPctKvx = p2.kvx;
+  assert.equal(p2.damagePct, Shared.WEAPONS.pistol.damagePct);
+  assert.ok(lowPctKvx > 550, `buffed pistol knockback at low % must be punchy, got ${lowPctKvx}`);
+
+  // Same pistol hit at 140% -> dramatically larger Smash knockback!
+  p2.damagePct = 140;
+  p2.kvx = 0;
+  engine._test.applyKnockback(room, p2, p1, Shared.WEAPONS.pistol.knockX, Shared.WEAPONS.pistol.knockY, "pistol", p2.x, p2.y);
+  const highPctKvx = p2.kvx;
+  assert.ok(highPctKvx > lowPctKvx * 2.0, `high-% Smash knockback (${highPctKvx}) must far exceed low-% knockback (${lowPctKvx})`);
+
+  // p1 wins Round 1 -> p1 gets currentMvpId crown AND roundWinner includes avatar portrait metadata
+  p2.lastHitBy = "p1";
+  p2.lastHitAt = room.logicalNowMs;
+  engine._test.handleOutOfBoundsKO(room, p2, { edge: "right", x: 2080, y: 500 });
+  const snapR1 = engine._test.buildSnapshot(room, { includeLeaderboard: true });
+  assert.equal(snapR1.payload.currentMvpId, "p1", "p1 must wear the MVP crown after taking the lead");
+  assert.equal(snapR1.payload.winner.userId, "p1");
+  assert.ok(snapR1.payload.winner.weaponId, "roundWinner must include weaponId for enlarged victory avatar");
+  assert.equal(snapR1.payload.players.find((x) => x.userId === "p1").isMvp, true);
+  assert.equal(snapR1.payload.players.find((x) => x.userId === "p2").isMvp, false);
+
+  // p2 surges ahead in points -> MVP crown dynamically transfers to p2!
+  p2.matchPoints = p1.matchPoints + 5;
+  p2.roundWins = 2;
+  const snapR2 = engine._test.buildSnapshot(room, { includeLeaderboard: true });
+  assert.equal(snapR2.payload.currentMvpId, "p2", "MVP crown must dynamically switch when another player takes the lead");
+  assert.equal(snapR2.payload.players.find((x) => x.userId === "p2").isMvp, true);
+  assert.equal(snapR2.payload.players.find((x) => x.userId === "p1").isMvp, false);
 
   engine.shutdownAllRooms();
 });
