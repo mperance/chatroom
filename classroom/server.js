@@ -23,6 +23,7 @@ const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const { createKdProfileStore } = require("./kd_profile_store");
 const { createSquireProfileStore } = require("./squire_profile_store");
 const { createVibeStore } = require("./vibe_store");
+const { createGmMapStore } = require("./gm_map_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
 const {
   createAuthStore,
@@ -59,6 +60,9 @@ const squireProfileStore = createSquireProfileStore({
 const vibeStore = createVibeStore({
   dataDir: CHAT_DATA_DIR
 });
+const gmMapStore = createGmMapStore({
+  dataDir: CHAT_DATA_DIR
+});
 
 let currentPort = 3000;
 
@@ -69,7 +73,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-26-gunmayhem-v10";
+const CLIENT_BUILD_VERSION = "2026-12-27-gunmayhem-v11";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -900,6 +904,7 @@ authStore.loadInitialState(groups, messageStore);
 economyStore.loadInitialState();
 taskStore.loadInitialState();
 vibeStore.loadInitialState();
+gmMapStore.loadInitialState();
 for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisabled: true })) {
   syncUserCache(acct);
 }
@@ -1548,6 +1553,8 @@ const gunMayhemEngine = createGunMayhemEngine({
   getSocketUser: (ws) => socketUser.get(ws),
   getGroups: () => groups,
   getGameConfig: () => gameConfig,
+  getCustomMap: (mapId) => gmMapStore.getMapData(mapId),
+  onCustomMapPlay: (mapId) => gmMapStore.recordPlay(mapId),
   normalizeAddress
 });
 const arenaRooms = gunMayhemEngine.rooms;
@@ -4033,6 +4040,66 @@ app.post("/api/vibe/submissions/:submissionId/like", (req, res) => {
   });
 });
 
+// ============================================================================
+// 混乱大枪战 · 学生自制地图工坊 & 班级地图库 REST API
+// ============================================================================
+app.get("/api/gm-maps", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  res.json({
+    status: "ok",
+    isAdmin: isAdminRole(auth.account.role),
+    maps: gmMapStore.listMaps(auth.account.userId)
+  });
+});
+
+app.post("/api/gm-maps", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const result = gmMapStore.saveMap(auth.account, req.body || {}, {
+    isAdmin: isAdminRole(auth.account.role)
+  });
+  if (!result.ok) {
+    const code = result.code === "FORBIDDEN" ? 403 : 400;
+    return res.status(code).json({ status: "error", code: result.code, message: result.message, errors: result.errors || [] });
+  }
+  res.json({ status: "ok", map: result.map, warnings: result.warnings || [] });
+});
+
+app.post("/api/gm-maps/:mapId/like", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const result = gmMapStore.toggleLike(req.params.mapId, auth.account.userId);
+  if (!result.ok) {
+    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", liked: result.liked, likes: result.likes, map: result.map });
+});
+
+app.post("/api/gm-maps/:mapId/feature", (req, res) => {
+  const admin = requireAdminSession(req, res);
+  if (!admin) return;
+  const result = gmMapStore.toggleFeature(req.params.mapId, admin.account.userId);
+  if (!result.ok) {
+    return res.status(result.code === "NOT_FOUND" ? 404 : 400).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", featured: result.featured, map: result.map });
+});
+
+app.delete("/api/gm-maps/:mapId", (req, res) => {
+  const auth = requireAuthSession(req, res);
+  if (!auth) return;
+  const result = gmMapStore.deleteMap(req.params.mapId, {
+    userId: auth.account.userId,
+    isAdmin: isAdminRole(auth.account.role)
+  });
+  if (!result.ok) {
+    const code = result.code === "NOT_FOUND" ? 404 : (result.code === "FORBIDDEN" ? 403 : 400);
+    return res.status(code).json({ status: "error", code: result.code, message: result.message });
+  }
+  res.json({ status: "ok", deletedId: result.deletedId });
+});
+
 // Automated backpressure gate for TC-ADM-12. This endpoint is never registered
 // in normal classroom launches.
 if (process.env.CHAT_TEST_MODE === "1") {
@@ -6141,6 +6208,7 @@ function gracefulFlush() {
     kdProfileStore.flushSync();
     squireProfileStore.flushSync();
     vibeStore.flushSync();
+    gmMapStore.flushSync();
   } catch (_) {}
 }
 
@@ -6170,6 +6238,7 @@ module.exports = {
   kdProfileStore,
   squireProfileStore,
   vibeStore,
+  gmMapStore,
   fps3dEngine,
   spireRelay,
   magepkEngine,

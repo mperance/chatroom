@@ -18,12 +18,15 @@
     BUFFS,
     MAPS,
     MAP_ORDER,
+    MAP_PROP_DEFS,
+    registerCustomMap,
     clamp,
     getMap,
     getWeapon,
     apply2DRecoil,
     computeMapContraptions,
-    stepFighterPhysics
+    stepFighterPhysics,
+    detectOutOfBounds
   } = Shared;
 
   const ARENA_ROOM_ID = "arena_lobby";
@@ -31,7 +34,7 @@
   const CONTROL_TOKEN_KEY = "chat_gm_control_token_v1";
   const LOOK_STORAGE_KEY = "chat_gm_look_v1";
 
-  const GM_VFX_VERSION = "gm10";
+  const GM_VFX_VERSION = "gm11";
   const GM_VFX_DEFS = Object.freeze({
     muzzle_pistol:   { file: "assets/vfx-gm/gm_muzzle_pistol.png",   fps: 42, loop: false, frames: 9,  frameSize: [96, 72],   columns: 3, pivot: [44, 66],  renderScale: 1, priority: 1 },
     muzzle_shotgun:  { file: "assets/vfx-gm/gm_muzzle_shotgun.png",  fps: 42, loop: false, frames: 14, frameSize: [160, 88],  columns: 3, pivot: [44, 82],  renderScale: 1, priority: 1 },
@@ -100,6 +103,12 @@
     joinBtn: document.getElementById("arena-join-btn"),
     closeBtn: document.getElementById("arena-close-stage-btn"),
     mapBtn: document.getElementById("arena-map-btn"),
+    studioBtn: document.getElementById("arena-studio-btn"),
+    startStudioBtn: document.getElementById("arena-start-studio-btn"),
+    startGalleryBtn: document.getElementById("arena-start-gallery-btn"),
+    playtestBar: document.getElementById("arena-playtest-bar"),
+    playtestBackBtn: document.getElementById("arena-playtest-back-btn"),
+    playtestTitle: document.getElementById("arena-playtest-title"),
     hatBtn: document.getElementById("arena-hat-btn"),
     botsBtn: document.getElementById("arena-bots-btn"),
     muteBtn: document.getElementById("arena-mute-btn"),
@@ -305,6 +314,11 @@
         playTone(659, 666, 0.24, "triangle", 0.14);
         playTone(1046, 1054, 0.30, "triangle", 0.17);
       },
+      portal() {
+        if (muted) return;
+        playTone(360, 1240, 0.14, "sine", 0.18);
+        setTimeout(() => playTone(980, 520, 0.12, "triangle", 0.12), 55);
+      },
       blast(kindTag) {
         if (muted) return;
         if (kindTag === "frost") {
@@ -460,8 +474,14 @@
     pendingDownTap: false,
     pendingDoubleJumped: false,
     pendingBounced: false,
+    pendingTeleported: null,
     pendingSlammed: null,
     localFireCooldownUntil: 0,
+    // 自制地图资源缓存（按需懒加载，不影响首屏速度）+ 零服务器负担本地单人试玩沙盒
+    bgImages: new Map(),
+    propSheets: new Map(),
+    pendingJoinMapId: "",
+    localPlaytest: null,
     // 360° 鼠标瞄准坐标 + 战术准星动态反馈
     pointer: { active: false, x: WORLD.width * 0.65, y: WORLD.height * 0.45, kick: 0 },
     slowMoUntil: 0,
@@ -930,6 +950,92 @@
       g.strokeStyle = "#0f172a";
       g.lineWidth = 2;
       g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+    } else if (pl.style === "lava_rock") {
+      // 🌋 火山玄武岩 + 发光熔岩裂纹
+      g.fillStyle = "#1c1917";
+      g.fillRect(px, py + 4, pw, ph - 4);
+      g.fillStyle = "#ea580c";
+      g.fillRect(px - 1, py, pw + 2, 6);
+      g.fillStyle = "#fde047";
+      g.fillRect(px + 2, py + 1, pw - 4, 2);
+      g.fillStyle = "#f97316";
+      for (let lx = px + 24; lx < px + pw - 18; lx += 52) {
+        g.fillRect(lx, py + 8, 12, 3);
+        g.fillRect(lx + 6, py + 11, 8, 3);
+      }
+      g.strokeStyle = "#0f172a";
+      g.lineWidth = 2;
+      g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+    } else if (pl.style === "candy") {
+      // 🍰 草莓奶油蛋糕台（粉白糖霜波浪+五彩糖针！）
+      g.fillStyle = "#fde68a";
+      g.fillRect(px, py + 7, pw, ph - 7);
+      g.fillStyle = "#f59e0b";
+      g.fillRect(px, py + ph - 5, pw, 5);
+      g.fillStyle = "#f472b6";
+      g.fillRect(px - 2, py, pw + 4, 9);
+      g.fillStyle = "#fdf2f8";
+      g.fillRect(px, py + 1, pw, 3);
+      for (let sx = px + 10; sx < px + pw - 14; sx += 26) {
+        g.fillStyle = "#f472b6";
+        g.fillRect(sx, py + 9, 10, 4);
+        g.fillStyle = sx % 52 === 10 ? "#38bdf8" : "#facc15";
+        g.fillRect(sx + 4, py + 4, 5, 2);
+      }
+      g.strokeStyle = "#831843";
+      g.lineWidth = 2;
+      g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+    } else if (pl.style === "space") {
+      // 🚀 太空钛合金甲板 + 青色霓虹导轨
+      g.fillStyle = "#0f172a";
+      g.fillRect(px, py, pw, ph);
+      g.fillStyle = "#1e293b";
+      g.fillRect(px + 3, py + 5, pw - 6, ph - 9);
+      g.fillStyle = "#38bdf8";
+      g.fillRect(px, py, pw, 4);
+      g.fillStyle = "#e0f2fe";
+      g.fillRect(px + 6, py + 1, pw - 12, 2);
+      g.fillStyle = "#0284c7";
+      for (let rx = px + 18; rx < px + pw - 18; rx += 42) {
+        g.fillRect(rx, py + Math.floor(ph * 0.52), 14, 3);
+      }
+      g.strokeStyle = "#38bdf8";
+      g.lineWidth = 1.5;
+      g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+    } else if (pl.style === "bamboo") {
+      // 🎋 青翠竹筏桥（分节竹竿+草绳捆扎）
+      g.fillStyle = "#15803d";
+      g.fillRect(px, py + 4, pw, ph - 4);
+      g.fillStyle = "#4ade80";
+      g.fillRect(px, py, pw, 7);
+      g.fillStyle = "#bbf7d0";
+      g.fillRect(px + 3, py + 1, pw - 6, 2);
+      for (let bx = px + 36; bx < px + pw - 16; bx += 46) {
+        g.fillStyle = "#14532d";
+        g.fillRect(bx, py + 1, 3, ph - 2);
+        g.fillStyle = "#fde68a";
+        g.fillRect(bx - 2, py + 6, 7, 3);
+      }
+      g.strokeStyle = "#052e16";
+      g.lineWidth = 2;
+      g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+    } else if (pl.style === "coral") {
+      // 🪸 深海亚特兰蒂斯珊瑚礁石台
+      g.fillStyle = "#115e59";
+      g.fillRect(px, py + 6, pw, ph - 6);
+      g.fillStyle = "#0f766e";
+      g.fillRect(px + 10, py + ph, pw - 20, 6);
+      g.fillStyle = "#2dd4bf";
+      g.fillRect(px - 2, py, pw + 4, 8);
+      g.fillStyle = "#ccfbf1";
+      g.fillRect(px + 2, py + 1, pw - 4, 3);
+      for (let cx = px + 22; cx < px + pw - 22; cx += 48) {
+        g.fillStyle = cx % 96 === 22 ? "#fb7185" : "#38bdf8";
+        g.fillRect(cx, py - 4, 6, 4);
+      }
+      g.strokeStyle = "#042f2e";
+      g.lineWidth = 2;
+      g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
     } else {
       // 可破坏木质浮桥 / 踏板
       g.fillStyle = "#78350f";
@@ -975,18 +1081,159 @@
   }
 
   /* ========================================================================
-   * 4. 预烘焙 5 张悬空地图静态背景（每帧仅 1 次 drawImage，可破坏平台动态层绘制）
+   * 4. 预烘焙悬空地图静态背景（支持官方 5 图 + 10 张 AI 像素风自制地图背景 + 6 套动态道具精灵表）
    * ======================================================================== */
-  function getMapBackground(mapId) {
-    if (state.bgCache.has(mapId)) return state.bgCache.get(mapId);
-    const map = getMap(mapId);
-    const buf = document.createElement("canvas");
-    buf.width = WORLD.width;
-    buf.height = WORLD.height;
-    const g = buf.getContext("2d");
-    if (!g) return null;
+  function loadBgImage(bgFile, onReady) {
+    if (!bgFile) return null;
+    let entry = state.bgImages.get(bgFile);
+    if (!entry) {
+      entry = { img: null, loaded: false, failed: false, callbacks: [] };
+      state.bgImages.set(bgFile, entry);
+      if (typeof Image === "function") {
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = () => {
+          entry.loaded = true;
+          state.bgCache.clear();
+          const cbs = entry.callbacks.splice(0);
+          for (const fn of cbs) { try { fn(); } catch (_) {} }
+        };
+        img.onerror = () => { entry.failed = true; };
+        img.src = `${bgFile}?v=${GM_VFX_VERSION}`;
+        entry.img = img;
+      }
+    }
+    if (onReady && !entry.loaded && !entry.failed) entry.callbacks.push(onReady);
+    return entry;
+  }
 
-    if (map.theme === "sky") {
+  function loadMapPropSheet(propId) {
+    const def = MAP_PROP_DEFS && MAP_PROP_DEFS[propId];
+    if (!def) return null;
+    let entry = state.propSheets.get(propId);
+    if (entry) return entry;
+    entry = { img: null, bitmap: null, loaded: false, failed: false };
+    state.propSheets.set(propId, entry);
+    if (typeof Image !== "function") {
+      entry.loaded = true;
+      return entry;
+    }
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      entry.loaded = true;
+      if (typeof createImageBitmap === "function") {
+        createImageBitmap(img).then((bmp) => { entry.bitmap = bmp; }).catch(() => {});
+      }
+    };
+    img.onerror = () => { entry.failed = true; };
+    img.src = `${def.file}?v=${GM_VFX_VERSION}`;
+    entry.img = img;
+    return entry;
+  }
+
+  function preloadAllMapProps() {
+    if (!MAP_PROP_DEFS) return;
+    Object.keys(MAP_PROP_DEFS).forEach((k) => loadMapPropSheet(k));
+  }
+
+  function drawMapPropSprite(g, propId, x, y, now, scale = 1, alpha = 1) {
+    const def = MAP_PROP_DEFS && MAP_PROP_DEFS[propId];
+    if (!def) return false;
+    const entry = loadMapPropSheet(propId);
+    if (!entry || !entry.loaded) return false;
+    const src = entry.bitmap || entry.img;
+    if (!src) return false;
+    const fi = Math.floor((now / 1000) * def.fps) % def.frames;
+    const [fw, fh] = def.frameSize;
+    const sx = (fi % def.columns) * fw;
+    const sy = Math.floor(fi / def.columns) * fh;
+    g.save();
+    g.imageSmoothingEnabled = false;
+    if (alpha < 0.995) g.globalAlpha = alpha;
+    g.translate(Math.round(x), Math.round(y));
+    if (scale !== 1) g.scale(scale, scale);
+    g.drawImage(src, sx, sy, fw, fh, -def.pivot[0], -def.pivot[1], fw, fh);
+    g.restore();
+    return true;
+  }
+
+  function drawCustomMapExtras(g, map, now) {
+    if (!map) return;
+    // 1. 动态像素氛围装饰（火把、悬浮冰晶、全息投影、琥珀符文）
+    if (Array.isArray(map.props) && map.props.length > 0) {
+      for (const pr of map.props) {
+        const drawn = drawMapPropSprite(g, pr.propId, pr.x, pr.y, now, pr.scale || 1, 0.96);
+        if (!drawn) {
+          g.fillStyle = "#facc15";
+          g.fillRect(Math.round(pr.x - 8), Math.round(pr.y - 24), 16, 24);
+        }
+      }
+    }
+
+    // 2. 反重力上升气流风道（青色半透明光幕 + 向上飘动气浪线 + pixelfx 底座）
+    if (Array.isArray(map.updrafts) && map.updrafts.length > 0) {
+      for (const u of map.updrafts) {
+        const hw = (u.w || 88) * 0.5;
+        const uh = u.h || 260;
+        const topY = Math.round(u.y - uh);
+        g.save();
+        const grad = g.createLinearGradient(0, u.y, 0, topY);
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.34)");
+        grad.addColorStop(0.65, "rgba(103, 232, 249, 0.16)");
+        grad.addColorStop(1, "rgba(103, 232, 249, 0)");
+        g.fillStyle = grad;
+        g.fillRect(Math.round(u.x - hw), topY, Math.round(u.w || 88), uh);
+        // 向上流动像素风线
+        g.fillStyle = "rgba(224, 242, 254, 0.72)";
+        for (let k = 0; k < 5; k++) {
+          const phase = ((now / 700) + k * 0.2) % 1;
+          const wy = Math.round(u.y - phase * uh);
+          const wx = Math.round(u.x - hw * 0.65 + (k % 3) * (hw * 0.65));
+          g.fillRect(wx, wy, 3, 18);
+        }
+        g.restore();
+        drawMapPropSprite(g, "prop_updraft", u.x, u.y, now, (u.w || 88) / 88, 0.98);
+      }
+    }
+
+    // 3. 星门双向/环形传送门（炫酷紫色涡旋 + 编号标）
+    if (Array.isArray(map.portals) && map.portals.length > 0) {
+      for (let i = 0; i < map.portals.length; i++) {
+        const pt = map.portals[i];
+        const drawn = drawMapPropSprite(g, "prop_portal", pt.x, pt.y, now, 0.92, 1);
+        if (!drawn) {
+          g.save();
+          g.strokeStyle = "#c084fc";
+          g.lineWidth = 4;
+          g.beginPath();
+          g.ellipse(pt.x, pt.y - 34, 20, 32, 0, 0, Math.PI * 2);
+          g.stroke();
+          g.restore();
+        }
+        g.save();
+        g.fillStyle = "rgba(15, 23, 42, 0.78)";
+        g.fillRect(Math.round(pt.x - 14), Math.round(pt.y - 82), 28, 15);
+        g.fillStyle = "#e879f9";
+        g.font = '900 10px "Bahnschrift", sans-serif';
+        g.textAlign = "center";
+        g.fillText(`P${i + 1}`, Math.round(pt.x), Math.round(pt.y - 71));
+        g.restore();
+      }
+    }
+  }
+
+  function renderMapBackdropTo(g, map, includeSolidPlats = true) {
+    const bgEntry = map.bgFile ? loadBgImage(map.bgFile) : null;
+    if (bgEntry && bgEntry.loaded && bgEntry.img) {
+      g.save();
+      g.imageSmoothingEnabled = true;
+      g.drawImage(bgEntry.img, 0, 0, WORLD.width, WORLD.height);
+      // 轻柔暗层保证前景方块小人和亮色子弹永远清晰可读
+      g.fillStyle = "rgba(7, 11, 24, 0.14)";
+      g.fillRect(0, 0, WORLD.width, WORLD.height);
+      g.restore();
+    } else if (map.theme === "sky") {
       const sky = g.createLinearGradient(0, 0, 0, WORLD.height);
       sky.addColorStop(0, "#1d4ed8");
       sky.addColorStop(0.42, "#38bdf8");
@@ -1139,12 +1386,25 @@
     g.fillRect(0, WORLD.height - 96, WORLD.width, 96);
 
     // 仅将不可破坏的锚点平台预烘焙进背景；可破坏平台实时动态渲染（支持龟裂纹、震动与瞬间破碎！）
-    for (const pl of map.platforms) {
-      if (pl.destructible) continue;
-      drawSinglePlatform(g, pl, 1, 0, 0, map.theme);
+    if (includeSolidPlats) {
+      for (const pl of map.platforms || []) {
+        if (pl.destructible) continue;
+        drawSinglePlatform(g, pl, 1, 0, 0, map.theme);
+      }
     }
+  }
 
-    state.bgCache.set(mapId, buf);
+  function getMapBackground(mapId, overrideMap = null) {
+    const map = getMap(mapId, overrideMap);
+    const cacheKey = map.isCustom ? `${map.id}:${map.bgFile || map.theme}:${(map.platforms || []).length}` : map.id;
+    if (state.bgCache.has(cacheKey)) return state.bgCache.get(cacheKey);
+    const buf = document.createElement("canvas");
+    buf.width = WORLD.width;
+    buf.height = WORLD.height;
+    const g = buf.getContext("2d");
+    if (!g) return null;
+    renderMapBackdropTo(g, map, true);
+    state.bgCache.set(cacheKey, buf);
     return buf;
   }
 
@@ -1167,7 +1427,7 @@
 
   function getCurrentContraptions(now) {
     const snap = state.snapshot;
-    const map = getMap(snap?.mapId || MAP_ORDER[0]);
+    const map = getMap(snap?.mapId || MAP_ORDER[0], snap?.customMap || null);
     const baseElapsed = snap?.status === "running" ? (Number(snap.roundElapsedMs) || 0) : 0;
     const ageMs = snap?.status === "running" ? clamp(now - state.snapshotReceivedAt, 0, 140) : 0;
     const ct = computeMapContraptions(map, baseElapsed + ageMs, !!snap?.suddenDeath);
@@ -2532,6 +2792,12 @@
         } else {
           showOtherLootEvent(ev);
         }
+      } else if (ev.kind === "portal_warp") {
+        spawnVfx("loot_flash", ev.fromX, ev.fromY, { scale: 1.05 });
+        spawnVfx("respawn_beam", ev.toX, ev.toY + 26, { scale: 0.95, layer: "back" });
+        spawnSparkBurst(ev.fromX, ev.fromY, "#e879f9", 12, 0);
+        spawnSparkBurst(ev.toX, ev.toY, "#67e8f9", 14, 0);
+        if (ev.userId !== state.selfUserId) sfx.portal();
       } else if (ev.kind === "doublejump") {
         if (ev.userId !== state.selfUserId) {
           spawnVfx("move_doublejump", ev.x, ev.y, { scale: 1.0, layer: "back" });
@@ -2808,6 +3074,14 @@
       spawnVfx("move_doublejump", loc.x + loc.w / 2, loc.y + loc.h, { scale: 1.2, layer: "back" });
       sfx.bounce();
     }
+    if (ev.teleported) {
+      state.pendingTeleported = ev.teleported;
+      spawnVfx("loot_flash", ev.teleported.fromX, ev.teleported.fromY, { scale: 1.05 });
+      spawnVfx("respawn_beam", ev.teleported.toX, ev.teleported.toY + 26, { scale: 0.95, layer: "back" });
+      spawnSparkBurst(ev.teleported.fromX, ev.teleported.fromY, "#e879f9", 12, 0);
+      spawnSparkBurst(ev.teleported.toX, ev.teleported.toY, "#67e8f9", 14, 0);
+      sfx.portal();
+    }
 
     tryLocalInstantFire(now);
   }
@@ -2844,8 +3118,18 @@
         knockAckSeq: loc.knockAckSeq || 0,
         doubleJumped: state.pendingDoubleJumped,
         bounced: state.pendingBounced,
+        teleported: state.pendingTeleported,
         slammed: state.pendingSlammed
       };
+    }
+    if (state.localPlaytest) {
+      state.pendingJumpTap = false;
+      state.pendingDownTap = false;
+      state.pendingDoubleJumped = false;
+      state.pendingBounced = false;
+      state.pendingTeleported = null;
+      state.pendingSlammed = null;
+      return;
     }
     if (sendMessage("arena_input", payload)) {
       state.inputSendCount += 1;
@@ -2853,6 +3137,7 @@
       state.pendingDownTap = false;
       state.pendingDoubleJumped = false;
       state.pendingBounced = false;
+      state.pendingTeleported = null;
       state.pendingSlammed = null;
     }
   }
@@ -3499,8 +3784,9 @@
 
     const snap = state.snapshot;
     const mapId = snap?.mapId || MAP_ORDER[0];
-    const map = getMap(mapId);
-    const bg = getMapBackground(mapId);
+    if (snap?.customMap && snap.customMap.id) registerCustomMap(snap.customMap);
+    const map = getMap(mapId, snap?.customMap || null);
+    const bg = getMapBackground(mapId, map);
 
     // 0. 确定性同步计算本帧所有大型动态机关位置（60Hz 丝滑运行！）
     const contraptions = getCurrentContraptions(now);
@@ -3579,6 +3865,7 @@
     }
     drawDestructiblePlatforms(map, dt);
     drawBouncePads(map, dt);
+    drawCustomMapExtras(ctx, map, now);
     drawContraptions(map, contraptions, now);
     if (introDropY !== 0) ctx.restore();
 
@@ -3801,10 +4088,10 @@
       ui.timePill?.classList.remove("is-urgent");
     }
 
-    const map = getMap(snap?.mapId);
-    setText(ui.roundLabel, `第 ${curRound}/${totalRounds} 回合 · ${map.badge}`);
-    setText(ui.rankGoal, "一条命一张图 · 5图决MVP");
-    if (ui.mapBtn) setText(ui.mapBtn, map.badge);
+    const map = getMap(snap?.mapId, snap?.customMap || null);
+    setText(ui.roundLabel, state.localPlaytest ? `🛠️ 试玩 · ${map.badge}` : `第 ${curRound}/${totalRounds} 回合 · ${map.badge}`);
+    setText(ui.rankGoal, state.localPlaytest ? "自制地图单人试玩" : "一条命一张图 · 5图决MVP");
+    if (ui.mapBtn) setText(ui.mapBtn, `🗺️ ${map.name}`);
     if (ui.botsBtn) setText(ui.botsBtn, snap?.botsEnabled === false ? "🤖 补满4人:关" : "🤖 补满4人:开");
     const hatObj = HATS.find((h) => h.id === state.myHat) || HATS[0];
     if (ui.hatBtn) setText(ui.hatBtn, `${hatObj.badge} 换装`);
@@ -4100,8 +4387,10 @@
       roomId: ARENA_ROOM_ID,
       controlToken: state.controlToken,
       hat: state.myHat,
-      paletteIdx: state.myPaletteIdx
+      paletteIdx: state.myPaletteIdx,
+      ...(state.pendingJoinMapId ? { mapId: state.pendingJoinMapId } : {})
     });
+    state.pendingJoinMapId = "";
     clearJoinWatchdog();
     state.joinWatchdog = window.setTimeout(() => {
       state.joinWatchdog = null;
@@ -4113,6 +4402,10 @@
   }
 
   function leaveArenaToLobby() {
+    if (state.localPlaytest) {
+      stopArenaLocalPlaytest(true);
+      return;
+    }
     if (!state.joined && !state.joining) return;
     state.joined = false;
     state.wantsJoin = false;
@@ -4162,6 +4455,7 @@
 
   function closeArenaStage() {
     if (!stage) return;
+    if (state.localPlaytest) stopArenaLocalPlaytest(false);
     const wasOpen = state.isOpen;
     if (typeof window.exitGameFullscreen === "function") window.exitGameFullscreen(stage);
     state.isOpen = false;
@@ -4217,6 +4511,11 @@
     if (isTypingTarget(e.target)) return;
     const code = e.code;
     const key = String(e.key || "").toLowerCase();
+    if (code === "Escape" && state.localPlaytest) {
+      e.preventDefault();
+      stopArenaLocalPlaytest(true);
+      return;
+    }
     let handled = true;
 
     if (code === "KeyA" || code === "ArrowLeft" || key === "a") {
@@ -4307,6 +4606,9 @@
     if (!payload || payload.roomId !== ARENA_ROOM_ID || !state.isOpen) return;
     if (state.snapshot && Number(payload.seq) <= Number(state.snapshot.seq || 0) && Number(payload.round) === Number(state.snapshot.round)) {
       return;
+    }
+    if (payload.customMap && payload.customMap.id) {
+      registerCustomMap(payload.customMap);
     }
     const prevSnap = state.snapshot;
     const roundChanged = prevSnap && (
@@ -4421,6 +4723,7 @@
       return;
     }
     if (data.type === "arena_tick") {
+      if (state.localPlaytest) return;
       applySnapshot(data.payload);
     }
   }
@@ -4472,14 +4775,38 @@
   }
   if (ui.startHatBtn) ui.startHatBtn.addEventListener("click", cycleMyLook);
 
-  if (ui.mapBtn) {
-    ui.mapBtn.addEventListener("click", () => {
-      const curIdx = Math.max(0, MAP_ORDER.indexOf(state.snapshot?.mapId || MAP_ORDER[0]));
-      const nextId = MAP_ORDER[(curIdx + 1) % MAP_ORDER.length];
-      sendMessage("arena_select_map", { roomId: ARENA_ROOM_ID, mapId: nextId });
-      canvas.focus();
-    });
-  }
+    if (ui.mapBtn) {
+      ui.mapBtn.addEventListener("click", () => {
+        if (typeof window.openGmMapGallery === "function") {
+          window.openGmMapGallery();
+          return;
+        }
+        const curIdx = Math.max(0, MAP_ORDER.indexOf(state.snapshot?.mapId || MAP_ORDER[0]));
+        const nextId = MAP_ORDER[(curIdx + 1) % MAP_ORDER.length];
+        sendMessage("arena_select_map", { roomId: ARENA_ROOM_ID, mapId: nextId });
+        canvas.focus();
+      });
+    }
+    if (ui.studioBtn) {
+      ui.studioBtn.addEventListener("click", () => {
+        if (typeof window.openGmMapStudio === "function") window.openGmMapStudio();
+      });
+    }
+    if (ui.startStudioBtn) {
+      ui.startStudioBtn.addEventListener("click", () => {
+        if (typeof window.openGmMapStudio === "function") window.openGmMapStudio();
+      });
+    }
+    if (ui.startGalleryBtn) {
+      ui.startGalleryBtn.addEventListener("click", () => {
+        if (typeof window.openGmMapGallery === "function") window.openGmMapGallery();
+      });
+    }
+    if (ui.playtestBackBtn) {
+      ui.playtestBackBtn.addEventListener("click", () => {
+        stopArenaLocalPlaytest(true);
+      });
+    }
   if (ui.hatBtn) {
     ui.hatBtn.addEventListener("click", () => {
       cycleMyLook();
@@ -4546,6 +4873,407 @@
   setEntryActive(false);
   updateHud();
 
+  /* ========================================================================
+   * 12. 零服务器负担 · 自制地图单人本地试玩沙盒 + 班级自制图联机切换 + 共享渲染导出
+   * ======================================================================== */
+  function stopArenaLocalPlaytest(reopenStudio = false) {
+    const pt = state.localPlaytest;
+    if (!pt) return;
+    if (pt.timer) clearInterval(pt.timer);
+    const onExit = pt.onExit;
+    state.localPlaytest = null;
+    state.joined = false;
+    state.local = null;
+    state.snapshot = null;
+    state.pointer.active = false;
+    canvas.style.cursor = "";
+    resetHeldInput(false);
+    resetVisualEffects();
+    if (ui.playtestBar) ui.playtestBar.style.display = "none";
+    if (hasOpenSocket()) sendMessage("arena_sync", { roomId: ARENA_ROOM_ID });
+    updateHud();
+    if (reopenStudio && typeof onExit === "function") onExit();
+  }
+
+  function startArenaLocalPlaytest(rawMap, onExit = null) {
+    const check = Shared.sanitizeCustomMap(rawMap, { forceId: rawMap?.id || "custom_playtest" });
+    if (!check.ok || !check.map) {
+      if (typeof showToast === "function") showToast(check.errors[0] || "地图校验未通过", "error", 2400);
+      return false;
+    }
+    const map = check.map;
+    registerCustomMap(map);
+    state.bgCache.clear();
+    preloadAllMapProps();
+    if (map.bgFile) loadBgImage(map.bgFile);
+
+    if (state.joined && !state.localPlaytest) leaveArenaToLobby();
+    if (state.localPlaytest) stopArenaLocalPlaytest(false);
+    if (!state.isOpen) openArenaStage();
+
+    const selfId = (typeof myIdentity !== "undefined" && myIdentity?.userId) ? myIdentity.userId : "local_me";
+    const selfName = (typeof myIdentity !== "undefined" && myIdentity?.username) ? myIdentity.username : "设计师";
+
+    const dropWeapons = Object.values(WEAPONS).filter((w) => w.weight > 0);
+    const pt = {
+      map,
+      onExit,
+      selfId,
+      seq: 1,
+      eventId: 1,
+      startedAt: performance.now(),
+      introEndsAt: performance.now() + 1400,
+      introDone: false,
+      trapsActivated: false,
+      platHp: new Map(),
+      brokenPlatIds: new Set(),
+      bullets: [],
+      projectiles: [],
+      crates: [],
+      nextCrateAt: performance.now() + 1700,
+      players: [],
+      events: [],
+      timer: null
+    };
+
+    const botDefs = [
+      { userId: "pt_bot_1", username: "试玩牛仔AI", hat: "cowboy", paletteIdx: 1 },
+      { userId: "pt_bot_2", username: "试玩忍者AI", hat: "ninja",  paletteIdx: 2 },
+      { userId: "pt_bot_3", username: "试玩维京AI", hat: "viking", paletteIdx: 4 }
+    ];
+
+    function initPlaytestRound() {
+      const now = performance.now();
+      pt.startedAt = now;
+      pt.introEndsAt = now + 1400;
+      pt.introDone = false;
+      pt.trapsActivated = false;
+      pt.platHp.clear();
+      pt.brokenPlatIds.clear();
+      for (const pl of map.platforms) {
+        if (pl.destructible && pl.id) pt.platHp.set(pl.id, pl.maxHp || 60);
+      }
+      pt.bullets = [];
+      pt.projectiles = [];
+      pt.crates = [];
+      pt.events = [];
+      pt.nextCrateAt = pt.introEndsAt + 400;
+
+      const roster = [
+        { userId: selfId, username: selfName, hat: state.myHat, paletteIdx: state.myPaletteIdx, isBot: false },
+        ...botDefs.map((b) => ({ ...b, isBot: true }))
+      ];
+      pt.players = roster.map((r, i) => {
+        const sp = map.spawns[i % map.spawns.length] || { x: 400 + i * 240, y: 260 };
+        const pal = BODY_PALETTES[r.paletteIdx % BODY_PALETTES.length];
+        return {
+          ...r,
+          color: pal.body,
+          x: sp.x, y: sp.y, w: PHYSICS.playerW, h: PHYSICS.playerH,
+          vx: 0, vy: 0, kvx: 0, facing: sp.x < WORLD.width / 2 ? 1 : -1,
+          aimAngle: sp.x < WORLD.width / 2 ? 0 : Math.PI,
+          grounded: false, onIce: false, coyoteMs: 0, jumpBufferMs: 0, dropThroughMs: 0, portalCdMs: 0,
+          airJumpsLeft: PHYSICS.maxAirJumps, prevJumpHeld: false, prevDownHeld: false, bounceImmune: false, stunMs: 0,
+          alive: true, eliminated: false, waitingNextRound: false, lives: 1, maxLives: 1,
+          weaponId: "pistol", ammo: -1, maxAmmo: -1, fireCd: 0, aiThink: 0,
+          forcePosSeq: pt.seq, knockSeq: 0, lastKnock: null, respawnAt: 0
+        };
+      });
+      state.local = null;
+      resetVisualEffects();
+      state.pendingOpeningCurtain = true;
+    }
+
+    function pushPtEvent(ev) {
+      pt.events.push({ id: pt.eventId++, ...ev });
+      if (pt.events.length > 24) pt.events.shift();
+    }
+
+    function spawnPtCrate() {
+      if (pt.crates.length >= 3 || !map.crateAnchors.length) return;
+      const a = map.crateAnchors[Math.floor(Math.random() * map.crateAnchors.length)];
+      const w = dropWeapons[Math.floor(Math.random() * dropWeapons.length)] || WEAPONS.smg;
+      pt.crates.push({
+        id: `pt_cr_${pt.eventId++}`,
+        crateKind: "weapon",
+        itemId: w.id,
+        x: a.x, targetY: a.y,
+        spawnedAt: performance.now(),
+        landAt: performance.now() + 680,
+        expiresAt: performance.now() + 18000
+      });
+    }
+
+    function ptFire(shooter, now) {
+      if (!shooter.alive || now < shooter.fireCd) return;
+      const w = getWeapon(shooter.weaponId);
+      shooter.fireCd = now + w.cooldownMs;
+      if (w.id !== "pistol") {
+        shooter.ammo = Math.max(0, shooter.ammo - 1);
+        if (shooter.ammo === 0) { shooter.weaponId = "pistol"; shooter.ammo = -1; shooter.maxAmmo = -1; }
+      }
+      const ang = Number.isFinite(shooter.aimAngle) ? shooter.aimAngle : 0;
+      const cosA = Math.cos(ang), sinA = Math.sin(ang);
+      const mx = shooter.x + shooter.w / 2 + cosA * 22;
+      const my = shooter.y + 20 + sinA * 22;
+      apply2DRecoil(shooter, ang, w.recoil);
+      if (shooter.userId !== selfId) {
+        pushPtEvent({ kind: "shot", ownerId: shooter.userId, weaponId: w.id, x: Math.round(mx), y: Math.round(my), dir: cosA >= 0 ? 1 : -1, angle: ang });
+      }
+      const pellets = w.pellets || 1;
+      for (let i = 0; i < pellets; i++) {
+        const sp = pellets > 1 ? ((i / (pellets - 1)) - 0.5) * (w.spread || 0.2) : 0;
+        const spd = w.speed || 1200;
+        pt.bullets.push({
+          id: `pt_b_${pt.eventId++}`, ownerId: shooter.userId, weaponId: w.id, kind: w.kind,
+          color: w.color, x: mx, y: my, vx: Math.cos(ang + sp) * spd, vy: Math.sin(ang + sp) * spd,
+          knockX: w.knockX || 520, knockY: w.knockY || -240, platDmg: w.platDmg || 20, expiresAt: now + (w.lifetimeMs || 1400)
+        });
+      }
+    }
+
+    function tickPlaytest() {
+      if (!state.localPlaytest) return;
+      const now = performance.now();
+      const dt = 0.033;
+      pt.events = [];
+      const introRem = Math.max(0, pt.introEndsAt - now);
+      if (introRem <= 0 && !pt.introDone) {
+        pt.introDone = true;
+        pushPtEvent({ kind: "round_fight", round: 1, mapId: map.id });
+        spawnPtCrate();
+        spawnPtCrate();
+      }
+      const combatElapsed = introRem > 0 ? 0 : Math.max(0, now - pt.introEndsAt);
+      const ct = computeMapContraptions(map, combatElapsed, combatElapsed >= 40000);
+
+      // 同步本地预测位置给自我角色
+      const me = pt.players[0];
+      if (me && state.local && me.alive && introRem <= 0) {
+        me.x = state.local.x;
+        me.y = state.local.y;
+        me.vx = state.local.vx;
+        me.vy = state.local.vy;
+        me.kvx = state.local.kvx;
+        me.grounded = state.local.grounded;
+        me.aimAngle = state.local.aimAngle;
+        me.facing = state.local.facing;
+        if (state.input.shoot) ptFire(me, now);
+      }
+
+      // 步进 AI 机器人与全体出界复活（试玩模式 1.2s 自动复活永不中断！）
+      for (const p of pt.players) {
+        if (!p.alive) {
+          if (now >= p.respawnAt) {
+            const sp = map.spawns[Math.floor(Math.random() * map.spawns.length)] || { x: 800, y: 260 };
+            p.x = sp.x; p.y = sp.y; p.vx = 0; p.vy = 0; p.kvx = 0; p.alive = true; p.weaponId = "pistol"; p.ammo = -1; p.forcePosSeq++;
+            pushPtEvent({ kind: "respawn", userId: p.userId, x: sp.x + 16, y: sp.y + 48 });
+          }
+          continue;
+        }
+        if (p.isBot) {
+          if (introRem > 0) {
+            stepFighterPhysics(p, { left: false, right: false, down: false, jump: false }, map, dt, pt.brokenPlatIds, ct);
+          } else {
+            const inp = { left: false, right: false, down: false, jump: false };
+            const tgt = pt.players.find((o) => o.userId !== p.userId && o.alive) || me;
+            if (p.x < 180) { inp.right = true; if (!p.grounded && p.vy > 20) inp.jump = true; }
+            else if (p.x > WORLD.width - 180) { inp.left = true; if (!p.grounded && p.vy > 20) inp.jump = true; }
+            else if (tgt && tgt.alive) {
+              const dx = tgt.x - p.x, dy = tgt.y - p.y;
+              if (Math.abs(dx) > 280) { if (dx > 0) inp.right = true; else inp.left = true; }
+              if (dy < -90 && p.grounded && Math.random() < 0.08) inp.jump = true;
+              p.aimAngle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.22;
+              p.facing = dx >= 0 ? 1 : -1;
+              if (Math.hypot(dx, dy) < 760 && Math.random() < 0.14) ptFire(p, now);
+            }
+            const ev = stepFighterPhysics(p, inp, map, dt, pt.brokenPlatIds, ct);
+            if (ev.teleported) pushPtEvent({ kind: "portal_warp", userId: p.userId, ...ev.teleported });
+          }
+        }
+        const oob = detectOutOfBounds(p);
+        if (oob) {
+          p.alive = false;
+          p.respawnAt = now + 1200;
+          pushPtEvent({ kind: "ko", victimId: p.userId, victimName: p.username, edge: oob.edge, x: Math.round(oob.x), y: Math.round(oob.y), livesLeft: 1, eliminated: false });
+        }
+      }
+
+      // 简明子弹命中与可破坏平台碎裂
+      if (introRem <= 0) {
+        const keepB = [];
+        for (const b of pt.bullets) {
+          if (now >= b.expiresAt) continue;
+          b.x += b.vx * dt; b.y += b.vy * dt;
+          let hit = false;
+          for (const p of pt.players) {
+            if (p.userId === b.ownerId || !p.alive) continue;
+            if (b.x >= p.x && b.x <= p.x + p.w && b.y >= p.y && b.y <= p.y + p.h) {
+              const spd = Math.max(1, Math.hypot(b.vx, b.vy));
+              const kx = (b.vx / spd) * b.knockX, ky = clamp((b.vy / spd) * b.knockX * 0.5 + b.knockY * 0.7, -650, 320);
+              p.kvx = clamp(p.kvx * 0.5 + kx, -PHYSICS.maxKnockSpeed, PHYSICS.maxKnockSpeed);
+              p.vy = Math.min(p.vy, ky);
+              p.grounded = false;
+              p.knockSeq++;
+              p.lastKnock = { seq: p.knockSeq, kx: Math.round(kx), ky: Math.round(ky), stunMs: 180, heavy: Math.abs(kx) >= 520 };
+              pushPtEvent({ kind: "hit", targetId: p.userId, ownerId: b.ownerId, weaponId: b.weaponId, x: Math.round(b.x), y: Math.round(b.y), dir: kx >= 0 ? 1 : -1, heavy: Math.abs(kx) >= 520 });
+              hit = true;
+              break;
+            }
+          }
+          if (!hit) {
+            for (const pl of map.platforms) {
+              if (!pl.destructible || pt.brokenPlatIds.has(pl.id)) continue;
+              if (b.x >= pl.x && b.x <= pl.x + pl.w && b.y >= pl.y && b.y <= pl.y + pl.h) {
+                const hp = Math.max(0, (pt.platHp.get(pl.id) ?? (pl.maxHp || 60)) - b.platDmg);
+                pt.platHp.set(pl.id, hp);
+                if (hp <= 0) {
+                  pt.brokenPlatIds.add(pl.id);
+                  pushPtEvent({ kind: "plat_break", platId: pl.id, material: pl.material || "wood", x: Math.round(pl.x + pl.w / 2), y: Math.round(pl.y), w: pl.w });
+                } else {
+                  pushPtEvent({ kind: "plat_hit", platId: pl.id, x: Math.round(b.x), y: Math.round(b.y), material: pl.material || "wood" });
+                }
+                hit = true;
+                break;
+              }
+            }
+          }
+          if (!hit && b.x > -40 && b.x < WORLD.width + 40 && b.y > -40 && b.y < WORLD.height + 40) keepB.push(b);
+        }
+        pt.bullets = keepB;
+
+        // 10s 大型机关解锁与命中
+        if (ct.trapsActive) {
+          if (!pt.trapsActivated) {
+            pt.trapsActivated = true;
+            const pts = [];
+            for (const pd of ct.pendulums) pts.push({ x: Math.round(pd.bx), y: Math.round(pd.by), kind: "unlock" });
+            for (const sw of ct.sawblades) pts.push({ x: Math.round(sw.x), y: Math.round(sw.y), kind: "emp" });
+            for (const ls of ct.lasers) pts.push({ x: Math.round(ls.cx), y: Math.round(ls.cy), kind: "emp" });
+            pushPtEvent({ kind: "traps_activate", mapId: map.id, points: pts });
+          }
+          for (const p of pt.players) {
+            if (!p.alive) continue;
+            const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+            for (const pd of ct.pendulums) {
+              if (Math.hypot(cx - pd.bx, cy - pd.by) <= pd.radius + 16) {
+                const dir = cx >= pd.bx ? 1 : -1;
+                p.kvx = dir * 1350; p.vy = -520; p.grounded = false; p.knockSeq++;
+                p.lastKnock = { seq: p.knockSeq, kx: dir * 1350, ky: -520, stunMs: 320, heavy: true, mega: true };
+                pushPtEvent({ kind: "hazard_hit", hazardType: "pendulum", x: Math.round(cx), y: Math.round(cy), dir });
+              }
+            }
+            for (const sw of ct.sawblades) {
+              if (Math.hypot(cx - sw.x, cy - sw.y) <= sw.radius + 15) {
+                const dir = cx >= sw.x ? 1 : -1;
+                p.kvx = dir * 1240; p.vy = -540; p.grounded = false; p.knockSeq++;
+                p.lastKnock = { seq: p.knockSeq, kx: dir * 1240, ky: -540, stunMs: 320, heavy: true, mega: true };
+                pushPtEvent({ kind: "hazard_hit", hazardType: "sawblade", x: Math.round(cx), y: Math.round(cy), dir });
+              }
+            }
+          }
+        }
+
+        // 空投武器拾取
+        if (now >= pt.nextCrateAt) { spawnPtCrate(); pt.nextCrateAt = now + 4800; }
+        pt.crates = pt.crates.filter((cr) => {
+          if (now >= cr.expiresAt) return false;
+          if (now < cr.landAt) return true;
+          for (const p of pt.players) {
+            if (!p.alive) continue;
+            if (Math.hypot(p.x + p.w / 2 - cr.x, p.y + p.h / 2 - (cr.targetY - 14)) <= 44) {
+              const w = getWeapon(cr.itemId);
+              p.weaponId = w.id; p.ammo = w.ammo; p.maxAmmo = w.maxAmmo;
+              pushPtEvent({ kind: "crate_pickup", userId: p.userId, username: p.username, crateKind: "weapon", itemId: w.id, label: w.label, x: cr.x, y: cr.targetY });
+              return false;
+            }
+          }
+          return true;
+        });
+      }
+
+      pt.seq++;
+      const damagedPlats = [];
+      for (const pl of map.platforms) {
+        if (pl.destructible && !pt.brokenPlatIds.has(pl.id)) {
+          const cur = pt.platHp.get(pl.id);
+          if (cur !== undefined && cur < (pl.maxHp || 60)) damagedPlats.push([pl.id, cur]);
+        }
+      }
+      applySnapshot({
+        mode: "gun_mayhem",
+        roomId: ARENA_ROOM_ID,
+        status: "running",
+        humanCount: 1,
+        matchNumber: 1,
+        round: 1,
+        totalRounds: 1,
+        mapId: map.id,
+        mapName: map.name,
+        customMap: map,
+        botsEnabled: true,
+        suddenDeath: combatElapsed >= 40000,
+        seq: pt.seq,
+        serverNowMs: Date.now(),
+        introRemainingMs: introRem,
+        introTotalMs: 1400,
+        roundElapsedMs: combatElapsed,
+        timeLeftMs: Math.max(0, 90000 - combatElapsed),
+        brokenPlats: Array.from(pt.brokenPlatIds),
+        damagedPlats,
+        barrels: [],
+        players: pt.players.map((p) => ({ ...p, respawnInMs: p.alive ? 0 : Math.max(0, p.respawnAt - now) })),
+        bullets: pt.bullets.map((b) => ({ id: b.id, ownerId: b.ownerId, weaponId: b.weaponId, kind: b.kind, color: b.color, x: Math.round(b.x), y: Math.round(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy) })),
+        projectiles: [],
+        crates: pt.crates.map((cr) => ({ id: cr.id, crateKind: cr.crateKind, itemId: cr.itemId, x: cr.x, targetY: cr.targetY, ageMs: Math.max(0, now - cr.spawnedAt), fallMs: 680, expiresInMs: Math.max(0, cr.expiresAt - now) })),
+        events: pt.events,
+        leaderboard: pt.players.map((p) => ({ userId: p.userId, username: p.username, hat: p.hat, lives: p.lives, matchPoints: 0, roundWins: 0, eliminated: false })),
+        killFeed: []
+      });
+    }
+
+    state.localPlaytest = pt;
+    state.joined = true;
+    state.selfUserId = selfId;
+    initPlaytestRound();
+    if (ui.playtestBar) ui.playtestBar.style.display = "inline-flex";
+    setText(ui.playtestTitle, `🛠️ 试玩中：${map.badge}`);
+    tickPlaytest();
+    pt.timer = window.setInterval(tickPlaytest, 33);
+    try { canvas.focus({ preventScroll: true }); } catch (_) {}
+    return true;
+  }
+
+  function playClassCustomMapOnline(mapId, customMapData = null) {
+    if (customMapData && customMapData.id) {
+      registerCustomMap(customMapData);
+      if (customMapData.bgFile) loadBgImage(customMapData.bgFile);
+      preloadAllMapProps();
+    }
+    if (state.localPlaytest) stopArenaLocalPlaytest(false);
+    if (!state.isOpen) openArenaStage();
+    if (state.joined) {
+      sendMessage("arena_select_map", { roomId: ARENA_ROOM_ID, mapId });
+      try { canvas.focus({ preventScroll: true }); } catch (_) {}
+    } else {
+      state.pendingJoinMapId = mapId;
+      if (state.assetsReady) joinArena();
+    }
+  }
+
+  window.startArenaLocalPlaytest = startArenaLocalPlaytest;
+  window.stopArenaLocalPlaytest = stopArenaLocalPlaytest;
+  window.playClassCustomMapOnline = playClassCustomMapOnline;
+  window.GunMayhemRenderer = {
+    drawSinglePlatform,
+    renderMapBackdropTo,
+    drawCustomMapExtras,
+    drawMapPropSprite,
+    loadBgImage,
+    loadMapPropSheet,
+    preloadAllMapProps
+  };
+
   window.openArenaStage = openArenaStage;
   window.closeArenaStage = closeArenaStage;
   window.handleArenaMessage = handleArenaMessage;
@@ -4554,6 +5282,7 @@
   window.__arenaDebug = {
     get isOpen() { return state.isOpen; },
     get joined() { return state.joined; },
+    get localPlaytestActive() { return Boolean(state.localPlaytest); },
     get renderCount() { return state.renderCount; },
     get selfUserId() { return state.selfUserId; },
     get snapshot() { return state.snapshot; },

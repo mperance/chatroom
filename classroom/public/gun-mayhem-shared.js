@@ -723,12 +723,494 @@
 
   const MAP_ORDER = Object.freeze(["sky_island", "frost_peak", "mech_factory", "lava_bridge", "neon_tower"]);
 
+  // 15 套可选地图背景（10 张 AI 像素风 16:9 远景图 + 5 套经典程序化主题）
+  const MAP_BACKGROUNDS = Object.freeze([
+    { id: "bg_space_station",   name: "太空轨道站", badge: "🌌", theme: "neon",  file: "assets/gm-maps/bg/bg_space_station.jpg",   thumb: "assets/gm-maps/bg/bg_space_station_thumb.jpg" },
+    { id: "bg_pirate_ship",     name: "海盗落日舰", badge: "🏴‍☠️", theme: "sky",   file: "assets/gm-maps/bg/bg_pirate_ship.jpg",     thumb: "assets/gm-maps/bg/bg_pirate_ship_thumb.jpg" },
+    { id: "bg_cyber_market",    name: "赛博霓虹城", badge: "🌃", theme: "neon",  file: "assets/gm-maps/bg/bg_cyber_market.jpg",    thumb: "assets/gm-maps/bg/bg_cyber_market_thumb.jpg" },
+    { id: "bg_sakura_pagoda",   name: "樱花竹林塔", badge: "🌸", theme: "sky",   file: "assets/gm-maps/bg/bg_sakura_pagoda.jpg",   thumb: "assets/gm-maps/bg/bg_sakura_pagoda_thumb.jpg" },
+    { id: "bg_candy_cloud",     name: "糖果云王国", badge: "🍭", theme: "sky",   file: "assets/gm-maps/bg/bg_candy_cloud.jpg",     thumb: "assets/gm-maps/bg/bg_candy_cloud_thumb.jpg" },
+    { id: "bg_atlantis_reef",   name: "深海亚特兰蒂斯", badge: "🐠", theme: "frost", file: "assets/gm-maps/bg/bg_atlantis_reef.jpg",   thumb: "assets/gm-maps/bg/bg_atlantis_reef_thumb.jpg" },
+    { id: "bg_desert_pyramid",  name: "黄金金字塔", badge: "🏜️", theme: "lava",  file: "assets/gm-maps/bg/bg_desert_pyramid.jpg",  thumb: "assets/gm-maps/bg/bg_desert_pyramid_thumb.jpg" },
+    { id: "bg_clockwork_tower", name: "蒸汽齿轮塔", badge: "🕰️", theme: "mech",  file: "assets/gm-maps/bg/bg_clockwork_tower.jpg", thumb: "assets/gm-maps/bg/bg_clockwork_tower_thumb.jpg" },
+    { id: "bg_volcano_ruins",   name: "黑曜熔岩殿", badge: "🌋", theme: "lava",  file: "assets/gm-maps/bg/bg_volcano_ruins.jpg",   thumb: "assets/gm-maps/bg/bg_volcano_ruins_thumb.jpg" },
+    { id: "bg_aurora_glacier",  name: "极光冰堡垒", badge: "❄️", theme: "frost", file: "assets/gm-maps/bg/bg_aurora_glacier.jpg",  thumb: "assets/gm-maps/bg/bg_aurora_glacier_thumb.jpg" },
+    { id: "theme_sky",          name: "经典蓝天浮岛", badge: "☁️", theme: "sky",   file: "", thumb: "" },
+    { id: "theme_frost",        name: "经典极地极光", badge: "🧊", theme: "frost", file: "", thumb: "" },
+    { id: "theme_mech",         name: "经典蒸汽工厂", badge: "⚙️", theme: "mech",  file: "", thumb: "" },
+    { id: "theme_lava",         name: "经典火山深渊", badge: "🔥", theme: "lava",  file: "", thumb: "" },
+    { id: "theme_neon",         name: "经典赛博暗夜", badge: "💎", theme: "neon",  file: "", thumb: "" }
+  ]);
+  const MAP_BG_BY_ID = Object.freeze(Object.fromEntries(MAP_BACKGROUNDS.map((b) => [b.id, b])));
+
+  // 12 种平台积木材质（每块均可自由勾选可破坏/滑冰！）
+  const PLATFORM_STYLES = Object.freeze([
+    { id: "stone",     name: "绿苔石砖", badge: "🌿", defaultDestructible: false, defaultIce: false, material: "stone", color: "#22c55e" },
+    { id: "wood",      name: "实木浮桥", badge: "🪵", defaultDestructible: true,  defaultIce: false, material: "wood",  color: "#b45309" },
+    { id: "ice",       name: "极地滑冰", badge: "❄️", defaultDestructible: false, defaultIce: true,  material: "ice",   color: "#38bdf8" },
+    { id: "glass",     name: "赛博脆玻璃", badge: "💎", defaultDestructible: true,  defaultIce: false, material: "glass", color: "#67e8f9" },
+    { id: "steel",     name: "工业钢板", badge: "⚙️", defaultDestructible: false, defaultIce: false, material: "metal", color: "#64748b" },
+    { id: "hazard",    name: "警戒钢台", badge: "⚠️", defaultDestructible: false, defaultIce: false, material: "metal", color: "#f59e0b" },
+    { id: "gold",      name: "黄金神殿", badge: "👑", defaultDestructible: false, defaultIce: false, material: "stone", color: "#fbbf24" },
+    { id: "lava_rock", name: "火山玄武岩", badge: "🌋", defaultDestructible: false, defaultIce: false, material: "stone", color: "#ea580c" },
+    { id: "candy",     name: "草莓奶油台", badge: "🍰", defaultDestructible: false, defaultIce: false, material: "wood",  color: "#f472b6" },
+    { id: "space",     name: "太空钛合金", badge: "🚀", defaultDestructible: false, defaultIce: false, material: "metal", color: "#38bdf8" },
+    { id: "bamboo",    name: "青翠竹筏", badge: "🎋", defaultDestructible: true,  defaultIce: false, material: "wood",  color: "#4ade80" },
+    { id: "coral",     name: "深海珊瑚礁", badge: "🪸", defaultDestructible: false, defaultIce: false, material: "stone", color: "#2dd4bf" }
+  ]);
+  const PLATFORM_STYLE_BY_ID = Object.freeze(Object.fromEntries(PLATFORM_STYLES.map((s) => [s.id, s])));
+
+  // 6 套 pixelfx 动态地图道具与互动机关精灵表（2 套互动 + 4 套氛围装饰）
+  const MAP_PROP_DEFS = Object.freeze({
+    prop_portal:   { id: "prop_portal",   label: "星门传送门", badge: "🌀", interactive: "portal",  file: "assets/gm-maps/props/prop_portal.png",   fps: 14, frames: 24, frameSize: [152, 116], columns: 5, pivot: [76, 106] },
+    prop_updraft:  { id: "prop_updraft",  label: "反重力风道", badge: "💨", interactive: "updraft", file: "assets/gm-maps/props/prop_updraft.png",  fps: 14, frames: 24, frameSize: [96, 104],  columns: 6, pivot: [48, 92] },
+    prop_torch:    { id: "prop_torch",    label: "像素火焰火把", badge: "🔥", interactive: "decor",   file: "assets/gm-maps/props/prop_torch.png",    fps: 12, frames: 20, frameSize: [72, 120],  columns: 6, pivot: [36, 94] },
+    prop_crystal:  { id: "prop_crystal",  label: "悬浮魔导水晶", badge: "💎", interactive: "decor",   file: "assets/gm-maps/props/prop_crystal.png",  fps: 12, frames: 23, frameSize: [96, 100],  columns: 5, pivot: [48, 92] },
+    prop_hologram: { id: "prop_hologram", label: "赛博全息投影", badge: "📡", interactive: "decor",   file: "assets/gm-maps/props/prop_hologram.png", fps: 12, frames: 24, frameSize: [112, 104], columns: 5, pivot: [56, 92] },
+    prop_rune:     { id: "prop_rune",     label: "琥珀神殿符文", badge: "✨", interactive: "decor",   file: "assets/gm-maps/props/prop_rune.png",     fps: 12, frames: 24, frameSize: [64, 76],   columns: 6, pivot: [32, 68] }
+  });
+
+  const CUSTOM_MAP_LIMITS = Object.freeze({
+    maxPlatforms: 28,
+    maxBouncePads: 8,
+    maxContraptions: 8,
+    maxPortals: 6,
+    maxUpdrafts: 6,
+    maxProps: 24,
+    maxSpawns: 8,
+    maxCrateAnchors: 12
+  });
+
+  const customMapRegistry = new Map();
+
+  function registerCustomMap(mapObj) {
+    if (!mapObj || !mapObj.id) return null;
+    customMapRegistry.set(String(mapObj.id), mapObj);
+    return mapObj;
+  }
+
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
   }
 
-  function getMap(mapId) {
-    return MAPS[mapId] || MAPS.sky_island;
+  function getMap(mapId, overrideMap = null) {
+    if (overrideMap && (!mapId || overrideMap.id === mapId)) return overrideMap;
+    if (mapId && MAPS[mapId]) return MAPS[mapId];
+    if (mapId && customMapRegistry.has(String(mapId))) return customMapRegistry.get(String(mapId));
+    return MAPS.sky_island;
+  }
+
+  /**
+   * 严格清洗并校验学生自制地图 / AI 生成地图 JSON（客户端编辑器与服务端存储共用！）
+   * 保证坐标、数量、周期、速度全部在安全范围内，绝不出现卡服、越界或不可玩地图。
+   */
+  function sanitizeCustomMap(raw, opts = {}) {
+    const errors = [];
+    const warnings = [];
+    if (!raw || typeof raw !== "object") {
+      return { ok: false, errors: ["地图数据必须是 JSON 对象"], warnings, map: null };
+    }
+
+    const cleanText = (val, maxLen, fallback = "") => {
+      const s = String(val ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, maxLen);
+      return s || fallback;
+    };
+
+    const name = cleanText(raw.name, 18, "我的自制地图");
+    const bgDef = MAP_BG_BY_ID[String(raw.bgId || "")] || MAP_BACKGROUNDS[0];
+    const icon = cleanText(raw.icon, 4, bgDef.badge || "🗺️");
+    const badge = cleanText(raw.badge, 24, `${icon} ${name}`);
+    const desc = cleanText(raw.desc, 60, "同学自制创意对战地图");
+    const id = cleanText(opts.forceId || raw.id, 64, "custom_draft");
+
+    // 1. 平台列表（至少 1 块，最多 28 块）
+    const rawPlats = Array.isArray(raw.platforms) ? raw.platforms : [];
+    const platforms = [];
+    for (let i = 0; i < Math.min(rawPlats.length, CUSTOM_MAP_LIMITS.maxPlatforms); i++) {
+      const p = rawPlats[i];
+      if (!p || typeof p !== "object") continue;
+      const w = Math.round(clamp(Number(p.w) || 180, 60, 1200));
+      const h = Math.round(clamp(Number(p.h) || 22, 14, 48));
+      const x = Math.round(clamp(Number(p.x) || 0, 20, WORLD.width - w - 20));
+      const y = Math.round(clamp(Number(p.y) || 0, 110, WORLD.height - 60));
+      const st = PLATFORM_STYLE_BY_ID[String(p.style || "stone")] || PLATFORM_STYLE_BY_ID.stone;
+      const destructible = p.destructible === undefined ? st.defaultDestructible : Boolean(p.destructible);
+      const ice = p.ice === undefined ? st.defaultIce : Boolean(p.ice);
+      const maxHp = destructible ? Math.round(clamp(Number(p.maxHp) || 60, 25, 180)) : undefined;
+      platforms.push({
+        id: cleanText(p.id, 24, `cp_${i + 1}`),
+        x, y, w, h,
+        style: st.id,
+        ice,
+        destructible,
+        ...(destructible ? { maxHp, material: st.material } : {})
+      });
+    }
+    if (platforms.length === 0) {
+      errors.push("地图至少需要放置 1 块平台，角色才能落脚！");
+    }
+
+    // 2. 弹跳板（最多 8 个）
+    const rawPads = Array.isArray(raw.bouncePads) ? raw.bouncePads : [];
+    const bouncePads = [];
+    for (let i = 0; i < Math.min(rawPads.length, CUSTOM_MAP_LIMITS.maxBouncePads); i++) {
+      const b = rawPads[i];
+      if (!b || typeof b !== "object") continue;
+      const w = Math.round(clamp(Number(b.w) || 76, 48, 160));
+      const h = 14;
+      const x = Math.round(clamp(Number(b.x) || 200, 30, WORLD.width - w - 30));
+      const y = Math.round(clamp(Number(b.y) || 660, 140, WORLD.height - 50));
+      const boostVy = Math.round(clamp(Number(b.boostVy) || -960, -1180, -620));
+      const boostVx = Math.round(clamp(Number(b.boostVx) || 0, -520, 520));
+      bouncePads.push({ id: cleanText(b.id, 24, `cb_${i + 1}`), x, y, w, h, boostVy, boostVx });
+    }
+
+    // 3. 大型动态机关（最多 8 个）
+    const rawCts = Array.isArray(raw.contraptions) ? raw.contraptions : [];
+    const contraptions = [];
+    for (let i = 0; i < Math.min(rawCts.length, CUSTOM_MAP_LIMITS.maxContraptions); i++) {
+      const c = rawCts[i];
+      if (!c || typeof c !== "object") continue;
+      const cid = cleanText(c.id, 24, `cc_${i + 1}`);
+      if (c.type === "moving_plat") {
+        const w = Math.round(clamp(Number(c.w) || 170, 80, 360));
+        const h = Math.round(clamp(Number(c.h) || 20, 14, 34));
+        const st = PLATFORM_STYLE_BY_ID[String(c.style || "gold")] || PLATFORM_STYLE_BY_ID.gold;
+        contraptions.push({
+          id: cid, type: "moving_plat",
+          x0: Math.round(clamp(Number(c.x0) || 400, 40, WORLD.width - w - 40)),
+          y0: Math.round(clamp(Number(c.y0) || 520, 130, WORLD.height - 70)),
+          x1: Math.round(clamp(Number(c.x1) || 960, 40, WORLD.width - w - 40)),
+          y1: Math.round(clamp(Number(c.y1) || 520, 130, WORLD.height - 70)),
+          w, h,
+          periodMs: Math.round(clamp(Number(c.periodMs) || 4800, 1800, 12000)),
+          phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0,
+          style: st.id
+        });
+      } else if (c.type === "pendulum") {
+        contraptions.push({
+          id: cid, type: "pendulum",
+          pivotX: Math.round(clamp(Number(c.pivotX) || 800, 160, WORLD.width - 160)),
+          pivotY: Math.round(clamp(Number(c.pivotY) || 46, 20, 260)),
+          length: Math.round(clamp(Number(c.length) || 440, 180, 620)),
+          radius: Math.round(clamp(Number(c.radius) || 42, 26, 58)),
+          maxAngle: clamp(Number(c.maxAngle) || 1.0, 0.45, 1.25),
+          periodMs: Math.round(clamp(Number(c.periodMs) || 3600, 1800, 9000)),
+          phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0
+        });
+      } else if (c.type === "sawblade") {
+        contraptions.push({
+          id: cid, type: "sawblade",
+          x0: Math.round(clamp(Number(c.x0) || 240, 80, WORLD.width - 80)),
+          y0: Math.round(clamp(Number(c.y0) || 660, 140, WORLD.height - 70)),
+          x1: Math.round(clamp(Number(c.x1) || 1360, 80, WORLD.width - 80)),
+          y1: Math.round(clamp(Number(c.y1) || Number(c.y0) || 660, 140, WORLD.height - 70)),
+          radius: Math.round(clamp(Number(c.radius) || 32, 22, 46)),
+          periodMs: Math.round(clamp(Number(c.periodMs) || 5200, 2000, 10000)),
+          phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0
+        });
+      } else if (c.type === "crusher") {
+        const w = Math.round(clamp(Number(c.w) || 160, 90, 240));
+        const h = Math.round(clamp(Number(c.h) || 110, 70, 150));
+        const topY = Math.round(clamp(Number(c.topY) || 260, 90, 620));
+        const bottomY = Math.round(clamp(Number(c.bottomY) || (topY + 220), topY + 70, WORLD.height - h - 40));
+        contraptions.push({
+          id: cid, type: "crusher",
+          x: Math.round(clamp(Number(c.x) || 720, 60, WORLD.width - w - 60)),
+          w, h, topY, bottomY,
+          periodMs: Math.round(clamp(Number(c.periodMs) || 4200, 2400, 9000)),
+          phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0
+        });
+      } else if (c.type === "geyser") {
+        contraptions.push({
+          id: cid, type: "geyser",
+          x: Math.round(clamp(Number(c.x) || 800, 90, WORLD.width - 90)),
+          baseY: WORLD.height,
+          maxH: Math.round(clamp(Number(c.maxH) || 520, 220, 740)),
+          w: Math.round(clamp(Number(c.w) || 88, 56, 130)),
+          periodMs: Math.round(clamp(Number(c.periodMs) || 4800, 2400, 9000)),
+          phase: Number.isFinite(Number(c.phase)) ? clamp(Number(c.phase), 0, 1) : 0.15
+        });
+      } else if (c.type === "laser_spinner") {
+        contraptions.push({
+          id: cid, type: "laser_spinner",
+          cx: Math.round(clamp(Number(c.cx) || 800, 180, WORLD.width - 180)),
+          cy: Math.round(clamp(Number(c.cy) || 450, 180, WORLD.height - 160)),
+          length: Math.round(clamp(Number(c.length) || 640, 220, 820)),
+          periodMs: Math.round(clamp(Number(c.periodMs) || 6800, 3000, 14000)),
+          cycleMs: Math.round(clamp(Number(c.cycleMs) || 3600, 1800, 8000)),
+          activeRatio: clamp(Number(c.activeRatio) || 0.65, 0.35, 0.85),
+          phase: Number.isFinite(Number(c.phase)) ? Number(c.phase) : 0.3
+        });
+      }
+    }
+
+    // 4. 互动传送门（最多 6 个，>=2 个即可环形互传！）
+    const rawPortals = Array.isArray(raw.portals) ? raw.portals : [];
+    const portals = [];
+    for (let i = 0; i < Math.min(rawPortals.length, CUSTOM_MAP_LIMITS.maxPortals); i++) {
+      const pt = rawPortals[i];
+      if (!pt || typeof pt !== "object") continue;
+      portals.push({
+        id: cleanText(pt.id, 24, `cpt_${i + 1}`),
+        x: Math.round(clamp(Number(pt.x) || 300, 70, WORLD.width - 70)),
+        y: Math.round(clamp(Number(pt.y) || 420, 130, WORLD.height - 70))
+      });
+    }
+    if (portals.length === 1) {
+      warnings.push("只放了 1 个传送门，需要至少 2 个才能互相传送！");
+    }
+
+    // 5. 互动上升气流风道（最多 6 个）
+    const rawUpdrafts = Array.isArray(raw.updrafts) ? raw.updrafts : [];
+    const updrafts = [];
+    for (let i = 0; i < Math.min(rawUpdrafts.length, CUSTOM_MAP_LIMITS.maxUpdrafts); i++) {
+      const u = rawUpdrafts[i];
+      if (!u || typeof u !== "object") continue;
+      updrafts.push({
+        id: cleanText(u.id, 24, `cup_${i + 1}`),
+        x: Math.round(clamp(Number(u.x) || 800, 70, WORLD.width - 70)),
+        y: Math.round(clamp(Number(u.y) || 700, 220, WORLD.height - 40)),
+        w: Math.round(clamp(Number(u.w) || 88, 56, 150)),
+        h: Math.round(clamp(Number(u.h) || 260, 120, 520)),
+        boostAccel: Math.round(clamp(Number(u.boostAccel) || 2850, 1800, 4200))
+      });
+    }
+
+    // 6. 动态像素装饰（火把 / 悬浮冰晶 / 全息投影 / 琥珀符文，最多 24 个）
+    const rawProps = Array.isArray(raw.props) ? raw.props : [];
+    const props = [];
+    for (let i = 0; i < Math.min(rawProps.length, CUSTOM_MAP_LIMITS.maxProps); i++) {
+      const pr = rawProps[i];
+      if (!pr || typeof pr !== "object") continue;
+      const def = MAP_PROP_DEFS[String(pr.propId || "")];
+      if (!def || def.interactive !== "decor") continue;
+      props.push({
+        id: cleanText(pr.id, 24, `cpr_${i + 1}`),
+        propId: def.id,
+        x: Math.round(clamp(Number(pr.x) || 400, 40, WORLD.width - 40)),
+        y: Math.round(clamp(Number(pr.y) || 500, 90, WORLD.height - 40)),
+        scale: clamp(Number(pr.scale) || 1, 0.65, 1.6)
+      });
+    }
+
+    // 7. 出生点（不足 4 个自动根据现有平台安全补全，保证 4 人同屏绝不掉坑！）
+    const rawSpawns = Array.isArray(raw.spawns) ? raw.spawns : [];
+    const spawns = [];
+    for (let i = 0; i < Math.min(rawSpawns.length, CUSTOM_MAP_LIMITS.maxSpawns); i++) {
+      const sp = rawSpawns[i];
+      if (!sp || typeof sp !== "object") continue;
+      spawns.push({
+        x: Math.round(clamp(Number(sp.x) || 400, 60, WORLD.width - 60)),
+        y: Math.round(clamp(Number(sp.y) || 300, 80, WORLD.height - 140))
+      });
+    }
+    if (spawns.length < 4 && platforms.length > 0) {
+      if (spawns.length > 0) warnings.push(`出生点少于 4 个，已自动按平台位置补齐到 4 个`);
+      const solidFirst = platforms.slice().sort((a, b) => Number(a.destructible) - Number(b.destructible) || b.w - a.w);
+      let idx = 0;
+      while (spawns.length < 4) {
+        const pl = solidFirst[idx % solidFirst.length];
+        const frac = [0.28, 0.72, 0.5, 0.2, 0.8][idx % 5];
+        spawns.push({
+          x: Math.round(clamp(pl.x + pl.w * frac - PHYSICS.playerW / 2, 60, WORLD.width - 60)),
+          y: Math.round(clamp(pl.y - 84, 80, WORLD.height - 140))
+        });
+        idx += 1;
+      }
+    }
+
+    // 8. 空投补给点（不足 3 个自动沿平台顶面补齐）
+    const rawAnchors = Array.isArray(raw.crateAnchors) ? raw.crateAnchors : [];
+    const crateAnchors = [];
+    for (let i = 0; i < Math.min(rawAnchors.length, CUSTOM_MAP_LIMITS.maxCrateAnchors); i++) {
+      const a = rawAnchors[i];
+      if (!a || typeof a !== "object") continue;
+      crateAnchors.push({
+        x: Math.round(clamp(Number(a.x) || 800, 70, WORLD.width - 70)),
+        y: Math.round(clamp(Number(a.y) || 500, 120, WORLD.height - 50))
+      });
+    }
+    if (crateAnchors.length < 3 && platforms.length > 0) {
+      for (let i = 0; i < platforms.length && crateAnchors.length < 4; i++) {
+        const pl = platforms[i];
+        crateAnchors.push({
+          x: Math.round(pl.x + pl.w * 0.5),
+          y: Math.round(pl.y)
+        });
+      }
+    }
+
+    if (errors.length > 0) {
+      return { ok: false, errors, warnings, map: null };
+    }
+
+    return {
+      ok: true,
+      errors: [],
+      warnings,
+      map: {
+        id,
+        name,
+        icon,
+        badge,
+        desc,
+        bgId: bgDef.id,
+        bgFile: bgDef.file,
+        bgThumb: bgDef.thumb,
+        theme: bgDef.theme,
+        isCustom: true,
+        platforms,
+        bouncePads,
+        contraptions,
+        portals,
+        updrafts,
+        props,
+        barrels: [],
+        spawns,
+        crateAnchors
+      }
+    };
+  }
+
+  // 3 套开箱即用的学生制图 starter 模板
+  const MAP_TEMPLATES = Object.freeze([
+    {
+      id: "tpl_space_portals",
+      label: "🌌 太空星门双岛",
+      map: {
+        name: "星门轨道站",
+        icon: "🌌",
+        desc: "左右太空浮岛 + 双向星门瞬移 + 中心上升风道",
+        bgId: "bg_space_station",
+        platforms: [
+          { id: "p1", x: 140, y: 680, w: 420, h: 24, style: "space", destructible: false },
+          { id: "p2", x: 1040, y: 680, w: 420, h: 24, style: "space", destructible: false },
+          { id: "p3", x: 560, y: 680, w: 480, h: 20, style: "glass", destructible: true, maxHp: 50 },
+          { id: "p4", x: 260, y: 380, w: 320, h: 22, style: "space", destructible: false },
+          { id: "p5", x: 1020, y: 380, w: 320, h: 22, style: "space", destructible: false },
+          { id: "p6", x: 640, y: 240, w: 320, h: 20, style: "gold", destructible: false }
+        ],
+        bouncePads: [
+          { id: "b1", x: 170, y: 666, w: 76, boostVy: -980, boostVx: 220 },
+          { id: "b2", x: 1354, y: 666, w: 76, boostVy: -980, boostVx: -220 }
+        ],
+        contraptions: [
+          { id: "c1", type: "moving_plat", x0: 540, y0: 510, x1: 900, y1: 510, w: 160, h: 20, periodMs: 4600, style: "space" }
+        ],
+        portals: [
+          { id: "pt1", x: 240, y: 376 },
+          { id: "pt2", x: 1360, y: 376 }
+        ],
+        updrafts: [
+          { id: "up1", x: 800, y: 678, w: 96, h: 360, boostAccel: 2950 }
+        ],
+        props: [
+          { id: "pr1", propId: "prop_hologram", x: 800, y: 240, scale: 1.0 },
+          { id: "pr2", propId: "prop_crystal", x: 420, y: 380, scale: 0.9 },
+          { id: "pr3", propId: "prop_crystal", x: 1180, y: 380, scale: 0.9 }
+        ],
+        spawns: [
+          { x: 280, y: 590 }, { x: 1280, y: 590 }, { x: 380, y: 290 }, { x: 1180, y: 290 }
+        ],
+        crateAnchors: [
+          { x: 350, y: 680 }, { x: 800, y: 240 }, { x: 1250, y: 680 }, { x: 800, y: 680 }
+        ]
+      }
+    },
+    {
+      id: "tpl_sakura_tower",
+      label: "🌸 樱花竹桥大乱斗",
+      map: {
+        name: "樱花竹影桥",
+        icon: "🌸",
+        desc: "脆竹浮桥随时崩塌 + 中心巨锤 + 古塔火把",
+        bgId: "bg_sakura_pagoda",
+        platforms: [
+          { id: "p1", x: 140, y: 700, w: 340, h: 24, style: "stone", destructible: false },
+          { id: "p2", x: 480, y: 700, w: 640, h: 20, style: "bamboo", destructible: true, maxHp: 52 },
+          { id: "p3", x: 1120, y: 700, w: 340, h: 24, style: "stone", destructible: false },
+          { id: "p4", x: 220, y: 440, w: 300, h: 20, style: "bamboo", destructible: true, maxHp: 56 },
+          { id: "p5", x: 1080, y: 440, w: 300, h: 20, style: "bamboo", destructible: true, maxHp: 56 },
+          { id: "p6", x: 640, y: 280, w: 320, h: 22, style: "gold", destructible: false }
+        ],
+        bouncePads: [
+          { id: "b1", x: 180, y: 686, w: 76, boostVy: -980, boostVx: 240 },
+          { id: "b2", x: 1344, y: 686, w: 76, boostVy: -980, boostVx: -240 }
+        ],
+        contraptions: [
+          { id: "c1", type: "pendulum", pivotX: 800, pivotY: 46, length: 470, radius: 42, maxAngle: 1.0, periodMs: 3800 },
+          { id: "c2", type: "moving_plat", x0: 510, y0: 560, x1: 930, y1: 560, w: 160, h: 20, periodMs: 4800, style: "wood" }
+        ],
+        portals: [],
+        updrafts: [],
+        props: [
+          { id: "pr1", propId: "prop_torch", x: 220, y: 700, scale: 1.0 },
+          { id: "pr2", propId: "prop_torch", x: 1380, y: 700, scale: 1.0 },
+          { id: "pr3", propId: "prop_rune", x: 800, y: 280, scale: 1.05 }
+        ],
+        spawns: [
+          { x: 260, y: 610 }, { x: 1300, y: 610 }, { x: 340, y: 350 }, { x: 1220, y: 350 }
+        ],
+        crateAnchors: [
+          { x: 300, y: 700 }, { x: 800, y: 700 }, { x: 1300, y: 700 }, { x: 800, y: 280 }
+        ]
+      }
+    },
+    {
+      id: "tpl_candy_blank",
+      label: "🍭 糖果空白起点",
+      map: {
+        name: "糖果云端台",
+        icon: "🍭",
+        desc: "简洁三台起点，尽情发挥你的创意摆放机关！",
+        bgId: "bg_candy_cloud",
+        platforms: [
+          { id: "p1", x: 220, y: 680, w: 460, h: 26, style: "candy", destructible: false },
+          { id: "p2", x: 920, y: 680, w: 460, h: 26, style: "candy", destructible: false },
+          { id: "p3", x: 580, y: 450, w: 440, h: 24, style: "candy", destructible: false }
+        ],
+        bouncePads: [],
+        contraptions: [],
+        portals: [],
+        updrafts: [],
+        props: [
+          { id: "pr1", propId: "prop_crystal", x: 800, y: 450, scale: 1.0 }
+        ],
+        spawns: [
+          { x: 340, y: 590 }, { x: 1220, y: 590 }, { x: 680, y: 360 }, { x: 890, y: 360 }
+        ],
+        crateAnchors: [
+          { x: 450, y: 680 }, { x: 800, y: 450 }, { x: 1150, y: 680 }
+        ]
+      }
+    }
+  ]);
+
+  function buildAiMapPrompt() {
+    const bgIds = MAP_BACKGROUNDS.map((b) => `"${b.id}"(${b.name})`).join("、");
+    const platStyles = PLATFORM_STYLES.map((s) => `"${s.id}"(${s.name})`).join("、");
+    return [
+      "请帮我设计一张《混乱大枪战》自制 2D 平台对战地图，并严格只输出纯 JSON（不要 markdown 代码块以外的多余解释）。",
+      "坐标系：宽 1600 × 高 900（左上角 0,0；右下角 1600,900；掉出边缘即 KO）。",
+      `1. 背景 bgId 可选：${bgIds}`,
+      `2. 平台 style 可选：${platStyles}`,
+      "   每块平台格式：{ \"x\": 140, \"y\": 680, \"w\": 360, \"h\": 24, \"style\": \"space\", \"destructible\": false, \"ice\": false, \"maxHp\": 60 }",
+      "   （建议至少留 2 块不可破坏平台作为落脚点，平台总计 4~14 块，y 在 180~760 之间）",
+      "3. 弹跳板 bouncePads（最多 8 个）：{ \"x\": 180, \"y\": 666, \"w\": 76, \"boostVy\": -980, \"boostVx\": 240 }",
+      "4. 动态机关 contraptions（最多 8 个，伤害机关开局 10 秒后激活）：",
+      "   - 移动渡船：{ \"type\": \"moving_plat\", \"x0\": 480, \"y0\": 520, \"x1\": 960, \"y1\": 520, \"w\": 160, \"h\": 20, \"periodMs\": 4600, \"style\": \"gold\" }",
+      "   - 大摆锤：{ \"type\": \"pendulum\", \"pivotX\": 800, \"pivotY\": 46, \"length\": 460, \"radius\": 42, \"maxAngle\": 1.0, \"periodMs\": 3600 }",
+      "   - 轨道巨锯：{ \"type\": \"sawblade\", \"x0\": 220, \"y0\": 660, \"x1\": 1380, \"y1\": 660, \"radius\": 32, \"periodMs\": 5000 }",
+      "   - 液压冲压锤：{ \"type\": \"crusher\", \"x\": 260, \"w\": 160, \"h\": 110, \"topY\": 420, \"bottomY\": 590, \"periodMs\": 4200, \"phase\": 0 }",
+      "   - 熔岩喷泉：{ \"type\": \"geyser\", \"x\": 520, \"maxH\": 520, \"w\": 88, \"periodMs\": 4800, \"phase\": 0.2 }",
+      "   - 旋转死光炮：{ \"type\": \"laser_spinner\", \"cx\": 800, \"cy\": 450, \"length\": 680, \"periodMs\": 6800, \"cycleMs\": 3600 }",
+      "5. 双向传送门 portals（放 2~6 个自动串联互传）：{ \"x\": 260, \"y\": 380 }",
+      "6. 上升风道 updrafts（放 0~6 个，自动托举角色起飞）：{ \"x\": 800, \"y\": 680, \"w\": 96, \"h\": 340, \"boostAccel\": 2900 }",
+      "7. 动态像素装饰 props（propId 可选 \"prop_torch\"火把、\"prop_crystal\"冰晶、\"prop_hologram\"全息投影、\"prop_rune\"琥珀符文）：{ \"propId\": \"prop_torch\", \"x\": 300, \"y\": 680, \"scale\": 1.0 }",
+      "8. 出生点 spawns（放 4~8 个在平台上方约 85px 处）与空投点 crateAnchors（放 3~8 个在平台顶面 y 处）。",
+      "请发挥创意，把地图名字(name ≤14字)、图标(icon)、简介(desc ≤40字)和关卡地形机关设计得有趣又平衡！"
+    ].join("\n");
   }
 
   function getWeapon(weaponId) {
@@ -1002,7 +1484,9 @@
       bounced: false,
       droppedThrough: false,
       landImpactVy: 0,
-      slammed: null
+      slammed: null,
+      inUpdraft: false,
+      teleported: null
     };
     const safeDt = clamp(Number(dt) || 0, 0, 0.05);
     if (safeDt <= 0) return events;
@@ -1011,6 +1495,9 @@
     const platforms = map.platforms || [];
     const movingPlats = (contraptions && contraptions.movingPlats) || [];
     const bouncePads = map.bouncePads || [];
+    const updrafts = map.updrafts || [];
+    const portals = map.portals || [];
+    p.portalCdMs = Math.max(0, (p.portalCdMs || 0) - dtMs);
 
     // 若上一帧正站在移动云梯/缆车上，先平滑随载体平移（绝不滑脚）
     if (p.grounded && p.ridingPlatId && movingPlats.length > 0) {
@@ -1229,6 +1716,45 @@
       }
     }
 
+    // 7. 反重力上升风道检测（玩家进入风道获得丝滑上升托举并刷新二段跳！）
+    if (updrafts.length > 0) {
+      const cx = p.x + PHYSICS.playerW / 2;
+      const cy = p.y + PHYSICS.playerH / 2;
+      for (let i = 0; i < updrafts.length; i++) {
+        const u = updrafts[i];
+        const halfW = (u.w || 88) * 0.5;
+        if (cx >= u.x - halfW && cx <= u.x + halfW && cy >= u.y - (u.h || 260) && cy <= u.y + 8) {
+          p.vy = Math.max(-560, (p.vy || 0) - (u.boostAccel || 2850) * safeDt);
+          p.grounded = false;
+          p.onIce = false;
+          p.ridingPlatId = "";
+          p.airJumpsLeft = PHYSICS.maxAirJumps;
+          events.inUpdraft = true;
+          break;
+        }
+      }
+    }
+
+    // 8. 星门双向/环形传送门检测（需要 >= 2 个传送门，保留动量瞬间穿越！）
+    if (portals.length >= 2 && (p.portalCdMs || 0) <= 0) {
+      const cx = p.x + PHYSICS.playerW / 2;
+      const cy = p.y + PHYSICS.playerH / 2;
+      for (let i = 0; i < portals.length; i++) {
+        const src = portals[i];
+        if (Math.hypot(cx - src.x, cy - (src.y - 34)) <= 36) {
+          const dst = portals[(i + 1) % portals.length];
+          p.x = dst.x - PHYSICS.playerW / 2;
+          p.y = dst.y - PHYSICS.playerH - 6;
+          p.grounded = false;
+          p.onIce = false;
+          p.ridingPlatId = "";
+          p.portalCdMs = 1100;
+          events.teleported = { fromX: src.x, fromY: src.y - 34, toX: dst.x, toY: dst.y - 34 };
+          break;
+        }
+      }
+    }
+
     return events;
   }
 
@@ -1251,6 +1777,16 @@
     BUFFS,
     MAPS,
     MAP_ORDER,
+    MAP_BACKGROUNDS,
+    MAP_BG_BY_ID,
+    PLATFORM_STYLES,
+    PLATFORM_STYLE_BY_ID,
+    MAP_PROP_DEFS,
+    CUSTOM_MAP_LIMITS,
+    MAP_TEMPLATES,
+    registerCustomMap,
+    sanitizeCustomMap,
+    buildAiMapPrompt,
     clamp,
     approach,
     getMap,

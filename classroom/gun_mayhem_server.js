@@ -89,10 +89,26 @@ function createGunMayhemEngine(deps = {}) {
     getSocketUser,
     getGroups,
     getGameConfig,
+    getCustomMap,
+    onCustomMapPlay,
     normalizeAddress,
     wsSoftBufferLimit = 256 * 1024,
     wsHardBufferLimit = 2 * 1024 * 1024
   } = deps;
+
+  function resolveRoomMap(room) {
+    if (room && room.customMap && room.mapId === room.customMap.id) {
+      return room.customMap;
+    }
+    if (room && room.mapId && !MAPS[room.mapId] && typeof getCustomMap === "function") {
+      const found = getCustomMap(room.mapId);
+      if (found) {
+        room.customMap = found;
+        return found;
+      }
+    }
+    return getMap(room?.mapId);
+  }
 
   const rooms = new Map();
   const socketRoom = new Map();
@@ -131,6 +147,7 @@ function createGunMayhemEngine(deps = {}) {
         totalRounds: TOTAL_ROUNDS,
         mapId: MAP_ORDER[0],
         mapCursor: 0,
+        customMap: null,
         botsEnabled: true,
         roundStartedAt: 0,
         introEndsAt: 0,
@@ -229,6 +246,7 @@ function createGunMayhemEngine(deps = {}) {
       coyoteMs: 0,
       jumpBufferMs: 0,
       dropThroughMs: 0,
+      portalCdMs: 0,
       airJumpsLeft: PHYSICS.maxAirJumps,
       prevJumpHeld: false,
       prevDownHeld: false,
@@ -302,7 +320,7 @@ function createGunMayhemEngine(deps = {}) {
   }
 
   function chooseSpawnPoint(room, userId) {
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     const spawns = map.spawns;
     const others = [];
     room.players.forEach((p) => {
@@ -342,6 +360,7 @@ function createGunMayhemEngine(deps = {}) {
     player.coyoteMs = 0;
     player.jumpBufferMs = 0;
     player.dropThroughMs = 0;
+    player.portalCdMs = 0;
     player.airJumpsLeft = PHYSICS.maxAirJumps;
     player.bounceImmune = false;
     player.stunMs = 0;
@@ -384,7 +403,7 @@ function createGunMayhemEngine(deps = {}) {
       player.lastKillAt = 0;
     }
 
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     let beamY = player.y + player.h;
     for (const pl of map.platforms) {
       if (pl.id && room.brokenPlatIds.has(pl.id)) continue;
@@ -446,7 +465,7 @@ function createGunMayhemEngine(deps = {}) {
   }
 
   function initMapInteractables(room) {
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     room.trapsActivated = false;
     room.platHp.clear();
     room.brokenPlatIds.clear();
@@ -528,7 +547,7 @@ function createGunMayhemEngine(deps = {}) {
 
   function spawnCrate(room) {
     if (room.crates.length >= CRATE_MAX) return null;
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     const validAnchors = (map.crateAnchors || []).filter((a) => {
       return map.platforms.some((pl) =>
         !(pl.id && room.brokenPlatIds.has(pl.id)) &&
@@ -578,12 +597,23 @@ function createGunMayhemEngine(deps = {}) {
     if (!room.timer) {
       room.logicalNowMs = Math.max(room.logicalNowMs || 0, Date.now());
     }
-    if (options.rotateMap) {
+    if (options.customMap && options.customMap.id) {
+      room.customMap = options.customMap;
+      room.mapId = options.customMap.id;
+    } else if (options.rotateMap) {
+      room.customMap = null;
       room.mapCursor = (room.mapCursor + 1) % MAP_ORDER.length;
       room.mapId = MAP_ORDER[room.mapCursor];
     } else if (options.mapId && MAPS[options.mapId]) {
+      room.customMap = null;
       room.mapId = options.mapId;
       room.mapCursor = Math.max(0, MAP_ORDER.indexOf(options.mapId));
+    } else if (options.mapId && typeof getCustomMap === "function") {
+      const found = getCustomMap(options.mapId);
+      if (found) {
+        room.customMap = found;
+        room.mapId = found.id;
+      }
     }
 
     if (options.advanceRound !== false) {
@@ -895,7 +925,7 @@ function createGunMayhemEngine(deps = {}) {
     pushEvent(room, { kind: "blast", kindTag, x: Math.round(x), y: Math.round(y), radius });
     if (kindTag === "smoke") return;
 
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     // 1. 爆炸直接轰击范围内的可破坏平台！
     if (platDmg > 0) {
       for (const pl of map.platforms) {
@@ -972,7 +1002,7 @@ function createGunMayhemEngine(deps = {}) {
     if (w.kind === "hitscan") {
       const endX = clamp(muzzleX + cosA * w.range, -40, WORLD.width + 40);
       const endY = clamp(muzzleY + sinA * w.range, -40, WORLD.height + 40);
-      const map = getMap(room.mapId);
+      const map = resolveRoomMap(room);
       // 360° 巴雷特穿甲射线：穿透不可破坏平台，粉碎沿途可破坏平台、引爆红桶并轰飞敌人！
       for (const pl of map.platforms) {
         if (!pl.destructible || !pl.id || room.brokenPlatIds.has(pl.id)) continue;
@@ -1004,7 +1034,7 @@ function createGunMayhemEngine(deps = {}) {
     if (w.kind === "chain_lightning") {
       const endX = clamp(muzzleX + cosA * w.range, -40, WORLD.width + 40);
       const endY = clamp(muzzleY + sinA * w.range, -40, WORLD.height + 40);
-      const map = getMap(room.mapId);
+      const map = resolveRoomMap(room);
       for (const pl of map.platforms) {
         if (!pl.destructible || !pl.id || room.brokenPlatIds.has(pl.id)) continue;
         const pcx = pl.x + pl.w / 2;
@@ -1227,7 +1257,7 @@ function createGunMayhemEngine(deps = {}) {
 
   function stepBotAI(room, bot, contraptions = null) {
     const now = room.logicalNowMs;
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     const cx = bot.x + bot.w / 2;
     const cy = bot.y + bot.h / 2;
     const inp = { left: false, right: false, down: false, jump: false, shoot: false, jumpPressed: false, downPressed: false, bombPressed: false };
@@ -1352,7 +1382,7 @@ function createGunMayhemEngine(deps = {}) {
 
   function updateBullets(room) {
     const now = room.logicalNowMs;
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     const keep = [];
 
     for (const b of room.bullets) {
@@ -1431,7 +1461,7 @@ function createGunMayhemEngine(deps = {}) {
 
   function updateProjectiles(room) {
     const now = room.logicalNowMs;
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     const keep = [];
 
     for (const pr of room.projectiles) {
@@ -1718,7 +1748,7 @@ function createGunMayhemEngine(deps = {}) {
 
   function handleFighterSlam(room, p, slamInfo) {
     if (!slamInfo) return;
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     const plat = slamInfo.platId ? map.platforms.find((pl) => pl.id === slamInfo.platId) : null;
     pushEvent(room, {
       kind: "wall_slam",
@@ -1829,7 +1859,7 @@ function createGunMayhemEngine(deps = {}) {
     // 前 10 秒所有伤害机关处于休眠/充能锁死期，杜绝开局一秒满屏爆炸！
     if (!contraptions.trapsActive) return;
     const now = room.logicalNowMs;
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
 
     // 刚好满 10 秒首次解锁时广播破锁启动事件，客户端同步播放 pixelfx 爆发火花与警报音效！
     if (!room.trapsActivated) {
@@ -2035,7 +2065,7 @@ function createGunMayhemEngine(deps = {}) {
         room.suddenDeath = true;
       }
 
-      const map = getMap(room.mapId);
+      const map = resolveRoomMap(room);
       const contraptions = computeMapContraptions(map, combatElapsedMs, room.suddenDeath);
       room.players.forEach((p) => {
         if (!p.connected || p.eliminated || p.waitingNextRound) return;
@@ -2082,6 +2112,7 @@ function createGunMayhemEngine(deps = {}) {
           const ev = stepFighterPhysics(p, p.input, map, TICK_DT, room.brokenPlatIds, contraptions);
           if (ev.doubleJumped) pushEvent(room, { kind: "doublejump", userId: p.userId, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
           if (ev.bounced) pushEvent(room, { kind: "bounce", userId: p.userId, padId: ev.bounced, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
+          if (ev.teleported) pushEvent(room, { kind: "portal_warp", userId: p.userId, ...ev.teleported });
           if (ev.slammed) handleFighterSlam(room, p, ev.slammed);
         } else {
           if (p.inputExpiresAt && wallNow >= p.inputExpiresAt) {
@@ -2095,7 +2126,13 @@ function createGunMayhemEngine(deps = {}) {
             const dy = cp.y - p.y;
             const maxStepX = (PHYSICS.moveSpeed + Math.abs(p.kvx) + 560) * 0.17;
             const maxStepY = (PHYSICS.maxFallSpeed + 580) * 0.17;
-            if (Math.hypot(dx, dy) <= Math.hypot(maxStepX, maxStepY)) {
+            let validPortalWarp = false;
+            if (cp.teleported && Array.isArray(map.portals) && map.portals.length >= 2) {
+              const nearSrc = map.portals.some((pt) => Math.hypot((p.x + p.w / 2) - pt.x, (p.y + p.h / 2) - (pt.y - 34)) <= 120);
+              const nearDst = map.portals.some((pt) => Math.hypot((cp.x + p.w / 2) - pt.x, (cp.y + p.h / 2) - (pt.y - 34)) <= 120);
+              if (nearSrc && nearDst) validPortalWarp = true;
+            }
+            if (validPortalWarp || Math.hypot(dx, dy) <= Math.hypot(maxStepX, maxStepY)) {
               const prevAirJumps = p.airJumpsLeft;
               p.x = cp.x;
               p.y = cp.y;
@@ -2112,6 +2149,9 @@ function createGunMayhemEngine(deps = {}) {
               if (cp.bounced) {
                 pushEvent(room, { kind: "bounce", userId: p.userId, padId: cp.bounced, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
               }
+              if (validPortalWarp && cp.teleported) {
+                pushEvent(room, { kind: "portal_warp", userId: p.userId, fromX: Math.round(cp.teleported.fromX), fromY: Math.round(cp.teleported.fromY), toX: Math.round(cp.teleported.toX), toY: Math.round(cp.teleported.toY) });
+              }
               if (cp.slammed && typeof cp.slammed === "object") {
                 handleFighterSlam(room, p, cp.slammed);
               }
@@ -2122,6 +2162,7 @@ function createGunMayhemEngine(deps = {}) {
             const ev = stepFighterPhysics(p, p.input, map, TICK_DT, room.brokenPlatIds, contraptions);
             if (ev.doubleJumped) pushEvent(room, { kind: "doublejump", userId: p.userId, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
             if (ev.bounced) pushEvent(room, { kind: "bounce", userId: p.userId, padId: ev.bounced, x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h) });
+            if (ev.teleported) pushEvent(room, { kind: "portal_warp", userId: p.userId, ...ev.teleported });
             if (ev.slammed) handleFighterSlam(room, p, ev.slammed);
           }
           p.input.jumpPressed = false;
@@ -2180,7 +2221,7 @@ function createGunMayhemEngine(deps = {}) {
 
   function buildSnapshot(room, options = {}) {
     const now = room.logicalNowMs;
-    const map = getMap(room.mapId);
+    const map = resolveRoomMap(room);
     const nextMap = getMap(MAP_ORDER[(room.mapCursor + 1) % MAP_ORDER.length]);
     const includeLeaderboard = options.includeLeaderboard !== false;
     const includeKillFeed = options.includeKillFeed !== false;
@@ -2288,6 +2329,7 @@ function createGunMayhemEngine(deps = {}) {
       totalRounds: room.totalRounds,
       mapId: map.id,
       mapName: map.name,
+      customMap: room.customMap && room.customMap.id === map.id ? room.customMap : null,
       nextMapId: nextMap.id,
       nextMapName: nextMap.name,
       nextMapBadge: nextMap.badge,
@@ -2545,11 +2587,16 @@ function createGunMayhemEngine(deps = {}) {
         bindController(ws, room, player);
 
         const hadBotBefore = BOT_PROFILES.some((bp) => room.players.has(bp.id));
+        const requestedCustom = p.mapId && typeof getCustomMap === "function" ? getCustomMap(p.mapId) : null;
+        const startOpts = requestedCustom
+          ? { customMap: requestedCustom }
+          : (p.mapId && MAPS[p.mapId] ? { mapId: p.mapId } : {});
         if (room.status === "waiting") {
-          startNewMatch(room);
+          startNewMatch(room, startOpts);
+          if (requestedCustom && typeof onCustomMapPlay === "function") onCustomMapPlay(requestedCustom.id);
         } else if (prevHumans === 1 && hadBotBefore) {
           // 第二个真人进房！立即调整 AI 补位数并开启正规 5 回合第 1 回合！
-          startNewMatch(room);
+          startNewMatch(room, startOpts);
         } else if (room.status === "running") {
           // 纯回合制：已有 2+ 真人激战中，减少多余 AI 并让新同学观战本回合、下回合自动参战！
           syncBots(room);
@@ -2634,6 +2681,7 @@ function createGunMayhemEngine(deps = {}) {
             grounded: !!cp.grounded, airJumpsLeft: Number(cp.airJumpsLeft) || 0,
             forcePosSeq: Number(cp.forcePosSeq) || 0, knockAckSeq: Number(cp.knockAckSeq) || 0,
             doubleJumped: !!cp.doubleJumped, bounced: cp.bounced || false,
+            teleported: cp.teleported && typeof cp.teleported === "object" ? cp.teleported : null,
             slammed: cp.slammed && typeof cp.slammed === "object" ? cp.slammed : null
           };
         }
@@ -2659,10 +2707,15 @@ function createGunMayhemEngine(deps = {}) {
       const room = rooms.get(roomId);
       const player = room?.players.get(profile.userId);
       if (!room || !player || player.controllerSocket !== ws) return;
-      const nextMapId = MAPS[p.mapId] ? p.mapId : MAP_ORDER[(room.mapCursor + 1) % MAP_ORDER.length];
-      // 切图重开本回合（保留当前 5 回合锦标赛积分）
-      startRound(room, { mapId: nextMapId, advanceRound: false });
-      broadcastSnapshot(room);
+      const customTarget = p.mapId && typeof getCustomMap === "function" ? getCustomMap(p.mapId) : null;
+      if (customTarget) {
+        startRound(room, { customMap: customTarget, advanceRound: false });
+        if (typeof onCustomMapPlay === "function") onCustomMapPlay(customTarget.id);
+      } else {
+        const nextMapId = MAPS[p.mapId] ? p.mapId : MAP_ORDER[(room.mapCursor + 1) % MAP_ORDER.length];
+        startRound(room, { mapId: nextMapId, advanceRound: false });
+      }
+      broadcastSnapshot(room, { forceAll: true });
       return;
     }
 

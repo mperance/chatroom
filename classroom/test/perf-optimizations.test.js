@@ -44,7 +44,7 @@ test("PvZ is completely removed and static cache headers + WS deflate + hidden l
     const infoRes = await fetchRaw(`${baseUrl}/api/info`);
     assert.equal(infoRes.status, 200);
     const info = JSON.parse(infoRes.body);
-    assert.equal(info.clientVersion, "2026-12-26-gunmayhem-v10");
+    assert.equal(info.clientVersion, "2026-12-27-gunmayhem-v11");
     assert.equal("pvzEnabled" in info.gameConfig, false);
     assert.equal("pvz" in info.gameShutdowns, false);
 
@@ -73,6 +73,14 @@ test("PvZ is completely removed and static cache headers + WS deflate + hidden l
     const manifestRes = await fetchRaw(`${baseUrl}/assets/vfx-gm/manifest.json`);
     assert.equal(manifestRes.status, 200);
     assert.match(String(manifestRes.headers["cache-control"] || ""), /max-age=604800/);
+
+    const mapPropsManifestRes = await fetchRaw(`${baseUrl}/assets/gm-maps/props/manifest.json`);
+    assert.equal(mapPropsManifestRes.status, 200);
+    assert.match(String(mapPropsManifestRes.headers["cache-control"] || ""), /max-age=604800/);
+
+    const studioJsRes = await fetchRaw(`${baseUrl}/gm-map-studio.js?v=gm11`);
+    assert.equal(studioJsRes.status, 200);
+    assert.match(String(studioJsRes.headers["cache-control"] || ""), /max-age=604800/);
 
     // 4. WebSocket server enables lightweight perMessageDeflate
     assert.ok(wss.options.perMessageDeflate, "perMessageDeflate should be enabled");

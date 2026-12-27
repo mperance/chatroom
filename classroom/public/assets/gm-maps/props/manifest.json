@@ -1,0 +1,132 @@
+{
+  "generator": "pixelfx-gm-map-props",
+  "version": 1,
+  "props": {
+    "prop_portal": {
+      "file": "assets/gm-maps/props/prop_portal.png",
+      "label": "星门传送门",
+      "interactive": "portal",
+      "fps": 14,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        152,
+        116
+      ],
+      "columns": 5,
+      "sheetSize": [
+        760,
+        580
+      ],
+      "pivot": [
+        76,
+        106
+      ]
+    },
+    "prop_updraft": {
+      "file": "assets/gm-maps/props/prop_updraft.png",
+      "label": "反重力风道",
+      "interactive": "updraft",
+      "fps": 14,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        96,
+        104
+      ],
+      "columns": 6,
+      "sheetSize": [
+        576,
+        416
+      ],
+      "pivot": [
+        48,
+        92
+      ]
+    },
+    "prop_torch": {
+      "file": "assets/gm-maps/props/prop_torch.png",
+      "label": "火焰火把",
+      "interactive": "decor",
+      "fps": 12,
+      "loop": true,
+      "frames": 20,
+      "frameSize": [
+        72,
+        120
+      ],
+      "columns": 6,
+      "sheetSize": [
+        432,
+        480
+      ],
+      "pivot": [
+        36,
+        94
+      ]
+    },
+    "prop_crystal": {
+      "file": "assets/gm-maps/props/prop_crystal.png",
+      "label": "悬浮冰晶",
+      "interactive": "decor",
+      "fps": 12,
+      "loop": true,
+      "frames": 23,
+      "frameSize": [
+        96,
+        100
+      ],
+      "columns": 5,
+      "sheetSize": [
+        480,
+        500
+      ],
+      "pivot": [
+        48,
+        92
+      ]
+    },
+    "prop_hologram": {
+      "file": "assets/gm-maps/props/prop_hologram.png",
+      "label": "全息投影",
+      "interactive": "decor",
+      "fps": 12,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        112,
+        104
+      ],
+      "columns": 5,
+      "sheetSize": [
+        560,
+        520
+      ],
+      "pivot": [
+        56,
+        92
+      ]
+    },
+    "prop_rune": {
+      "file": "assets/gm-maps/props/prop_rune.png",
+      "label": "琥珀符文",
+      "interactive": "decor",
+      "fps": 12,
+      "loop": true,
+      "frames": 24,
+      "frameSize": [
+        64,
+        76
+      ],
+      "columns": 6,
+      "sheetSize": [
+        384,
+        304
+      ],
+      "pivot": [
+        32,
+        68
+      ]
+    }
+  }
+}

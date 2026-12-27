@@ -1100,7 +1100,8 @@
           </div>
 
           <div class="game-info-right">
-            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-map-btn" title="点击切换悬空地图">☁️ 天空浮岛</button>
+            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-map-btn" title="打开官方地图与班级自制地图库">🗺️ 巨锤浮岛</button>
+            <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-studio-btn" title="打开学生自制地图工坊">🎨 地图工坊</button>
             <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-hat-btn" title="切换方块帽子与配色">🤠 换装</button>
             <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-bots-btn" title="不足 4 人时自动补齐 AI 混战；满 4 位同学自动撤除 AI">🤖 补满4人:开</button>
             <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-mute-btn" title="静音/开启音效">🔊</button>
@@ -1142,6 +1143,11 @@
 
           <div class="arena-spectator-banner" id="arena-spectator-banner" style="display:none;" role="status">
             <span id="arena-spectator-text">👀 本回合已淘汰 · 正在观战剩余同学决胜</span>
+          </div>
+
+          <div class="arena-playtest-bar" id="arena-playtest-bar" style="display:none;" role="status">
+            <span id="arena-playtest-title">🛠️ 自制地图单人试玩中</span>
+            <button type="button" class="arena-playtest-back-btn" id="arena-playtest-back-btn">← 返回地图工坊继续编辑</button>
           </div>
 
           <aside class="arena-scoreboard" aria-label="混乱大枪战存活榜">
@@ -1217,6 +1223,10 @@
                 <div class="arena-start-actions">
                   <button type="button" class="game-btn game-btn-secondary arena-start-hat-btn" id="arena-start-hat-btn">🤠 牛仔帽 · 切换造型</button>
                   <button type="button" class="game-btn game-btn-action arena-start-play-btn" id="arena-start-play-btn">🚀 开始游戏</button>
+                </div>
+                <div class="arena-start-subactions">
+                  <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-start-studio-btn">🎨 自制地图工坊</button>
+                  <button type="button" class="game-btn game-btn-secondary arena-mini-tool-btn" id="arena-start-gallery-btn">🗺️ 班级地图库</button>
                 </div>
                 <div class="arena-start-tips">
                   <span><kbd>A</kbd><kbd>D</kbd> 移动</span>
@@ -2837,14 +2847,107 @@
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1"></script>
   <script src="game-fullscreen.js?v=perf1"></script>
-  <script src="app.js?v=gm10"></script>
+  <script src="app.js?v=gm11"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=perf1"></script>
   <script src="magepk-stage.js?v=perf1"></script>
-  <script src="gun-mayhem-shared.js?v=gm10"></script>
-  <script src="arena.js?v=gm10"></script>
+  <script src="gun-mayhem-shared.js?v=gm11"></script>
+  <script src="arena.js?v=gm11"></script>
+
+  <!-- 🗺️ 混乱大枪战 · 官方选图与班级自制地图库弹窗 -->
+  <div id="gm-gallery-modal" class="im-modal-overlay gm-studio-overlay" role="dialog" aria-modal="true" aria-label="混乱大枪战地图库" style="display:none;">
+    <div class="gm-gallery-card">
+      <div class="gm-studio-topbar">
+        <div class="gm-studio-brand">
+          <strong>🗺️ 混乱大枪战 · 选图与班级地图库</strong>
+          <span id="gm-gallery-class-count">共 0 张同学原创地图</span>
+        </div>
+        <div class="gm-studio-top-actions">
+          <button type="button" class="gm-top-btn" id="gm-gallery-refresh-btn">🔄 刷新</button>
+          <button type="button" class="gm-top-btn is-accent" id="gm-gallery-new-btn">🎨 新建自制地图</button>
+          <button type="button" class="gm-top-btn" id="gm-gallery-close">✕ 关闭</button>
+        </div>
+      </div>
+      <div class="gm-gallery-body">
+        <div class="gm-gallery-section-title">🏆 官方 5 大经典机关地图（点击直接全班切换）</div>
+        <div class="gm-official-grid" id="gm-gallery-official-grid"></div>
+        <div class="gm-gallery-section-title">✨ 班级同学自制地图库（支持全班联机、单人试玩、点赞与仿制）</div>
+        <div class="gm-class-grid" id="gm-gallery-class-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🎨 混乱大枪战 · 学生可视化自制地图工坊弹窗 -->
+  <div id="gm-studio-modal" class="im-modal-overlay gm-studio-overlay" role="dialog" aria-modal="true" aria-label="混乱大枪战自制地图工坊" style="display:none;">
+    <div class="gm-studio-shell">
+      <div class="gm-studio-topbar">
+        <div class="gm-studio-meta-inputs">
+          <input type="text" id="gm-studio-icon" class="gm-input-icon" maxlength="4" value="🌌" aria-label="地图图标">
+          <input type="text" id="gm-studio-name" class="gm-input-name" maxlength="18" placeholder="输入地图名称..." aria-label="地图名称">
+          <input type="text" id="gm-studio-desc" class="gm-input-desc" maxlength="60" placeholder="一句话介绍地图玩法或亮点..." aria-label="地图简介">
+        </div>
+        <div class="gm-studio-top-actions">
+          <select id="gm-studio-template" class="gm-top-select" aria-label="载入模板">
+            <option value="">📋 载入模板…</option>
+          </select>
+          <button type="button" class="gm-top-btn is-active" id="gm-studio-grid-btn">📐 网格:开</button>
+          <button type="button" class="gm-top-btn" id="gm-studio-undo-btn" disabled>↩️ 撤销</button>
+          <button type="button" class="gm-top-btn" id="gm-studio-autospawn-btn" title="根据平台自动生成4个安全出生点与空投点">✨ 补出生/空投</button>
+          <button type="button" class="gm-top-btn is-purple" id="gm-studio-ai-btn">🤖 AI导入/导出</button>
+          <button type="button" class="gm-top-btn is-green" id="gm-studio-test-btn">🎮 单人试玩</button>
+          <button type="button" class="gm-top-btn is-accent" id="gm-studio-publish-btn">🚀 发布到班级图库</button>
+          <button type="button" class="gm-top-btn" id="gm-studio-close">✕</button>
+        </div>
+      </div>
+
+      <div class="gm-studio-workspace">
+        <aside class="gm-studio-dock">
+          <div id="gm-studio-tools"></div>
+          <div class="gm-dock-section">
+            <div class="gm-dock-title">🧱 12 种平台积木材质</div>
+            <div class="gm-mat-grid" id="gm-studio-materials"></div>
+          </div>
+          <div class="gm-dock-section">
+            <div class="gm-dock-title">🖼️ 15 套场景背景（含 10 张像素风远景）</div>
+            <div class="gm-bg-grid" id="gm-studio-bgs"></div>
+          </div>
+        </aside>
+
+        <div class="gm-studio-stage-col">
+          <div class="gm-studio-canvas-wrap">
+            <canvas id="gm-studio-canvas" width="1600" height="900"></canvas>
+          </div>
+          <div class="gm-studio-inspector" id="gm-studio-inspector"></div>
+          <div class="gm-studio-statusbar">
+            <span id="gm-studio-tip">🧱 拖拽画平台：在画布上按住横向拖拽画出平台</span>
+            <span id="gm-studio-counts">平台 0/28</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🤖 AI 制图规范提示词与 JSON 导入导出子弹窗 -->
+  <div id="gm-ai-modal" class="im-modal-overlay gm-studio-overlay" role="dialog" aria-modal="true" aria-label="AI地图JSON导入导出" style="display:none;z-index:12060;">
+    <div class="gm-ai-card">
+      <div class="gm-studio-topbar">
+        <strong>🤖 AI 协同制图 · 规范提示词 &amp; JSON 导入导出</strong>
+        <button type="button" class="gm-top-btn" id="gm-ai-close">✕ 关闭</button>
+      </div>
+      <div class="gm-ai-body">
+        <div class="gm-ai-actions">
+          <button type="button" class="gm-top-btn is-purple" id="gm-ai-copy-prompt-btn">📋 复制给 AI 的制图规范提示词</button>
+          <button type="button" class="gm-top-btn" id="gm-ai-export-btn">📤 导出当前地图 JSON</button>
+          <button type="button" class="gm-top-btn is-green" id="gm-ai-import-btn">📥 导入 JSON 到画布</button>
+        </div>
+        <div class="gm-ai-status" id="gm-ai-status">先复制规范提示词发给 AI，把 AI 生成的 JSON 粘贴到下面即可一键导入并微调试玩！</div>
+        <textarea id="gm-ai-textarea" class="gm-ai-textarea" placeholder='粘贴 AI 输出的地图 JSON（自动兼容 ```json 代码块）...'></textarea>
+      </div>
+    </div>
+  </div>
+  <script src="gm-map-studio.js?v=gm11"></script>
   <!-- 🎁 CS 武器库 & 1:1 开箱中心 -->
   <div id="cases-center-modal" class="im-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cases-center-title">
     <div class="im-modal-card cases-center-card">

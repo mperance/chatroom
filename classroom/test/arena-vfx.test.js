@@ -89,8 +89,9 @@ test("Gun Mayhem v9 49 optimized pixelfx sheets (17 weapons + trap awakening + F
 
   const arenaSrc = fs.readFileSync(path.join(ROOT, "public", "arena.js"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
-  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm10"/);
-  assert.match(indexHtml, /src="arena\.js\?v=gm10"/);
+  assert.match(indexHtml, /src="gun-mayhem-shared\.js\?v=gm11"/);
+  assert.match(indexHtml, /src="arena\.js\?v=gm11"/);
+  assert.match(indexHtml, /src="gm-map-studio\.js\?v=gm11"/);
 
   const keys = Object.keys(manifest.effects);
   assert.equal(keys.length, 49);
@@ -836,4 +837,194 @@ test("Gun Mayhem v5 client loads all 34 VFX sheets, runs local prediction, and p
   // Advance 150ms -> SMG muzzle flash is completely gone!
   for (let i = 0; i < 6; i++) { nowCounter += 30; rafCallback(nowCounter); }
   assert.equal(dbg.vfxKeys.filter((k) => k === "muzzle_smg").length, 0, "SMG muzzle flash must disappear immediately after firing stops");
+});
+
+test("Gun Mayhem v11 dual-engine map asset library (10 AI pixel BGs + 10 thumbs + 6 pixelfx animated props + 12 platform styles) is complete and valid on disk", () => {
+  const aiBgs = Shared.MAP_BACKGROUNDS.filter((b) => b.file);
+  assert.equal(aiBgs.length, 10, "must expose 10 AI pixel-art 16:9 backgrounds");
+  assert.equal(Shared.MAP_BACKGROUNDS.length, 15, "10 AI backgrounds + 5 procedural themes");
+  assert.equal(Shared.PLATFORM_STYLES.length, 12, "must expose 12 modular platform material styles");
+  assert.equal(Shared.MAP_TEMPLATES.length, 3, "must expose 3 starter templates");
+
+  for (const bg of aiBgs) {
+    const fullPath = path.join(ROOT, "public", bg.file);
+    const thumbPath = path.join(ROOT, "public", bg.thumb);
+    assert.ok(fs.existsSync(fullPath), `missing full BG ${bg.file}`);
+    assert.ok(fs.existsSync(thumbPath), `missing thumb BG ${bg.thumb}`);
+    const fBuf = fs.readFileSync(fullPath);
+    const tBuf = fs.readFileSync(thumbPath);
+    assert.equal(fBuf[0], 0xff, `invalid JPEG header ${bg.file}`);
+    assert.equal(fBuf[1], 0xd8, `invalid JPEG header ${bg.file}`);
+    assert.equal(tBuf[0], 0xff, `invalid JPEG thumb header ${bg.thumb}`);
+    assert.equal(tBuf[1], 0xd8, `invalid JPEG thumb header ${bg.thumb}`);
+    assert.ok(fBuf.length > 15000 && fBuf.length < 250000, `BG ${bg.id} size unexpected: ${fBuf.length}`);
+  }
+
+  const propManifestPath = path.join(ROOT, "public", "assets", "gm-maps", "props", "manifest.json");
+  assert.ok(fs.existsSync(propManifestPath), "missing gm-maps/props/manifest.json");
+  const propManifest = JSON.parse(fs.readFileSync(propManifestPath, "utf8"));
+  const propKeys = Object.keys(Shared.MAP_PROP_DEFS);
+  assert.equal(propKeys.length, 6, "must define 6 animated pixelfx map props");
+  for (const pk of propKeys) {
+    const def = Shared.MAP_PROP_DEFS[pk];
+    assert.ok(propManifest.props[pk], `props manifest missing ${pk}`);
+    const pngPath = path.join(ROOT, "public", def.file);
+    assert.ok(fs.existsSync(pngPath), `missing prop sheet ${def.file}`);
+    const buf = fs.readFileSync(pngPath);
+    assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", `invalid PNG header ${def.file}`);
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    assert.deepEqual([width, height], propManifest.props[pk].sheetSize, `prop PNG size mismatch for ${pk}`);
+    assert.equal(width, def.columns * def.frameSize[0]);
+    assert.equal(height, Math.ceil(def.frames / def.columns) * def.frameSize[1]);
+    assert.ok(width <= 2048 && height <= 2048, `prop sheet exceeds 2048px GPU cap: ${pk}`);
+  }
+});
+
+test("Gun Mayhem v11 sanitizeCustomMap, buildAiMapPrompt, updraft lift, and paired portal warp physics", () => {
+  // Reject 0-platform map
+  const emptyRes = Shared.sanitizeCustomMap({ name: "空地图", platforms: [] });
+  assert.equal(emptyRes.ok, false);
+  assert.ok(emptyRes.errors.length >= 1);
+
+  // Valid custom map gets sanitized, clamped, and auto-filled with spawns & crate anchors
+  const built = Shared.sanitizeCustomMap({
+    name: "  星际乱斗测试图  ",
+    bgId: "bg_space_station",
+    platforms: [
+      { id: "p1", x: 180, y: 700, w: 460, h: 24, style: "space", destructible: false },
+      { id: "p2", x: 960, y: 700, w: 460, h: 24, style: "candy", destructible: true, maxHp: 80 }
+    ],
+    portals: [
+      { id: "pt_a", x: 300, y: 696 },
+      { id: "pt_b", x: 1200, y: 696 }
+    ],
+    updrafts: [
+      { id: "up_1", x: 800, y: 780, w: 100, h: 320, power: 1850 }
+    ],
+    props: [
+      { id: "pr_1", propId: "prop_hologram", x: 400, y: 700, scale: 1.1 }
+    ]
+  }, { forceId: "custom_test_1" });
+  assert.equal(built.ok, true);
+  assert.equal(built.map.id, "custom_test_1");
+  assert.equal(built.map.bgFile, "assets/gm-maps/bg/bg_space_station.jpg");
+  assert.ok(built.map.spawns.length >= 4, "must auto-fill >=4 spawn points");
+  assert.ok(built.map.crateAnchors.length >= 2, "must auto-fill >=2 crate anchors");
+  assert.equal(built.map.portals.length, 2);
+  assert.equal(built.map.updrafts.length, 1);
+
+  // AI prompt contains key theme IDs and JSON schema instructions
+  const promptText = Shared.buildAiMapPrompt();
+  assert.match(promptText, /bg_space_station/);
+  assert.match(promptText, /bg_sakura_pagoda/);
+  assert.match(promptText, /portals/);
+  assert.match(promptText, /updrafts/);
+
+  // Updraft lifts fighter upward & refreshes air jump
+  const f = {
+    x: 784, y: 620, vx: 0, vy: 120, kvx: 0, facing: 1,
+    grounded: false, onIce: false, coyoteMs: 0, jumpBufferMs: 0, dropThroughMs: 0, portalCdMs: 0,
+    airJumpsLeft: 0, prevJumpHeld: false, prevDownHeld: false, bounceImmune: false, stunMs: 0
+  };
+  const evUp = Shared.stepFighterPhysics(f, { left: false, right: false, down: false, jump: false }, built.map, 1 / 30);
+  assert.equal(evUp.inUpdraft, true, "fighter inside updraft column must register inUpdraft");
+  assert.ok(f.vy < 120, "updraft must accelerate fighter upward");
+  assert.equal(f.airJumpsLeft, 1, "updraft must refresh air jump");
+
+  // Portal warps fighter from portal 0 -> portal 1 and sets cooldown preventing instant bounce-back
+  f.x = 300 - Shared.PHYSICS.playerW / 2;
+  f.y = 696 - 44 - Shared.PHYSICS.playerH / 2;
+  f.portalCdMs = 0;
+  const evWarp = Shared.stepFighterPhysics(f, { left: false, right: false, down: false, jump: false }, built.map, 1 / 60);
+  assert.ok(evWarp.teleported, "touching portal A must warp fighter to portal B");
+  assert.ok(Math.abs((f.x + Shared.PHYSICS.playerW / 2) - 1200) < 40, "fighter must emerge near portal B");
+  assert.ok(f.portalCdMs >= 900, "portal cooldown must prevent immediate loop-back");
+  const evNoRewarp = Shared.stepFighterPhysics(f, { left: false, right: false, down: false, jump: false }, built.map, 1 / 60);
+  assert.equal(evNoRewarp.teleported, null, "fighter on portal cooldown must not immediately re-warp");
+});
+
+test("Gun Mayhem v11 gm_map_store CRUD, 6-map student quota, likes, teacher feature/delete, persistence, and server custom map multiplayer support", () => {
+  const os = require("node:os");
+  const { createGmMapStore, MAX_MAPS_PER_STUDENT } = require(path.join(ROOT, "gm_map_store.js"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gm-store-test-"));
+  try {
+    const store = createGmMapStore({ dataDir: tmpDir });
+    store.loadInitialState();
+
+    const stuA = { userId: "stu_a", username: "同学A" };
+    const stuB = { userId: "stu_b", username: "同学B" };
+    const sampleMap = Shared.MAP_TEMPLATES[0].map;
+
+    // Student A publishes 6 maps -> 7th blocked by quota
+    const createdIds = [];
+    for (let i = 0; i < MAX_MAPS_PER_STUDENT; i++) {
+      const r = store.saveMap(stuA, { ...sampleMap, name: `星港图${i + 1}` });
+      assert.equal(r.ok, true);
+      createdIds.push(r.map.id);
+    }
+    const over = store.saveMap(stuA, { ...sampleMap, name: "超限图" });
+    assert.equal(over.ok, false);
+    assert.equal(over.code, "MAP_LIMIT_REACHED");
+
+    // Student B cannot overwrite or delete Student A's map
+    const hijack = store.saveMap(stuB, { id: createdIds[0], ...sampleMap, name: "篡改" });
+    assert.equal(hijack.ok, false);
+    assert.equal(hijack.code, "FORBIDDEN");
+    const badDel = store.deleteMap(createdIds[0], { userId: "stu_b", isAdmin: false });
+    assert.equal(badDel.ok, false);
+    assert.equal(badDel.code, "FORBIDDEN");
+
+    // Like & Teacher feature sorts map to the very top
+    const liked = store.toggleLike(createdIds[2], "stu_b");
+    assert.equal(liked.ok, true);
+    assert.equal(liked.liked, true);
+    assert.equal(liked.likes, 1);
+    const feat = store.toggleFeature(createdIds[4], "teacher");
+    assert.equal(feat.ok, true);
+    assert.equal(feat.featured, true);
+
+    const listed = store.listMaps("stu_b");
+    assert.equal(listed[0].id, createdIds[4], "teacher-featured map must sort first");
+    assert.equal(listed[1].id, createdIds[2], "most-liked map must sort second");
+
+    // Persistence across fresh store instance
+    store.flushSync();
+    const store2 = createGmMapStore({ dataDir: tmpDir });
+    store2.loadInitialState();
+    assert.equal(store2.listMaps().length, MAX_MAPS_PER_STUDENT);
+    assert.equal(store2.getMapData(createdIds[4]).name, "星港图5");
+
+    // Gun Mayhem server selects custom map, embeds customMap in snapshot, and increments playCount
+    const wsMap = new Map();
+    const sent = [];
+    const makeSock = (u) => {
+      const s = { readyState: 1, bufferedAmount: 0, send(d, cb) { sent.push(JSON.parse(d)); if (cb) cb(); }, terminate() {} };
+      wsMap.set(s, u);
+      return s;
+    };
+    const engine = createGunMayhemEngine({
+      safeSend(ws, obj) { sent.push(typeof obj === "string" ? JSON.parse(obj) : obj); },
+      getSocketUser(ws) { return wsMap.get(ws); },
+      getGameConfig() { return { arenaEnabled: true }; },
+      getCustomMap(id) { return store2.getMapData(id); },
+      onCustomMapPlay(id) { store2.recordPlay(id); }
+    });
+    const ws1 = makeSock(stuA);
+    engine.handleMessage(ws1, { type: "arena_join", payload: { roomId: "arena_lobby", mapId: createdIds[4] } });
+    const room = engine.getOrCreateRoom("arena_lobby");
+    assert.equal(room.mapId, createdIds[4], "arena_join with custom mapId must load that custom map");
+    const snap = engine._test.buildSnapshot(room, { includeLeaderboard: true, includeKillFeed: true });
+    assert.equal(snap.payload.mapId, createdIds[4]);
+    assert.ok(snap.payload.customMap && snap.payload.customMap.id === createdIds[4], "snapshot must embed customMap payload");
+    assert.equal(store2.listMaps().find((m) => m.id === createdIds[4]).playCount, 1);
+
+    // Teacher admin can delete any student map
+    const adminDel = store2.deleteMap(createdIds[0], { userId: "admin_1", isAdmin: true });
+    assert.equal(adminDel.ok, true);
+    engine.shutdownAllRooms();
+    store2.flushSync();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
