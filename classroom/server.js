@@ -22,6 +22,7 @@ const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
 const { createKdProfileStore } = require("./kd_profile_store");
 const { createSquireProfileStore } = require("./squire_profile_store");
+const { createSailProfileStore } = require("./sail_profile_store");
 const { createVibeStore } = require("./vibe_store");
 const { createGmMapStore } = require("./gm_map_store");
 const FPS3D_SHARED = require("./public/fps3d-map");
@@ -57,6 +58,9 @@ const kdProfileStore = createKdProfileStore({
 const squireProfileStore = createSquireProfileStore({
   dataDir: CHAT_DATA_DIR
 });
+const sailProfileStore = createSailProfileStore({
+  dataDir: CHAT_DATA_DIR
+});
 const vibeStore = createVibeStore({
   dataDir: CHAT_DATA_DIR
 });
@@ -73,7 +77,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-27-gunmayhem-v15";
+const CLIENT_BUILD_VERSION = "2026-12-30-sail-v1";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -90,6 +94,7 @@ const gameConfig = {
   knowledgeDuelEnabled: true,
   squireEnabled: true,
   magepkEnabled: true,
+  sailEnabled: true,
   vibeEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
@@ -105,6 +110,7 @@ const gameGraceTimers = {
   knowledgeDuel: null,
   squire: null,
   magepk: null,
+  sail: null,
   vibe: null
 };
 const gameShutdownGenerations = {
@@ -117,6 +123,7 @@ const gameShutdownGenerations = {
   knowledgeDuel: 0,
   squire: 0,
   magepk: 0,
+  sail: 0,
   vibe: 0
 };
 const gameShutdownEndsAt = {
@@ -129,6 +136,7 @@ const gameShutdownEndsAt = {
   knowledgeDuel: 0,
   squire: 0,
   magepk: 0,
+  sail: 0,
   vibe: 0
 };
 const gameArchives = {
@@ -141,6 +149,7 @@ const gameArchives = {
   knowledgeDuel: null,
   squire: null,
   magepk: null,
+  sail: null,
   vibe: null
 };
 const GAME_CONFIG_KEYS = {
@@ -153,6 +162,7 @@ const GAME_CONFIG_KEYS = {
   knowledgeDuel: "knowledgeDuelEnabled",
   squire: "squireEnabled",
   magepk: "magepkEnabled",
+  sail: "sailEnabled",
   vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
@@ -165,6 +175,7 @@ const GAME_DISPLAY_NAMES = {
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
   magepk: "贵族魔法PK场",
+  sail: "碧海淘金客",
   vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
@@ -692,6 +703,10 @@ function getGameShutdownSnapshot() {
     magepk: {
       active: !!gameGraceTimers.magepk,
       endsAt: gameShutdownEndsAt.magepk || 0
+    },
+    sail: {
+      active: !!gameGraceTimers.sail,
+      endsAt: gameShutdownEndsAt.sail || 0
     }
   };
 }
@@ -1603,6 +1618,12 @@ app.use(
   })
 );
 app.use(
+  "/games/sail/assets",
+  express.static(path.join(PUBLIC_DIR, "games", "sail", "assets"), {
+    maxAge: "7d"
+  })
+);
+app.use(
   "/assets",
   express.static(path.join(PUBLIC_DIR, "assets"), {
     maxAge: "7d"
@@ -2450,6 +2471,80 @@ function handleSaveSquireProfile(req, res) {
 app.put("/api/squire/profile", handleSaveSquireProfile);
 app.post("/api/squire/profile", handleSaveSquireProfile);
 
+// ============================================================================
+// 《碧海淘金客 · 像素大航海》云端存档 API（九宫格搜打撤独立进度，不发放 CS 积分）
+// ============================================================================
+app.get("/api/sail/profile", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const token = extractSessionTokenAllowCookie(req);
+  const auth = authStore.verifySessionToken(token);
+  if (!auth) {
+    if (req.query && String(req.query.optional || "") === "1") {
+      return res.json({
+        status: "guest",
+        authenticated: false,
+        self: null,
+        profile: null,
+        gameEnabled: !!gameConfig.sailEnabled
+      });
+    }
+    return res.status(401).json({ status: "error", code: "UNAUTHORIZED", message: "请先登录学生或教师账号" });
+  }
+  setChatSessionCookie(res, auth.session.token, req);
+  syncUserCache(auth.account);
+  const isTeacher = isAdminRole(auth.account.role);
+  const isSuperAdmin = isSuperAdminRole(auth.account.role) && (!!auth.session.isSuperAdmin || process.env.CHAT_CLOUD_MODE === "1");
+  const self = serializeUser(auth.account, {
+    isAdmin: isTeacher,
+    isSuperAdmin
+  });
+  return res.json({
+    status: "ok",
+    authenticated: true,
+    self: { ...self, isTeacher, isSuperAdmin },
+    profile: sailProfileStore.getProfile(auth.account.userId),
+    gameEnabled: !!gameConfig.sailEnabled && !isUserGameBanned(auth.account),
+    gameBanned: isUserGameBanned(auth.account)
+  });
+});
+
+function handleSaveSailProfile(req, res) {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSessionAllowCookie(req, res);
+  if (!auth) return;
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_BANNED",
+      message: "老师已禁止你游玩游戏，当前不可保存航海存档"
+    });
+  }
+  if (req.body && req.body.reset === true) {
+    sailProfileStore.resetProfile(auth.account.userId);
+    return res.json({
+      status: "ok",
+      reset: true,
+      profile: null,
+      updatedAt: Date.now()
+    });
+  }
+  const payload = (req.body && req.body.profile && typeof req.body.profile === "object")
+    ? req.body.profile
+    : req.body;
+  const saved = sailProfileStore.saveProfile(auth.account.userId, payload);
+  if (!saved) {
+    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "碧海淘金客存档格式无效" });
+  }
+  return res.json({
+    status: "ok",
+    profile: saved,
+    updatedAt: saved.updatedAt
+  });
+}
+
+app.put("/api/sail/profile", handleSaveSailProfile);
+app.post("/api/sail/profile", handleSaveSailProfile);
+
 app.post("/api/auth/change-password", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
@@ -2702,6 +2797,7 @@ app.delete("/api/admin/accounts/:userId", (req, res) => {
   economyStore.deleteUserEconomy(targetUserId);
   kdProfileStore.deleteProfile(targetUserId);
   squireProfileStore.deleteProfile(targetUserId);
+  sailProfileStore.deleteProfile(targetUserId);
   mutedUsers.delete(targetUserId);
   if (muteCoolingTimers.has(targetUserId)) {
     clearTimeout(muteCoolingTimers.get(targetUserId));
@@ -4690,6 +4786,22 @@ function finalizeMagepkShutdown(wss, generation) {
   });
 }
 
+function finalizeSailShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.sail || gameConfig.sailEnabled) return;
+  gameGraceTimers.sail = null;
+  gameShutdownEndsAt.sail = 0;
+  gameArchives.sail = { game: "sail", archivedAt: Date.now() };
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "sail",
+      phase: "locked",
+      archive: gameArchives.sail
+    }
+  });
+}
+
 function finalizeVibeShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.vibe || gameConfig.vibeEnabled) return;
   gameGraceTimers.vibe = null;
@@ -4717,6 +4829,7 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     knowledgeDuel: finalizeKnowledgeDuelShutdown,
     squire: finalizeSquireShutdown,
     magepk: finalizeMagepkShutdown,
+    sail: finalizeSailShutdown,
     vibe: finalizeVibeShutdown
   };
   const handler = finalizers[gameType];
@@ -6400,6 +6513,7 @@ function gracefulFlush() {
     taskStore.flushSync();
     kdProfileStore.flushSync();
     squireProfileStore.flushSync();
+    sailProfileStore.flushSync();
     vibeStore.flushSync();
     gmMapStore.flushSync();
   } catch (_) {}
@@ -6430,6 +6544,7 @@ module.exports = {
   taskStore,
   kdProfileStore,
   squireProfileStore,
+  sailProfileStore,
   vibeStore,
   gmMapStore,
   fps3dEngine,

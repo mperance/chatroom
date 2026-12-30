@@ -312,7 +312,7 @@ function maybeAutoReloadForHotUpdate(serverVersion) {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, magepkEnabled: true, vibeEnabled: true };
+let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, magepkEnabled: true, sailEnabled: true, vibeEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -321,7 +321,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, magepk: 0, vibe: 0 };
+let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, magepk: 0, sail: 0, vibe: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -555,6 +555,7 @@ function handleIncomingMessage(data) {
     if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
     if (typeof window.handleSquireLogout === "function") window.handleSquireLogout();
     if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
+    if (typeof window.handleSailLogout === "function") window.handleSailLogout();
     if (typeof closeSnakeStage === "function") closeSnakeStage();
     if (typeof closeGameStage === "function") closeGameStage();
     resetLocalSessionState();
@@ -609,6 +610,7 @@ function handleIncomingMessage(data) {
       pendingGameShutdowns.knowledgeDuel = payload.gameShutdowns.knowledgeDuel?.active ? payload.gameShutdowns.knowledgeDuel.endsAt : 0;
       pendingGameShutdowns.squire = payload.gameShutdowns.squire?.active ? payload.gameShutdowns.squire.endsAt : 0;
       pendingGameShutdowns.magepk = payload.gameShutdowns.magepk?.active ? payload.gameShutdowns.magepk.endsAt : 0;
+      pendingGameShutdowns.sail = payload.gameShutdowns.sail?.active ? payload.gameShutdowns.sail.endsAt : 0;
     }
     if (typeof payload.globalMuteUndoUntil === "number") {
       globalMuteUndoUntil = payload.globalMuteUndoUntil;
@@ -678,6 +680,9 @@ function handleIncomingMessage(data) {
     }
     if (typeof window.handleMagepkAuthAck === "function") {
       window.handleMagepkAuthAck();
+    }
+    if (typeof window.handleSailAuthAck === "function") {
+      window.handleSailAuthAck();
     }
     if (currentSessionToken) {
       authFetch("/api/auth/me").catch(() => {});
@@ -793,6 +798,9 @@ function handleIncomingMessage(data) {
         if (game === "magepk" && typeof window.handleMagepkGameConfig === "function") {
           window.handleMagepkGameConfig(true);
         }
+        if (game === "sail" && typeof window.handleSailGameConfig === "function") {
+          window.handleSailGameConfig(true);
+        }
       } else if (showFps3dArchive && typeof window.showFps3dArchiveModal === "function") {
         document.getElementById("game-shutdown-overlay")?.classList.remove("show");
         window.showFps3dArchiveModal(archive);
@@ -804,6 +812,8 @@ function handleIncomingMessage(data) {
         else if (game === "squire" && typeof window.closeSquireStage === "function") window.closeSquireStage();
         else if (game === "magepk" && typeof window.handleMagepkGameConfig === "function") window.handleMagepkGameConfig(false);
         else if (game === "magepk" && typeof window.closeMagepkStage === "function") window.closeMagepkStage();
+        else if (game === "sail" && typeof window.handleSailGameConfig === "function") window.handleSailGameConfig(false);
+        else if (game === "sail" && typeof window.closeSailStage === "function") window.closeSailStage();
         else if (game === "vibe") {
           if (typeof window.VibeLab?.onLabToggled === "function") window.VibeLab.onLabToggled(false);
         }
@@ -817,7 +827,7 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_phased_shutdown") {
     const game = data.payload?.game;
-    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "magepk") {
+    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "magepk" || game === "sail") {
       pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
       showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
       updateGameControlsUI();
@@ -3474,6 +3484,7 @@ async function fetchServerInfo() {
         pendingGameShutdowns.knowledgeDuel = data.gameShutdowns.knowledgeDuel?.active ? data.gameShutdowns.knowledgeDuel.endsAt : 0;
         pendingGameShutdowns.squire = data.gameShutdowns.squire?.active ? data.gameShutdowns.squire.endsAt : 0;
         pendingGameShutdowns.magepk = data.gameShutdowns.magepk?.active ? data.gameShutdowns.magepk.endsAt : 0;
+        pendingGameShutdowns.sail = data.gameShutdowns.sail?.active ? data.gameShutdowns.sail.endsAt : 0;
       }
       if (typeof data.globalMuteUndoUntil === "number") {
         globalMuteUndoUntil = data.globalMuteUndoUntil;
@@ -3713,6 +3724,7 @@ async function performLogout() {
   if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
   if (typeof window.handleSquireLogout === "function") window.handleSquireLogout();
   if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
+  if (typeof window.handleSailLogout === "function") window.handleSailLogout();
   const wasHost = !!(currentServerInfo && currentServerInfo.isHost);
   try {
     if (currentSessionToken) {
@@ -4596,7 +4608,7 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
 
   const gameName = game === "snake"
     ? "贪吃蛇大作战"
-    : (game === "arena" ? "混乱大枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : (game === "squire" ? "再派见习骑士来" : (game === "magepk" ? "贵族魔法PK场" : "你画我猜")))));
+    : (game === "arena" ? "混乱大枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : (game === "squire" ? "再派见习骑士来" : (game === "magepk" ? "贵族魔法PK场" : (game === "sail" ? "碧海淘金客" : "你画我猜"))))));
   overlay.classList.add("show");
 
   if (phase === "countdown") {
@@ -4781,6 +4793,21 @@ function updateAdminUI() {
       magepkText.textContent = "魔法PK已关闭";
     }
   }
+  const sailBtn = document.getElementById("admin-toggle-sail-btn");
+  const sailText = document.getElementById("admin-sail-text");
+  if (sailBtn && sailText) {
+    const pending = pendingGameShutdowns.sail > Date.now();
+    if (pending) {
+      sailBtn.className = "admin-pill-btn active-danger";
+      sailText.textContent = "航海封盘中";
+    } else if (gameConfig.sailEnabled !== false) {
+      sailBtn.className = "admin-pill-btn active-success";
+      sailText.textContent = "航海运行中";
+    } else {
+      sailBtn.className = "admin-pill-btn active-danger";
+      sailText.textContent = "航海已关闭";
+    }
+  }
   const vibeBtn = document.getElementById("admin-toggle-vibe-btn");
   const vibeText = document.getElementById("admin-vibe-text");
   if (vibeBtn && vibeText) {
@@ -4912,6 +4939,10 @@ function updateGameControlsUI() {
   if (gameConfig.magepkEnabled === false && !magepkPending && typeof window.handleMagepkGameConfig === "function") {
     window.handleMagepkGameConfig(false);
   }
+  const sailPending = pendingGameShutdowns.sail > Date.now();
+  if (gameConfig.sailEnabled === false && !sailPending && typeof window.handleSailGameConfig === "function") {
+    window.handleSailGameConfig(false);
+  }
   if (typeof window.AppRouter?.syncPortalUI === "function") {
     window.AppRouter.syncPortalUI();
   }
@@ -4927,6 +4958,7 @@ const adminTogglePveBtn = document.getElementById("admin-toggle-pve-btn");
 const adminToggleKdBtn = document.getElementById("admin-toggle-kd-btn");
 const adminToggleSquireBtn = document.getElementById("admin-toggle-squire-btn");
 const adminToggleMagepkBtn = document.getElementById("admin-toggle-magepk-btn");
+const adminToggleSailBtn = document.getElementById("admin-toggle-sail-btn");
 const adminToggleVibeBtn = document.getElementById("admin-toggle-vibe-btn");
 const adminPanelToggle = document.getElementById("admin-panel-toggle");
 const adminUndoBtn = document.getElementById("admin-undo-btn");
@@ -5099,6 +5131,24 @@ if (adminToggleMagepkBtn) {
         type: "admin_toggle_game",
         payload: {
           game: "magepk",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleSailBtn) {
+  adminToggleSailBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        gameConfig.sailEnabled === false || pendingGameShutdowns.sail > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "sail",
           enable: currentlyUnavailable
         }
       }));
@@ -7157,7 +7207,7 @@ if (reviewTaskDeleteBtn) {
 // 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
 // ======================================================================
 window.AppRouter = (() => {
-  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire", "knowledge-duel", "squire", "magepk"]);
+  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire", "knowledge-duel", "squire", "magepk", "sail"]);
   let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
   let hasAppliedInitialRoute = false;
   let currentRoute = "hub";
@@ -7386,6 +7436,7 @@ window.AppRouter = (() => {
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false || pendingGameShutdowns.knowledgeDuel > Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false || pendingGameShutdowns.squire > Date.now();
     if (gameId === "magepk") return gameConfig.magepkEnabled === false || pendingGameShutdowns.magepk > Date.now();
+    if (gameId === "sail") return gameConfig.sailEnabled === false || pendingGameShutdowns.sail > Date.now();
     return false;
   }
 
@@ -7399,6 +7450,7 @@ window.AppRouter = (() => {
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false && pendingGameShutdowns.knowledgeDuel <= Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false && pendingGameShutdowns.squire <= Date.now();
     if (gameId === "magepk") return gameConfig.magepkEnabled === false && pendingGameShutdowns.magepk <= Date.now();
+    if (gameId === "sail") return gameConfig.sailEnabled === false && pendingGameShutdowns.sail <= Date.now();
     return false;
   }
 
@@ -7417,6 +7469,7 @@ window.AppRouter = (() => {
       if (typeof window.closeKnowledgeDuelStage === "function") window.closeKnowledgeDuelStage();
       if (typeof window.closeSquireStage === "function") window.closeSquireStage();
       if (typeof window.closeMagepkStage === "function") window.closeMagepkStage();
+      if (typeof window.closeSailStage === "function") window.closeSailStage();
     } finally {
       isRoutingTransition = false;
     }
@@ -7437,6 +7490,8 @@ window.AppRouter = (() => {
       window.openSquireStage();
     } else if (gameId === "magepk" && typeof window.openMagepkStage === "function") {
       window.openMagepkStage();
+    } else if (gameId === "sail" && typeof window.openSailStage === "function") {
+      window.openSailStage();
     } else if (gameId === "draw" && typeof openGameStage === "function") {
       if (typeof switchSession === "function") {
         switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
@@ -7761,6 +7816,7 @@ window.AppRouter = (() => {
     syncAdminBtnPair("hub-admin-kd-btn", "hub-admin-kd-text", "admin-toggle-kd-btn", "admin-kd-text");
     syncAdminBtnPair("hub-admin-squire-btn", "hub-admin-squire-text", "admin-toggle-squire-btn", "admin-squire-text");
     syncAdminBtnPair("hub-admin-magepk-btn", "hub-admin-magepk-text", "admin-toggle-magepk-btn", "admin-magepk-text");
+    syncAdminBtnPair("hub-admin-sail-btn", "hub-admin-sail-text", "admin-toggle-sail-btn", "admin-sail-text");
     syncAdminBtnPair("hub-admin-vibe-btn", "hub-admin-vibe-text", "admin-toggle-vibe-btn", "admin-vibe-text");
 
     const vibeBanner = document.getElementById("hub-vibe-banner");
@@ -7839,6 +7895,15 @@ window.AppRouter = (() => {
         "8大属性 · 实时格斗",
         gameConfig.magepkEnabled !== false
           ? "免登录直进 · 演武场与 1v1 擂台"
+          : "老师已暂停该游戏"
+      ],
+      [
+        "sail",
+        gameConfig.sailEnabled !== false,
+        pendingGameShutdowns.sail > Date.now(),
+        "九宫海域 · 海上搜打撤",
+        gameConfig.sailEnabled !== false
+          ? "免登录直进 · 九宫格搜打撤 · 云存档"
           : "老师已暂停该游戏"
       ]
     ];
@@ -8086,6 +8151,7 @@ window.AppRouter = (() => {
     bindProxyClick("hub-admin-kd-btn", "admin-toggle-kd-btn");
     bindProxyClick("hub-admin-squire-btn", "admin-toggle-squire-btn");
     bindProxyClick("hub-admin-magepk-btn", "admin-toggle-magepk-btn");
+    bindProxyClick("hub-admin-sail-btn", "admin-toggle-sail-btn");
     bindProxyClick("hub-admin-vibe-btn", "admin-toggle-vibe-btn");
     bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");
     bindProxyClick("hub-quick-admin-btn", "admin-accounts-btn");

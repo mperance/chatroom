@@ -54,6 +54,12 @@
       button: document.getElementById("magepk-fullscreen-btn"),
       content: () => document.querySelector("#magepk-game-stage .spire-playfield"),
       canvas: () => null
+    },
+    {
+      stage: document.getElementById("sail-game-stage"),
+      button: document.getElementById("sail-fullscreen-btn"),
+      content: () => document.querySelector("#sail-game-stage .spire-playfield"),
+      canvas: () => null
     }
   ].filter((config) => config.stage && config.button);
 

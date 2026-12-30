@@ -44,7 +44,8 @@ test("PvZ is completely removed and static cache headers + WS deflate + hidden l
     const infoRes = await fetchRaw(`${baseUrl}/api/info`);
     assert.equal(infoRes.status, 200);
     const info = JSON.parse(infoRes.body);
-    assert.equal(info.clientVersion, "2026-12-27-gunmayhem-v15");
+    assert.equal(info.clientVersion, "2026-12-30-sail-v1");
+    assert.equal(info.gameConfig.sailEnabled, true);
     assert.equal("pvzEnabled" in info.gameConfig, false);
     assert.equal("pvz" in info.gameShutdowns, false);
 
@@ -82,6 +83,10 @@ test("PvZ is completely removed and static cache headers + WS deflate + hidden l
     assert.equal(studioJsRes.status, 200);
     assert.match(String(studioJsRes.headers["cache-control"] || ""), /max-age=604800/);
 
+    const sailAssetRes = await fetchRaw(`${baseUrl}/games/sail/assets/pxl/out/extras/sprites/title_emblem.png`);
+    assert.equal(sailAssetRes.status, 200);
+    assert.match(String(sailAssetRes.headers["cache-control"] || ""), /max-age=604800/);
+
     const styleRes = await fetchRaw(`${baseUrl}/style.css?v=gm13`);
     assert.equal(styleRes.status, 200);
     assert.match(styleRes.body, /\.gm-asset-card/);
@@ -116,6 +121,11 @@ test("Client market thundering-herd guard and hidden iframe rAF freezes are wire
   assert.match(magepkMain, /function shouldRunLoop\(/);
   assert.match(magepkMain, /cancelAnimationFrame\(rafId\)/);
   assert.match(magepkMain, /payload\.scores === undefined && onlineRoom\?\.scores/);
+
+  const sailHtml = fs.readFileSync(path.join(__dirname, "../public/games/sail/index.html"), "utf8");
+  assert.match(sailHtml, /function shouldRunLoop\(/);
+  assert.match(sailHtml, /cancelAnimationFrame\(rafId\)/);
+  assert.match(sailHtml, /document\.addEventListener\('visibilitychange',\s*syncRenderLoop\)/);
 });
 
 test("Gun Mayhem and MagePK omit redundant leaderboard/scores on routine ticks to save bandwidth", () => {

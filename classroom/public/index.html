@@ -7,7 +7,7 @@
   <base href="/">
   <title>比特老师 · 云课堂聊天室</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6b5b'/%3E%3Cpath d='M19 21h26v18H31l-9 7v-7h-3z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=gm13_minimap1_gban1">
+  <link rel="stylesheet" href="style.css?v=gm13_minimap1_gban1_sail1">
 </head>
 <body data-app-route="hub" data-active-game="none" data-auth-locked="true">
   <!-- 全息呼吸背板 (Holographic Breathing Ambient Mesh + Noise + Pointer Glow) -->
@@ -90,6 +90,9 @@
           </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-magepk-btn" title="点击开关贵族魔法PK场服务">
             <span class="pill-label" id="hub-admin-magepk-text">魔法PK运行中</span>
+          </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-sail-btn" title="点击开关碧海淘金客服务">
+            <span class="pill-label" id="hub-admin-sail-text">航海运行中</span>
           </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-vibe-btn" title="点击开关 VibeCoding 实验室">
             <span class="pill-label" id="hub-admin-vibe-text">实验室开放中</span>
@@ -563,6 +566,25 @@
             </div>
           </div>
         </button>
+
+        <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-sail" data-game-route="sail" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true" style="background:radial-gradient(circle at 76% 24%, rgba(56,189,248,0.42), rgba(12,26,48,0.95) 64%), linear-gradient(135deg, rgba(223,164,66,0.22), rgba(11,18,34,0.94));">
+            <img class="cartridge-gif" src="/games/sail/assets/pxl/out/islands/sprites/port_sunhaven.png" alt="" style="image-rendering:pixelated;object-fit:contain;opacity:0.42;transform:scale(0.85) translate(24%, -6%);">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="/games/sail/assets/pxl/out/extras/sprites/title_emblem.png" alt="碧海淘金客图标" style="image-rendering:pixelated;object-fit:contain;"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-sail">运行中</span>
+            </div>
+            <h3>碧海淘金客 · 像素大航海</h3>
+            <p>纯手绘像素海上搜打撤 · 九宫格数字盘海域 · 6级护甲穿深 &amp; 1%大红搜刮 · 4层母港仓库 · 读条维修包与海战配乐</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-sail">免登录直进 · 九宫格搜打撤 · 云存档</span>
+              <span class="game-hub-play">扬帆起航 →</span>
+            </div>
+          </div>
+        </button>
       </div>
     </div>
   </section>
@@ -770,6 +792,10 @@
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-magepk-btn" title="点击开关贵族魔法PK场服务">
                 <svg class="ui-icon pill-icon" id="admin-magepk-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
                 <span class="pill-label" id="admin-magepk-text">魔法PK运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-sail-btn" title="点击开关碧海淘金客服务">
+                <svg class="ui-icon pill-icon" id="admin-sail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-wind"></use></svg>
+                <span class="pill-label" id="admin-sail-text">航海运行中</span>
               </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-vibe-btn" title="点击开关 VibeCoding 实验室">
                 <svg class="ui-icon pill-icon" id="admin-vibe-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
@@ -1406,6 +1432,36 @@
             allow="autoplay"
             style="display:block;width:100%;height:100%;border:0;"
             data-src="/games/magepk/index.html?embed=chatroom&v=perf1"
+          ></iframe>
+        </div>
+      </section>
+
+      <!-- ⛵ 碧海淘金客 iframe 舞台（纯手绘像素大航海 · 九宫格数字盘搜打撤 · 云存档 + 教师热暂停） -->
+      <section id="sail-game-stage" class="spire-game-stage" style="display:none;" aria-label="碧海淘金客">
+        <div class="game-stage-header spire-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round">⛵ 碧海淘金客</span>
+            <span class="game-category-tag" id="sail-stage-status">纯手绘像素大航海 · 九宫格搜打撤 · 6级护甲穿深 &amp; 4层母港仓库</span>
+          </div>
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary" id="sail-back-games-btn">返回游戏中心</button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="sail-fullscreen-btn" title="全屏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="sail-close-btn" title="收起">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+        <div class="spire-playfield" id="sail-playfield">
+          <iframe
+            id="sail-game-frame"
+            title="碧海淘金客 · 像素大航海海上搜打撤"
+            allow="autoplay; clipboard-write"
+            style="display:block;width:100%;height:100%;border:0;"
+            data-src="/games/sail/index.html?embed=chatroom&v=sail1"
           ></iframe>
         </div>
       </section>
@@ -2875,13 +2931,14 @@
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1_awp2"></script>
-  <script src="game-fullscreen.js?v=perf1"></script>
-  <script src="app.js?v=gm15"></script>
+  <script src="game-fullscreen.js?v=sail1"></script>
+  <script src="app.js?v=sail1"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=perf1"></script>
   <script src="magepk-stage.js?v=perf1"></script>
+  <script src="sail-stage.js?v=sail1"></script>
   <script src="gun-mayhem-shared.js?v=gm15"></script>
   <script src="arena.js?v=gm15"></script>
 
@@ -3359,7 +3416,24 @@
             </div>
           </article>
 
-          <!-- 第 2 板块：混乱大枪战重大更新 -->
+          <!-- 第 2 板块：全新像素大航海搜打撤游戏《碧海淘金客》重磅上线 -->
+          <article class="changelog-card">
+            <div class="changelog-card-media" style="background:radial-gradient(circle at 50% 42%, #1e5f7a, #0e1a30 78%);display:flex;align-items:center;justify-content:center;gap:14px;">
+              <img src="/games/sail/assets/pxl/out/ships_player/sprites/ship_galleon_e.png" alt="碧海淘金客黄金战船" loading="lazy" style="width:auto;height:74%;object-fit:contain;image-rendering:pixelated;">
+              <img src="/games/sail/assets/pxl/out/delta_red_treasures/sprites/good_ocean_tear.png" alt="海洋之泪大红" loading="lazy" style="width:auto;height:52%;object-fit:contain;image-rendering:pixelated;">
+              <span class="changelog-tag is-game">全新大作</span>
+            </div>
+            <div class="changelog-card-content">
+              <h4>碧海淘金客 · 像素大航海搜打撤</h4>
+              <ul>
+                <li><b>3×3 九宫格数字盘海域</b>：1/3/7/9 四角出生（仅 1~2 级船）、4/8/6/2 为 3~4 级中危区、正中 5 号核心区集结 5~6 级重甲旗舰；每格配有专属绿色撤离灯塔与同级拦截船。</li>
+                <li><b>硬核海上搜打撤</b>：实景母港 4 层仓库 &amp; 三联拖拽换装、6 级护甲严格穿深跳弹、1% 绝密大红（海洋之泪 / 3×3 藏宝箱）与 10% 小金转圈摸箱、读条维修包与原创像素配乐。</li>
+                <li><b>免登录账号云存档</b>：进度绑定云课堂账号，切换机房电脑也能无缝续玩！</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- 第 3 板块：混乱大枪战重大更新 -->
           <article class="changelog-card">
             <div class="changelog-card-media">
               <img src="assets/changelog/gun_mayhem.jpg" alt="混乱大枪战可视化地图工坊与10大陷阱实机画面" loading="lazy">
