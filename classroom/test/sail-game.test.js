@@ -14,7 +14,8 @@ process.env.CHAT_CLOUD_MODE = "1";
 process.env.CHAT_GAME_GRACE_MS = "0";
 process.env.CHAT_TEACHER_INITIAL_PASSWORD = "adminpass123";
 
-const { startServer, authStore, sailProfileStore } = require("../server.js");
+const { startServer, authStore, sailProfileStore, sailSeaEngine } = require("../server.js");
+const { createSailSeaEngine } = require("../sail_sea_server.js");
 const { createSailProfileStore } = require("../sail_profile_store.js");
 
 async function requestJson(baseUrl, method, urlPath, body = null, headers = {}) {
@@ -56,17 +57,28 @@ function connectWsAndAuth(wsUrl, sessionToken) {
   });
 }
 
-function waitForMsg(messages, predicate, timeoutMs = 2500) {
+function waitForMsg(messages, predicate, timeoutMs = 2500, label = "WS message") {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const check = () => {
       const found = messages.find(predicate);
       if (found) return resolve(found);
-      if (Date.now() - start > timeoutMs) return reject(new Error("Timed out waiting for WS message"));
+      if (Date.now() - start > timeoutMs) return reject(new Error(`Timed out waiting for ${label}`));
       setTimeout(check, 20);
     };
     check();
   });
+}
+
+function send(client, type, payload = {}) {
+  client.ws.send(JSON.stringify({ type, payload }));
+}
+
+async function receive(client, type, matches = () => true) {
+  const messages = client.messages;
+  const msg = await waitForMsg(messages, m => m.type === type && matches(m.payload), 3000, type);
+  messages.splice(messages.indexOf(msg), 1);
+  return msg.payload;
 }
 
 test("sail_profile_store saves, reloads, validates, and resets student saves cleanly", () => {
@@ -126,11 +138,19 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
     "/games/sail/index.html?embed=chatroom&v=sail1",
     "/games/sail/assets/game-manifest.js?v=sail1",
     "/games/sail/js/config.js?v=sail1",
-    "/games/sail/js/world.js?v=sail1",
-    "/games/sail/js/audio.js?v=sail1",
+    "/games/sail/js/world.js?v=sail2",
+    "/games/sail/js/net.js?v=sail2",
+    "/games/sail/js/renderer.js?v=sail2",
+    "/games/sail/js/audio.js?v=sail2",
+    "/games/sail/assets/art/bg_ocean_vault.png",
+    "/games/sail/assets/art/bg_harbor_dusk.png",
+    "/games/sail/assets/art/bg_core5_storm.png",
     "/games/sail/assets/pxl/out/extras/sprites/title_emblem.png",
     "/games/sail/assets/pxl/out/delta_red_treasures/sprites/good_ocean_tear.png",
-    "/games/sail/assets/audio/out/music/bgm_harbor.wav"
+    "/games/sail/assets/audio/out/music/bgm_harbor.wav",
+    "/games/sail/assets/audio/out/sfx/sfx_extract_victory.wav",
+    "/games/sail/assets/audio/out/sfx/sfx_pvp_kill.wav",
+    "/games/sail/assets/audio/out/sfx/sfx_crate_open.wav"
   ]) {
     const res = await fetch(`${baseUrl}${urlPath}`);
     assert.equal(res.status, 200, `Expected 200 OK for ${urlPath}`);
@@ -158,7 +178,7 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
 
   const imp = await requestJson(baseUrl, "POST", "/api/admin/accounts/import", {
     preview: false,
-    text: "sail_stu1\t航海小明\tpass1234"
+    text: "sail_stu1\t航海小明\tpass1234\nsail_stu2\t航海小红\tpass1234\nsail_stu3\t航海小林\tpass1234"
   }, teacherHeaders);
   assert.equal(imp.status, 200);
 
@@ -199,6 +219,7 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
+  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-mp-v2");
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_toggle_game",
@@ -209,6 +230,8 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
     (m) => m.type === "admin_game_config_update" && m.payload?.game === "sail" && m.payload?.gameConfig?.sailEnabled === false
   );
   assert.equal(lockMsg.payload.phase, "locked");
+  send(stuWs, "sail_deploy");
+  assert.match((await receive(stuWs, "sail_error")).message, /暂停/);
 
   const lockedGet = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
   assert.equal(lockedGet.data.gameEnabled, false);
@@ -225,11 +248,17 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
 
   // 5b. Per-student game ban blocks /api/sail/profile saving with 403 GAME_BANNED
   const stuUid = stuLogin.data.self.userId;
+  send(stuWs, "sail_deploy");
+  await receive(stuWs, "sail_joined");
   teacherWs.ws.send(JSON.stringify({
     type: "admin_game_ban_user",
     payload: { targetUserId: stuUid, gameBanned: true }
   }));
   await waitForMsg(stuWs.messages, (m) => m.type === "admin_game_ban_update" && m.payload?.gameBanned === true);
+  assert.equal(sailSeaEngine.getLiveStats().onlineCount, 0);
+  send(stuWs, "sail_deploy");
+  await waitForMsg(stuWs.messages, m => m.type === "warning" && /禁止你游玩游戏/.test(m.content));
+  assert.equal(sailSeaEngine.getLiveStats().onlineCount, 0);
   const bannedGet = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
   assert.equal(bannedGet.data.gameBanned, true);
   assert.equal(bannedGet.data.gameEnabled, false);
@@ -251,4 +280,278 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
   assert.equal(resetRes.data.reset, true);
   const afterReset = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
   assert.equal(afterReset.data.profile, null);
+
+  async function connectStudent(account) {
+    const login = await requestJson(baseUrl, "POST", "/api/auth/login", { account, password: "pass1234" });
+    assert.equal(login.status, 200);
+    return connectWsAndAuth(wsUrl, login.data.sessionToken);
+  }
+  const red = await connectStudent("sail_stu2");
+  const lin = await connectStudent("sail_stu3");
+  await exerciseSharedSea(t, teacherWs, stuWs, red, lin);
+});
+
+async function exerciseSharedSea(t, teacher, a, b, c) {
+  const [aId, bId, cId] = [a, b, c].map(client => client.authAck.self.userId);
+  const ship = {
+    shipId: "frigate", shipName: "海风号", armorTier: 4, hp: 310, maxHp: 400,
+    shield: 50, maxShield: 60, x: 5400, y: 3600, angle: 1, sectorNum: 5
+  };
+  await t.test("shared_sea distributes simultaneous deployments and syncs the harbor", async () => {
+    send(teacher, "sail_lobby_sub");
+    assert.deepEqual(await receive(teacher, "sail_lobby_state"), { enabled: true, players: [], onlineCount: 0 });
+    send(a, "sail_deploy", ship);
+    send(b, "sail_deploy", ship);
+    const joined = await Promise.all([a, b].map(client => receive(client, "sail_joined")));
+    assert.deepEqual(joined.map(j => j.selfUserId), [aId, bId]);
+    assert.notEqual(joined[0].assignedSector, joined[1].assignedSector);
+    for (const j of joined) {
+      assert.ok([1, 3, 7, 9].includes(j.assignedSector));
+      assert.equal(7 + Math.floor(j.x / 3600) - 3 * Math.floor(j.y / 2400), j.assignedSector);
+    }
+    const first = joined.findIndex(j => j.onlineCount === 1);
+    const second = joined[1 - first];
+    assert.equal(second.onlineCount, 2);
+    assert.equal(second.players[0].userId, joined[first].selfUserId);
+    assert.equal((await receive([a, b][first], "sail_player_join")).player.userId, second.selfUserId);
+    const lobby = await receive(teacher, "sail_lobby_state", p => p.onlineCount === 2);
+    assert.equal(lobby.players.length, 2);
+    assert.equal(lobby.players[0].shipName, ship.shipName);
+    send(c, "sail_deploy", ship);
+    assert.equal((await receive(c, "sail_joined")).onlineCount, 3);
+  });
+
+  await t.test("world snapshots repeat, coordinates clamp, and fire is limited to 20 per second", async () => {
+    send(a, "sail_state", { ...ship, x: 8123.7, y: -80, vx: 13, vy: 7, inSmoke: true });
+    const frame = await receive(b, "sail_world_state", p => p.players.some(s => s.userId === aId && s.inSmoke));
+    const s = frame.players.find(s => s.userId === aId);
+    assert.deepEqual([s.x, s.y, s.sectorNum, s.vx, s.hp, frame.onlineCount], [8124, 0, 9, 13, 310, 3]);
+    const next = await receive(b, "sail_world_state", p => p.t > frame.t);
+    assert.ok(next.t - frame.t >= 40 && next.t - frame.t < 1000);
+    for (let i = 0; i < 22; i++) {
+      send(a, "sail_fire", { x: 8124, y: 0, vx: 500, color: "#abc", style: "cannon", dmg: 75 });
+    }
+    // 同一条连接的下一条可靠事件用作屏障。
+    send(a, "sail_pvp_hit", { targetUserId: aId, dmg: 20 });
+    send(a, "sail_pvp_hit", {
+      targetUserId: bId, dmg: 900, pen: 56, ammoTier: 3, weaponName: "舰炮", hitX: 15, hitY: 16
+    });
+    const damage = await receive(b, "sail_pvp_damage");
+    assert.equal(damage.attackerId, aId);
+    assert.equal(damage.dmg, 450);
+    assert.equal(damage.weaponName, "舰炮");
+    const fx = await receive(a, "sail_pvp_hit_fx");
+    assert.equal(fx.targetUserId, bId);
+    assert.equal(fx.attackerId, aId);
+    assert.ok(!a.messages.some(m => m.type === "sail_remote_fire" || m.type === "sail_pvp_damage"));
+    const shots = b.messages.filter(m => m.type === "sail_remote_fire");
+    assert.equal(shots.length, 20);
+    assert.equal(shots[0].payload.shooterId, aId);
+    assert.equal(shots[0].payload.vx, 500);
+  });
+
+  let crate;
+  await t.test("sinking removes the victim and sends the same sanitized wreck to all three sockets", async () => {
+    send(b, "sail_player_sunk", {
+      killerUserId: aId, killerName: "伪造", x: 8100, y: 120, sectorNum: 9, shipTier: 5,
+      lootItems: [
+        { uid: "gem", id: "ruby", name: "红宝石", tier: 5, qty: 2, extra: 123 },
+        { uid: "gem", id: "duplicate" }, { id: "safe", insured: true }
+      ],
+      armoryItems: [{ uid: "ammo", id: "shell", qty: 6 }]
+    });
+    const left = await receive(a, "sail_player_leave", p => p.userId === bId);
+    assert.equal(left.onlineCount, 2);
+    crate = (await receive(a, "sail_crate_spawn")).crate;
+    assert.deepEqual((await receive(b, "sail_crate_spawn")).crate, crate);
+    assert.deepEqual((await receive(c, "sail_crate_spawn")).crate, crate);
+    assert.match(crate.id, /^pwreck_/);
+    assert.equal(crate.isShared && crate.isPlayerWreck, true);
+    assert.equal(crate.grade, "boss");
+    assert.equal(crate.killerName, a.authAck.self.username);
+    assert.equal(crate.slots.length, 2);
+    assert.equal(crate.slots[0].extra, undefined);
+    assert.equal((await receive(c, "sail_sea_event")).kind, "pvp_sunk");
+    send(b, "sail_deploy", ship);
+    assert.deepEqual((await receive(b, "sail_joined")).crates, [crate]);
+  });
+
+  await t.test("two simultaneous claims grant one item, reject replays, and remove an empty crate", async () => {
+    const claim = { crateId: crate.id, slotUid: "gem" };
+    for (const client of [a, c]) send(client, "sail_crate_take", claim);
+    const replies = await Promise.all([a, c].map(client => receive(client, "sail_crate_take_ack")));
+    assert.equal(replies.filter(r => r.ok).length, 1);
+    assert.deepEqual(replies.find(r => r.ok).item, crate.slots[0]);
+    assert.equal(replies.find(r => !r.ok).reason, "已被其他船长抢先拿走");
+    const [winner, loser] = replies[0].ok ? [a, c] : [c, a];
+    const update = await receive(loser, "sail_crate_update");
+    assert.deepEqual(update, { crateId: crate.id, removedSlotUid: "gem", remainingCount: 1 });
+    send(winner, "sail_crate_put", { crateId: crate.id, item: crate.slots[0] });
+    const { addedSlot } = await receive(loser, "sail_crate_update", p => p.addedSlot);
+    assert.equal(addedSlot.id, "ruby");
+    assert.notEqual(addedSlot.uid, claim.slotUid);
+    send(loser, "sail_crate_take", claim);
+    assert.equal((await receive(loser, "sail_crate_take_ack")).ok, false);
+    for (const slotUid of ["ammo", addedSlot.uid]) {
+      send(winner, "sail_crate_take", { crateId: crate.id, slotUid });
+      assert.equal((await receive(winner, "sail_crate_take_ack")).ok, true);
+    }
+    assert.equal((await receive(loser, "sail_crate_remove")).crateId, crate.id);
+    send(loser, "sail_crate_take", { crateId: crate.id, slotUid: addedSlot.uid });
+    assert.equal((await receive(loser, "sail_crate_take_ack")).ok, false);
+    assert.equal(sailSeaEngine.getLiveStats().crateCount, 0);
+  });
+
+  await t.test("extraction, disconnect, teacher pause and resume update sea and harbor", async () => {
+    send(a, "sail_extract_start", { buoyId: "north", buoyName: "北港", x: 8124, y: 0 });
+    const start = await receive(c, "sail_sea_event", p => p.kind === "extract_start");
+    assert.deepEqual([start.userId, start.buoyId, start.sectorNum], [aId, "north", 9]);
+    await receive(teacher, "sail_lobby_state", p => p.players.some(s => s.userId === aId && s.extracting));
+    send(a, "sail_extract_complete", { totalValue: 5600, lootCount: 2, topItemName: "红宝石" });
+    const done = await receive(c, "sail_sea_event", p => p.kind === "extract_done");
+    assert.equal(done.totalValue, 5600);
+    assert.equal((await receive(c, "sail_player_leave", p => p.userId === aId)).onlineCount, 2);
+    b.ws.close();
+    await receive(c, "sail_player_leave", p => p.userId === bId && p.reason === "disconnect");
+    send(a, "sail_deploy", ship);
+    await receive(a, "sail_joined");
+    send(a, "sail_player_sunk", { killerUserId: cId, lootItems: [{ id: "coin" }] });
+    await receive(c, "sail_crate_spawn");
+    assert.deepEqual(sailSeaEngine.getLiveStats(), { onlineCount: 1, crateCount: 1 });
+    teacher.messages.length = 0;
+    send(teacher, "admin_toggle_game", { game: "sail", enable: false });
+    assert.match((await receive(c, "sail_paused")).reason, /暂停/);
+    await receive(teacher, "sail_paused");
+    assert.deepEqual(sailSeaEngine.getLiveStats(), { onlineCount: 0, crateCount: 0 });
+    send(teacher, "admin_toggle_game", { game: "sail", enable: true });
+    assert.deepEqual(await receive(teacher, "sail_lobby_state"), { enabled: true, players: [], onlineCount: 0 });
+    send(teacher, "sail_lobby_unsub");
+  });
+}
+
+test("sea tick runs only while occupied, expires silent players, and prunes idle wrecks on reentry", t => {
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  const intervals = new Set();
+  t.mock.method(global, "setInterval", (fn, ms) => {
+    assert.ok(ms >= 66 && ms <= 67);
+    intervals.add(fn);
+    return fn;
+  });
+  t.mock.method(global, "clearInterval", fn => intervals.delete(fn));
+  const packets = [];
+  const engine = createSailSeaEngine({
+    safeSend: (ws, data) => packets.push(data), isEnabled: () => true
+  });
+  const user = { userId: "id", username: "船长" };
+  const one = {}, two = {};
+  const act = (ws, type, payload = {}) => engine.handleMessage(ws, user, { type, payload });
+  act(one, "sail_lobby_sub");
+  assert.equal(intervals.size, 0);
+  act(one, "sail_deploy");
+  act(two, "sail_deploy");
+  assert.equal(intervals.size, 1);
+  engine.handleDisconnect(one, user.userId);
+  assert.equal(engine.getLiveStats().onlineCount, 1);
+  now += 19000;
+  act(two, "sail_state", { x: 12000, y: 8000 });
+  now += 2000;
+  for (const tick of intervals) tick();
+  const state = packets.at(-1).payload.players[0];
+  assert.deepEqual([state.x, state.y, state.sectorNum], [10800, 7200, 3]);
+  now += 18001;
+  for (const tick of intervals) tick();
+  assert.equal(engine.getLiveStats().onlineCount, 0);
+  assert.equal(intervals.size, 0);
+  act(two, "sail_deploy");
+  act(two, "sail_player_sunk", { lootItems: [{ id: "coin" }] });
+  assert.equal(intervals.size, 0);
+  assert.equal(engine.getLiveStats().crateCount, 1);
+  now += 240000;
+  act(two, "sail_deploy");
+  assert.deepEqual(packets.at(-1).payload.crates, []);
+  act(two, "sail_leave");
+  assert.equal(intervals.size, 0);
+  act(two, "sail_deploy");
+  act(two, "sail_lobby_sub");
+  engine.pauseAll();
+  assert.equal(packets.filter(m => m.type === "sail_paused").length, 1);
+  assert.equal(intervals.size, 0);
+});
+
+test("least-populated corners balance eight ships and redeployments do not reset fire limits", () => {
+  const clients = Array.from({ length: 8 }, (_, i) => ({ userId: String(i), username: "船长" + i, inbox: [] }));
+  const engine = createSailSeaEngine({
+    safeSend: (ws, data) => ws.inbox.push(data), isEnabled: () => true
+  });
+  const act = (client, type) => engine.handleMessage(client, client, { type });
+  const corners = clients.map(client => {
+    act(client, "sail_deploy");
+    return client.inbox[0].payload.assignedSector;
+  });
+  assert.deepEqual(corners.sort(), [1, 1, 3, 3, 7, 7, 9, 9]);
+  for (let i = 0; i < 20; i++) act(clients[0], "sail_fire");
+  act(clients[0], "sail_leave");
+  act(clients[0], "sail_deploy");
+  act(clients[0], "sail_fire");
+  assert.equal(clients[1].inbox.filter(m => m.type === "sail_remote_fire").length, 20);
+  engine.pauseAll();
+});
+
+test("wreck storage caps drops at 24, slots at 28, and retains only the newest 30 crates", () => {
+  const packets = [];
+  const engine = createSailSeaEngine({
+    safeSend: (ws, data) => packets.push(data), isEnabled: () => true
+  });
+  const ws = {};
+  const user = { userId: "id", username: "船长" };
+  const act = (type, payload = {}) => engine.handleMessage(ws, user, { type, payload });
+  const lootItems = Array.from({ length: 25 }, (_, i) => ({ id: "coin", uid: "item" + i }));
+  for (let i = 0; i < 31; i++) {
+    act("sail_deploy");
+    act("sail_player_sunk", { lootItems });
+  }
+  const spawned = packets.filter(m => m.type === "sail_crate_spawn").map(m => m.payload.crate);
+  assert.equal(spawned.length, 31);
+  act("sail_deploy");
+  const { crates } = packets.at(-1).payload;
+  assert.deepEqual(crates.map(c => c.id), spawned.slice(1).map(c => c.id));
+  assert.equal(crates[0].slots.length, 24);
+  for (let i = 0; i < 5; i++) act("sail_crate_put", { crateId: crates[0].id, item: { id: "ore" } });
+  assert.equal(packets.filter(m => m.type === "sail_crate_update").length, 4);
+  assert.equal(packets.at(-1).type, "sail_error");
+  act("sail_leave");
+});
+
+test("sail stage forwards only its open same-origin iframe's sail messages and leaves on close", () => {
+  const vm = require("node:vm");
+  const sent = [], posted = [];
+  const origin = "https://classroom.example";
+  const source = { postMessage: (msg, target) => { assert.equal(target, origin); posted.push(msg); } };
+  const elements = {
+    "sail-game-frame": { contentWindow: source, getAttribute: () => "loaded" },
+    "sail-game-stage": { style: { display: "none" } }
+  };
+  const window = {
+    location: { origin },
+    addEventListener: (type, fn) => { if (type === "message") window.onmessage = fn; }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../public/sail-stage.js"), "utf8"), {
+    window, document: { getElementById: id => elements[id] },
+    WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: str => sent.push(JSON.parse(str)) }
+  });
+  window.openSailStage();
+  const data = { type: "SAIL_WS_SEND", wsType: "sail_state", payload: { x: 10 } };
+  window.onmessage({ origin: "https://elsewhere.example", source, data });
+  window.onmessage({ origin, source: {}, data });
+  window.onmessage({ origin, source, data: { ...data, wsType: "admin_toggle_game" } });
+  window.onmessage({ origin, source, data });
+  assert.deepEqual(sent, [{ type: "sail_state", payload: { x: 10 } }]);
+  const msg = { type: "sail_world_state", payload: { players: [] } };
+  window.handleSailMessage(msg);
+  assert.equal(posted.at(-1).type, "SAIL_WS_EVENT");
+  assert.equal(posted.at(-1).message, msg);
+  window.closeSailStage();
+  window.onmessage({ origin, source, data });
+  assert.deepEqual(sent.slice(1).map(m => m.type), ["sail_leave", "sail_lobby_unsub"]);
 });

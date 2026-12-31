@@ -4,6 +4,9 @@ window.SailGame = window.SailGame || {};
 (function (G) {
   const $ = (id) => document.getElementById(id);
 
+  const escapeText = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const coins = n => (n || 0).toLocaleString('en-US') + ' G';
+
   function sparklineSVG(hist, color = '#7de0dc') {
     if (!hist || hist.length < 2) return '';
     const w = 68, h = 22;
@@ -71,6 +74,16 @@ window.SailGame = window.SailGame || {};
       };
       this.world.callbacks.onCrateItemRevealed = (crate, item, tier) => {
         this._onCrateItemRevealed(crate, item, tier);
+      };
+      this.world.callbacks.onSharedChange = (id) => {
+        if (this.world.activeCrateId === id || this.activeModal === 'cargo') this._refreshActiveCargoView();
+      };
+      this.world.callbacks.onPvpKill = (name, count) => {
+        const el = $('pvp-banner');
+        el.textContent = `⚔️ 击沉玩家「${name}」 · 本航次第 ${count} 艘`;
+        el.hidden = false;
+        clearTimeout(this._pvpTimer);
+        this._pvpTimer = setTimeout(() => { el.hidden = true; }, 3800);
       };
       this.world.callbacks.onCrateClosed = (reason) => {
         if (this.activeModal === 'crate') {
@@ -332,7 +345,7 @@ window.SailGame = window.SailGame || {};
       if ($('btn-harbor-deploy')) {
         $('btn-harbor-deploy').onclick = () => {
           this.sound.init();
-          const res = this.world.deployToRaid();
+          const res = this.world.deployToSea();
           if (!res.ok) {
             this.showToast(res.msg, 'warn');
             this.harborTab = 'market';
@@ -405,6 +418,7 @@ window.SailGame = window.SailGame || {};
     showTitleScreen() {
       this._cancelItemDrag();
       if (this.activeModal) this.closeModal();
+      this.world.net?.leave();
       this.world.mode = 'harbor';
       this.world.inGame = false;
       const hub = $('harbor-hub');
@@ -1466,6 +1480,18 @@ window.SailGame = window.SailGame || {};
 
     // ==================== 每帧轻量刷新 HUD ====================
     updateHUD(dt) {
+      const world = this.world;
+      const status = !world.mpEnabled ? '⛵ 离线单人海域'
+        : world.net.enabled === false ? '共享海域已暂停'
+        : world.mode === 'raid' && !world.mpConnected ? '🌊 正在连接共享海域…'
+        : `🌊 共享海域 · ${world.mpOnlineCount} 人在航`;
+      if (status !== this._seaStatus) {
+        this._seaStatus = status;
+        for (const id of ['hud-sea-status', 'harbor-sea-status', 'title-sea-status']) {
+          const badge = $(id);
+          if (badge) badge.textContent = status;
+        }
+      }
       if (!this.world.inGame) return;
       if (this.toastTimer > 0) {
         this.toastTimer -= dt;
@@ -1484,6 +1510,10 @@ window.SailGame = window.SailGame || {};
       const zInfo = G.ZONE_INFO[zone];
 
       if (this.activeModal === 'crate') this._tickCrateSearchUI();
+      if (this.activeModal === 'map' && w.mpEnabled) {
+        this._mapTimer = (this._mapTimer || 0) - dt;
+        if (this._mapTimer <= 0) this._updateSharedMap();
+      }
 
       // 精简战区血条、战利品估值、火药余量与区域
       const hpPct = Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100));
@@ -2192,7 +2222,7 @@ window.SailGame = window.SailGame || {};
             const gy = Math.max(0, Math.min(Math.max(0, cc.rows - d.h), Math.round((cy - cRect.top) / cellPx - d.h / 2)));
             const accepts = this.world.crateAcceptsKind(cc.zone, itemKind);
             const ignoreUid = d.source === 'crate' ? (d.uid || -1) : -1;
-            const mergeTarget = accepts && itemKind === 'ammo'
+            const mergeTarget = !activeCrate.isShared && accepts && itemKind === 'ammo'
               ? cc.items.find((it) => it.uid !== ignoreUid && it.revealed && it.kind === 'ammo' && it.id === d.itemId && it.x === gx && it.y === gy && (it.qty || 0) < (it.maxStack || 60))
               : null;
             const canPut = accepts && (!!mergeTarget || this.world.canPlaceInCrate(activeCrate, cc.zone, gx, gy, d.w, d.h, ignoreUid));
@@ -2397,7 +2427,10 @@ window.SailGame = window.SailGame || {};
           const allCrate = crate ? [...(crate.armoryItems || []), ...crate.items] : [];
           const cItem = allCrate.find((i) => i.uid === d.uid && i.revealed) || null;
           if (cItem && destGrid.acceptsKind(cItem.kind)) {
-            if (action.mergeUid && cItem.kind === 'ammo') {
+            if (crate.isShared) {
+              const res = this.world.takeSharedItem(crate, cItem, destGrid, { ...action, rotated: d.rotated });
+              if (!res.ok) this.showToast(res.msg, 'warn');
+            } else if (action.mergeUid && cItem.kind === 'ammo') {
               const targetStack = destGrid.items.find((i) => i.uid === action.mergeUid);
               if (targetStack) {
                 const room = (targetStack.maxStack || 60) - (targetStack.qty || 0);
@@ -2582,6 +2615,7 @@ window.SailGame = window.SailGame || {};
 
     // ==================== 弹窗总控 ====================
     closeModal() {
+      const wasSummary = this.activeModal === 'summary';
       this._cancelItemDrag();
       this._endPanelDrag();
       this.activeModal = null;
@@ -2594,8 +2628,11 @@ window.SailGame = window.SailGame || {};
       if (win) win.style.transform = '';
       const bd = $('modal-backdrop');
       if (bd) {
-        bd.classList.remove('live-search');
+        bd.classList.remove('live-search', 'raid-summary');
         bd.style.display = 'none';
+        $('harbor-hub').inert = false;
+        $('hud').inert = false;
+        if (wasSummary && this.world.mode === 'harbor') $('btn-harbor-deploy').focus?.({ preventScroll: true });
       }
       if ($('modal-body')) $('modal-body').innerHTML = '';
       this._clearInputs();
@@ -2672,7 +2709,7 @@ window.SailGame = window.SailGame || {};
     openCrateModal(crate) {
       if (!crate) return;
       this.activeModal = 'crate';
-      this.world.activeCrateId = crate.id;
+      this.world.beginCrateSearch(crate);
       this.world.paused = false; // 纯正三角洲实时不暂停！海面全速运转！
       this.selectedUid = null;
       this._lastRevealedUid = null;
@@ -3895,6 +3932,7 @@ window.SailGame = window.SailGame || {};
 
         const meta = this.assets.getItemMeta(it.id);
         const tier = G.getItemTier(it.id);
+        if (it.pending) return `<div class="cg-item crate-item crate-pending" style="${style}">确认中</div>`;
         const pop = this._lastRevealedUid === it.uid ? 'just-revealed' : '';
         const topBadge = it.kind === 'ammo'
           ? `<span class="cg-qty">×${it.qty || 1}</span>`
@@ -3946,6 +3984,7 @@ window.SailGame = window.SailGame || {};
           if (!it) return;
           const took = this._quickTakeCrateItem(crate, it);
           if (!took.ok) { this.showToast(took.msg, 'warn'); return; }
+          if (took.pending) return;
           this.world._recalcPlayerStats(false);
           this.sound.playCoin(G.getItemTier(it.id).id >= 5 ? 4 : 2);
           this.showToast(took.msg, 'gold');
@@ -3957,6 +3996,7 @@ window.SailGame = window.SailGame || {};
     }
 
     _quickTakeCrateItem(crate, it) {
+      if (crate.isShared) return this.world.takeSharedItem(crate, it);
       const meta = this.assets.getItemMeta(it.id);
       if (it.kind === 'module') {
         if (!this.world.armory.findSpot(it.baseW, it.baseH)) return { ok: false, msg: '我方武器库空间不足！' };
@@ -4030,7 +4070,7 @@ window.SailGame = window.SailGame || {};
       if (bar && tTxt) {
         if (threats.count > 0) {
           bar.classList.add('danger');
-          tTxt.innerHTML = `<b style="color:#ff6b7a;">警报！附近 ${threats.count} 艘敌舰逼近（${threats.nearestName} · ${threats.nearestDist}m）· Space疾驰 / Esc撤退</b>`;
+          tTxt.innerHTML = `<b style="color:#ff6b7a;">警报！附近 ${threats.count} 艘敌舰逼近（${escapeText(threats.nearestName)} · ${threats.nearestDist}m）· Space疾驰 / Esc撤退</b>`;
         } else {
           bar.classList.remove('danger');
           tTxt.innerHTML = `<span style="color:#58d68d;">海面实时运转中 · 周边安全</span>`;
@@ -4092,7 +4132,7 @@ window.SailGame = window.SailGame || {};
         <div class="pawn-desk">
           <div class="desk-panel">
             <div class="col-head">
-              <span>${crate.name}（<b id="crate-count-lbl">已鉴定 ${rev} / ${allItems.length} 件</b>）</span>
+              <span>${escapeText(crate.name)}（<b id="crate-count-lbl">已鉴定 ${rev} / ${allItems.length} 件</b>）</span>
               <button id="btn-loot-all-rev" class="px-btn sm gold">一键带走已揭晓</button>
             </div>
             <div>
@@ -4177,6 +4217,20 @@ window.SailGame = window.SailGame || {};
           .filter((i) => i.revealed)
           .sort((a, b) => G.getItemTier(b.id).id - G.getItemTier(a.id).id);
         if (revealed.length === 0) { this.showToast('还在转圈鉴定中，请稍候', 'info'); return; }
+        if (crate.isShared) {
+          if (this.world.net.pendingTake) return;
+          // 逐次确认后再寻找空位，避免一键搜刮时多件物资争用同一格。
+          const takeNext = () => {
+            while (revealed.length) {
+              const it = revealed.shift();
+              if (!crate.items.includes(it) && !crate.armoryItems.includes(it)) continue;
+              if (this.world.takeSharedItem(crate, it, null, {}, takeNext).ok) return;
+              this.showToast('部分物资缺少空位，请整理背包', 'warn');
+            }
+          };
+          takeNext();
+          return;
+        }
         let taken = 0;
         for (const it of [...revealed]) {
           if (this._quickTakeCrateItem(crate, it).ok) taken++;
@@ -4587,6 +4641,21 @@ window.SailGame = window.SailGame || {};
     }
 
     // ==================== 九宫格数字盘 (789 / 456 / 123) 交互式全景大地图弹窗 ====================
+    _updateSharedMap() {
+      const layer = $('shared-map-markers');
+      if (!layer) return;
+      this._mapTimer = 0.15;
+      const marker = (p, label, cls) => `<span class="sea-marker ${cls}" data-mx="${p.x}" data-my="${p.y}"
+        style="left:${p.x / G.WORLD_W * 100}%;top:${p.y / G.WORLD_H * 100}%">${escapeText(label)}</span>`;
+      const ships = this.world.remotePlayers.filter(p => !p.inSmoke && p.hp > 0);
+      const wrecks = this.world.wreckCrates.filter(c => c.isShared && c.items.length + c.armoryItems.length);
+      layer.innerHTML = [
+        ...wrecks.map(c => marker(c, '☠ 残骸', 'wreck')),
+        ...ships.map(p => marker(p, '⛵ ' + p.username.slice(0, 8), 'ship')),
+        ...this.world.remoteBeacons.map(b => marker(b, '🚨 撤离信标', 'alert')),
+      ].join('');
+    }
+
     openMapModal() {
       this.activeModal = 'map';
       this.world.paused = true;
@@ -4788,6 +4857,7 @@ window.SailGame = window.SailGame || {};
           ${buoyHtml}
           ${bossHtml}
           ${fortHtml}
+          <div id="shared-map-markers"></div>
           <div class="map-player" style="left:${pxPct}%;top:${pyPct}%;">⛵ 你</div>
           ${w.waypoint ? `<div class="map-wp" style="left:${(w.waypoint.x / G.WORLD_W * 100).toFixed(1)}%;top:${(w.waypoint.y / G.WORLD_H * 100).toFixed(1)}%;">📍 航标</div>` : ''}
         </div>
@@ -4798,6 +4868,7 @@ window.SailGame = window.SailGame || {};
         </div>`;
 
       const mapEl = $('big-map');
+      if (w.mpEnabled) this._updateSharedMap();
       mapEl.onclick = (e) => {
         const pin = e.target.closest('[data-mx]');
         if (pin) {
@@ -5321,7 +5392,98 @@ window.SailGame = window.SailGame || {};
     }
 
     // ==================== 撤离成功 / 沉船结算弹窗 ====================
+    _summaryGroup(title, items = [], showNew = true) {
+      const cards = items.map(it => {
+        const t = it.tierObj;
+        const accent = `--quality:${t.color};--tint:${t.bg};--light:${t.glow}`;
+        return `<article class="extract-summary-card ${t.id >= 5 ? 'rare' : ''}" style="${accent}">
+          <div class="extract-summary-icon"><img src="${it.iconSrc}" alt=""><span>${t.short}</span></div>
+          <div><strong>${it.name}</strong>
+            <small>${it.w}×${it.h} 格 · ×${it.qty} ${showNew && it.isNew ? '<em>NEW</em>' : ''}</small>
+            <b>${coins(it.totalValue)}</b>
+          </div>
+        </article>`;
+      }).join('');
+      return `<section class="extract-summary-group">
+        <h3>${title}<small>${items.length} 件</small><b>${coins(items.reduce((n, i) => n + i.totalValue, 0))}</b></h3>
+        ${cards ? `<div class="extract-summary-wall">${cards}</div>` : '<p>此舱没有物资</p>'}
+      </section>`;
+    }
+
+    _renderExtraction(data) {
+      const { cargoItems = [], safeItems = [], armoryItems = [], topLoot, durationSec = 0 } = data;
+      const sellable = cargoItems.filter(it => it.kind === 'good');
+      const payout = sellable.reduce((n, it) => n + it.totalValue, 0);
+      const mins = Math.floor(durationSec / 60);
+      const seconds = String(durationSec % 60).padStart(2, '0');
+      const sector = data.extractSector;
+      const total = coins(data.totalCarryValue);
+      $('modal-title').textContent = '航行结算 · 平安返抵母港';
+      $('modal-body').innerHTML = `
+        <div class="extract-summary-scroll" tabindex="0" aria-label="本航次战利品清单">
+          <header class="extract-summary-hero">
+            <img src="assets/art/bg_ocean_vault.png" alt="">
+            <div>
+              <small>坚守灯塔 8 秒　/　${sector ? sector.name : '撤离成功'}</small>
+              <h2>满载凯旋 · 撤离成功</h2>
+              <div class="extract-summary-stats"><span>航行 ${mins}:${seconds}</span>
+                <span>击沉敌舰 ${data.shipsSunk || 0}</span><span>击沉玩家 ${data.playersSunk || 0}</span>
+                <span>搜箱 ${data.cratesSearched || 0}</span></div>
+            </div>
+            <div class="extract-summary-value">
+              <small>本次背包收获总价值</small><strong>${total}</strong>
+              <div>纯战利品货值 <b>${coins(data.lootGrossValue)}</b></div>
+              <div>含装备弹药总估值 <b>${total}</b></div>
+              <div>本局新获物资 <b>${coins(data.newLootValue)}</b></div>
+            </div>
+          </header>
+          ${topLoot ? `<div class="extract-summary-mvp">
+            <strong>🏆 本局最高价值珍宝 <em>MVP</em></strong>
+            <img src="${topLoot.iconSrc}" alt="">
+            <b>${topLoot.tierObj.short} · ${topLoot.name}</b><strong>${coins(topLoot.totalValue)}</strong>
+          </div>` : '<p class="extract-summary-empty">本次没有带回战利品。船已安全靠岸，整备后可再次出航。</p>'}
+          ${this._summaryGroup('🎒 货舱收获', cargoItems)}
+          ${this._summaryGroup('🔒 保险箱保底珍宝', safeItems)}
+          ${this._summaryGroup('⚔️ 武器库带回与缴获', armoryItems)}
+        </div>
+        <footer class="extract-summary-actions">
+          <span id="sum-balance" aria-live="polite">金库 ${coins(this.world.gold)}</span>
+          <button class="px-btn" id="btn-sum-sell" ${sellable.length ? '' : 'disabled'}>
+            ${sellable.length ? `💰 一键卖出货舱战利品 (+${coins(payout)})` : '暂无可卖货物'}
+          </button>
+          <button class="px-btn gold" id="btn-sum-ok">📦 进入整备舱整理 / 开箱</button>
+          <button class="px-btn" id="btn-sum-harbor">⛵ 返回母港大厅</button>
+        </footer>`;
+      const sell = $('btn-sum-sell');
+      if (sellable.some(it => it.id === 'good_chest')) sell.title = '含未开启的藏宝箱，想开箱请进入整备舱';
+      sell.onclick = () => {
+        if (sell.disabled) return;
+        const { count, earned } = this.world.sellAllExtractedGoods();
+        sell.disabled = true;
+        sell.textContent = '已全部变现 ✓';
+        $('sum-balance').textContent = '金库 ' + coins(this.world.gold);
+        this.renderHarborUI();
+        this.showToast(`货舱售出 ${count} 件，入账 +${coins(earned)}，保险箱物品已保留`, 'gold');
+        $('btn-sum-ok').focus?.();
+      };
+      $('btn-sum-harbor').onclick = () => {
+        this.closeModal();
+        this.harborTab = 'overview';
+        this.syncModeUI();
+      };
+    }
+
     openSummaryModal(kind, data) {
+      this._cancelItemDrag();
+      this._clearInputs();
+      $('modal-backdrop').classList.remove('live-search');
+      if (kind !== 'seaking') {
+        $('modal-backdrop').classList.add('raid-summary');
+        $('modal-win').style.transform = '';
+        this._modalOffset = { x: 0, y: 0 };
+        $('harbor-hub').inert = true;
+        $('hud').inert = true;
+      }
       this.activeModal = 'summary';
       this.world.paused = true;
       $('modal-backdrop').style.display = 'flex';
@@ -5348,37 +5510,28 @@ window.SailGame = window.SailGame || {};
             <button id="btn-sum-ok" class="px-btn gold">⛵ 继续称霸无尽大海！</button>
           </div>`;
       } else if (kind === 'extract') {
-        $('modal-title').textContent = '撤离成功 · 平安返抵母港';
-        $('modal-body').innerHTML = `
-          <div class="summary-box win">
-            <img src="${this.assets.getPortraitSrc('npc_captain')}" class="sum-ava" />
-            <h2>满载凯旋母港！</h2>
-            <p>你成功守住撤离灯塔 8 秒，将本次带出的货舱背包、战利品、扒来的武器与剩余火药全部安全带回母港！</p>
-            <div class="sum-stats">
-              <div><span>带回战利品</span><b>${data.lootCount || 0} 件（估价 ${G.goldHtml(data.cargoEst || 0)}）</b></div>
-              <div><span>完好带回背包</span><b>${data.packName || '货舱背包'}</b></div>
-              <div><span>带回武器库装备</span><b>${data.armoryCount || 0} 件</b></div>
-              <div><span>当前母港金库</span><b style="color:#ffe57f">${G.goldHtml(data.totalGold)}</b></div>
-            </div>
-            <button id="btn-sum-ok" class="px-btn gold">进入整备仓变现与整备</button>
-          </div>`;
+        this._renderExtraction(data);
       } else {
         $('modal-title').textContent = '战船沉没 · 撤离失败';
         $('modal-body').innerHTML = `
-          <div class="summary-box lose">
-            <img src="${this.assets.getPortraitSrc('npc_firstmate')}" class="sum-ava" />
-            <h2>行动失败，已紧急返回母港</h2>
-            <p>击沉来源：<b>${data.source}</b>。本次出航的战船、装备舱、货舱背包、随船物资与武器库装备均已遗失；<b>造船厂其余停泊战船、母港 4 层仓库与秘密保险箱 100% 安全保留</b>。</p>
-            <div class="sum-stats">
-              <div><span>沉没损失战船</span><b style="color:#ff8e8b">${data.lostShipName || '出航战船'}（造船厂余 ${data.spareShipsLeft ?? (this.world.shipyardFleet ? this.world.shipyardFleet.length : 0)} 艘备用船）</b></div>
-              <div><span>遗失装备舱 / 货舱</span><b style="color:#ff8e8b">${data.lostRigName || '无'} / ${data.lostPackName || '无'}</b></div>
-              <div><span>遗失随船物资与武器</span><b style="color:#ff8e8b">货舱 ${data.lostCount || 0} 件 · 武器 ${data.lostArmoryCount || 0} 件</b></div>
-              <div><span>秘密保险箱安全保住</span><b style="color:#4ade80">${data.safeCount || 0} 件（约 ${G.goldHtml(data.safeVal || 0)}）</b></div>
-              <div><span>母港大仓库库存</span><b>${data.stashCount || 0} 件</b></div>
+          <div class="extract-summary-scroll" tabindex="0" aria-label="损失和保留物资">
+            <header class="extract-summary-hero storm">
+              <img src="assets/art/bg_core5_storm.png" alt="">
+              <div><small>战船沉没 · 已紧急返港</small><h2>撤离失败</h2>
+                <b>击沉来源　${escapeText(data.source)}</b></div>
+              <div class="extract-summary-value">装备舱、背包及物资损失<strong>${coins(data.lostVal)}</strong></div>
+            </header>
+            <div class="extract-summary-loss">
+              <p>遗失 <b>${data.lostShipName} · ${data.lostRigName} / ${data.lostPackName}</b>　货舱 ${data.lostCount} 件 · 武器库 ${data.lostArmoryCount} 件</p>
+              <p>保留　造船厂余 ${data.spareShipsLeft ?? this.world.shipyardFleet.length} 艘备用船 · 母港仓库 ${data.stashCount} 件 · 保险箱 ${data.safeCount} 件（${coins(data.safeVal)}）</p>
             </div>
-            <button id="btn-sum-ok" class="px-btn cyan">返回母港重新整备</button>
-          </div>`;
+            ${this._summaryGroup('🔒 秘密保险箱安全保住', data.safeItems, false)}
+            ${this._summaryGroup('遗失货舱物资', data.cargoItems, false)}
+            ${this._summaryGroup('遗失武器库装备', data.armoryItems, false)}
+          </div>
+          <footer class="extract-summary-actions"><button id="btn-sum-ok" class="px-btn cyan">返回母港重新整备</button></footer>`;
       }
+      $('btn-sum-ok').focus?.({ preventScroll: true });
       $('btn-sum-ok').onclick = () => {
         this.closeModal();
         this.harborTab = kind === 'extract' ? 'loadout' : 'overview';

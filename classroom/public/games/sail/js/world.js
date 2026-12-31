@@ -208,6 +208,9 @@ window.SailGame = window.SailGame || {};
 
       // UI 回调钩子
       this.callbacks = {};
+      this.net = G.NetClient ? new G.NetClient(this) : null;
+      this.raidStats = null;
+      this.raidPlayerKills = 0;
 
       this._initStarterLoadout();
       this._generateWorldProps();
@@ -1296,9 +1299,44 @@ window.SailGame = window.SailGame || {};
       return { ok: true, moved, msg: `已将 ${moved} 件战利品存入母港分层仓库！` };
     }
 
-    // ==================== 从母港部署出航：随机空降 11 海城之一，开启整张八海搜打撤战局！ ====================
+    // ==================== 四角部署：离线与共享海域复用安全外港出生规则 ====================
+    _placeRaidShip(spawnCity, spawnSec) {
+      const spawnAng = Math.random() * Math.PI * 2;
+      const distOut = (spawnCity.islandRadius || 120) + 125;
+      this.player.x = clamp(spawnCity.x + Math.cos(spawnAng) * distOut, spawnSec.x0 + 200, spawnSec.x1 - 200);
+      this.player.y = clamp(spawnCity.y + Math.sin(spawnAng) * distOut, spawnSec.y0 + 200, spawnSec.y1 - 200);
+      this._resolveObstacles(this.player, 42);
+      // 推开紧贴出生点的敌舰，确保开局安全缓冲空间
+      for (const e of this.enemies) {
+        if (dist(e.x, e.y, this.player.x, this.player.y) < 380) {
+          const pa = Math.atan2(e.y - this.player.y, e.x - this.player.x);
+          e.x = clamp(this.player.x + Math.cos(pa) * 440, spawnSec.x0 + 180, spawnSec.x1 - 180);
+          e.y = clamp(this.player.y + Math.sin(pa) * 440, spawnSec.y0 + 180, spawnSec.y1 - 180);
+        }
+      }
+      this.player.vx = 0; this.player.vy = 0;
+      this.player.angle = spawnAng;
+      this.player.invuln = 2;
+      this.cam.x = this.player.x;
+      this.cam.y = this.player.y;
+      this.raidCityName = spawnCity.name;
+      this.revealChartAt(this.player.x, this.player.y, 760);
+    }
+
+    applyAssignedSector(num) {
+      if (!G.SPAWN_SECTOR_NUMS.includes(num) || num === this.raidStats.startSector) return;
+      const city = this.islands.find(i => i.dockRadius > 0 && G.getSectorAt(i.x, i.y).num === num);
+      if (!city) return;
+      this.raidStats.startSector = num;
+      this._placeRaidShip(city, G.SECTOR_BY_NUM[num]);
+      this.logVoyage(`共享海域部署至 [${num}号出生角]「${city.name}」`);
+    }
+
+    deployToSea() { return this.deployToRaid(); }
+
     deployToRaid() {
       if (this.mode === 'raid') return { ok: false, msg: '已在战区航行中！' };
+      if (this.mpEnabled && !this.net.enabled) return { ok: false, msg: '老师已暂停共享海域' };
       if (!this.getActiveShipInstance()) {
         return { ok: false, msg: '出航前必须在造船厂指派 1 艘出航战船（或免费领取新兵战备包）！' };
       }
@@ -1366,32 +1404,21 @@ window.SailGame = window.SailGame || {};
       }
 
       const spawnSec = G.getSectorAt(spawnCity.x, spawnCity.y);
-      const spawnAng = Math.random() * Math.PI * 2;
-      const distOut = (spawnCity.islandRadius || 120) + 125;
-      this.player.x = clamp(spawnCity.x + Math.cos(spawnAng) * distOut, spawnSec.x0 + 200, spawnSec.x1 - 200);
-      this.player.y = clamp(spawnCity.y + Math.sin(spawnAng) * distOut, spawnSec.y0 + 200, spawnSec.y1 - 200);
-      this._resolveObstacles(this.player, 42);
-      // 推开紧贴出生点的敌舰，确保开局安全缓冲空间
-      for (const e of this.enemies) {
-        if (dist(e.x, e.y, this.player.x, this.player.y) < 380) {
-          const pa = Math.atan2(e.y - this.player.y, e.x - this.player.x);
-          e.x = clamp(this.player.x + Math.cos(pa) * 440, spawnSec.x0 + 180, spawnSec.x1 - 180);
-          e.y = clamp(this.player.y + Math.sin(pa) * 440, spawnSec.y0 + 180, spawnSec.y1 - 180);
-        }
-      }
-      this.player.vx = 0; this.player.vy = 0;
-      this.player.angle = spawnAng;
+      this.raidPlayerKills = 0;
+      this.raidStats = {
+        startAt: Date.now(), startSector: spawnSec.num,
+        startUids: new Set([this.cargo, this.armory, this.safeBox].flatMap(g => [...g.items, ...g.holding].map(it => it.uid))),
+        shipsSunk: 0, playersSunk: 0, cratesSearched: 0, searched: new Set(),
+        lastAttackerId: '', lastAttackerName: '',
+      };
+      this._placeRaidShip(spawnCity, spawnSec);
       this.player.burnTimer = 0;
       this.player.slowTimer = 0;
       this.player.combatTimer = 0;
-      this.player.invuln = 2.0;
       this._recalcPlayerStats(true);
-      this.cam.x = this.player.x;
-      this.cam.y = this.player.y;
-      this.raidCityName = spawnCity.name;
       this.mode = 'raid';
       this.inGame = true;
-      this.revealChartAt(this.player.x, this.player.y, 760);
+      this.net?.deploy();
       this.sound.playHorn(true);
       this.vfx.spawn('fx_tailwind_burst', this.player.x, this.player.y, { scale: 1.35, layer: 'top' });
 
@@ -1678,8 +1705,8 @@ window.SailGame = window.SailGame || {};
     }
 
     spawnWreckCrate(x, y, opts = {}) {
-      if (this.wreckCrates.length >= 34) {
-        const dropIdx = this.wreckCrates.findIndex((c) => c.id !== this.activeCrateId);
+      if (this.wreckCrates.filter(c => !c.isShared).length >= 34) {
+        const dropIdx = this.wreckCrates.findIndex((c) => !c.isShared && c.id !== this.activeCrateId);
         if (dropIdx >= 0) this.wreckCrates.splice(dropIdx, 1);
       }
       const grade = opts.grade || 'std';
@@ -1778,6 +1805,118 @@ window.SailGame = window.SailGame || {};
       return crate;
     }
 
+    beginCrateSearch(crate) {
+      this.activeCrateId = crate.id;
+      const stats = this.raidStats;
+      if (stats && !stats.searched.has(crate.id)) {
+        stats.searched.add(crate.id);
+        stats.cratesSearched++;
+      }
+      this.sound.playCrateOpen ? this.sound.playCrateOpen() : this.sound.playSnap(false);
+    }
+
+    upsertSharedCrate(raw) {
+      if (!raw?.id) return;
+      let c = this.getCrateById(raw.id);
+      if (!c) {
+        c = {
+          id: raw.id, name: raw.name || '玩家沉船残骸', x: raw.x, y: raw.y,
+          grade: raw.grade || 'elite', radius: 148, age: 0, life: raw.life || 240,
+          isShared: true, isPlayerWreck: true, ownerName: raw.ownerName, killerName: raw.killerName,
+          cols: 8, rows: 5, armoryCols: 8, armoryRows: 4, items: [], armoryItems: [],
+          priorityUid: null, phase: Math.random() * 6,
+        };
+        this.wreckCrates.push(c);
+      }
+      const slots = raw.slots || [
+        ...(raw.items || []).map(it => ({ ...it, kind: 'loot' })),
+        ...(raw.armoryItems || []).map(it => ({ ...it, kind: 'armory' })),
+      ];
+      const keep = it => slots.some(slot => slot.uid === it.slotUid);
+      c.items = c.items.filter(keep);
+      c.armoryItems = c.armoryItems.filter(keep);
+      for (const slot of slots) this.addSharedSlot(c, slot);
+      this.callbacks.onSharedChange?.(c.id);
+      return c;
+    }
+
+    addSharedSlot(c, slot, put = null) {
+      // 服务端字符串槽号只参与协议，拖拽与扫描仍使用本地唯一数字 uid。
+      if (!slot.uid || [...c.items, ...c.armoryItems].some(it => it.slotUid === slot.uid)) return;
+      if (![G.GOODS_DATA, G.MODULES_DATA, G.AMMO_TYPES, G.REPAIR_KITS].some(table => Object.hasOwn(table, slot.id))) return;
+      const kind = G.CargoGrid.resolveKind(slot.id);
+      const arm = put ? put.zone === 'armory' : slot.kind === 'armory' ||
+        (slot.kind !== 'loot' && (kind === 'module' || kind === 'ammo'));
+      const grid = new G.CargoGrid(arm ? c.armoryCols : c.cols, arm ? c.armoryRows : c.rows);
+      grid.items = arm ? c.armoryItems : c.items;
+      const it = grid.makeItem(slot.id, { qty: slot.qty, originPort: 'wreck_crate', originX: c.x, originY: c.y });
+      const tier = G.getItemTier(it.id);
+      Object.assign(it, { slotUid: slot.uid, tier: tier.id, revealed: false, searchProg: 0,
+        searchDur: tier.searchSec * (kind === 'ammo' ? 0.85 : 1) / (1 + this.getHideoutBonuses().searchSpeed) });
+      if (!put || !grid.insertItemAt(it, put.gx, put.gy, put.rotated)) {
+        if (!grid.placeAuto(it)) {
+          grid.rows += it.baseH;
+          grid.placeAuto(it);
+          if (arm) c.armoryRows = grid.rows;
+          else c.rows = grid.rows;
+        }
+      }
+    }
+
+    removeSharedCrate(id) {
+      if (!this.getCrateById(id)?.isShared) return;
+      this.wreckCrates = this.wreckCrates.filter(c => c.id !== id);
+      if (this.activeCrateId === id) {
+        this.activeCrateId = null;
+        this.callbacks.onCrateClosed?.('empty');
+      }
+    }
+
+    removeSharedSlot(c, slotUid) {
+      const it = [...c.items, ...c.armoryItems].find(i => i.slotUid === slotUid);
+      if (it) this.removeCrateItem(c.id, it.uid);
+    }
+
+    takeSharedItem(crate, it, dest = null, action = {}, next = null) {
+      if (!crate.isShared || this.activeCrateId !== crate.id || this.getCrateById(crate.id) !== crate ||
+          (!crate.items.includes(it) && !crate.armoryItems.includes(it))) return { ok: false, msg: '共享箱已更新，请重新选择' };
+      if (!it.revealed || it.pending || this.net?.pendingTake) return { ok: false, msg: '等待服务器确认拿取' };
+      const grids = it.kind === 'module' ? [this.armory]
+        : it.kind === 'ammo' ? [this.armory, this.cargo, this.safeBox]
+        : it.kind === 'kit' ? [this.cargo, this.armory, this.safeBox]
+        : it.tier >= 6 ? [this.safeBox, this.cargo] : [this.cargo, this.safeBox];
+      // 共享槽必须整件拿取。优先合并能完整容纳的弹药堆。
+      const stackFor = g => it.kind === 'ammo' && g.items.find(i => i.id === it.id &&
+        (!action.mergeUid || i.uid === action.mergeUid) && i.qty + it.qty <= i.maxStack);
+      const grid = dest || grids.find(g => stackFor(g) || g.findSpot(it.baseW, it.baseH));
+      const stack = grid && (!dest || action.mergeUid) && stackFor(grid);
+      if (dest && action.mergeUid && !stack) return { ok: false, msg: '此弹药堆无法容纳全部共享弹药，请拖到空位' };
+      if (!grid?.acceptsKind(it.kind) || (!stack && !grid.findSpot(it.baseW, it.baseH))) {
+        return { ok: false, msg: '需要足够空位才能拿走整件共享物资' };
+      }
+      const ok = this.net?.take(crate.id, it, slot => {
+        if (slot) {
+          const fresh = grid.makeItem(slot.id, { qty: slot.qty, originPort: 'wreck_crate', originX: crate.x, originY: crate.y });
+          if (stack && grid.items.includes(stack) && stack.qty + fresh.qty <= stack.maxStack) {
+            stack.qty += fresh.qty;
+            grid.invalidate();
+          } else if (!(dest && !action.mergeUid && grid.insertItemAt(fresh, action.gx, action.gy, action.rotated)) &&
+                     !grid.placeAuto(fresh) && !grids.some(g => g !== grid && g.placeAuto(fresh))) {
+            // 等待回包时玩家可能重排背包。保留已确认物资，避免覆盖格子。
+            grid.holding.push(fresh);
+          }
+          this._recalcPlayerStats(false);
+          this.sound.playCoin(it.tier >= 5 ? 4 : 2);
+        }
+        this.removeSharedSlot(crate, it.slotUid);
+        this.callbacks.onSharedChange?.(crate.id);
+        if (!slot) this.callbacks.onToast?.('已被其他船长抢先一步拿走！', 'warn');
+        if (next && this.activeCrateId === crate.id) next();
+      });
+      if (ok) this.callbacks.onSharedChange?.(crate.id);
+      return { ok: !!ok, pending: !!ok, msg: ok ? '正在确认拿取…' : '共享海域未连接' };
+    }
+
     getSearchableCrate() {
       const ev = this.getCombinedEval();
       const extraRange = (ev.stats.lootRange || 0) * 0.55;
@@ -1825,7 +1964,7 @@ window.SailGame = window.SailGame || {};
         return { ok: false, msg: zone === 'armory' ? '敌船武器库仅接受火炮/配件/火药，货品请放进下方物资货舱！' : '目标物资箱不接受该类物品' };
       }
       const list = zone === 'armory' ? (crate.armoryItems || (crate.armoryItems = [])) : crate.items;
-      if (mergeUid && it.kind === 'ammo') {
+      if (!crate.isShared && mergeUid && it.kind === 'ammo') {
         const target = list.find((x) => x.uid === mergeUid && x.revealed && x.kind === 'ammo' && x.id === it.id);
         if (target) {
           const room = (target.maxStack || 60) - (target.qty || 0);
@@ -1846,6 +1985,15 @@ window.SailGame = window.SailGame || {};
       const nh = rot ? (it.baseW || it.w) : (it.baseH || it.h);
       if (!this.canPlaceInCrate(crate, zone, gx, gy, nw, nh)) {
         return { ok: false, msg: '物资箱该位置空间不足！拖中按 R 或右键可旋转 90°' };
+      }
+      if (crate.isShared) {
+        if (!this.net?.put({ crateId, item: it, grid: srcGrid, zone, gx, gy, rotated })) {
+          return { ok: false, msg: '等待共享箱同步，请稍候' };
+        }
+        srcGrid.removeItem(uid);
+        this._recalcPlayerStats(false);
+        this.sound.playSnap(false);
+        return { ok: true, pending: true, msg: '正在同步放回物资…' };
       }
       const removed = srcGrid.removeItem(uid);
       if (!removed) return { ok: false, msg: '取出失败' };
@@ -1878,7 +2026,7 @@ window.SailGame = window.SailGame || {};
       if (!it || !srcList) return { ok: false, msg: '未找到已揭晓物资' };
       if (!this.crateAcceptsKind(dstZone, it.kind)) return { ok: false, msg: '目标箱格不接受该类物品' };
       const dstList = dstZone === 'armory' ? (crate.armoryItems || (crate.armoryItems = [])) : crate.items;
-      if (mergeUid && it.kind === 'ammo' && mergeUid !== uid) {
+      if (!crate.isShared && mergeUid && it.kind === 'ammo' && mergeUid !== uid) {
         const target = dstList.find((x) => x.uid === mergeUid && x.revealed && x.kind === 'ammo' && x.id === it.id);
         if (target) {
           const room = (target.maxStack || 60) - (target.qty || 0);
@@ -1946,6 +2094,14 @@ window.SailGame = window.SailGame || {};
           if (d < nearestDist) { nearestDist = d; nearestName = e.name; }
         }
       }
+      for (const r of this.remotePlayers || []) {
+        if (r.inSmoke || r.hp <= 0) continue;
+        const d = dist(p.x, p.y, r.x, r.y);
+        if (d <= range) {
+          count++;
+          if (d < nearestDist) { nearestDist = d; nearestName = '玩家 ' + r.username; }
+        }
+      }
       for (const b of this.bosses) {
         if (b.dead) continue;
         const d = dist(p.x, p.y, b.x, b.y);
@@ -1963,6 +2119,7 @@ window.SailGame = window.SailGame || {};
       for (let i = this.wreckCrates.length - 1; i >= 0; i--) {
         const wc = this.wreckCrates[i];
         wc.age += dt;
+        if (wc.isShared) continue; // 共享箱由服务器统一过期
         const left = wc.items.length + (wc.armoryItems ? wc.armoryItems.length : 0);
         if (left === 0 || (wc.age >= wc.life && wc.id !== this.activeCrateId)) {
           this.wreckCrates.splice(i, 1);
@@ -2389,7 +2546,7 @@ window.SailGame = window.SailGame || {};
             const mx = esc.x + Math.cos(aim) * 22, my = esc.y + Math.sin(aim) * 22;
             const isFrost = esc.weapon === 'frost';
             this.projectiles.push({
-              from: 'player', kind: isFrost ? 'frost_shard' : 'cannon',
+              from: 'player', escort: true, kind: isFrost ? 'frost_shard' : 'cannon',
               x: mx, y: my,
               vx: Math.cos(aim) * (isFrost ? 470 : 450),
               vy: Math.sin(aim) * (isFrost ? 470 : 450),
@@ -3314,6 +3471,7 @@ window.SailGame = window.SailGame || {};
       if (!nearBuoy) return false;
       this.extraction.active = true;
       this.extraction.buoy = nearBuoy;
+      this.net?.sendExtractStart(nearBuoy);
       this.extraction.progress = 0;
       this.sound.playHorn(false);
       this.vfx.spawn('fx_signal_flare', nearBuoy.x, nearBuoy.y - 10, { scale: 0.9, layer: 'top' });
@@ -3555,6 +3713,7 @@ window.SailGame = window.SailGame || {};
         const mx = this.player.x + Math.cos(aimAngle) * 26;
         const my = this.player.y + Math.sin(aimAngle) * 26;
 
+        const firstShot = this.projectiles.length;
         if (w.weaponType === 'soul') {
           this.sound.playFrost();
           this.cam.shake = Math.max(this.cam.shake, 4.8);
@@ -3694,6 +3853,13 @@ window.SailGame = window.SailGame || {};
             scale: 0.52, angle: aimAngle, layer: 'top',
           });
         }
+        if (this.mpConnected) {
+          for (let i = firstShot; i < this.projectiles.length; i++) {
+            const pr = this.projectiles[i];
+            pr.weaponName = this.assets.getItemMeta(w.id)?.name || w.weaponType;
+            this.net.sendFire(pr);
+          }
+        }
       }
       if (outOfAmmoTriggered && !firedAny && this.dryFireNoticeCd <= 0) {
         this.dryFireNoticeCd = 1.6;
@@ -3711,6 +3877,8 @@ window.SailGame = window.SailGame || {};
     }
 
     update(dt) {
+      this.net?.update(dt);
+      if (this.mpEnabled && (!this.net.active || (this.mode === 'raid' && !this.mpConnected))) return;
       this.dryFireNoticeCd = Math.max(0, (this.dryFireNoticeCd || 0) - dt);
       if (this.mode === 'harbor') {
         this.time += dt;
@@ -3721,7 +3889,14 @@ window.SailGame = window.SailGame || {};
         this.vfx.update(dt);
         return;
       }
-      if (!this.inGame || this.paused || this.dockedPort) return;
+      if (!this.inGame || this.paused || this.dockedPort) {
+        if (this.mpConnected) {
+          this.player.invuln = Math.max(0, this.player.invuln - dt);
+          this.player.hitFlash = Math.max(0, this.player.hitFlash - dt);
+          this.vfx.update(dt);
+        }
+        return;
+      }
       if (this.hitstop > 0) { this.hitstop -= dt; return; }
 
       this.time += dt;
@@ -3863,6 +4038,7 @@ window.SailGame = window.SailGame || {};
           p.vy += (Math.sin(a) * pullStr + Math.cos(a) * pullStr * 0.65) * dt * 2.2;
           if (d < 28 && p.invuln <= 0) {
             this._damagePlayer(10, wp.x, wp.y, '漩涡暗流');
+            if (this.mode !== 'raid') return;
             p.invuln = 0.7;
           }
         }
@@ -4085,7 +4261,12 @@ window.SailGame = window.SailGame || {};
         if (d <= this.extraction.buoy.radius + 45) {
           this.extraction.progress += dt;
           if (this.extraction.progress >= this.extraction.duration) {
-            this._completeSeaExtraction();
+            if (this.net?.pendingTake || this.net?.pendingPut) {
+              this.extraction.progress = this.extraction.duration;
+            } else {
+              this._completeSeaExtraction();
+              return;
+            }
           }
         } else {
           this.extraction.progress = Math.max(0, this.extraction.progress - dt * 1.4);
@@ -4109,6 +4290,7 @@ window.SailGame = window.SailGame || {};
       this._updateGauntlet();
       // 8. 更新所有飞行炮弹与命中
       this._updateProjectiles(dt);
+      if (this.mode !== 'raid') return;
       // 9. 动态补刷外海敌人与沉船秘宝
       this._updateSpawners(dt);
       // 10. 更新环境生物、VFX 与跳字
@@ -4601,6 +4783,24 @@ window.SailGame = window.SailGame || {};
       }
     }
 
+    _hitRemoteShips(pr, radius, splash = false) {
+      if (!this.mpConnected || pr.escort) return false;
+      for (const target of this.remotePlayers) {
+        if (target.inSmoke || target.hp <= 0 || Math.abs(target.x - pr.x) > radius + 30 ||
+            Math.abs(target.y - pr.y) > radius + 30 || dist(pr.x, pr.y, target.x, target.y) > radius + 30) continue;
+        this.net.sendPvpHit(target.userId, pr);
+        target.hitFlash = 0.2;
+        const armor = this.assets.getShipMeta(target.shipId)?.armor || 0;
+        const hit = this._applyArmorPen(pr.dmg, target.armorTier, armor, pr.ammoTier, pr.armorPen);
+        this.vfx.spawn('fx_hull_hit', pr.x, pr.y, { scale: 0.55, layer: 'top' });
+        this.addFloatText(target.x, target.y - 40, hit.blocked ? '🛡 跳弹' : `⚔ 命中 ≈${hit.dmg}`, hit.blocked ? '#93c5fd' : '#ffe494');
+        if (hit.blocked) this.sound.playRicochet();
+        else this.sound.playHit(hit.dmg >= 40);
+        if (!splash) return true;
+      }
+      return false;
+    }
+
     _updateProjectiles(dt) {
       const p = this.player;
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -4619,6 +4819,7 @@ window.SailGame = window.SailGame || {};
             this.sound.playHit(true);
             this.cam.shake = Math.max(this.cam.shake, 8);
             if (pr.from === 'player') {
+              this._hitRemoteShips(pr, pr.aoe, true);
               for (let j = this.enemies.length - 1; j >= 0; j--) {
                 const e = this.enemies[j];
                 if (dist(pr.tx, pr.ty, e.x, e.y) <= pr.aoe + e.radius) this._damageEnemy(e, pr.dmg, pr.tx, pr.ty, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0);
@@ -4746,7 +4947,7 @@ window.SailGame = window.SailGame || {};
               }
             }
           }
-          if (hit) this.projectiles.splice(i, 1);
+          if (hit || this._hitRemoteShips(pr, pr.radius)) this.projectiles.splice(i, 1);
         } else {
           let hitEscort = false;
           for (const esc of this.escorts) {
@@ -4839,6 +5040,7 @@ window.SailGame = window.SailGame || {};
       this.spawnParticles(ft.x, ft.y, 7, '#8d99b8', 130, 4);
       this.addFloatText(ft.x, ft.y - 54, isCrit ? `💥 暴击 -${finalDmg}!` : `-${finalDmg}`, isCrit ? '#ffe57f' : '#ffe082', isCrit ? 1.28 : 1.08);
       if (ft.hp <= 0) {
+        if (this.raidStats) this.raidStats.shipsSunk++;
         ft.dead = true;
         ft.respawnTimer = 150;
         this.fortsDestroyed++;
@@ -4913,6 +5115,7 @@ window.SailGame = window.SailGame || {};
     }
 
     _damageEnemy(e, dmg, hx, hy, isCrit = false, armorPen = 0, ammoTier = 0) {
+      if (e.hp <= 0) return;
       const pen = this._applyArmorPen(dmg, e.armorTier || 2, e.armor || 0, ammoTier, armorPen);
       const finalDmg = pen.dmg;
       e.hp -= finalDmg;
@@ -4940,6 +5143,7 @@ window.SailGame = window.SailGame || {};
       }
 
       if (e.hp <= 0) {
+        if (this.raidStats) this.raidStats.shipsSunk++;
         const idx = this.enemies.indexOf(e);
         if (idx >= 0) this.enemies.splice(idx, 1);
         this.vfx.spawn('fx_ship_sink', e.x, e.y, { scale: 0.65, layer: 'top' });
@@ -4984,6 +5188,7 @@ window.SailGame = window.SailGame || {};
     }
 
     _damageBoss(b, dmg, isCrit = false, armorPen = 0, ammoTier = 0) {
+      if (b.dead) return;
       const pen = this._applyArmorPen(dmg * (this.figureheadId === 'fig_kraken' ? 1.15 : 1.0), b.armorTier || 4, 0.42, ammoTier, armorPen);
       const realDmg = pen.dmg;
       b.hp -= realDmg;
@@ -5017,6 +5222,7 @@ window.SailGame = window.SailGame || {};
       }
 
       if (b.hp <= 0) {
+        if (this.raidStats) this.raidStats.shipsSunk++;
         b.dead = true;
         b.enraged = false;
         b.respawnTimer = 110;
@@ -5048,9 +5254,13 @@ window.SailGame = window.SailGame || {};
       }
     }
 
-    _damagePlayer(rawDmg, hx, hy, source, ammoTier = 0, armorPen = 0) {
+    _damagePlayer(rawDmg, hx, hy, source, ammoTier = 0, armorPen = 0, attackerId = '', attackerName = '') {
       const p = this.player;
       if (p.invuln > 0) return;
+      if (this.raidStats) {
+        this.raidStats.lastAttackerId = attackerId;
+        this.raidStats.lastAttackerName = attackerName;
+      }
       const ev = this.getCombinedEval();
       const shipMeta = this.assets.getShipMeta(this.shipId);
       const shipArmor = (shipMeta && shipMeta.armor) || 0;
@@ -5110,11 +5320,12 @@ window.SailGame = window.SailGame || {};
       const lostRigName = lostRig ? lostRig.name : '无装备舱';
       const lostPack = this.getEquippedPack();
       const lostPackName = lostPack ? lostPack.name : '无背包';
-      const lostCargoCount = this.cargo.items.length;
-      const lostArmoryCount = this.armory.items.length;
+      const { cargoItems, armoryItems, safeItems } = this._raidInventory();
+      this.net?.sendSunk(this.raidStats?.lastAttackerId || '', this.raidStats?.lastAttackerName || '');
+      const lostCargoCount = cargoItems.length;
+      const lostArmoryCount = armoryItems.length;
       let lostVal = (lostPack ? lostPack.price : 0) + (lostRig ? lostRig.price : 0);
-      for (const it of this.cargo.items) lostVal += this.getHarborItemSellValue(it);
-      for (const it of this.armory.items) lostVal += this.getHarborItemSellValue(it);
+      for (const it of [...cargoItems, ...armoryItems]) lostVal += it.totalValue;
 
       if (lostShipInst) {
         this.shipyardFleet = this.shipyardFleet.filter((s) => s.uid !== lostShipInst.uid);
@@ -5134,8 +5345,8 @@ window.SailGame = window.SailGame || {};
       this.equippedPackId = null;
       this.syncGridCapacities();
 
-      const safeCount = this.safeBox ? this.safeBox.items.length : 0;
-      const safeVal = this.safeBox ? this.safeBox.items.reduce((s, it) => s + this.getHarborItemSellValue(it), 0) : 0;
+      const safeCount = safeItems.length;
+      const safeVal = safeItems.reduce((s, it) => s + it.totalValue, 0);
       const stashCount = this.getTotalStashItemCount();
       const spareShipsLeft = this.shipyardFleet.length;
 
@@ -5144,6 +5355,7 @@ window.SailGame = window.SailGame || {};
       this.player.vx = 0; this.player.vy = 0;
       this.player.burnTimer = 0;
       this.player.slowTimer = 0;
+      this.player.invuln = 0.1; // 同一帧剩余的敌方炮弹不能再击沉备用船。
       this.mode = 'harbor';
       this._recalcPlayerStats(true);
       this.logVoyage(`「${lostShipName}」于外海沉没（损失 ${lostRigName}/${lostPackName}，造船厂余 ${spareShipsLeft} 艘备用船）`);
@@ -5151,7 +5363,7 @@ window.SailGame = window.SailGame || {};
 
       if (this.callbacks.onSunk) {
         this.callbacks.onSunk({
-          source,
+          source, cargoItems, armoryItems, safeItems,
           lostShipName,
           lostRigName,
           lostPackName,
@@ -5167,25 +5379,64 @@ window.SailGame = window.SailGame || {};
       }
     }
 
+    _raidInventory() {
+      const ev = this.getCombinedEval();
+      const list = grid => [...grid.items, ...grid.holding].map(it => {
+        const meta = this.assets.getItemMeta(it.id);
+        const qty = it.qty || 1;
+        // 港口估价已经按整堆弹药计价，维修包按剩余耐久折算。
+        const totalValue = this.getHarborItemSellValue(it, ev);
+        return {
+          uid: it.uid, id: it.id, name: meta?.name || it.id, iconSrc: meta?.file || '',
+          kind: it.kind, qty, w: it.w, h: it.h, tierObj: G.getItemTier(it.id),
+          unitValue: totalValue / qty, totalValue, isNew: !this.raidStats?.startUids.has(it.uid),
+        };
+      }).sort((a, b) => b.tierObj.id - a.tierObj.id || b.totalValue - a.totalValue);
+      return { cargoItems: list(this.cargo), safeItems: list(this.safeBox), armoryItems: list(this.armory) };
+    }
+
+    sellAllExtractedGoods() {
+      let count = 0, earned = 0;
+      if (this.mode !== 'harbor') return { count, earned };
+      // 先整批锁价，避免同种货物陆续卖出压低行情，导致到账金额与按钮不符。
+      const goods = this._raidInventory().cargoItems.filter(i => i.kind === 'good');
+      for (const it of goods) {
+        if (!this.cargo.removeItem(it.uid)) continue;
+        count++;
+        earned += it.totalValue;
+        this.economy.onPlayerSell('port_sunhaven', it.id, it.totalValue);
+      }
+      if (count) {
+        this.gold += earned;
+        this.economy.recordEvent('gold', this.gold);
+        this._recalcPlayerStats(false);
+        this.sound.playCoin(4);
+        this.saveGame();
+      }
+      return { count, earned };
+    }
+
     // 撤离成功！带回全部货舱背包、战利品、扒来的敌船火炮武器、剩余火药与保险箱，安全返抵母港大厅！
     _completeSeaExtraction() {
       this.extraction.active = false;
       this.repairChannel = null;
       this.activeCrateId = null;
-      this.sound.playHorn(true);
+      this.sound.playExtractVictory ? this.sound.playExtractVictory() : this.sound.playHorn(true);
       this.sound.playCoin(4);
 
-      const ev = this.getCombinedEval();
-      let lootCount = 0, cargoEst = 0;
-      for (const grid of [this.cargo, this.safeBox].filter(Boolean)) {
-        for (const it of grid.items) {
-          if (it.kind === 'good') {
-            lootCount++;
-            cargoEst += this.getHarborItemSellValue(it, ev);
-          }
-        }
-      }
-      const armoryCount = this.armory ? this.armory.items.length : 0;
+      const { cargoItems, safeItems, armoryItems } = this._raidInventory();
+      const goods = [...cargoItems, ...safeItems].filter(it => it.kind === 'good');
+      const all = [...cargoItems, ...safeItems, ...armoryItems];
+      const sum = items => items.reduce((n, it) => n + it.totalValue, 0);
+      const lootCount = goods.length, armoryCount = armoryItems.length;
+      const lootGrossValue = sum(goods), totalCarryValue = sum(all);
+      const newLootValue = sum(all.filter(it => it.isNew));
+      const topLoot = goods.reduce((best, it) => !best || it.totalValue > best.totalValue ? it : best, null);
+      const buoy = this.extraction.buoy || this.player;
+      const { num, name } = G.getSectorAt(buoy.x, buoy.y);
+      const stats = this.raidStats;
+      const durationSec = Math.max(0, Math.floor((Date.now() - (stats?.startAt || Date.now())) / 1000));
+      this.net?.sendExtractComplete({ totalValue: totalCarryValue, lootCount, topItemName: topLoot?.name || '' });
       const pack = this.getEquippedPack();
 
       this.extractCount++;
@@ -5196,7 +5447,7 @@ window.SailGame = window.SailGame || {};
       this.player.slowTimer = 0;
       this.mode = 'harbor';
       this.sound.playFireworks();
-      this.logVoyage(`成功撤离返抵母港！带回 ${lootCount} 件战利品（估价 ${cargoEst.toLocaleString()} G）`);
+      this.logVoyage(`成功撤离返抵母港！带回 ${lootCount} 件战利品（估价 ${lootGrossValue.toLocaleString()} G）`);
       this.saveGame();
 
       if (this.callbacks.onExtracted) {
@@ -5206,7 +5457,10 @@ window.SailGame = window.SailGame || {};
           lootCount,
           armoryCount,
           packName: pack ? pack.name : '无',
-          cargoEst,
+          cargoEst: lootGrossValue, cargoItems, safeItems, armoryItems,
+          lootGrossValue, newLootValue, totalCarryValue, topLoot, durationSec,
+          extractSector: { num, name }, shipsSunk: stats?.shipsSunk || 0,
+          playersSunk: stats?.playersSunk || 0, cratesSearched: stats?.cratesSearched || 0,
           totalGold: this.gold,
         });
       }
@@ -5611,7 +5865,7 @@ window.SailGame = window.SailGame || {};
             const py = this.player.y + 22 + Math.sin(this.time * 3.5) * 6;
             const aim = Math.atan2(tgt.y - py, tgt.x - px);
             this.projectiles.push({
-              from: 'player', kind: 'frost_shard',
+              from: 'player', escort: true, kind: 'frost_shard',
               x: px, y: py, vx: Math.cos(aim) * 460, vy: Math.sin(aim) * 460,
               dmg: 20, slow: 0.25, range: 390, traveled: 0, radius: 7, angle: aim,
             });

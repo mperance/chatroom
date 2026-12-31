@@ -12,26 +12,97 @@ window.SailGame = window.SailGame || {};
       this.assets = world.assets;
       this.minimapMode = 'radar'; // 'radar' (近海高清晰雷达) | 'world' (八海全局缩略图)
       this.waterTile = this._buildOceanWavePattern();
+      this.waterDeepTile = this._buildOceanDeepPattern();
+      this.waterPattern = this.ctx.createPattern ? this.ctx.createPattern(this.waterTile, 'repeat') : null;
+      this.waterDeepPattern = this.ctx.createPattern ? this.ctx.createPattern(this.waterDeepTile, 'repeat') : null;
+      this.harborDuskImg = undefined;
       this.rainSeeds = Array.from({ length: 65 }, (_, i) => ({
         x: (i * 97) % 1000, y: (i * 193) % 1000, spd: 520 + (i % 4) * 90,
       }));
     }
 
-    // 预生成复古像素水波纹离屏图案（零开销 60FPS 丝滑滚动！）
+    // 浅碧碎浪 + 柔和像素焦散网格高光层（256×256 离屏无缝平铺）
     _buildOceanWavePattern() {
       const c = document.createElement('canvas');
       c.width = 256; c.height = 256;
       const g = c.getContext('2d');
       g.clearRect(0, 0, 256, 256);
-      const pts = [
-        [24, 28], [136, 42], [72, 92], [198, 108], [32, 168],
-        [148, 186], [216, 224], [96, 236], [176, 20], [16, 120]
+
+      // 柔和像素焦散网格（折角细胞纹，避开边缘保证无缝平铺）
+      g.strokeStyle = 'rgba(168, 248, 238, 0.11)';
+      g.lineWidth = 2;
+      const cells = [
+        [38, 44, 54, 34], [156, 26, 58, 36], [96, 112, 64, 38],
+        [188, 132, 48, 42], [28, 196, 62, 34], [134, 204, 60, 32]
       ];
-      for (const [x, y] of pts) {
-        g.fillStyle = 'rgba(125, 224, 220, 0.24)';
-        g.fillRect(x, y, 22, 3);
-        g.fillStyle = 'rgba(223, 252, 248, 0.26)';
-        g.fillRect(x + 5, y - 3, 11, 3);
+      for (const [x, y, w, h] of cells) {
+        g.beginPath();
+        g.moveTo(x + 10, y);
+        g.lineTo(x + w - 12, y);
+        g.lineTo(x + w, y + 12);
+        g.lineTo(x + w - 6, y + h - 8);
+        g.lineTo(x + 12, y + h);
+        g.lineTo(x, y + h - 14);
+        g.lineTo(x + 4, y + 10);
+        g.closePath();
+        g.stroke();
+      }
+
+      const pts = [
+        [22, 26, 30], [128, 40, 26], [66, 88, 34], [190, 104, 28], [26, 164, 30],
+        [142, 182, 36], [204, 220, 26], [92, 232, 28], [176, 18, 22], [14, 118, 26],
+        [112, 148, 22], [212, 68, 24], [52, 218, 20]
+      ];
+      for (const [x, y, w] of pts) {
+        g.fillStyle = 'rgba(58, 178, 192, 0.22)';
+        g.fillRect(x - 3, y + 3, w + 8, 3);
+        g.fillStyle = 'rgba(125, 224, 220, 0.34)';
+        g.fillRect(x, y, w, 3);
+        g.fillRect(x + 6, y - 3, Math.max(8, w - 12), 3);
+        g.fillStyle = 'rgba(235, 255, 250, 0.48)';
+        g.fillRect(x + 7, y - 3, Math.max(5, w - 20), 2);
+      }
+
+      // 焦散高光碎点
+      for (let i = 0; i < 34; i++) {
+        const x = (i * 73 + 19) % 240 + 6;
+        const y = (i * 137 + 41) % 240 + 6;
+        g.fillStyle = i % 3 === 0 ? 'rgba(255, 246, 204, 0.36)' : 'rgba(200, 255, 248, 0.30)';
+        g.fillRect(x, y, i % 4 === 0 ? 5 : 3, 2);
+      }
+      return c;
+    }
+
+    // 深水暗涌波谷纹 + 柔和像素波网（与浅层反向差速平铺形成立体视差）
+    _buildOceanDeepPattern() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 256, 256);
+
+      const troughs = [
+        [16, 34, 66], [118, 22, 58], [44, 82, 74], [150, 94, 72],
+        [8, 142, 56], [96, 152, 68], [176, 162, 58], [36, 208, 78], [138, 226, 70]
+      ];
+      for (const [x, y, w] of troughs) {
+        g.fillStyle = 'rgba(6, 24, 52, 0.28)';
+        g.fillRect(x, y, w, 5);
+        g.fillRect(x + 10, y + 5, w - 22, 3);
+        g.fillStyle = 'rgba(12, 46, 78, 0.22)';
+        g.fillRect(x + 18, y + 8, w - 36, 3);
+        g.fillStyle = 'rgba(94, 206, 216, 0.14)';
+        g.fillRect(x + 4, y - 3, w - 10, 2);
+      }
+
+      g.strokeStyle = 'rgba(16, 62, 96, 0.24)';
+      g.lineWidth = 3;
+      for (const [x, y, w] of [[28, 58, 90], [140, 126, 92], [58, 178, 96], [158, 54, 70]]) {
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + 24, y + 8);
+        g.lineTo(x + w - 20, y + 8);
+        g.lineTo(x + w, y);
+        g.stroke();
       }
       return c;
     }
@@ -109,6 +180,7 @@ window.SailGame = window.SailGame || {};
 
       // ==================== 4. 漂浮火药水雷 & 撤离光圈 & 玩家瞄准辅助线 ====================
       this._drawTacticalOverlays(ctx);
+      this._drawRemoteBeacons(ctx);
 
       // ==================== 5. 按 Y 轴深度排序绘制所有 45° 立体实体（岛屿/礁石/浮标/浮货/船只/海怪） ====================
       const drawables = [];
@@ -195,6 +267,12 @@ window.SailGame = window.SailGame || {};
         if (Math.abs(b.x - viewCam.x) > viewCam.halfW + 220 || Math.abs(b.y - viewCam.y) > viewCam.halfH + 220) continue;
         drawables.push({ y: b.y + 24, fn: () => this._drawBoss(ctx, b) });
       }
+      for (const rp of (world.remotePlayers || [])) {
+        if (!rp || !Number.isFinite(rp.x) || !Number.isFinite(rp.y)) continue;
+        if (Math.abs(rp.x - viewCam.x) > viewCam.halfW + 180 || Math.abs(rp.y - viewCam.y) > viewCam.halfH + 180) continue;
+        if (rp.inSmoke && Math.hypot(rp.x - world.player.x, rp.y - world.player.y) > 260) continue;
+        drawables.push({ y: rp.y + 18, fn: () => this._drawRemotePlayer(ctx, rp) });
+      }
       drawables.push({ y: world.player.y + 18, fn: () => this._drawShip(ctx, world.player, true) });
 
       drawables.sort((a, b) => a.y - b.y);
@@ -223,27 +301,74 @@ window.SailGame = window.SailGame || {};
       const t = this.world.time;
       const world = this.world;
 
-      // 1. 深邃高对比海湾水色渐变（顶部暖暮蓝，中段翡翠碧海，底部沉稳深海）
-      const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, '#0f2744');
-      bg.addColorStop(0.32, '#17486b');
-      bg.addColorStop(0.72, '#1d5d7e');
+      // 可选懒加载暮光天际线素材（失败静默回退纯代码暮光渐变，绝不报错）
+      if (this.harborDuskImg === undefined && typeof Image !== 'undefined') {
+        this.harborDuskImg = null;
+        const dusk = new Image();
+        dusk.onload = () => { this.harborDuskImg = dusk; };
+        dusk.onerror = () => { this.harborDuskImg = null; };
+        dusk.src = 'assets/art/bg_harbor_dusk.png';
+      }
+
+      // 1. 暮光晚霞海平线 + 深邃海湾水色渐变（顶部玫瑰琥珀暮光，中段翡翠碧海，底部沉稳深海）
+      const sky = ctx.createLinearGradient(0, 0, 0, H * 0.36);
+      sky.addColorStop(0, '#1d2342');
+      sky.addColorStop(0.45, '#4c3558');
+      sky.addColorStop(0.78, '#b86b5b');
+      sky.addColorStop(1, '#e59b67');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H * 0.36);
+
+      if (this.harborDuskImg && this.harborDuskImg.naturalWidth > 0) {
+        const img = this.harborDuskImg;
+        const srcH = Math.round(img.height * 0.40);
+        const bandH = Math.round(H * 0.31);
+        ctx.save();
+        ctx.globalAlpha = 0.38;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, 0, 0, img.width, srcH, 0, 0, W, bandH);
+        ctx.restore();
+      }
+
+      const horizonGlow = ctx.createLinearGradient(0, H * 0.12, 0, H * 0.36);
+      horizonGlow.addColorStop(0, 'rgba(255, 190, 112, 0)');
+      horizonGlow.addColorStop(0.62, 'rgba(255, 182, 108, 0.24)');
+      horizonGlow.addColorStop(1, 'rgba(28, 76, 108, 0)');
+      ctx.fillStyle = horizonGlow;
+      ctx.fillRect(0, H * 0.12, W, H * 0.24);
+
+      const bg = ctx.createLinearGradient(0, H * 0.22, 0, H);
+      bg.addColorStop(0, 'rgba(20, 56, 86, 0.42)');
+      bg.addColorStop(0.16, '#17486b');
+      bg.addColorStop(0.58, '#1d5d7e');
       bg.addColorStop(1, '#102d48');
       ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, H * 0.22, W, H * 0.78);
 
-      // 柔和缓慢滚动的像素海浪纹理
+      // 双层差速像素海浪 + 暮光倒影波纹
       const tileW = 256;
-      const ox = -((t * 10) % tileW);
-      const oy = Math.sin(t * 0.6) * 5;
       ctx.save();
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = 0.65;
+      const dOff = -((t * 6) % tileW);
+      for (let y = -tileW; y < H + tileW; y += tileW) {
+        for (let x = dOff - tileW; x < W + tileW; x += tileW) {
+          ctx.drawImage(this.waterDeepTile, Math.round(x), Math.round(y + Math.cos(t * 0.5) * 4));
+        }
+      }
+      ctx.globalAlpha = 0.78;
+      const ox = -((t * 12) % tileW);
+      const oy = Math.sin(t * 0.6) * 5;
       for (let y = -tileW + oy; y < H + tileW; y += tileW) {
         for (let x = ox - tileW; x < W + tileW; x += tileW) {
           ctx.drawImage(this.waterTile, Math.round(x), Math.round(y));
         }
       }
       ctx.restore();
+
+      // 落日与远港灯火的立体水面倒影带
+      for (let i = 0; i < 5; i++) {
+        this._drawWaterReflection(ctx, W * (0.14 + i * 0.17), H * 0.31, 74 - i * 6, 12, i % 2 ? '#ffd27d' : '#ff9e6d', 0.26);
+      }
 
       // 暖金色海面星碎波光
       ctx.save();
@@ -340,6 +465,19 @@ window.SailGame = window.SailGame || {};
         ctx.fillStyle = '#d4a652';
         ctx.fillRect(bx + 2, pierY - 3, 6, 4);
       }
+      // 栈桥暖金港灯串与水面暖光倒影
+      for (let i = 0; i < 5; i++) {
+        const lampX = pierX + 24 + i * 48;
+        const lampY = pierY - 8 + Math.sin(t * 2.4 + i * 1.3) * 0.8;
+        this._drawGlow(ctx, lampX, lampY, 22, 'rgba(255, 214, 112, 0.34)', 'rgba(255, 214, 112, 0)');
+        ctx.fillStyle = '#4a2e1d';
+        ctx.fillRect(lampX - 1, lampY + 3, 3, 8);
+        ctx.fillStyle = '#fff0b8';
+        ctx.fillRect(lampX - 2, lampY - 2, 5, 5);
+        ctx.fillStyle = '#ffb84d';
+        ctx.fillRect(lampX - 3, lampY - 3, 7, 2);
+      }
+      this._drawWaterReflection(ctx, pierX + 120, pierY + pierH + 10, 120, 6, '#ffcf70', 0.32);
 
       // 码头实景装饰：蒸汽吊机 / 凯旋门 / 随船背包与当前选中火药桶实体摆放在栈桥上！
       const craneImg = this.assets.get('prop_harbor_crane');
@@ -363,7 +501,25 @@ window.SailGame = window.SailGame || {};
         const lx = Math.round(anchorX + Math.min(310, W * 0.27));
         const ly = Math.round(anchorY - 115);
         const ls = 1.9;
-        this._drawGlow(ctx, lx, ly - 32, 54, 'rgba(255, 229, 127, 0.42)', 'rgba(255, 229, 127, 0)');
+        const lampX = lx + 4, lampY = ly - 32;
+        // 右后灯塔双向暖金扫射光束（低透明度，烘托氛围不抢 UI）
+        for (const dir of [1, -1]) {
+          const beamA = dir === 1
+            ? Math.PI - 0.22 + Math.sin(t * 0.72) * 0.28
+            : -Math.PI * 0.5 + Math.sin(t * 0.55) * 0.32;
+          ctx.save();
+          ctx.translate(lampX, lampY);
+          ctx.rotate(beamA);
+          const bgBeam = ctx.createLinearGradient(0, 0, 300, 0);
+          bgBeam.addColorStop(0, 'rgba(255, 226, 138, 0.24)');
+          bgBeam.addColorStop(1, 'rgba(255, 226, 138, 0)');
+          ctx.fillStyle = bgBeam;
+          ctx.beginPath();
+          ctx.moveTo(0, -5); ctx.lineTo(300, -52); ctx.lineTo(300, 52); ctx.lineTo(0, 5);
+          ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+        this._drawGlow(ctx, lampX, lampY, 62, 'rgba(255, 229, 127, 0.52)', 'rgba(255, 229, 127, 0)');
         ctx.drawImage(lhImg, Math.round(lx - (lhImg.width * ls) / 2), Math.round(ly - (lhImg.height * ls) / 2), Math.round(lhImg.width * ls), Math.round(lhImg.height * ls));
       }
       const lantImg = this.assets.get('prop_floating_lanterns');
@@ -460,6 +616,33 @@ window.SailGame = window.SailGame || {};
         ctx.restore();
       }
 
+      // 九宫格生态大气径向晕染：四角暖晴浅海、四正特色海色、5 号深邃暗紫红核心
+      if (G.SEA_REGIONS) {
+        const bioTints = {
+          1: 'rgba(110, 238, 205, 0.22)', 3: 'rgba(255, 214, 128, 0.18)',
+          7: 'rgba(126, 245, 196, 0.24)', 9: 'rgba(255, 176, 206, 0.20)',
+          8: 'rgba(125, 211, 252, 0.22)', 2: 'rgba(94, 234, 212, 0.18)',
+          4: 'rgba(74, 222, 128, 0.18)', 6: 'rgba(192, 132, 252, 0.18)',
+          5: 'rgba(92, 22, 68, 0.42)'
+        };
+        const vHalfW = cam.halfW / zoom, vHalfH = cam.halfH / zoom;
+        ctx.save();
+        for (const rg of G.SEA_REGIONS) {
+          const rx = (rg.x0 + rg.x1) * 0.5;
+          const ry = (rg.y0 + rg.y1) * 0.5;
+          const rad = 2250;
+          if (rx + rad < cam.x - vHalfW || rx - rad > cam.x + vHalfW || ry + rad < cam.y - vHalfH || ry - rad > cam.y + vHalfH) continue;
+          const sx = (rx - cam.x) * zoom + cam.halfW;
+          const sy = (ry - cam.y) * zoom + cam.halfH;
+          const bgGrad = ctx.createRadialGradient(sx, sy, 40, sx, sy, rad * zoom);
+          bgGrad.addColorStop(0, bioTints[rg.num] || 'rgba(125, 224, 220, 0.15)');
+          bgGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(sx - rad * zoom, sy - rad * zoom, rad * 2 * zoom, rad * 2 * zoom);
+        }
+        ctx.restore();
+      }
+
       // 绘制正中 [5] 核心禁区四边醒目的「暗红雷暴警戒海域边界」 (x: 3600..7200, y: 2400..4800)
       const cx0 = (3600 - cam.x) * zoom + cam.halfW;
       const cy0 = (2400 - cam.y) * zoom + cam.halfH;
@@ -490,18 +673,48 @@ window.SailGame = window.SailGame || {};
       }
       ctx.restore();
 
-      // 滚动像素海浪纹理（锁定世界坐标系 + 缩放同步，按 [C] 广角缩放零漂移！）+ 昼夜星光碎金闪烁！
+      // 双层差速视差像素海面：深水暗涌反向慢速 + 浅碧碎浪顺流中速（锁定世界坐标 + 缩放同步）
       const t = this.world.time;
       const tileW = 256;
       ctx.save();
       ctx.translate(Math.round(cam.halfW), Math.round(cam.halfH));
       if (zoom !== 1.0) ctx.scale(zoom, zoom);
       const vHalfW = cam.halfW / zoom, vHalfH = cam.halfH / zoom;
-      const startX = -(((cam.x - vHalfW) - t * 14) % tileW + tileW) % tileW - vHalfW;
-      const startY = -(((cam.y - vHalfH) - Math.sin(t * 0.7) * 6) % tileW + tileW) % tileW - vHalfH;
-      for (let y = startY - tileW; y < vHalfH + tileW; y += tileW) {
-        for (let x = startX - tileW; x < vHalfW + tileW; x += tileW) {
-          ctx.drawImage(this.waterTile, Math.round(x), Math.round(y));
+      if (this.waterDeepPattern) {
+        const dsx = ((cam.x * 0.82 - t * 11) % tileW + tileW) % tileW;
+        const dsy = ((cam.y * 0.82 + t * 7) % tileW + tileW) % tileW;
+        ctx.save();
+        ctx.translate(-dsx, -dsy);
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = this.waterDeepPattern;
+        ctx.fillRect(dsx - vHalfW - tileW, dsy - vHalfH - tileW, vHalfW * 2 + tileW * 2, vHalfH * 2 + tileW * 2);
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        const sx0 = -(((cam.x * 0.82 - t * 11) % tileW + tileW) % tileW) - vHalfW - tileW;
+        const sy0 = -(((cam.y * 0.82 + t * 7) % tileW + tileW) % tileW) - vHalfH - tileW;
+        for (let y = sy0; y < vHalfH + tileW; y += tileW) {
+          for (let x = sx0; x < vHalfW + tileW; x += tileW) ctx.drawImage(this.waterDeepTile, Math.round(x), Math.round(y));
+        }
+        ctx.restore();
+      }
+      if (this.waterPattern) {
+        const wsx = ((cam.x - t * 17) % tileW + tileW) % tileW;
+        const wsy = ((cam.y - t * 5 + Math.sin(t * 0.7) * 6) % tileW + tileW) % tileW;
+        ctx.save();
+        ctx.translate(-wsx, -wsy);
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = this.waterPattern;
+        ctx.fillRect(wsx - vHalfW - tileW, wsy - vHalfH - tileW, vHalfW * 2 + tileW * 2, vHalfH * 2 + tileW * 2);
+        ctx.restore();
+      } else {
+        const startX = -(((cam.x - vHalfW) - t * 17) % tileW + tileW) % tileW - vHalfW;
+        const startY = -(((cam.y - vHalfH) - t * 5) % tileW + tileW) % tileW - vHalfH;
+        for (let y = startY - tileW; y < vHalfH + tileW; y += tileW) {
+          for (let x = startX - tileW; x < vHalfW + tileW; x += tileW) {
+            ctx.drawImage(this.waterTile, Math.round(x), Math.round(y));
+          }
         }
       }
       // 柔和故事感海面碎光（白昼日光金点 / 黄昏琥珀闪光 / 夜海星辉银点，零GC 60FPS！）
@@ -537,6 +750,25 @@ window.SailGame = window.SailGame || {};
       ctx.lineWidth = 6;
       ctx.strokeRect(40, 40, G.WORLD_W - 80, G.WORLD_H - 80);
       ctx.restore();
+
+      // [5] 核心禁区深红紫雷暴屏幕边缘氛围晕影（中心视野保持清澈）+ 柔和海雾层
+      const secHere = G.getSectorAt ? G.getSectorAt(cam.x, cam.y) : null;
+      if (secHere && (secHere.num === 5 || secHere.isCore)) {
+        const pulse = 0.22 + Math.sin(t * 2.1) * 0.035;
+        const vg = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.34, W * 0.5, H * 0.5, Math.max(W, H) * 0.68);
+        vg.addColorStop(0, 'rgba(38, 10, 46, 0)');
+        vg.addColorStop(1, `rgba(72, 12, 58, ${pulse})`);
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        ctx.save();
+        ctx.globalAlpha = 0.045;
+        ctx.fillStyle = '#d6f6ff';
+        const mistY = ((t * 9) % (H + 160)) - 80;
+        ctx.fillRect(0, Math.round(mistY), W, 48);
+        ctx.fillRect(0, Math.round((mistY + H * 0.52) % (H + 60)) - 30, W, 32);
+        ctx.restore();
+      }
     }
 
     _drawWaterFeatures(ctx, cam) {
@@ -780,6 +1012,59 @@ window.SailGame = window.SailGame || {};
       }
     }
 
+    // 其他玩家触发撤离的全海青红双环告警脉冲（世界海面层）
+    _drawRemoteBeacons(ctx) {
+      const list = this.world.remoteBeacons;
+      if (!list || !list.length) return;
+      const t = this.world.time;
+      const cam = this.world.cam;
+      const zoom = cam.zoom || 1;
+      const halfW = cam.halfW / zoom + 220, halfH = cam.halfH / zoom + 220;
+      for (const b of list) {
+        if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
+        if (b.duration != null && b.createdAt != null && t - b.createdAt > b.duration) continue;
+        if (Math.abs(b.x - cam.x) > halfW || Math.abs(b.y - cam.y) > halfH) continue;
+        const ph1 = (t * 1.15) % 1;
+        const ph2 = (ph1 + 0.5) % 1;
+        const flash = 0.55 + 0.45 * Math.sin(t * 10);
+        ctx.save();
+        this._drawGlow(ctx, b.x, b.y, 84, `rgba(255, 71, 87, ${0.26 + flash * 0.18})`, 'rgba(255, 71, 87, 0)');
+
+        ctx.strokeStyle = `rgba(75, 242, 216, ${(1 - ph1) * 0.85})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(b.x, b.y, 24 + ph1 * 175, 0, Math.PI * 2); ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 71, 87, ${(1 - ph2) * 0.88})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(b.x, b.y, 24 + ph2 * 175, 0, Math.PI * 2); ctx.stroke();
+
+        ctx.strokeStyle = flash > 0.5 ? '#4bf2d8' : '#ff4757';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.arc(b.x, b.y, 44, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+
+        const beamG = ctx.createLinearGradient(0, b.y - 130, 0, b.y);
+        beamG.addColorStop(0, 'rgba(75, 242, 216, 0)');
+        beamG.addColorStop(1, 'rgba(75, 242, 216, 0.28)');
+        ctx.fillStyle = beamG;
+        ctx.fillRect(b.x - 8, b.y - 130, 16, 130);
+
+        const label = `🚨 ${String(b.username || '船长').slice(0, 14)} 撤离信号 · ${b.buoyName || '撤离点'}`;
+        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+        const tw = ctx.measureText(label).width + 18;
+        ctx.fillStyle = 'rgba(22, 12, 30, 0.92)';
+        ctx.strokeStyle = flash > 0.5 ? '#4bf2d8' : '#ff4757';
+        ctx.lineWidth = 1.8;
+        this._roundRect(ctx, b.x - tw / 2, b.y - 66, tw, 24, 6);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffe9a8';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, b.x, b.y - 49);
+        ctx.restore();
+      }
+    }
+
     _drawGlow(ctx, x, y, r, rgbaCore, rgbaEdge) {
       const g = ctx.createRadialGradient(x, y, 2, x, y, r);
       g.addColorStop(0, rgbaCore);
@@ -938,15 +1223,70 @@ window.SailGame = window.SailGame || {};
       const bob = Math.sin(this.world.time * 3 + b.x) * 3;
       const scale = 1.85;
       const dw = Math.round(img.width * scale), dh = Math.round(img.height * scale);
-      const isExtracting = this.world.extraction.active && this.world.extraction.buoy === b;
+      let isExtracting = !!(this.world.extraction && this.world.extraction.active && this.world.extraction.buoy === b);
+      if (!isExtracting && this.world.remotePlayers) {
+        for (const rp of this.world.remotePlayers) {
+          if (rp && rp.extracting && (rp.extractBuoyId === b.id || Math.hypot((rp.x || 0) - b.x, (rp.y || 0) - b.y) < (b.radius || 120))) {
+            isExtracting = true;
+            break;
+          }
+        }
+      }
       const nearDist = Math.hypot(this.world.player.x - b.x, this.world.player.y - b.y);
+      const t = this.world.time;
+      const topX = b.x, topY = b.y - 48 + bob;
 
-      this._drawGlow(ctx, b.x, b.y - 36 + bob, isExtracting ? 76 : 52,
-        isExtracting ? 'rgba(34, 197, 94, 0.62)' : 'rgba(74, 222, 128, 0.48)',
+      // 旋转淡翠绿探照光锥（撤离时变亮且加速旋转）
+      const sweepAng = t * (isExtracting ? 3.6 : 1.25) + b.x * 0.01;
+      const beamLen = isExtracting ? 260 : 185;
+      ctx.save();
+      ctx.translate(topX, topY);
+      ctx.rotate(sweepAng);
+      const coneGrad = ctx.createLinearGradient(0, 0, beamLen, 0);
+      coneGrad.addColorStop(0, isExtracting ? 'rgba(110, 255, 176, 0.42)' : 'rgba(110, 255, 176, 0.20)');
+      coneGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -5); ctx.lineTo(beamLen, -beamLen * 0.26); ctx.lineTo(beamLen, beamLen * 0.26); ctx.lineTo(0, 5);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+
+      this._drawGlow(ctx, b.x, b.y - 36 + bob, isExtracting ? 92 : 56,
+        isExtracting ? 'rgba(34, 197, 94, 0.72)' : 'rgba(74, 222, 128, 0.50)',
         'rgba(34, 197, 94, 0)');
-      this._drawWaterReflection(ctx, b.x, b.y + 20, isExtracting ? 38 : 26, 4,
-        '#4ade80', isExtracting ? 0.62 : 0.36);
+      this._drawWaterReflection(ctx, b.x, b.y + 20, isExtracting ? 44 : 26, 5,
+        '#4ade80', isExtracting ? 0.68 : 0.38);
       ctx.drawImage(img, Math.round(b.x - dw / 2), Math.round(b.y - dh / 2 + bob - 14), dw, dh);
+
+      // 外圈能量环：平时轻缓呼吸，撤离时高燃双层旋转虚线 + 冲天光柱脉冲
+      ctx.save();
+      const ringR = (b.radius || 110) * (isExtracting ? 0.92 : 0.56);
+      ctx.strokeStyle = isExtracting ? 'rgba(134, 239, 172, 0.85)' : 'rgba(74, 222, 128, 0.34)';
+      ctx.lineWidth = isExtracting ? 3.5 : 2;
+      ctx.setLineDash(isExtracting ? [14, 8] : [8, 10]);
+      ctx.lineDashOffset = -t * (isExtracting ? 70 : 20);
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y + 8, ringR, ringR * 0.62, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (isExtracting) {
+        const pPhase = (t * 1.6) % 1;
+        ctx.setLineDash([]);
+        ctx.strokeStyle = `rgba(74, 222, 128, ${0.85 * (1 - pPhase)})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y + 8, 36 + pPhase * ringR, (36 + pPhase * ringR) * 0.62, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        const pillarH = 210 + Math.sin(t * 9) * 18;
+        const pg = ctx.createLinearGradient(0, b.y - pillarH, 0, b.y + 10);
+        pg.addColorStop(0, 'rgba(74, 222, 128, 0)');
+        pg.addColorStop(0.6, 'rgba(74, 222, 128, 0.16)');
+        pg.addColorStop(1, 'rgba(190, 255, 210, 0.46)');
+        ctx.fillStyle = pg;
+        ctx.fillRect(b.x - 18, b.y - pillarH, 36, pillarH + 10);
+        ctx.fillStyle = 'rgba(235, 255, 240, 0.45)';
+        ctx.fillRect(b.x - 4, b.y - pillarH * 0.85, 8, pillarH * 0.85);
+      }
+      ctx.restore();
 
       const beamImg = this.assets.get('vfx:fx_extraction_beam');
       const beamMeta = this.assets.manifest.vfx.fx_extraction_beam;
@@ -1338,6 +1678,42 @@ window.SailGame = window.SailGame || {};
       ctx.restore();
     }
 
+    _drawBowWave(ctx, x, y, angle, spd, seed = 0, alpha = 1) {
+      if (spd <= 25) return;
+      const t = this.world.time;
+      const inten = Math.min(1, (spd - 25) / 120);
+      const fx = Math.cos(angle || 0), fy = Math.sin(angle || 0);
+      const px = -fy, py = fx;
+      const bowX = x + fx * 30, bowY = y + fy * 20 - 4;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.lineCap = 'round';
+      for (const side of [-1, 1]) {
+        const mx = bowX + px * side * (20 + inten * 10) - fx * 12;
+        const my = bowY + py * side * (15 + inten * 7) - fy * 8;
+        const ex = bowX + px * side * (36 + inten * 16) - fx * 30;
+        const ey = bowY + py * side * (26 + inten * 11) - fy * 20;
+        ctx.strokeStyle = 'rgba(125, 224, 220, 0.42)';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath(); ctx.moveTo(bowX + px * side * 5, bowY + py * side * 4); ctx.lineTo(mx, my); ctx.lineTo(ex, ey); ctx.stroke();
+        ctx.strokeStyle = 'rgba(248, 255, 252, 0.88)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(bowX + px * side * 5, bowY + py * side * 4); ctx.lineTo(mx, my); ctx.lineTo(ex, ey); ctx.stroke();
+
+        ctx.fillStyle = '#f0fffc';
+        for (let k = 0; k < 3; k++) {
+          const ph = (t * 2.6 + k * 0.34 + seed * 0.13 + side * 0.11) % 1;
+          const reach = 12 + ph * (30 + inten * 20);
+          const back = ph * (22 + inten * 14);
+          const sx = bowX + px * side * reach - fx * back;
+          const sy = bowY + py * side * reach * 0.76 - fy * back - Math.sin(ph * Math.PI) * 6;
+          ctx.globalAlpha = alpha * (1 - ph) * (0.55 + inten * 0.4);
+          ctx.fillRect(Math.round(sx) - 2, Math.round(sy) - 1, ph < 0.5 ? 4 : 3, 3);
+        }
+      }
+      ctx.restore();
+    }
+
     _drawShip(ctx, ent, isPlayer) {
       const shipId = isPlayer ? this.world.shipId : ent.shipId;
       const spd = isPlayer ? ent.speed : Math.hypot(ent.vx || 0, ent.vy || 0);
@@ -1353,11 +1729,17 @@ window.SailGame = window.SailGame || {};
         }
       }
 
-      // 2. 水面柔和椭圆倒影
-      ctx.fillStyle = 'rgba(10, 20, 38, 0.34)';
+      // 2. 水面柔和椭圆倒影 + 船底碧青微光水影 + 船首双侧 V 字破浪
+      ctx.fillStyle = 'rgba(10, 20, 38, 0.36)';
       ctx.beginPath();
-      ctx.ellipse(ent.x, ent.y + 18, 36, 15, 0, 0, Math.PI * 2);
+      ctx.ellipse(ent.x, ent.y + 18, 38, 16, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = isPlayer ? 'rgba(75, 242, 216, 0.28)' : 'rgba(125, 224, 220, 0.18)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(ent.x, ent.y + 17, 33 + Math.sin(this.world.time * 4) * 2, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      this._drawBowWave(ctx, ent.x, ent.y, ent.angle, spd, ent.x * 0.01, 1);
 
       // 3. 8 方向真像素精灵（自带轻盈海浪起伏！）
       const sp = this.assets.getShipSpriteForAngle(shipId, ent.angle);
@@ -1534,6 +1916,128 @@ window.SailGame = window.SailGame || {};
       }
     }
 
+    _drawRemotePlayer(ctx, rp) {
+      if (!rp || !Number.isFinite(rp.x) || !Number.isFinite(rp.y)) return;
+      const world = this.world;
+      const t = world.time;
+      const p = world.player;
+      let alpha = 1;
+      if (rp.inSmoke) {
+        if (!p || Math.hypot(rp.x - p.x, rp.y - p.y) > 260) return;
+        alpha = 0.38;
+      }
+      const angle = Number.isFinite(rp.angle) ? rp.angle : 0;
+      const spd = Number.isFinite(rp.speed) ? rp.speed : Math.hypot(rp.vx || 0, rp.vy || 0);
+
+      if (!rp.inSmoke) {
+        this._drawBowWave(ctx, rp.x, rp.y, angle, spd, rp.x * 0.01, 1);
+        if (spd > 20 && world.vfx) {
+          const wakeImg = this.assets.get('vfx:sea_ship_wake');
+          const wakeMeta = this.assets.manifest && this.assets.manifest.vfx && this.assets.manifest.vfx.sea_ship_wake;
+          if (wakeImg && wakeMeta) {
+            const backX = rp.x - Math.cos(angle) * 26;
+            const backY = rp.y - Math.sin(angle) * 22 + 12;
+            const wPhase = Number.isFinite(rp.wakePhase) ? rp.wakePhase : t * 20;
+            this.world.vfx.drawOne(ctx, 'sea_ship_wake', wakeImg, wakeMeta, backX, backY, Math.floor(wPhase) % wakeMeta.frames, 0.85, angle, 0.78);
+          }
+        }
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // 船底阴影 + 青色微光水影（与敌舰红血条一眼区分）
+      ctx.fillStyle = 'rgba(8, 22, 40, 0.38)';
+      ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 18, 38, 15, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = rp.inSmoke ? 'rgba(210, 224, 240, 0.35)' : 'rgba(75, 242, 216, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 17, 34 + Math.sin(t * 4 + rp.x) * 2, 13, 0, 0, Math.PI * 2); ctx.stroke();
+
+      const bob = Math.sin(t * 3.2 + rp.x * 0.02) * 2.5;
+      const sp = this.assets.getShipSpriteForAngle(rp.shipId || 'ship_sloop', angle);
+      if (sp && sp.img) {
+        const scale = 1.45;
+        const dw = Math.round(sp.img.width * scale), dh = Math.round(sp.img.height * scale);
+        ctx.save();
+        ctx.translate(Math.round(rp.x), Math.round(rp.y - 8 + bob));
+        if (sp.flipX) ctx.scale(-1, 1);
+        if (rp.hitFlash > 0) ctx.filter = 'brightness(2.1)';
+        ctx.drawImage(sp.img, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
+        ctx.restore();
+      }
+      if (!rp.inSmoke) {
+        this._drawWaterReflection(ctx, rp.x, rp.y + 28, 28, 3, '#4bf2d8', 0.30);
+      }
+
+      // 撤离光圈与倒计时进度弧
+      if (rp.extracting) {
+        const pct = Math.max(0, Math.min(1, Number(rp.extractProgress) || 0));
+        this._drawGlow(ctx, rp.x, rp.y + 4, 78, 'rgba(34, 197, 94, 0.34)', 'rgba(34, 197, 94, 0)');
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 7]);
+        ctx.lineDashOffset = -t * 42;
+        ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 8, 62, 40, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#ffe57f';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(rp.x, rp.y + 8, 54, -Math.PI / 2, -Math.PI / 2 + Math.max(0.02, pct) * Math.PI * 2); ctx.stroke();
+      }
+
+      // 青金双描边深蓝姓名牌 + 护甲等级徽章
+      const tier = Math.max(1, Math.min(9, Math.round(Number(rp.armorTier) || 1)));
+      const tierColors = { 1: '#cbd5e1', 2: '#4ade80', 3: '#38bdf8', 4: '#c084fc', 5: '#facc15', 6: '#ff4757', 7: '#ff944d', 8: '#f0abfc', 9: '#ffffff' };
+      const tierCol = tierColors[tier] || '#4bf2d8';
+      const nameTxt = `⛵ ${String(rp.username || '船长').slice(0, 16)}`;
+      const badgeTxt = `[${tier}级]`;
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      const nameW = ctx.measureText(nameTxt).width;
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      const badgeW = ctx.measureText(badgeTxt).width;
+      const boxW = Math.ceil(nameW + badgeW + 28);
+      const boxH = 22;
+      const bx = Math.round(rp.x - boxW / 2), by = Math.round(rp.y - 80);
+
+      ctx.fillStyle = 'rgba(9, 22, 48, 0.94)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.6;
+      this._roundRect(ctx, bx, by, boxW, boxH, 6);
+      ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.3;
+      this._roundRect(ctx, bx + 2, by + 2, boxW - 4, boxH - 4, 4);
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#dff8ff';
+      ctx.fillText(nameTxt, bx + 8, by + 15);
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = tierCol;
+      ctx.fillText(badgeTxt, bx + boxW - badgeW - 8, by + 15);
+
+      // 实时护盾条 + 血条
+      const barW = boxW - 10;
+      const shRatio = Math.max(0, Math.min(1, (rp.shield || 0) / Math.max(1, rp.maxShield || 0)));
+      const hpRatio = Math.max(0, Math.min(1, (rp.hp != null ? rp.hp : 1) / Math.max(1, rp.maxHp || 1)));
+      ctx.fillStyle = 'rgba(10, 18, 36, 0.92)';
+      ctx.fillRect(bx + 4, by + boxH + 2, barW + 2, 10);
+      if (shRatio > 0) {
+        ctx.fillStyle = '#4bf2d8';
+        ctx.fillRect(bx + 5, by + boxH + 3, Math.round(barW * shRatio), 3);
+      }
+      ctx.fillStyle = hpRatio < 0.3 ? '#ff5e57' : '#5ee389';
+      ctx.fillRect(bx + 5, by + boxH + 7, Math.round(barW * hpRatio), 4);
+
+      if (rp.extracting) {
+        ctx.font = 'bold 10.5px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#86efac';
+        ctx.fillText(`🟢 撤离读条 ${Math.round((Number(rp.extractProgress) || 0) * 100)}%`, rp.x, by - 6);
+      }
+      ctx.restore();
+    }
+
     _drawEscort(ctx, esc) {
       const spd = Math.hypot(esc.vx || 0, esc.vy || 0);
       if (spd > 18) {
@@ -1644,10 +2148,18 @@ window.SailGame = window.SailGame || {};
           for (let ti = 0; ti < pr.trail.length; ti++) {
             const [tx, ty] = pr.trail[ti];
             const frac = (ti + 1) / (pr.trail.length + 1);
-            ctx.globalAlpha = frac * 0.48;
+            const outerSz = Math.max(4, Math.round(pr.radius * 2.4 * frac));
+            ctx.globalAlpha = frac * 0.22;
             ctx.fillStyle = tCol;
-            const sz = Math.max(2, Math.round(pr.radius * frac));
+            ctx.fillRect(Math.round(tx - outerSz / 2), Math.round(ty - outerSz / 2), outerSz, outerSz);
+            ctx.globalAlpha = frac * 0.68;
+            const sz = Math.max(3, Math.round(pr.radius * 1.25 * frac));
             ctx.fillRect(Math.round(tx - sz / 2), Math.round(ty - sz / 2), sz, sz);
+            if (frac > 0.55) {
+              ctx.globalAlpha = frac * 0.72;
+              ctx.fillStyle = '#fff8d6';
+              ctx.fillRect(Math.round(tx - 1.5), Math.round(ty - 1.5), 3, 3);
+            }
           }
           ctx.restore();
         }
@@ -1795,14 +2307,85 @@ window.SailGame = window.SailGame || {};
           continue;
         }
 
-        // 醒目高对比度大号发光炮弹（手感超清晰！）
+        // 醒目高对比度大号发光炮弹：外圈柔光 + 速度流线尾焰 + 清晰弹芯 + 炽热高光
+        const pAngle = Number.isFinite(pr.angle) ? pr.angle : Math.atan2(pr.vy || 0, pr.vx || 1);
+        const pCol = pr.from === 'player' ? '#ffe57f' : '#ff6b6b';
         ctx.save();
-        ctx.fillStyle = pr.from === 'player' ? 'rgba(255, 215, 90, 0.32)' : 'rgba(255, 80, 70, 0.35)';
-        ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.radius + 5, 0, Math.PI * 2); ctx.fill();
+        ctx.translate(pr.x, pr.y);
+        ctx.rotate(pAngle);
+        ctx.strokeStyle = pCol;
+        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = pr.radius * 2.2;
+        ctx.beginPath(); ctx.moveTo(-pr.radius * 6.5, 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.globalAlpha = 0.62;
+        ctx.lineWidth = pr.radius * 0.85;
+        ctx.beginPath(); ctx.moveTo(-pr.radius * 4.6, 0); ctx.lineTo(-2, 0); ctx.stroke();
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = pCol;
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius + 7, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.44;
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius + 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
         ctx.fillStyle = '#161426';
-        ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = pr.from === 'player' ? '#ffe57f' : '#ff6b6b';
-        ctx.beginPath(); ctx.arc(pr.x - 2, pr.y - 2, pr.radius * 0.58, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = pCol;
+        ctx.beginPath(); ctx.arc(-1.5, -1.5, pr.radius * 0.68, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fffcf0';
+        ctx.fillRect(-pr.radius * 0.45, -pr.radius * 0.45, Math.max(3, pr.radius * 0.6), Math.max(2, pr.radius * 0.4));
+        ctx.restore();
+      }
+
+      // 同海远程玩家炮弹：发光弹芯 + 元素色柔光外晕 + 火焰/元素流线尾迹
+      for (const rpr of (this.world.remoteProjectiles || [])) {
+        if (!rpr || !Number.isFinite(rpr.x) || !Number.isFinite(rpr.y)) continue;
+        if (rpr.life != null && rpr.age != null && rpr.age >= rpr.life) continue;
+        const cam = this.world.cam;
+        const z = cam.zoom || 1;
+        if (Math.abs(rpr.x - cam.x) > cam.halfW / z + 80 || Math.abs(rpr.y - cam.y) > cam.halfH / z + 80) continue;
+
+        const style = rpr.style || '';
+        const rCol = rpr.color || (style.includes('frost') || style.includes('ice') ? '#7de0dc'
+          : style.includes('flame') || style.includes('fire') ? '#ff7a3b'
+          : style.includes('soul') || style.includes('ghost') ? '#c58cff' : '#ffe494');
+        const rad = Math.max(3, Math.min(14, Number(rpr.size) || 5));
+        const rAngle = Number.isFinite(rpr.angle) ? rpr.angle : Math.atan2(rpr.vy || 0, rpr.vx || 1);
+        const rTail = rad * 6.5 + Math.sin(this.world.time * 26 + rpr.x * 0.05) * 4;
+
+        ctx.save();
+        ctx.translate(Math.round(rpr.x), Math.round(rpr.y));
+        ctx.rotate(rAngle);
+        ctx.strokeStyle = rCol;
+        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = rad * 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-rTail, 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = rad * 1.2;
+        ctx.beginPath(); ctx.moveTo(-rTail * 0.76, 0); ctx.lineTo(-rad * 0.4, 0); ctx.stroke();
+
+        // 速度方向上的跳动的火焰/元素尾迹方块
+        for (let k = 1; k <= 4; k++) {
+          const d = rad * 1.4 + k * rad * 1.35 + ((this.world.time * 90 + k * 13) % (rad * 0.8));
+          const spread = Math.sin(this.world.time * 18 + k * 2.1) * rad * 0.35;
+          ctx.globalAlpha = Math.max(0.12, 0.62 - k * 0.13);
+          ctx.fillStyle = k % 2 ? rCol : '#fffcf0';
+          const fsz = Math.max(2, Math.round(rad * (0.85 - k * 0.14)));
+          ctx.fillRect(Math.round(-d - fsz / 2), Math.round(spread - fsz / 2), fsz, fsz);
+        }
+
+        ctx.globalAlpha = 0.26;
+        ctx.fillStyle = rCol;
+        ctx.beginPath(); ctx.arc(0, 0, rad + 9, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.5;
+        ctx.beginPath(); ctx.arc(0, 0, rad + 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#161426';
+        ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = rCol;
+        ctx.beginPath(); ctx.arc(-1, -1, rad * 0.7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fffcf0';
+        ctx.fillRect(Math.round(-rad * 0.4), Math.round(-rad * 0.4), Math.max(3, Math.round(rad * 0.65)), Math.max(2, Math.round(rad * 0.45)));
         ctx.restore();
       }
 
@@ -2281,11 +2864,31 @@ window.SailGame = window.SailGame || {};
       // 可搜索战船残骸箱（按品质高亮光环，情报室 Lv.3+ 全图透视红金残骸！）
       const hb = this.world.getHideoutBonuses ? this.world.getHideoutBonuses() : {};
       for (const wc of (this.world.wreckCrates || [])) {
+        const wx = tx(wc.x), wy = ty(wc.y);
+        if (wc.isPlayerWreck) {
+          if (wx < -12 || wx > mw + 12 || wy < -12 || wy > mh + 12) continue;
+          const pulseR = 8 + (Math.sin(this.world.time * 6) * 0.5 + 0.5) * 5;
+          mctx.strokeStyle = 'rgba(255, 71, 87, 0.85)';
+          mctx.lineWidth = 1.5;
+          mctx.beginPath(); mctx.arc(wx, wy, pulseR, 0, Math.PI * 2); mctx.stroke();
+          // 双层红金菱形：外层大红菱形 + 内层亮金菱形
+          mctx.fillStyle = '#ff4757';
+          mctx.strokeStyle = '#2a0b18';
+          mctx.lineWidth = 1.2;
+          mctx.beginPath();
+          mctx.moveTo(wx, wy - 7); mctx.lineTo(wx + 7, wy); mctx.lineTo(wx, wy + 7); mctx.lineTo(wx - 7, wy);
+          mctx.closePath(); mctx.fill(); mctx.stroke();
+          mctx.fillStyle = '#ffe57f';
+          mctx.beginPath();
+          mctx.moveTo(wx, wy - 3.8); mctx.lineTo(wx + 3.8, wy); mctx.lineTo(wx, wy + 3.8); mctx.lineTo(wx - 3.8, wy);
+          mctx.closePath(); mctx.fill();
+          continue;
+        }
         const d = Math.hypot(wc.x - this.world.player.x, wc.y - this.world.player.y);
         if (hb.crateRadar || ev.stats.marketRadar || d < 1800) {
           mctx.fillStyle = wc.grade === 'boss' ? '#ff4757' : (wc.grade === 'elite' ? '#c084fc' : '#facc15');
           const sz = wc.grade === 'boss' ? 5 : 4;
-          mctx.fillRect(tx(wc.x) - sz / 2, ty(wc.y) - sz / 2, sz, sz);
+          mctx.fillRect(wx - sz / 2, wy - sz / 2, sz, sz);
         }
       }
 
@@ -2320,6 +2923,46 @@ window.SailGame = window.SailGame || {};
         mctx.fillStyle = '#4bf2d8';
         mctx.beginPath(); mctx.arc(tx(esc.x), ty(esc.y), 2.6, 0, Math.PI * 2); mctx.fill();
       }
+      // 全海其他玩家撤离信标：小地图青红闪烁双环脉冲
+      for (const b of (this.world.remoteBeacons || [])) {
+        if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
+        const bx = tx(b.x), by = ty(b.y);
+        if (bx < -20 || bx > mw + 20 || by < -20 || by > mh + 20) continue;
+        const on = Math.sin(this.world.time * 10) > 0;
+        const rPulse = 7 + ((this.world.time * 1.5) % 1) * 12;
+        mctx.strokeStyle = on ? 'rgba(75, 242, 216, 0.95)' : 'rgba(255, 71, 87, 0.95)';
+        mctx.lineWidth = 2;
+        mctx.beginPath(); mctx.arc(bx, by, rPulse, 0, Math.PI * 2); mctx.stroke();
+        mctx.strokeStyle = on ? 'rgba(255, 71, 87, 0.85)' : 'rgba(75, 242, 216, 0.85)';
+        mctx.lineWidth = 1.5;
+        mctx.beginPath(); mctx.arc(bx, by, 5, 0, Math.PI * 2); mctx.stroke();
+        mctx.fillStyle = '#fffcf0';
+        mctx.fillRect(bx - 1.5, by - 1.5, 3, 3);
+      }
+
+      // 同海真实玩家：高辨识度亮青色发光菱形（烟幕隐去，撤离叠加醒目闪烁警告环）
+      for (const rp of (this.world.remotePlayers || [])) {
+        if (!rp || rp.inSmoke || !Number.isFinite(rp.x) || !Number.isFinite(rp.y)) continue;
+        const rx = tx(rp.x), ry = ty(rp.y);
+        if (rx < -18 || rx > mw + 18 || ry < -18 || ry > mh + 18) continue;
+        mctx.fillStyle = 'rgba(75, 242, 216, 0.26)';
+        mctx.beginPath(); mctx.arc(rx, ry, 8.5, 0, Math.PI * 2); mctx.fill();
+        mctx.fillStyle = '#4bf2d8';
+        mctx.strokeStyle = '#082f49';
+        mctx.lineWidth = 1.4;
+        mctx.beginPath();
+        mctx.moveTo(rx, ry - 5.5); mctx.lineTo(rx + 5.5, ry); mctx.lineTo(rx, ry + 5.5); mctx.lineTo(rx - 5.5, ry);
+        mctx.closePath(); mctx.fill(); mctx.stroke();
+        mctx.fillStyle = '#ecfeff';
+        mctx.fillRect(rx - 1.5, ry - 1.5, 3, 3);
+        if (rp.extracting) {
+          const warnOn = Math.sin(this.world.time * 12) > 0;
+          mctx.strokeStyle = warnOn ? '#ff4757' : '#ffe57f';
+          mctx.lineWidth = 2.2;
+          mctx.beginPath(); mctx.arc(rx, ry, 10 + (warnOn ? 2.5 : 0), 0, Math.PI * 2); mctx.stroke();
+        }
+      }
+
       const px = tx(this.world.player.x), py = ty(this.world.player.y);
       mctx.fillStyle = '#fffcf0';
       mctx.strokeStyle = '#161426';
@@ -2342,6 +2985,10 @@ window.SailGame = window.SailGame || {};
           ? `rgba(192, 132, 252, ${0.34 + pulse * 0.30})`
           : `rgba(250, 204, 21, ${0.28 + pulse * 0.25})`);
 
+      const isPlayerWreck = !!wc.isPlayerWreck;
+      const isBigRed = isPlayerWreck || wc.grade === 'boss' || wc.tier === 6 || wc.grade === 'red';
+      const t = this.world.time;
+
       ctx.save();
       ctx.translate(wc.x, wc.y + bob);
 
@@ -2354,39 +3001,86 @@ window.SailGame = window.SailGame || {};
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Boss 红金冲天微光柱
-      if (wc.grade === 'boss') {
-        const grad = ctx.createLinearGradient(0, -88, 0, 14);
-        grad.addColorStop(0, 'rgba(255, 71, 87, 0)');
-        grad.addColorStop(0.65, 'rgba(255, 71, 87, 0.20)');
-        grad.addColorStop(1, 'rgba(250, 204, 21, 0.36)');
+      // 玩家击沉残骸箱专属：青红双色交替扩散脉冲环
+      if (isPlayerWreck) {
+        const phA = (t * 1.35) % 1;
+        const phB = (phA + 0.5) % 1;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = `rgba(75, 242, 216, ${(1 - phA) * 0.88})`;
+        ctx.beginPath(); ctx.ellipse(0, 8, 30 + phA * 58, (30 + phA * 58) * 0.56, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = `rgba(255, 71, 87, ${(1 - phB) * 0.88})`;
+        ctx.beginPath(); ctx.ellipse(0, 8, 30 + phB * 58, (30 + phB * 58) * 0.56, 0, 0, Math.PI * 2); ctx.stroke();
+        this._drawGlow(ctx, 0, -4, 76, 'rgba(75, 242, 216, 0.22)', 'rgba(255, 71, 87, 0)');
+      }
+
+      // 玩家残骸 / 大红 Boss 残骸：璀璨星光射线 + 冲天高光柱
+      if (isBigRed) {
+        const pillarTop = isPlayerWreck ? -175 : -125;
+        const grad = ctx.createLinearGradient(0, pillarTop, 0, 14);
+        if (isPlayerWreck) {
+          grad.addColorStop(0, 'rgba(75, 242, 216, 0)');
+          grad.addColorStop(0.45, 'rgba(75, 242, 216, 0.12)');
+          grad.addColorStop(0.85, 'rgba(255, 71, 87, 0.28)');
+          grad.addColorStop(1, 'rgba(250, 204, 21, 0.48)');
+        } else {
+          grad.addColorStop(0, 'rgba(255, 71, 87, 0)');
+          grad.addColorStop(0.65, 'rgba(255, 71, 87, 0.24)');
+          grad.addColorStop(1, 'rgba(250, 204, 21, 0.46)');
+        }
         ctx.fillStyle = grad;
-        ctx.fillRect(-16, -88, 32, 102);
+        ctx.fillRect(isPlayerWreck ? -24 : -18, pillarTop, isPlayerWreck ? 48 : 36, -pillarTop + 14);
+        ctx.fillStyle = 'rgba(255, 248, 220, 0.34)';
+        ctx.fillRect(-3, pillarTop * 0.82, 6, -pillarTop * 0.82 + 10);
+
+        // 旋转星光射线束
+        ctx.save();
+        ctx.translate(0, -6);
+        for (let k = 0; k < 8; k++) {
+          const ra = t * 0.85 + k * (Math.PI / 4);
+          const rayLen = 34 + (Math.sin(t * 5 + k * 1.7) * 0.5 + 0.5) * (isPlayerWreck ? 42 : 30);
+          ctx.strokeStyle = isPlayerWreck
+            ? (k % 2 ? `rgba(255, 107, 122, ${0.35 + pulse * 0.35})` : `rgba(75, 242, 216, ${0.35 + pulse * 0.35})`)
+            : `rgba(255, 229, 127, ${0.28 + pulse * 0.32})`;
+          ctx.lineWidth = k % 2 ? 2 : 1.4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ra) * 16, Math.sin(ra) * 10);
+          ctx.lineTo(Math.cos(ra) * rayLen, Math.sin(ra) * rayLen * 0.68);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       if (img) {
-        const scale = wc.grade === 'boss' ? 1.45 : (wc.grade === 'elite' ? 1.38 : 1.32);
+        const scale = wc.grade === 'boss' ? 1.45 : (wc.grade === 'elite' || isPlayerWreck ? 1.38 : 1.32);
         const dw = img.width * scale, dh = img.height * scale;
         ctx.drawImage(img, -dw / 2, -dh / 2 - 4, dw, dh);
       }
 
-      // 漂浮提示标签（统计敌船武器库 + 敌船货舱总件数！）
+      // 漂浮提示标签（统计敌船武器库 + 敌船货舱总件数；零 filter 临时数组分配）
+      const itemList = wc.items || [];
       const armList = wc.armoryItems || [];
-      const total = wc.items.length + armList.length;
-      const unrev = wc.items.filter((i) => !i.revealed).length + armList.filter((i) => !i.revealed).length;
-      const lbl = near
-        ? `按 [G] 搜索武器库与货舱 · ${wc.name} (${total}件)`
-        : `${wc.name}${unrev > 0 ? ` (${total}件未搜)` : ` (${total}件)`}`;
+      let unrev = 0;
+      for (let i = 0; i < itemList.length; i++) if (itemList[i] && !itemList[i].revealed) unrev++;
+      for (let i = 0; i < armList.length; i++) if (armList[i] && !armList[i].revealed) unrev++;
+      const total = itemList.length + armList.length;
+      const lbl = isPlayerWreck
+        ? `☠️ [G] 搜刮玩家残骸 · ${wc.name || '玩家沉船'}`
+        : (near
+          ? `按 [G] 搜索武器库与货舱 · ${wc.name} (${total}件)`
+          : `${wc.name}${unrev > 0 ? ` (${total}件未搜)` : ` (${total}件)`}`);
       ctx.font = 'bold 11.5px "Microsoft YaHei", sans-serif';
       const tw = ctx.measureText(lbl).width + 14;
-      ctx.fillStyle = near ? 'rgba(22, 14, 20, 0.92)' : 'rgba(14, 18, 28, 0.84)';
-      ctx.strokeStyle = wc.grade === 'boss' ? '#ff4757' : (wc.grade === 'elite' ? '#c084fc' : '#facc15');
-      ctx.lineWidth = near ? 1.8 : 1.1;
-      this._roundRect(ctx, -tw / 2, -46, tw, 21, 6);
+      const labelY = isPlayerWreck ? -58 : -46;
+      ctx.fillStyle = isPlayerWreck ? 'rgba(14, 26, 38, 0.95)' : (near ? 'rgba(22, 14, 20, 0.92)' : 'rgba(14, 18, 28, 0.84)');
+      ctx.strokeStyle = isPlayerWreck
+        ? (Math.sin(t * 8) > 0 ? '#4bf2d8' : '#ff4757')
+        : (wc.grade === 'boss' ? '#ff4757' : (wc.grade === 'elite' ? '#c084fc' : '#facc15'));
+      ctx.lineWidth = near || isPlayerWreck ? 2 : 1.1;
+      this._roundRect(ctx, -tw / 2, labelY, tw, 22, 6);
       ctx.fill(); ctx.stroke();
-      ctx.fillStyle = near ? '#ffe494' : '#f6efe0';
+      ctx.fillStyle = isPlayerWreck ? '#ffe57f' : (near ? '#ffe494' : '#f6efe0');
       ctx.textAlign = 'center';
-      ctx.fillText(lbl, 0, -31);
+      ctx.fillText(lbl, 0, labelY + 15);
       ctx.restore();
     }
 

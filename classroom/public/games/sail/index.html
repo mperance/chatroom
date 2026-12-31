@@ -1308,6 +1308,128 @@
   .title-guide-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 14px; }
   .title-guide-grid b { color: var(--brass-hi); font-family: monospace; margin-right: 4px; }
   .title-ver { font-size: 11px; color: var(--text-dim); letter-spacing: 0.5px; }
+
+  /* 海域状态与航次结算 */
+  #title-screen {
+    background: linear-gradient(180deg,#07142040,#06111ed9),url('assets/art/bg_harbor_dusk.png') center / cover;
+    overflow-y: auto;
+  }
+  .title-stage { margin: auto; }
+  .sea-badge {
+    color: #a5eee5; font-size: 12px; line-height: 18px; font-weight: 700;
+    letter-spacing: .4px; text-shadow: 0 1px 3px #000;
+  }
+  #harbor-sea-status { display: block; }
+  #hud-sea-status { border-left: 3px solid #5cdcca; padding-left: 7px; background: linear-gradient(90deg,#0f635d66,transparent); }
+  #pvp-banner {
+    position: fixed; top: 14%; left: 50%; transform: translateX(-50%); z-index: 81;
+    max-width: 94vw; overflow-wrap: anywhere; padding: 12px 28px; color: #ffedab;
+    font-size: 18px; font-weight: 900; background: linear-gradient(90deg,#21130fef,#70261dfa,#21130fef);
+    border-block: 2px solid var(--brass); box-shadow: 0 0 20px #ff612644; pointer-events: none;
+  }
+  .sea-marker {
+    position: absolute; z-index: 10; transform: translate(-50%,-50%);
+    font-size: 12px; font-weight: 800; color: #87fff3; background: #092331eb; padding: 3px 6px;
+    white-space: nowrap; border: 1px solid currentColor;
+  }
+  .sea-marker.wreck { z-index: 8; color: #ffde85; }
+  .sea-marker.alert { color: #ffdada; background: #8c202a; transform: translate(-50%,-165%); }
+  @media (prefers-reduced-motion: no-preference) {
+    .sea-marker.alert { animation: sea-alert 1s infinite alternate; }
+    @keyframes sea-alert { to { box-shadow: 0 0 0 6px #ff424b66; } }
+  }
+  .crate-pending { display: grid; place-items: center; font-size: 11px; color: var(--brass-hi); background: #172638; }
+  .raid-summary .modal-win {
+    width: min(1080px,96vw); height: min(800px,93vh); border-radius: 4px;
+    background: #09141f; font-variant-numeric: tabular-nums;
+  }
+  .raid-summary .modal-head { padding: 8px 16px; background: #111d29; }
+  .raid-summary .modal-tabs { display: none; }
+  .raid-summary #modal-body { padding: 0; display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
+  .extract-summary-scroll { flex: 1; overflow: auto; scrollbar-color: #a78140 #0b1724; }
+  .extract-summary-scroll:focus-visible { outline: 2px solid #87e2d9; outline-offset: -3px; }
+  .extract-summary-hero {
+    position: relative; isolation: isolate; padding: 24px 30px; min-height: 188px; color: #ffefbe;
+    display: flex; gap: 18px; align-items: center; justify-content: space-between;
+    border-bottom: 2px solid var(--brass); text-shadow: 0 2px 4px #000;
+  }
+  .extract-summary-hero img, .extract-summary-hero::before {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; z-index: -2;
+  }
+  .extract-summary-hero::before {
+    content: ""; z-index: -1;
+    background: linear-gradient(90deg,#061220f5,#0c1826b8 32%,#4a2e090a 56%,#0b1525db 76%,#100e0aef),
+      linear-gradient(0deg,#08121ed9,transparent 75%);
+  }
+  .extract-summary-hero.storm { border-color: #ca6354; color: #ffc5af; }
+  .extract-summary-hero.storm::before { background: linear-gradient(90deg,#2b070af5,#2c050c44,#21080ef5); }
+  .extract-summary-hero small { font-size: 13px; font-weight: 800; letter-spacing: 1px; }
+  .extract-summary-hero h2 { margin: 8px 0 14px; font-size: clamp(23px,3vw,36px); font-weight: 900; letter-spacing: 1px; }
+  .extract-summary-stats { display: flex; gap: 6px; flex-wrap: wrap; }
+  .extract-summary-stats span { background: #081521de; color: #dcf7fc; border: 1px solid #627a89; padding: 4px 7px; font-size: 12px; }
+  .extract-summary-value { text-align: right; font-size: 13px; line-height: 1.6; color: #f3ead5; }
+  .extract-summary-value strong {
+    font: 900 clamp(28px,4vw,48px)/1.25 ui-monospace,monospace; display: block;
+    color: #ffdf78; text-shadow: 0 3px #552d06,0 0 20px #ffbf3780; margin-bottom: 3px;
+  }
+  .storm .extract-summary-value strong { color: #ff9282; text-shadow: 0 2px #4a0b13; }
+  .extract-summary-value b { color: #fff6c4; margin-left: 6px; }
+  .extract-summary-mvp, .extract-summary-loss, .extract-summary-empty {
+    margin: 16px 20px; padding: 9px 16px; background: linear-gradient(100deg,#463016,#211f20 58%,#35250e);
+    border: 1px solid #bb9144; box-shadow: inset 0 0 18px #ea992523,0 0 14px #e296181c;
+    color: #ffeaaf; font-size: 14px; line-height: 1.65;
+  }
+  .extract-summary-loss { background: #261a21; border-color: #984945; color: #ffc3b9; }
+  .extract-summary-loss p:last-child { color: #a1efd4; }
+  .extract-summary-mvp { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+  .extract-summary-mvp img { width: 44px; height: 44px; object-fit: contain; image-rendering: pixelated; }
+  .extract-summary-mvp strong:last-child { margin-left: auto; font-size: 20px; color: #ffdf78; }
+  .raid-summary em { display: inline-block; padding: 1px 4px; background: #ffda7d; color: #301d06; font: 900 11px/1.3 monospace; }
+  .extract-summary-group { margin: 18px 20px 24px; }
+  .extract-summary-group h3 {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 16px; color: #e7f4ff;
+    padding-bottom: 8px; border-bottom: 1px solid #334355; flex-wrap: wrap;
+  }
+  .extract-summary-group h3 b { margin-left: auto; font-size: 14px; color: #ffe29a; }
+  .extract-summary-group small, .extract-summary-group p { color: #bac9d8; font-size: 12px; }
+  .extract-summary-wall { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(186px,100%),1fr)); gap: 10px; }
+  .extract-summary-card {
+    display: flex; gap: 10px; align-items: center; padding: 10px; position: relative; overflow: hidden;
+    background: linear-gradient(115deg,var(--tint),#111e2c 80%); border: 1px solid var(--quality);
+    box-shadow: inset 3px 0 var(--quality),inset 0 0 13px var(--tint); line-height: 1.55; font-size: 13px;
+  }
+  .extract-summary-card.rare { box-shadow: inset 3px 0 var(--quality),inset 0 0 16px var(--tint),0 0 8px var(--light); }
+  .extract-summary-card.rare::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(115deg,transparent 35%,#fff4cf24,transparent 65%); animation: haul-shine 5s infinite;
+  }
+  @keyframes haul-shine { 0%,60% { transform: translateX(-110%); } 100% { transform: translateX(110%); } }
+  @media (prefers-reduced-motion: reduce) { .extract-summary-card.rare::after { animation: none; } }
+  .extract-summary-icon { text-align: center; flex: 0 0 48px; font-weight: 800; font-size: 12px; color: #fff; }
+  .extract-summary-icon img { width: 48px; height: 44px; object-fit: contain; image-rendering: pixelated; display: block; filter: drop-shadow(0 2px 4px var(--light)); }
+  .extract-summary-card strong { display: block; color: white; overflow-wrap: anywhere; }
+  .extract-summary-card b { display: block; color: #ffdf8a; }
+  .extract-summary-actions {
+    flex: none; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap;
+    gap: 9px; padding: 12px 16px 15px; background: #14212e; border-top: 1px solid #95723c;
+  }
+  .extract-summary-actions span { font-size: 14px; margin-right: auto; font-weight: 800; color: #ffe393; }
+  .extract-summary-actions .px-btn { min-height: 44px; border-radius: 4px; }
+  .extract-summary-actions .px-btn:disabled { opacity: .78; }
+  @media (max-width: 760px), (max-height: 480px) {
+    #modal-backdrop.raid-summary { padding: 6px; }
+    .raid-summary .modal-win { height: 96vh; }
+    .raid-summary .modal-drag-hint { display: none; }
+    .raid-summary #modal-title { font-size: 14px; }
+    .raid-summary #modal-body { overflow-y: auto; }
+    .extract-summary-scroll { flex: none; overflow: visible; }
+    .extract-summary-hero { flex-direction: column; align-items: start; padding: 16px; gap: 12px; }
+    .extract-summary-hero::before { background: linear-gradient(90deg,#061421ee,#06142180); }
+    .extract-summary-value { text-align: left; }
+    .extract-summary-mvp, .extract-summary-group, .extract-summary-loss { margin: 12px; }
+    .extract-summary-actions { justify-content: stretch; padding: 10px; }
+    .extract-summary-actions > * { width: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -1358,7 +1480,7 @@
         <div><b>R / 拖出窗外</b> 旋转 / 抛弃入海</div>
       </div>
     </div>
-    <div class="title-ver">v3.0 造船厂泊位 · 6阶平衡战船 · 纯手绘像素离线版</div>
+    <div class="title-ver">v3.0 造船厂泊位 · 6阶平衡战船 · <span id="title-sea-status" class="sea-badge">⛵ 离线单人海域</span></div>
   </div>
 </div>
 
@@ -1367,7 +1489,7 @@
   <header class="harbor-nav">
     <div class="harbor-brand">
       <img src="assets/pxl/out/extras/sprites/title_emblem.png" alt="母港" />
-      <span>碧海淘金客 · 母港</span>
+      <span>碧海淘金客 · 母港<small id="harbor-sea-status" class="sea-badge"></small></span>
     </div>
     <nav class="harbor-tabs" id="harbor-tabs">
       <button class="h-tab active" data-htab="overview">港口</button>
@@ -1405,6 +1527,7 @@
   <div class="hud-box hud-tl" id="hud-tl" data-drag-panel="hud-tl" style="min-width:276px;padding:9px 12px;">
     <span class="drag-grip" data-grip="hud-tl" title="按住拖移 · 双击复原">⋮⋮</span>
     <div class="hud-stats">
+      <div id="hud-sea-status" class="sea-badge"></div>
       <div class="hud-row">
         <span id="hud-ship-name">轻帆商船</span>
         <span id="hud-zone">[7区·1~2级船] 西北·晨光角</span>
@@ -1471,11 +1594,12 @@
 <div id="news-popup"></div>
 <div id="toast-bar" class="toast"></div>
 <div id="delta-red-banner"></div>
+<div id="pvp-banner" role="status" hidden></div>
 <div id="drag-ghost"></div>
 
 <!-- 战区整备舱 / 实时残骸双舱搜索 / 大地图 / 结算弹窗 -->
 <div id="modal-backdrop">
-  <div class="modal-win" id="modal-win">
+  <div class="modal-win" id="modal-win" role="dialog" aria-labelledby="modal-title">
     <div class="modal-head" id="modal-head">
       <div class="modal-head-l">
         <span class="modal-drag-hint">⋮⋮ 可拖移</span>
@@ -1493,15 +1617,16 @@
 </div>
 
 <!-- 100% 离线/云课堂双模脚本顺序加载 -->
-<script src="assets/game-manifest.js?v=sail1"></script>
-<script src="js/config.js?v=sail1"></script>
-<script src="js/audio.js?v=sail1"></script>
-<script src="js/assets.js?v=sail1"></script>
-<script src="js/cargo.js?v=sail1"></script>
-<script src="js/economy.js?v=sail1"></script>
-<script src="js/world.js?v=sail1"></script>
-<script src="js/renderer.js?v=sail1"></script>
-<script src="js/ui.js?v=sail1"></script>
+<script src="assets/game-manifest.js?v=sail2"></script>
+<script src="js/config.js?v=sail2"></script>
+<script src="js/audio.js?v=sail2"></script>
+<script src="js/assets.js?v=sail2"></script>
+<script src="js/cargo.js?v=sail2"></script>
+<script src="js/economy.js?v=sail2"></script>
+<script src="js/net.js?v=sail2"></script>
+<script src="js/world.js?v=sail2"></script>
+<script src="js/renderer.js?v=sail2"></script>
+<script src="js/ui.js?v=sail2"></script>
 <script>
 (function () {
   const G = window.SailGame;
@@ -1564,10 +1689,12 @@
         userMutedBeforeStageMute = !!G.sound.muted;
         stageForceMuted = true;
       }
-      G.sound.setMuted(true);
+      if (typeof G.sound.setMuted === 'function') G.sound.setMuted(true);
+      else if (!G.sound.muted) G.sound.toggleMute();
     } else if (stageForceMuted) {
       stageForceMuted = false;
-      G.sound.setMuted(userMutedBeforeStageMute);
+      if (typeof G.sound.setMuted === 'function') G.sound.setMuted(userMutedBeforeStageMute);
+      else if (G.sound.muted !== userMutedBeforeStageMute) G.sound.toggleMute();
     }
   }
 
@@ -1604,10 +1731,13 @@
     chatToken = token || chatToken;
     const uid = String(user.userId);
     G.SAVE_KEY = 'sail_raiders_save_v3_' + uid;
+    if (world && world.net) {
+      world.net.selfUserId = uid;
+      world.net.username = String(user.username || user.name || world.net.username || '');
+    }
     if (!world || !ui || cloudLoadedUserId === uid) return;
     cloudLoadedUserId = uid;
 
-    // 1. 先按该账号本地缓存尝试载入
     if (world.hasSave()) {
       world.loadGame();
       world.mode = 'harbor';
@@ -1615,7 +1745,6 @@
       ui.showTitleScreen();
     }
 
-    // 2. 拉取聊天室服务端该学生云存档（跨机房电脑无缝同步！）
     if (!chatToken) return;
     fetch('/api/sail/profile', {
       method: 'GET',
@@ -1670,11 +1799,13 @@
       } else if (msg.type === 'SAIL_GAME_LOCKED') {
         stageLocked = !!msg.locked;
         if (stageLocked) {
+          if (world && world.net) world.net.leave();
           if (world && world.saveGame) world.saveGame();
           applyStageMute(true);
         }
         syncRenderLoop();
       } else if (msg.type === 'SAIL_LOGOUT') {
+        if (world && world.net) world.net.leave();
         if (world && world.saveGame) world.saveGame();
         chatUser = null;
         chatToken = '';
@@ -1695,7 +1826,6 @@
     world = new G.GameWorld(G.assets, economy, G.sound);
     world.clearLegacySaves();
 
-    // 在聊天室模式下拦截 saveGame / resetNewGame 自动异步同步云存档
     if (isChatroomEmbed) {
       const origSave = world.saveGame.bind(world);
       world.saveGame = function () {

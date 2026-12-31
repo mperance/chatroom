@@ -17,6 +17,7 @@ const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
 const { createSpireRelay } = require("./spire_server");
 const { createMagePkEngine } = require("./magepk_server");
+const { createSailSeaEngine } = require("./sail_sea_server");
 const { createGunMayhemEngine, ARENA_ROOM_ID } = require("./gun_mayhem_server");
 const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
@@ -77,7 +78,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-30-sail-v1";
+const CLIENT_BUILD_VERSION = "2026-12-31-sail-mp-v2";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -182,6 +183,10 @@ let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
 const spireRelay = createSpireRelay({ safeSend });
 const magepkEngine = createMagePkEngine({ safeSend, isEnabled: () => !!gameConfig.magepkEnabled, preSerialize: true });
+const PRE_SERIALIZE_BROADCAST = true;
+const sailSeaEngine = createSailSeaEngine({
+  safeSend, isEnabled: () => !!gameConfig.sailEnabled, preSerialize: PRE_SERIALIZE_BROADCAST
+});
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -1802,6 +1807,7 @@ function kickUserFromAllGames(userId) {
       gunMayhemEngine.handleDisconnect(s, { explicit: true });
       spireRelay.disconnect(s);
       magepkEngine.handleDisconnect(s, uid);
+      sailSeaEngine.handleDisconnect(s, uid);
       unsubscribeSnakeViewer(s);
     }
   }
@@ -4790,6 +4796,7 @@ function finalizeSailShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.sail || gameConfig.sailEnabled) return;
   gameGraceTimers.sail = null;
   gameShutdownEndsAt.sail = 0;
+  sailSeaEngine.pauseAll("老师已暂停【碧海淘金客】，本次航行已结束。");
   gameArchives.sail = { game: "sail", archivedAt: Date.now() };
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",
@@ -4889,6 +4896,9 @@ function resumeGame(wss, gameType, operatorName) {
   if (gameType === "magepk") {
     magepkEngine.resumeAll();
   }
+  if (gameType === "sail") {
+    sailSeaEngine.resumeAll();
+  }
 
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",
@@ -4942,6 +4952,7 @@ function startServer(port, remainingAttempts) {
       spireRelay.disconnect(ws);
       const closingProfile = socketUser.get(ws);
       if (closingProfile) magepkEngine.handleDisconnect(ws, closingProfile.userId);
+      if (closingProfile) sailSeaEngine.handleDisconnect(ws, closingProfile.userId);
       releaseIpAccount(clientIP, ws);
       console.warn(`[Client Warn] 来自 IP(${clientIP}) 的专线提示: ${err.message}`);
     });
@@ -4961,8 +4972,9 @@ function startServer(port, remainingAttempts) {
       const isLargeSpireState = messageType === "spire_net" && msg?.payload?.channel === "state" && rawBytes <= 128 * 1024;
       if (rawBytes > 16 * 1024 && !isLargeSpireState) return;
       const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
+      const isSailGameTraffic = messageType === "sail_state" || messageType === "sail_fire" || messageType === "sail_pvp_hit";
       const rateChannel =
-        (isSpireGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
+        (isSpireGameTraffic || isSailGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
           ? "game"
           : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction" || messageType === "spire_invite" || messageType === "spire_match_result")
             ? "chat"
@@ -5752,6 +5764,17 @@ function startServer(port, remainingAttempts) {
         return;
       }
 
+      if (typeof msg.type === "string" && msg.type.startsWith("sail_")) {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile || ws.__sessionKicked) return;
+        if (isUserGameBanned(currentProfile) && msg.type !== "sail_leave" && msg.type !== "sail_lobby_unsub") {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
+          return;
+        }
+        sailSeaEngine.handleMessage(ws, currentProfile, msg);
+        return;
+      }
+
       if (typeof msg.type === "string" && msg.type.startsWith("arena_")) {
         const currentProfile = socketUser.get(ws);
         if (currentProfile && isUserGameBanned(currentProfile) && msg.type !== "arena_leave" && msg.type !== "arena_unwatch") {
@@ -6386,6 +6409,7 @@ function startServer(port, remainingAttempts) {
       spireRelay.disconnect(ws);
       const closingProfile = socketUser.get(ws);
       if (closingProfile) magepkEngine.handleDisconnect(ws, closingProfile.userId);
+      if (closingProfile) sailSeaEngine.handleDisconnect(ws, closingProfile.userId);
       unsubscribeSnakeViewer(ws);
       unsubscribeArenaViewer(ws);
       fps3dEngine.unsubscribeViewer(ws);
@@ -6550,5 +6574,6 @@ module.exports = {
   fps3dEngine,
   spireRelay,
   magepkEngine,
+  sailSeaEngine,
   gunMayhemEngine
 };

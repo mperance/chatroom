@@ -2,7 +2,7 @@
 window.SailGame = window.SailGame || {};
 
 (function (G) {
-  // 24 套 chirp 预合成高保真 WAV 资源清单（100% file:/// 离线本地直读，零 fetch / 零跨域！）
+  // chirp 预合成高保真 WAV 资源清单（5 BGM + 3 环境音 + 19 SFX，100% file:/// 离线本地直读，零 fetch / 零跨域！）
   G.AUDIO_FILES = {
     music: {
       harbor: 'assets/audio/out/music/bgm_harbor.wav',
@@ -34,6 +34,9 @@ window.SailGame = window.SailGame || {};
       reveal_red:   'assets/audio/out/sfx/sfx_reveal_red.wav',
       coin:         'assets/audio/out/sfx/sfx_coin.wav',
       harbor_bell:  'assets/audio/out/sfx/sfx_harbor_bell.wav',
+      extract_victory: 'assets/audio/out/sfx/sfx_extract_victory.wav',
+      pvp_kill:        'assets/audio/out/sfx/sfx_pvp_kill.wav',
+      crate_open:      'assets/audio/out/sfx/sfx_crate_open.wav',
     },
   };
 
@@ -123,12 +126,19 @@ window.SailGame = window.SailGame || {};
       if (!this.unlocked || !this._hasHtmlAudio()) return;
       if (!this.muted && this.musicEnabled) {
         const bt = this._ensureLoopTrack(this._bgmTracks, this.musicMood, G.AUDIO_FILES.music[this.musicMood]);
-        if (bt && bt.el.paused) bt.el.play().catch(() => {});
+        if (bt && bt.el.paused) this._safePlay(bt.el);
       }
       if (!this.muted) {
         const at = this._ensureLoopTrack(this._ambTracks, this.ambientMood, G.AUDIO_FILES.ambience[this.ambientMood]);
-        if (at && at.el.paused) at.el.play().catch(() => {});
+        if (at && at.el.paused) this._safePlay(at.el);
       }
+    }
+
+    _safePlay(el) {
+      try {
+        const p = el.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
     }
 
     _startCrossfadeTicker() {
@@ -143,7 +153,7 @@ window.SailGame = window.SailGame || {};
       const bgmTargetMax = (this.muted || !this.musicEnabled) ? 0 : Math.min(1, this.volume * this.bgmMix);
       for (const [k, tr] of Object.entries(this._bgmTracks)) {
         const target = k === this.musicMood ? bgmTargetMax : 0;
-        if (target > 0.005 && tr.el.paused) tr.el.play().catch(() => {});
+        if (target > 0.005 && tr.el.paused) this._safePlay(tr.el);
         const diff = target - tr.curVol;
         if (Math.abs(diff) <= step) tr.curVol = target;
         else tr.curVol += Math.sign(diff) * step;
@@ -157,7 +167,7 @@ window.SailGame = window.SailGame || {};
       const ambTargetMax = this.muted ? 0 : Math.min(1, this.volume * this.ambMix * stormBoost);
       for (const [k, tr] of Object.entries(this._ambTracks)) {
         const target = k === this.ambientMood ? ambTargetMax : 0;
-        if (target > 0.005 && tr.el.paused) tr.el.play().catch(() => {});
+        if (target > 0.005 && tr.el.paused) this._safePlay(tr.el);
         const diff = target - tr.curVol;
         if (Math.abs(diff) <= step) tr.curVol = target;
         else tr.curVol += Math.sign(diff) * step;
@@ -203,7 +213,7 @@ window.SailGame = window.SailGame || {};
       } else {
         try { voice.playbackRate = opts.rate || 1.0; } catch (_) {}
       }
-      voice.play().catch(() => {});
+      this._safePlay(voice);
       return true;
     }
 
@@ -239,11 +249,31 @@ window.SailGame = window.SailGame || {};
     }
 
     toggleMute() {
-      this.muted = !this.muted;
-      if (this.master && this.ctx) {
-        this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.04);
+      return this.setMuted(!this.muted);
+    }
+
+    setMuted(muted) {
+      this.muted = !!muted;
+      if (this.master && this.ctx && this.master.gain) {
+        if (typeof this.master.gain.setTargetAtTime === 'function') {
+          this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.04);
+        } else {
+          this.master.gain.value = this.muted ? 0 : this.volume;
+        }
       }
-      if (!this.muted) this._kickActiveLoops();
+      if (this.muted) {
+        for (const pool of Object.values(this._sfxPools)) {
+          for (const a of pool) { try { a.pause(); } catch (_) {} }
+        }
+        for (const store of [this._bgmTracks, this._ambTracks]) {
+          for (const tr of Object.values(store)) { try { tr.el.pause(); } catch (_) {} }
+        }
+      } else {
+        if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+          this.ctx.resume().catch(() => {});
+        }
+        this._kickActiveLoops();
+      }
       this._tickCrossfade();
       return this.muted;
     }
@@ -422,6 +452,132 @@ window.SailGame = window.SailGame || {};
         osc.connect(g); g.connect(this.comp);
         osc.start(t + i * 0.14); osc.stop(t + i * 0.14 + 0.7);
       });
+    }
+
+    // 成功撤离结算：黄金铜管凯旋号角 + 金钟 + 金币落袋（优先 WAV，回退 WebAudio 合成）
+    playExtractVictory() {
+      this.init(); if (this.muted) return;
+      if (this._playSfxFile('extract_victory', { vol: 0.96, cdMs: 240 })) return;
+      this._synthExtractVictoryFallback();
+    }
+
+    // 击沉玩家战舰：深沉战鼓连击 + 清越铜锣破浪（优先 WAV，回退 WebAudio 合成）
+    playPvpKill() {
+      this.init(); if (this.muted) return;
+      if (this._playSfxFile('pvp_kill', { vol: 0.96, cdMs: 160 })) return;
+      this._synthPvpKillFallback();
+    }
+
+    // [G] 撬开沉船残骸：铁锁弹开咔哒 + 潮湿木盖掀开（优先 WAV，回退 WebAudio 合成）
+    playCrateOpen() {
+      this.init(); if (this.muted) return;
+      if (this._playSfxFile('crate_open', { vol: 0.92, cdMs: 90 })) return;
+      this._synthCrateOpenFallback();
+    }
+
+    _synthExtractVictoryFallback() {
+      if (!this.ctx || !this.comp) return;
+      try {
+        const t = this.ctx.currentTime;
+        const brass = (freqs, start, dur, peak = 0.11) => {
+          freqs.forEach((freq) => {
+            const osc = this.ctx.createOscillator();
+            const flt = this.ctx.createBiquadFilter();
+            const g = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, t + start);
+            flt.type = 'lowpass'; flt.frequency.value = 2100;
+            g.gain.setValueAtTime(0.001, t + start);
+            g.gain.linearRampToValueAtTime(peak, t + start + 0.025);
+            g.gain.setValueAtTime(peak * 0.85, t + start + Math.max(0.03, dur - 0.12));
+            g.gain.exponentialRampToValueAtTime(0.001, t + start + dur + 0.22);
+            osc.connect(flt); flt.connect(g); g.connect(this.comp);
+            osc.start(t + start); osc.stop(t + start + dur + 0.25);
+          });
+        };
+        brass([392, 493.88, 587.33], 0, 0.16, 0.08);
+        brass([440, 554.37, 659.25], 0.17, 0.16, 0.08);
+        brass([293.66, 440, 587.33, 739.99], 0.35, 0.62, 0.085);
+        [[523.25, 0.37], [880, 0.92]].forEach(([freq, st]) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t + st);
+          g.gain.setValueAtTime(0.001, t + st);
+          g.gain.linearRampToValueAtTime(0.14, t + st + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.001, t + st + 0.58);
+          osc.connect(g); g.connect(this.comp);
+          osc.start(t + st); osc.stop(t + st + 0.62);
+        });
+        for (let i = 0; i < 12; i++) {
+          const st = 0.42 + i * 0.055;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(1600 + (i % 4) * 260, t + st);
+          g.gain.setValueAtTime(0.06, t + st);
+          g.gain.exponentialRampToValueAtTime(0.001, t + st + 0.09);
+          osc.connect(g); g.connect(this.comp);
+          osc.start(t + st); osc.stop(t + st + 0.1);
+        }
+      } catch (_) {}
+    }
+
+    _synthPvpKillFallback() {
+      if (!this.ctx || !this.comp) return;
+      try {
+        const t = this.ctx.currentTime;
+        [[0, 105], [0.115, 112], [0.23, 120], [0.34, 92]].forEach(([st, f], i) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, t + st);
+          osc.frequency.exponentialRampToValueAtTime(34, t + st + 0.16);
+          g.gain.setValueAtTime(i === 3 ? 0.42 : 0.25, t + st);
+          g.gain.exponentialRampToValueAtTime(0.001, t + st + 0.26);
+          osc.connect(g); g.connect(this.comp);
+          osc.start(t + st); osc.stop(t + st + 0.28);
+        });
+        [196, 294, 587.33, 880].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = i < 2 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, t + 0.34);
+          g.gain.setValueAtTime(0.001, t + 0.34);
+          g.gain.linearRampToValueAtTime(0.12 / (i + 1), t + 0.35);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 1.02 - i * 0.06);
+          osc.connect(g); g.connect(this.comp);
+          osc.start(t + 0.34); osc.stop(t + 1.05);
+        });
+      } catch (_) {}
+    }
+
+    _synthCrateOpenFallback() {
+      if (!this.ctx || !this.comp) return;
+      try {
+        const t = this.ctx.currentTime;
+        [[0, 1550, 850], [0.062, 980, 520]].forEach(([st, f0, f1]) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(f0, t + st);
+          osc.frequency.exponentialRampToValueAtTime(f1, t + st + 0.024);
+          g.gain.setValueAtTime(0.11, t + st);
+          g.gain.exponentialRampToValueAtTime(0.001, t + st + 0.035);
+          osc.connect(g); g.connect(this.comp);
+          osc.start(t + st); osc.stop(t + st + 0.04);
+        });
+        const n = this.ctx.createBufferSource();
+        n.buffer = this._noiseBuffer(0.28);
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass'; f.frequency.value = 560; f.Q.value = 3.2;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, t + 0.11);
+        g.gain.linearRampToValueAtTime(0.18, t + 0.16);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+        n.connect(f); f.connect(g); g.connect(this.comp);
+        n.start(t + 0.11); n.stop(t + 0.38);
+      } catch (_) {}
     }
 
     // ==================== WebAudio 特效合成器（元素法炮/声纳/海怪/钓具/UI 轻触） ====================

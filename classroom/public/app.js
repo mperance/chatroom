@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-27-gunmayhem-v15";
+const LOCAL_CLIENT_VERSION = "2026-12-31-sail-mp-v2";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -1228,6 +1228,11 @@ function handleIncomingMessage(data) {
     if (typeof window.handleMagepkMessage === "function") {
       window.handleMagepkMessage(data);
     }
+    return;
+  }
+
+  if (data.type.startsWith("sail_")) {
+    if (typeof window.handleSailMessage === "function") window.handleSailMessage(data);
     return;
   }
 

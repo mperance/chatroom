@@ -1,4 +1,4 @@
-/* 碧海淘金客 · 像素大航海：聊天室 SPA 舞台、账号云存档桥接与教师热暂停控制。 */
+/* 碧海淘金客 · 聊天室多人海图、账号云存档桥接与教师热暂停控制。 */
 (() => {
   "use strict";
 
@@ -14,12 +14,17 @@
     return true;
   }
 
+  function sendToSea(type, payload = {}) {
+    if (typeof ws === "undefined" || !ws || ws.readyState !== WebSocket.OPEN) return;
+    try { ws.send(JSON.stringify({ type, payload })); } catch (_) {}
+  }
+
   function updateStatusLabel() {
     if (!statusEl) return;
     if (typeof myIdentity !== "undefined" && myIdentity.userId) {
-      statusEl.textContent = `⛵ ${myIdentity.username || "船长"} · 九宫格数字盘海域 · 四角[1/3/7/9]出生 · 搜打撤进度自动云端保存`;
+      statusEl.textContent = `⛵ ${myIdentity.username || "船长"} · 同海图实时多人搜打撤 · 四角[1/3/7/9]出生 · 自动云存档`;
     } else {
-      statusEl.textContent = "纯手绘像素大航海 · 九宫格搜打撤 · 6级护甲穿深 & 4层母港仓库";
+      statusEl.textContent = "纯手绘像素大航海 · 九宫格同海图实时多人搜打撤";
     }
   }
 
@@ -47,7 +52,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail1";
+    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail2";
   }
 
   function openSailStage() {
@@ -75,6 +80,10 @@
     if (typeof window.exitGameFullscreen === "function") window.exitGameFullscreen(stage);
     postToGame({ type: "SAIL_SET_MUTE", muted: true });
     postToGame({ type: "SAIL_SET_ACTIVE", active: false });
+    if (wasOpen) {
+      sendToSea("sail_leave");
+      sendToSea("sail_lobby_unsub");
+    }
     isOpen = false;
     stage.style.display = "none";
     if (wasOpen) {
@@ -96,6 +105,8 @@
       postToGame({ type: "SAIL_SET_ACTIVE", active: isOpen && !locked });
       if (!isOpen || locked) postToGame({ type: "SAIL_SET_MUTE", muted: true });
       sendInit();
+    } else if (isOpen && msg.type === "SAIL_WS_SEND" && typeof msg.wsType === "string" && msg.wsType.startsWith("sail_")) {
+      sendToSea(msg.wsType, msg.payload || {});
     }
   });
 
@@ -116,6 +127,9 @@
 
   window.openSailStage = openSailStage;
   window.closeSailStage = closeSailStage;
+  window.handleSailMessage = (data) => {
+    postToGame({ type: "SAIL_WS_EVENT", message: data });
+  };
   window.handleSailGameConfig = handleSailGameConfig;
   window.handleSailAuthAck = () => {
     sendInit();
