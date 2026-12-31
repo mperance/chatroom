@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-31-sail-v4";
+const LOCAL_CLIENT_VERSION = "2026-12-31-sail-v5";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -3924,7 +3924,7 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
     knowledgeDuel: "知识大乱斗",
     squire: "再派见习骑士来",
     magepk: "贵族魔法PK场",
-    sail: "三角海行动"
+    sail: "三角舟行动"
   }[game] || "你画我猜";
   overlay.classList.add("show");
 
@@ -4100,13 +4100,13 @@ function updateAdminUI() {
     const pending = pendingGameShutdowns.sail > Date.now();
     if (pending) {
       sailBtn.className = "admin-pill-btn active-danger";
-      sailText.textContent = "三角海行动封盘中";
+      sailText.textContent = "三角舟行动封盘中";
     } else if (gameConfig.sailEnabled !== false) {
       sailBtn.className = "admin-pill-btn active-success";
-      sailText.textContent = "三角海行动运行中";
+      sailText.textContent = "三角舟行动运行中";
     } else {
       sailBtn.className = "admin-pill-btn active-danger";
-      sailText.textContent = "三角海行动已关闭";
+      sailText.textContent = "三角舟行动已关闭";
     }
   }
   const vibeBtn = document.getElementById("admin-toggle-vibe-btn");

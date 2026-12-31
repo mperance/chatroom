@@ -1,4 +1,4 @@
-/* 三角海行动 · 聊天室多人海图、账号云存档桥接与教师热暂停控制。 */
+/* 三角舟行动 · 聊天室多人海图、账号云存档桥接与教师热暂停控制。 */
 (() => {
   "use strict";
 
@@ -52,14 +52,14 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail4";
+    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail5";
   }
 
   function openSailStage() {
     if (!stage) return;
     if (typeof gameConfig !== "undefined" && gameConfig.sailEnabled === false) {
       if (typeof showToast === "function") {
-        showToast("老师已关闭【三角海行动】，暂不可进入。", "info");
+        showToast("老师已关闭【三角舟行动】，暂不可进入。", "info");
       }
       return;
     }
@@ -120,7 +120,7 @@
       const wasOpen = isOpen || (stage && stage.style.display !== "none");
       closeSailStage({ forced: true });
       if (wasOpen && typeof showToast === "function") {
-        showToast("🔒 老师已暂停【三角海行动】，当前航行已安全保存并退出。", "teacher", 4200);
+        showToast("🔒 老师已暂停【三角舟行动】，当前航行已安全保存并退出。", "teacher", 4200);
       }
     }
   }

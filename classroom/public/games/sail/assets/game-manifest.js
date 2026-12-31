@@ -1,4 +1,4 @@
-// Auto-generated offline-safe manifest for 《三角海行动》 (file:/// compatible)
+// Auto-generated offline-safe manifest for 《三角舟行动》 (file:/// compatible)
 window.SAIL_GAME_MANIFEST = {
   "project": "sail-raiders",
   "version": "pxl-truepixel-v2",

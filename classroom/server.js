@@ -78,7 +78,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-31-sail-v4";
+const CLIENT_BUILD_VERSION = "2026-12-31-sail-v5";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -169,7 +169,7 @@ const GAME_DISPLAY_NAMES = {
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
   magepk: "贵族魔法PK场",
-  sail: "三角海行动",
+  sail: "三角舟行动",
   vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
@@ -2010,7 +2010,7 @@ app.put("/api/squire/profile", handleSaveSquireProfile);
 app.post("/api/squire/profile", handleSaveSquireProfile);
 
 // ============================================================================
-// 《三角海行动 · 像素大航海》云端存档 API（九宫格搜打撤独立进度，不发放 CS 积分）
+// 《三角舟行动 · 像素大航海》云端存档 API（九宫格搜打撤独立进度，不发放 CS 积分）
 // ============================================================================
 app.get("/api/sail/profile", (req, res) => {
   res.set("Cache-Control", "no-store, private");
@@ -2055,7 +2055,7 @@ function handleSaveSailProfile(req, res) {
       return res.status(403).json({
         status: "error",
         code: "TEACHER_ONLY_RESET",
-        message: "仅教师端可重置三角海行动存档"
+        message: "仅教师端可重置三角舟行动存档"
       });
     }
     sailProfileStore.resetProfile(auth.account.userId);
@@ -2078,7 +2078,7 @@ function handleSaveSailProfile(req, res) {
     : req.body;
   const saved = sailProfileStore.saveProfile(auth.account.userId, payload);
   if (!saved) {
-    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "三角海行动存档格式无效" });
+    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "三角舟行动存档格式无效" });
   }
   return res.json({
     status: "ok",
@@ -4283,7 +4283,7 @@ function finalizeSailShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.sail || gameConfig.sailEnabled) return;
   gameGraceTimers.sail = null;
   gameShutdownEndsAt.sail = 0;
-  sailSeaEngine.pauseAll("老师已暂停【三角海行动】，本次航行已结束。");
+  sailSeaEngine.pauseAll("老师已暂停【三角舟行动】，本次航行已结束。");
   gameArchives.sail = { game: "sail", archivedAt: Date.now() };
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",

@@ -1,4 +1,4 @@
-// 《三角海行动》双引擎沉浸式航海音频系统 (uilianks/chirp 工作室级 WAV 配乐/环境音/海战音效 + WebAudio 零外链混合总线)
+// 《三角舟行动》双引擎沉浸式航海音频系统 (uilianks/chirp 工作室级 WAV 配乐/环境音/海战音效 + WebAudio 零外链混合总线)
 window.SailGame = window.SailGame || {};
 
 (function (G) {

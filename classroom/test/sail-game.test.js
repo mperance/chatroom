@@ -115,7 +115,7 @@ test("sail_profile_store saves, reloads, validates, and resets student saves cle
   }
 });
 
-test("Sail Raiders (三角海行动) classroom integration: assets, 7d cache, cloud save, game ban & live teacher lock", async (t) => {
+test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cloud save, game ban & live teacher lock", async (t) => {
   const { server, wss } = startServer(0, 0);
   await new Promise((resolve) => server.once("listening", resolve));
   const port = server.address().port;
@@ -144,23 +144,23 @@ test("Sail Raiders (三角海行动) classroom integration: assets, 7d cache, cl
     const page = await fetch(baseUrl + route, { method: "HEAD", redirect: "manual" });
     assert.equal(page.status, 200, route);
   }
-  assert.match(cards[2][0], /<h3>三角海行动<\/h3>/);
+  assert.match(cards[2][0], /<h3>三角舟行动<\/h3>/);
   assert.ok(cards[2][0].includes('src="/games/sail/assets/art/bg_harbor_dusk.png"'));
   for (const script of ["app.js", "game-fullscreen.js", "sail-stage.js"]) {
-    assert.ok(html.includes('src="' + script + '?v=sail4"'), script);
+    assert.ok(html.includes('src="' + script + '?v=sail5"'), script);
   }
-  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail4"'));
+  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail5"'));
 
   for (const urlPath of [
     "/games/sail",
-    "/sail-stage.js?v=sail4",
-    "/games/sail/index.html?embed=chatroom&v=sail4",
-    "/games/sail/assets/game-manifest.js?v=sail4",
-    "/games/sail/js/config.js?v=sail4",
-    "/games/sail/js/world.js?v=sail4",
-    "/games/sail/js/net.js?v=sail4",
-    "/games/sail/js/renderer.js?v=sail4",
-    "/games/sail/js/audio.js?v=sail4",
+    "/sail-stage.js?v=sail5",
+    "/games/sail/index.html?embed=chatroom&v=sail5",
+    "/games/sail/assets/game-manifest.js?v=sail5",
+    "/games/sail/js/config.js?v=sail5",
+    "/games/sail/js/world.js?v=sail5",
+    "/games/sail/js/net.js?v=sail5",
+    "/games/sail/js/renderer.js?v=sail5",
+    "/games/sail/js/audio.js?v=sail5",
     "/games/sail/assets/art/bg_ocean_vault.png",
     "/games/sail/assets/art/bg_harbor_dusk.png",
     "/games/sail/assets/art/bg_core5_storm.png",
@@ -238,7 +238,7 @@ test("Sail Raiders (三角海行动) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
-  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-v4");
+  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-v5");
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_toggle_game",
@@ -250,7 +250,7 @@ test("Sail Raiders (三角海行动) classroom integration: assets, 7d cache, cl
   );
   assert.equal(lockMsg.payload.phase, "locked");
   send(stuWs, "sail_deploy");
-  assert.match((await receive(stuWs, "sail_error")).message, /暂停【三角海行动】/);
+  assert.match((await receive(stuWs, "sail_error")).message, /暂停【三角舟行动】/);
 
   const lockedGet = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
   assert.equal(lockedGet.data.gameEnabled, false);
@@ -298,7 +298,7 @@ test("Sail Raiders (三角海行动) classroom integration: assets, 7d cache, cl
     const denied = await requestJson(baseUrl, method, "/api/sail/profile", { reset: true }, stuHeaders);
     assert.equal(denied.status, 403);
     assert.deepEqual(denied.data, {
-      status: "error", code: "TEACHER_ONLY_RESET", message: "仅教师端可重置三角海行动存档"
+      status: "error", code: "TEACHER_ONLY_RESET", message: "仅教师端可重置三角舟行动存档"
     });
   }
   const teacherSave = await requestJson(baseUrl, "PUT", "/api/sail/profile", {
@@ -596,7 +596,7 @@ test("sail stage forwards only its open same-origin iframe's sail messages and l
     WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: str => sent.push(JSON.parse(str)) }
   });
   window.openSailStage();
-  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail4");
+  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail5");
   const data = { type: "SAIL_WS_SEND", wsType: "sail_state", payload: { x: 10 } };
   window.onmessage({ origin: "https://elsewhere.example", source, data });
   window.onmessage({ origin, source: {}, data });

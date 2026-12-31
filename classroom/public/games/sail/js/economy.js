@@ -1,4 +1,4 @@
-// 《三角海行动》全服动态经济跑商 + 突发商讯 + 酒馆悬赏引擎
+// 《三角舟行动》全服动态经济跑商 + 突发商讯 + 酒馆悬赏引擎
 window.SailGame = window.SailGame || {};
 
 (function (G) {

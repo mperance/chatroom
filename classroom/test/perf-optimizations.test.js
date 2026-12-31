@@ -44,7 +44,7 @@ test("Retired games are removed and static cache headers + WS deflate + hidden l
     const infoRes = await fetchRaw(`${baseUrl}/api/info`);
     assert.equal(infoRes.status, 200);
     const info = JSON.parse(infoRes.body);
-    assert.equal(info.clientVersion, "2026-12-31-sail-v4");
+    assert.equal(info.clientVersion, "2026-12-31-sail-v5");
     assert.equal(info.gameConfig.sailEnabled, true);
     assert.equal("pvzEnabled" in info.gameConfig, false);
     assert.equal("pvz" in info.gameShutdowns, false);
@@ -70,7 +70,7 @@ test("Retired games are removed and static cache headers + WS deflate + hidden l
     assert.doesNotMatch(htmlRes.body, /game-hub-card-snake|snake-game-stage|贪吃蛇大作战/);
     assert.match(String(htmlRes.headers["cache-control"] || ""), /no-cache/i);
 
-    const jsVerRes = await fetchRaw(`${baseUrl}/app.js?v=sail4`);
+    const jsVerRes = await fetchRaw(`${baseUrl}/app.js?v=sail5`);
     assert.equal(jsVerRes.status, 200);
     assert.match(String(jsVerRes.headers["cache-control"] || ""), /max-age=604800/);
 

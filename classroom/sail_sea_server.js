@@ -355,7 +355,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     }
     if (type === "sail_deploy") {
       if (paused || !isEnabled()) {
-        safeSend(ws, { type: "sail_error", payload: { message: "老师已暂停【三角海行动】。" } });
+        safeSend(ws, { type: "sail_error", payload: { message: "老师已暂停【三角舟行动】。" } });
       } else {
         deploy(ws, user, p, now);
       }
@@ -394,7 +394,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     if (player?.sockets.delete(ws) && !player.sockets.size) leave(player, "disconnect");
   }
 
-  function pauseAll(reason = "老师已暂停【三角海行动】。") {
+  function pauseAll(reason = "老师已暂停【三角舟行动】。") {
     paused = true;
     stopTick();
     const recipients = new Set(subscribers);

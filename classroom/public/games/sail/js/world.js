@@ -1,4 +1,4 @@
-// 《三角海行动》45° 俯视大世界模拟、驾驶物理、海战、AI 船队、海怪 Boss 与海上搜打撤核心引擎
+// 《三角舟行动》45° 俯视大世界模拟、驾驶物理、海战、AI 船队、海怪 Boss 与海上搜打撤核心引擎
 window.SailGame = window.SailGame || {};
 
 (function (G) {

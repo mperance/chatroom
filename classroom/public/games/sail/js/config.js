@@ -1,4 +1,4 @@
-// 《三角海行动》核心数值、动态行情配置与连携规则表 (file:/// offline safe)
+// 《三角舟行动》核心数值、动态行情配置与连携规则表 (file:/// offline safe)
 window.SailGame = window.SailGame || {};
 
 (function (G) {

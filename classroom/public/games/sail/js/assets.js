@@ -1,4 +1,4 @@
-// 《三角海行动》106 件纯代码真像素精灵 + PixelFX 序列帧调度引擎
+// 《三角舟行动》106 件纯代码真像素精灵 + PixelFX 序列帧调度引擎
 window.SailGame = window.SailGame || {};
 
 (function (G) {
