@@ -134,6 +134,8 @@
   .hud-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
   #hud-ship-name { font-weight: 800; color: var(--brass-hi); font-size: 13px; white-space: nowrap; }
   #hud-zone { font-weight: 800; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .armor-wrap { height: 7px; margin-bottom: -4px; border-radius: 4px; overflow: hidden; background: #303742; box-shadow: inset 0 1px 2px #101521; }
+  #hud-armor-fill { height: 100%; transition: width 0.12s linear; }
   .hp-wrap { position: relative; height: 16px; background: var(--bg-inset); border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
   #hud-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #32b969, #6ee89a); transition: width 0.15s ease-out; }
   #hud-hp-text { position: absolute; inset: 0; text-align: center; font-size: 11px; line-height: 12px; font-weight: 800; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
@@ -199,13 +201,18 @@
   }
   #repair-hud {
     display: none; position: fixed; bottom: 132px; left: 50%; transform: translateX(-50%);
-    width: 340px; padding: 9px 14px; border-color: var(--green);
+    width: min(240px, 86vw); padding: 8px 12px; border-color: var(--green);
     background: linear-gradient(135deg, rgba(16, 42, 32, 0.95), rgba(14, 22, 34, 0.96));
     box-shadow: 0 0 22px rgba(74, 222, 128, 0.32), 0 8px 24px rgba(0, 0, 0, 0.65);
     z-index: 26;
   }
   #repair-text { font-size: 12.5px; font-weight: 800; color: #86efac; text-align: center; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
-  #repair-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #86efac, #fde047); transition: width 0.08s linear; }
+  #repair-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #86efac); transition: width 0.08s linear; }
+  #repair-hud.repair-armor, #btn-repair.repair-armor {
+    background: #102b44 !important; border-color: #7dd3fc !important; box-shadow: 0 3px 12px #0007;
+  }
+  #repair-hud.repair-armor #repair-fill { background: linear-gradient(90deg, #0284c7, #7dd3fc); }
+  #repair-hud.repair-armor #repair-text { color: #bae6fd; }
   #boss-banner {
     display: none; position: fixed; top: 58px; left: 50%; transform: translateX(-50%);
     width: 430px; padding: 9px 14px; border-color: var(--red);
@@ -295,6 +302,7 @@
     box-shadow: 0 0 16px rgba(74, 222, 128, 0.6);
     animation: pulseBtn 0.9s infinite ease-in-out;
   }
+  #btn-repair.channeling .k-lbl { font-size: 10px; white-space: nowrap; color: #f1f5f9; }
   .sk-btn .k-icon { font-size: 18px; line-height: 1; }
   .sk-btn .k-lbl { font-size: 10.5px; color: var(--text-sub); font-weight: 700; }
   .sk-btn .k-key { position: absolute; top: 2px; left: 4px; font-size: 9px; color: var(--brass-hi); font-weight: 800; font-family: monospace; }
@@ -303,19 +311,6 @@
     background: rgba(10, 14, 24, 0.82); color: var(--brass-hi); font-size: 13px; font-weight: 800;
     display: flex; align-items: center; justify-content: center; pointer-events: none; font-variant-numeric: tabular-nums;
   }
-
-  /* 突发商讯与提示条 */
-  #news-popup {
-    position: fixed; top: 64px; right: 234px; max-width: 380px; z-index: 30;
-    background: linear-gradient(135deg, #2b1d1c, #182032); border: 2px solid var(--orange);
-    box-shadow: 0 0 0 2px var(--ink), 0 12px 30px rgba(0,0,0,0.6);
-    border-radius: 12px; padding: 10px 14px; display: flex; gap: 10px; align-items: center;
-    opacity: 0; transform: translateY(-14px); pointer-events: none; transition: all 0.25s ease-out;
-  }
-  #news-popup.show { opacity: 1; transform: translateY(0); }
-  .news-ava { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 7px; border: 2px solid var(--orange); }
-  .news-title { font-size: 13.5px; font-weight: 800; color: var(--brass-hi); }
-  .news-body { font-size: 12px; color: var(--text-main); margin-top: 3px; line-height: 1.45; }
 
   .toast {
     position: fixed; bottom: 96px; left: 50%; transform: translateX(-50%) translateY(12px);
@@ -1028,7 +1023,6 @@
   .harbor-deploy-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-2px); }
   .harbor-deploy-btn:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
   .harbor-deploy-btn:disabled { opacity: 0.48; cursor: not-allowed; filter: grayscale(0.4); }
-  .deploy-sub { font-size: 12px; color: var(--text-sub); text-shadow: 0 1px 4px #000; }
 
   /* 母港抽屉工作区（整备仓 / 军需市集 / 港口设施 / 战船） */
   #harbor-drawer {
@@ -1272,14 +1266,6 @@
   .title-sub::before, .title-sub::after {
     content: ''; width: 28px; height: 1.5px; background: linear-gradient(90deg, transparent, rgba(223, 164, 66, 0.7), transparent);
   }
-  .title-tags {
-    display: flex; justify-content: center; gap: 7px; flex-wrap: wrap;
-  }
-  .title-tag {
-    font-size: 11.5px; font-weight: 700; color: var(--text-sub);
-    background: rgba(15, 23, 40, 0.85); border: 1px solid rgba(148, 163, 184, 0.24);
-    border-radius: 999px; padding: 4px 11px;
-  }
   .title-save-card {
     width: 100%; background: rgba(10, 15, 28, 0.78); border: 1.5px solid rgba(223, 164, 66, 0.36);
     border-radius: 12px; padding: 11px 15px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1459,12 +1445,6 @@
       <div class="title-logo">碧海淘金客</div>
       <div class="title-sub">像素大航海 · 海上搜打撤</div>
     </div>
-    <div class="title-tags">
-      <span class="title-tag">🛡️ 6级护甲穿深</span>
-      <span class="title-tag">🔧 4阶读条维修包</span>
-      <span class="title-tag">💎 1%大红 / 10%小金</span>
-      <span class="title-tag">⚔️ 装备解锁战术技</span>
-    </div>
     <div id="title-body-slot" style="width:100%;"></div>
     <div class="title-cta-row">
       <button class="icon-btn" id="btn-title-mute">🔊 音效：开</button>
@@ -1475,12 +1455,12 @@
         <div><b>WASD</b> 掌舵航行</div>
         <div><b>左键 / 1-6</b> 开炮 / 切火药</div>
         <div><b>Space / Q / E</b> 疾驰 / 烟幕 / 鱼雷(需装备)</div>
-        <div><b>F / G / T</b> 读条维修包 / 搜刮 / 撤离</div>
+        <div><b>F / G / T</b> 修血或修甲 / 搜刮 / 撤离</div>
         <div><b>B / V</b> 整备舱 / 九宫大地图</div>
         <div><b>R / 拖出窗外</b> 旋转 / 抛弃入海</div>
       </div>
     </div>
-    <div class="title-ver">v3.0 造船厂泊位 · 6阶平衡战船 · <span id="title-sea-status" class="sea-badge">⛵ 离线单人海域</span></div>
+    <div class="title-ver"><span id="title-sea-status" class="sea-badge">⛵ 离线单人海域</span></div>
   </div>
 </div>
 
@@ -1517,7 +1497,6 @@
     <div class="harbor-ready-card" id="harbor-ready-card"></div>
     <div class="harbor-deploy-wrap">
       <button class="harbor-deploy-btn" id="btn-harbor-deploy">⛵ 部署出航</button>
-      <div class="deploy-sub" id="deploy-sub-txt">出生位固定于九宫格四角 [1/3/7/9] (1~2级船) · 4/8/6/2 为 3~4级 · 中央 5 号为 5~6级核心区 · 每格均有绿色撤离点</div>
     </div>
   </footer>
 </div>
@@ -1531,6 +1510,9 @@
       <div class="hud-row">
         <span id="hud-ship-name">轻帆商船</span>
         <span id="hud-zone">[7区·1~2级船] 西北·晨光角</span>
+      </div>
+      <div class="armor-wrap" role="meter" aria-label="护甲耐久" aria-valuemin="0">
+        <div id="hud-armor-fill"></div>
       </div>
       <div class="hp-wrap">
         <div id="hud-hp-fill"></div>
@@ -1550,7 +1532,7 @@
   </div>
 
   <div class="hud-box" id="repair-hud">
-    <div id="repair-text">🔧 正在打血维修...</div>
+    <div id="repair-text">🔧 修血</div>
     <div class="ext-track"><div id="repair-fill"></div></div>
   </div>
 
@@ -1572,7 +1554,6 @@
         <button id="btn-zoom" class="px-btn sm" style="padding:2px 7px;font-size:10.5px;">视野(C)</button>
       </div>
     </div>
-    <div style="font-size:9.5px;color:#8fa6cc;text-align:center;">🟢绿色撤离点 · 🟡资源海城 · 🔴Boss</div>
   </div>
 
   <div class="hud-bottom" id="hud-bottom" data-drag-panel="hud-bottom">
@@ -1583,7 +1564,7 @@
       <button class="sk-btn" id="btn-dash" title="需在武器库装备【疾风副帆】或【蒸汽涡轮】解锁"><span class="k-key">Space</span><span class="k-icon">💨</span><span class="k-lbl">疾驰</span><div class="cd-mask"></div></button>
       <button class="sk-btn" id="btn-smoke" title="需在武器库装备【海雾烟幕发生器】解锁"><span class="k-key">Q</span><span class="k-icon">🌫️</span><span class="k-lbl">烟幕</span><div class="cd-mask"></div></button>
       <button class="sk-btn" id="btn-mine" title="需在武器库装备【潜航鱼雷水雷架】解锁"><span class="k-key">E</span><span class="k-icon">🚀</span><span class="k-lbl">鱼雷</span><div class="cd-mask"></div></button>
-      <button class="sk-btn" id="btn-repair" title="需携带绿/蓝/紫/金维修包，按 F 读条持续打血"><span class="k-key">F</span><span class="k-icon">🔧</span><span class="k-lbl">维修包</span><div class="cd-mask"></div></button>
+      <button class="sk-btn" id="btn-repair" title="按 F 修血，满血后再按 F 修甲。读条时按 F 取消"><span class="k-key">F</span><span class="k-icon">🔧</span><span class="k-lbl">维修包</span><div class="cd-mask"></div></button>
       <span class="dock-sep"></span>
       <button class="sk-btn accent" id="btn-cargo"><span class="k-key">B</span><span class="k-icon">🎒</span><span class="k-lbl">整备舱</span><div class="cd-mask"></div></button>
       <button class="sk-btn" id="btn-mute"><span class="k-key">M</span><span class="k-icon">🔊</span><span class="k-lbl">音效</span><div class="cd-mask"></div></button>
@@ -1591,7 +1572,6 @@
   </div>
 </div>
 
-<div id="news-popup"></div>
 <div id="toast-bar" class="toast"></div>
 <div id="delta-red-banner"></div>
 <div id="pvp-banner" role="status" hidden></div>
@@ -1617,16 +1597,16 @@
 </div>
 
 <!-- 100% 离线/云课堂双模脚本顺序加载 -->
-<script src="assets/game-manifest.js?v=sail2"></script>
-<script src="js/config.js?v=sail2"></script>
-<script src="js/audio.js?v=sail2"></script>
-<script src="js/assets.js?v=sail2"></script>
-<script src="js/cargo.js?v=sail2"></script>
-<script src="js/economy.js?v=sail2"></script>
-<script src="js/net.js?v=sail2"></script>
-<script src="js/world.js?v=sail2"></script>
-<script src="js/renderer.js?v=sail2"></script>
-<script src="js/ui.js?v=sail2"></script>
+<script src="assets/game-manifest.js?v=sail3"></script>
+<script src="js/config.js?v=sail3"></script>
+<script src="js/audio.js?v=sail3"></script>
+<script src="js/assets.js?v=sail3"></script>
+<script src="js/cargo.js?v=sail3"></script>
+<script src="js/economy.js?v=sail3"></script>
+<script src="js/net.js?v=sail3"></script>
+<script src="js/world.js?v=sail3"></script>
+<script src="js/renderer.js?v=sail3"></script>
+<script src="js/ui.js?v=sail3"></script>
 <script>
 (function () {
   const G = window.SailGame;

@@ -33,8 +33,10 @@ function updateShip(s, p) {
   s.armorTier = tier(p.armorTier, s.armorTier);
   s.angle = clamp(p.angle, -1e5, 1e5, s.angle || 0);
   s.maxHp = clamp(p.maxHp, 1, 1e6, s.maxHp ?? clamp(p.hp, 1, 1e6, 100));
+  s.maxArmorHp = clamp(p.maxArmorHp, 0, 1e6, s.maxArmorHp ?? clamp(p.armorHp, 0, 1e6, 0));
   s.maxShield = clamp(p.maxShield, 0, 1e6, s.maxShield ?? clamp(p.shield, 0, 1e6));
   s.hp = clamp(p.hp ?? s.hp, 0, s.maxHp, s.maxHp);
+  s.armorHp = clamp(p.armorHp ?? s.armorHp, 0, s.maxArmorHp, s.maxArmorHp);
   s.shield = clamp(p.shield ?? s.shield, 0, s.maxShield, s.maxShield);
 }
 
@@ -127,7 +129,8 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
       list.push({
         userId: s.userId, x: Math.round(s.x), y: Math.round(s.y),
         vx: Math.round(s.vx), vy: Math.round(s.vy), angle: Math.round(s.angle * 1000) / 1000,
-        hp: s.hp, maxHp: s.maxHp, shield: s.shield, maxShield: s.maxShield,
+        hp: s.hp, maxHp: s.maxHp, armorHp: s.armorHp, maxArmorHp: s.maxArmorHp,
+        shield: s.shield, maxShield: s.maxShield,
         armorTier: s.armorTier, shipId: s.shipId, sectorNum: s.sectorNum,
         inSmoke: s.inSmoke, extracting: s.extracting,
         ...(s.extracting && { extractProgress: s.extractProgress, extractBuoyId: s.extractBuoyId })

@@ -21,6 +21,16 @@ window.SailGame = window.SailGame || {};
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="spark"><polyline fill="none" stroke="${color}" stroke-width="2" points="${pts}"/></svg>`;
   }
 
+  function itemDescription(id, meta) {
+    const combat = G.AMMO_TYPES[id] || G.REPAIR_KITS[id] || G.MODULES_DATA[id];
+    return combat?.desc || meta.synergy || meta.desc || '';
+  }
+
+  // 旧连携标签包含百分比减伤，双池结算只保留铁甲板的耐久增益。
+  function synergyLabel(label) {
+    return label.includes('减伤') ? '🛡️ 铁甲板 · 护甲上限 +45' : label.replace(/%破甲/g, '%攻城穿甲');
+  }
+
   class GameUI {
     constructor(world, renderer) {
       this.world = world;
@@ -52,9 +62,6 @@ window.SailGame = window.SailGame || {};
     }
 
     _bindCallbacks() {
-      this.world.callbacks.onNews = (news) => {
-        this.showNewsToast(news);
-      };
       this.world.callbacks.onToast = (msg, type = 'info') => {
         this.showToast(msg, type);
       };
@@ -80,17 +87,13 @@ window.SailGame = window.SailGame || {};
       };
       this.world.callbacks.onPvpKill = (name, count) => {
         const el = $('pvp-banner');
-        el.textContent = `⚔️ 击沉玩家「${name}」 · 本航次第 ${count} 艘`;
+        el.textContent = `⚔️ 击沉 ${name} ×${count}`;
         el.hidden = false;
         clearTimeout(this._pvpTimer);
-        this._pvpTimer = setTimeout(() => { el.hidden = true; }, 3800);
+        this._pvpTimer = setTimeout(() => { el.hidden = true; }, 1800);
       };
-      this.world.callbacks.onCrateClosed = (reason) => {
-        if (this.activeModal === 'crate') {
-          this.closeModal();
-          if (reason === 'moved_away') this.showToast('⛵ 船只已驶离残骸范围，实时搜刮已自动收起！', 'info');
-          else if (reason === 'empty') this.showToast('✅ 残骸箱已彻底摸空！快把大红带回安全港吧！', 'gold');
-        }
+      this.world.callbacks.onCrateClosed = () => {
+        if (this.activeModal === 'crate') this.closeModal();
       };
     }
 
@@ -197,8 +200,8 @@ window.SailGame = window.SailGame || {};
 
         // 战区模式快捷键
         if (e.code === 'KeyC' && !this.activeModal) {
-          const wide = this.world.toggleCameraZoom();
-          this.showToast(wide ? '广角视野 (0.8×)' : '标准视野 (1.0×)');
+          this.world.toggleCameraZoom();
+
           return;
         }
         if (e.code === 'KeyV') {
@@ -217,7 +220,7 @@ window.SailGame = window.SailGame || {};
         if (this.activeModal === 'crate') {
           if (e.code === 'Space') { e.preventDefault(); this.world.triggerDash(); }
           if (e.code === 'KeyQ') { this.world.triggerSmokescreen(); }
-          if (e.code === 'KeyF') { this.world.triggerRepair(); }
+          if (e.code === 'KeyF' && !e.repeat) { this.world.triggerRepair(); }
           return;
         }
         if (this.activeModal) return;
@@ -231,7 +234,7 @@ window.SailGame = window.SailGame || {};
             if (res.ok) {
               this._lastAmmoSig = '';
               this._renderAmmoBar();
-              this.showToast(`切换弹药：${res.ammo.name}（余 ${res.count} 发）`, res.count > 0 ? 'gold' : 'warn');
+              if (!res.count) this.showToast('该弹药已耗尽', 'warn');
             }
           }
           return;
@@ -240,10 +243,10 @@ window.SailGame = window.SailGame || {};
         if (e.code === 'Space') { e.preventDefault(); this.world.triggerDash(); }
         if (e.code === 'KeyQ') { this.world.triggerSmokescreen(); }
         if (e.code === 'KeyE') { this.world.triggerMine(); }
-        if (e.code === 'KeyF') { this.world.triggerRepair(); }
+        if (e.code === 'KeyF' && !e.repeat) { this.world.triggerRepair(); }
         if (e.code === 'KeyT') { this.world.triggerExtraction(); }
         if (e.code === 'KeyG' || e.code === 'Enter') {
-          const crate = this.world.getSearchableCrate ? this.world.getSearchableCrate() : null;
+          const crate = this.world.getSearchableTarget();
           if (crate) { this.openCrateModal(crate); return; }
           const nearBuoy = this.world.buoys.find((b) => Math.hypot(this.world.player.x - b.x, this.world.player.y - b.y) <= b.radius + 35);
           if (nearBuoy) { this.world.triggerExtraction(); return; }
@@ -295,11 +298,11 @@ window.SailGame = window.SailGame || {};
         $('btn-mini-mode').textContent = this.renderer.minimapMode === 'radar' ? '雷达' : '全局';
       };
       if ($('btn-zoom')) $('btn-zoom').onclick = () => {
-        const wide = this.world.toggleCameraZoom();
-        this.showToast(wide ? '广角视野 (0.8×)' : '标准视野 (1.0×)');
+        this.world.toggleCameraZoom();
+
       };
       if ($('btn-context')) $('btn-context').onclick = () => {
-        const crate = this.world.getSearchableCrate ? this.world.getSearchableCrate() : null;
+        const crate = this.world.getSearchableTarget();
         if (crate) { this.openCrateModal(crate); return; }
         this.world.triggerExtraction();
       };
@@ -319,12 +322,10 @@ window.SailGame = window.SailGame || {};
           const vx0 = isRadar ? Math.max(0, Math.min(G.WORLD_W - winW, this.world.player.x - winW / 2)) : 0;
           const vy0 = isRadar ? Math.max(0, Math.min(G.WORLD_H - winH, this.world.player.y - winH / 2)) : 0;
           this.world.setWaypoint(vx0 + rx * winW, vy0 + ry * winH);
-          this.showToast('已设置海图导航航标', 'gold');
         };
         mm.oncontextmenu = (e) => {
           e.preventDefault();
           this.world.setWaypoint(null);
-          this.showToast('已清除航标');
         };
       }
     }
@@ -356,7 +357,7 @@ window.SailGame = window.SailGame || {};
           this.harborTab = 'overview';
           this.selectedUid = null;
           this.syncModeUI();
-          this.showToast(res.msg, 'gold');
+          if (res.msg) this.showToast(res.msg, 'warn');
         };
       }
       if ($('harbor-mute')) {
@@ -492,7 +493,6 @@ window.SailGame = window.SailGame || {};
       const ts = $('title-screen');
       if (ts) ts.style.display = 'none';
       this.syncModeUI();
-      if (startFresh) this.showToast('⛵ 全新航程已开启！开局自带 2 艘小绿船与 4 层母港大仓库！', 'gold');
     }
 
     _scopeEl(id) {
@@ -574,7 +574,6 @@ window.SailGame = window.SailGame || {};
       if (card) {
         const totalStash = w.getTotalStashItemCount ? w.getTotalStashItemCount() : w.stash.items.length;
         const floorCnt = (w.stashFloors || []).length || 4;
-        const armorPct = Math.round(((shipMeta && shipMeta.armor) || 0) * 100);
         const shipArmorTier = (shipMeta && (shipMeta.armorTier || shipMeta.tier)) || 1;
         const carriedKits = w.getCarriedRepairKits ? w.getCarriedRepairKits(false) : [];
         card.innerHTML = `
@@ -585,7 +584,7 @@ window.SailGame = window.SailGame || {};
           <div class="ready-grid">
             <div class="ready-kv ${activeShip ? '' : 'warn'}">
               <span>出航战船（等级/血/甲/速）</span>
-              <b>${activeShip && shipMeta ? `[${shipArmorTier}级船] ${shipMeta.name} (${shipMeta.hp}血/${shipArmorTier}级甲${armorPct}%/${shipMeta.speed}速)` : '未指派战船！'}</b>
+              <b>${activeShip && shipMeta ? `[${shipArmorTier}级船] ${shipMeta.name} (${shipMeta.hp}血/${shipArmorTier}级甲${w.player.maxArmorHp}/${shipMeta.speed}速)` : '未指派战船！'}</b>
             </div>
             <div class="ready-kv ${rig ? '' : 'warn'}">
               <span>装备舱 · 武器库</span>
@@ -675,7 +674,7 @@ window.SailGame = window.SailGame || {};
       const fleet = w.shipyardFleet || [];
       const fleetCap = w.getShipyardCapacity ? w.getShipyardCapacity() : 3;
       const shipTier = shipMeta ? Math.round(shipMeta.armorTier || shipMeta.tier || 1) : 1;
-      const shipArmorPct = shipMeta ? Math.round((shipMeta.armor || 0) * 100) : 0;
+      const shipArmorHp = w.player.maxArmorHp;
       const carriedKitCnt = w.getCarriedRepairKits ? w.getCarriedRepairKits(false).length : 0;
       const dockStripHtml = fleet.map((inst, idx) => {
         const sm = this.assets.getShipMeta(inst.shipId);
@@ -683,7 +682,7 @@ window.SailGame = window.SailGame || {};
         const st = Math.round(sm.armorTier || sm.tier || 1);
         const isAct = activeShip && activeShip.uid === inst.uid;
         return `
-          <button class="dock-mini-chip ${isAct ? 'active' : ''}" data-dock-ship-uid="${inst.uid}" data-dock-ship-id="${inst.shipId}" title="点击或拖入左侧战船槽换船 · ${st}级船 · 血${sm.hp}/${st}级甲${Math.round((sm.armor || 0) * 100)}%/速${sm.speed}">
+          <button class="dock-mini-chip ${isAct ? 'active' : ''}" data-dock-ship-uid="${inst.uid}" data-dock-ship-id="${inst.shipId}" title="点击或拖入左侧战船槽换船 · ${st}级船 · 血${sm.hp}/${st}级甲${G.ARMOR_MAX_BY_TIER[st]}/速${sm.speed}">
             <img src="${sm.dirs.e.file}" alt="${sm.name}" />
             <span>#${idx + 1} [${st}级] ${sm.name.slice(0, 5)}</span>
             ${this._tierPillHtml(inst.shipId)}
@@ -728,7 +727,7 @@ window.SailGame = window.SailGame || {};
                 ${activeShip && shipMeta
                   ? `<img src="${shipMeta.dirs.e.file}" alt="${shipMeta.name}" />
                      <div class="eq-slot-name">${shipMeta.name}</div>
-                     <div class="eq-slot-sub">${shipTier}级甲(${shipArmorPct}%) · ${shipMeta.speed}速</div>`
+                     <div class="eq-slot-sub">${shipTier}级甲(${shipArmorHp}) · ${shipMeta.speed}速</div>`
                   : `<span style="font-size:22px;opacity:0.5;">⛵</span><div class="eq-slot-name" style="color:#ff8e8b;">未指派战船</div><div class="eq-slot-sub">点右侧选船</div>`}
               </div>
 
@@ -746,8 +745,8 @@ window.SailGame = window.SailGame || {};
                     <div class="s-bar-track"><i style="width:${Math.min(100, Math.round(((shipMeta ? shipMeta.hp : 0) / 820) * 100))}%;background:#4ade80;"></i></div>
                   </div>
                   <div class="s-bar-kv">
-                    <span>${shipTier}级护甲 <b>${shipArmorPct}%</b></span>
-                    <div class="s-bar-track"><i style="width:${Math.min(100, Math.round((shipArmorPct / 60) * 100))}%;background:#38bdf8;"></i></div>
+                    <span>${shipTier}级护甲 <b>${shipArmorHp}</b></span>
+                    <div class="s-bar-track"><i style="width:${Math.min(100, Math.round((shipArmorHp / G.ARMOR_MAX_BY_TIER[6]) * 100))}%;background:#38bdf8;"></i></div>
                   </div>
                   <div class="s-bar-kv">
                     <span>航行速度 <b>${shipMeta ? shipMeta.speed : 0}</b></span>
@@ -1055,7 +1054,7 @@ window.SailGame = window.SailGame || {};
                 <img src="${meta.file}" alt="${kt.name}" />
                 <div>
                   <strong>${kt.name} ${this._tierPillHtml(kid)}</strong>
-                  <small>总血池 ${kt.maxHp} HP · 打血 ${kt.healPerSec} HP/s${cureTxt}</small>
+                  <small>耐久 ${kt.maxHp} · 修血 / 修甲 ${kt.healPerSec} HP/s${cureTxt}</small>
                 </div>
               </div>
               <div class="m-item-desc">${kt.desc}<br>占地 <b>${kt.size[0]}×${kt.size[1]} 格</b> · 随船 ${raidCnt} 个 / 总库存 ${totalCnt} 个</div>
@@ -1330,7 +1329,7 @@ window.SailGame = window.SailGame || {};
         if (!s) return '';
         const isAct = activeInst && activeInst.uid === inst.uid;
         const t = Math.round(s.armorTier || s.tier || 1);
-        const armorPct = Math.round((s.armor || 0) * 100);
+        const armorHp = G.ARMOR_MAX_BY_TIER[t];
         const refund = Math.max(80, Math.round((s.price || 200) * 0.65));
         return `
           <div class="berth-card tier-${t} ${isAct ? 'active' : ''}">
@@ -1340,7 +1339,7 @@ window.SailGame = window.SailGame || {};
             </div>
             <img src="${s.dirs.e.file}" alt="${s.name}" />
             <strong style="font-size:13.5px;color:#f6efe0;">${s.name}</strong>
-            <div class="s-stats">血 ${s.hp} · ${t}级甲(${armorPct}%) · 速 ${s.speed}</div>
+            <div class="s-stats">血 ${s.hp} · ${t}级甲(${armorHp}) · 速 ${s.speed}</div>
             <div style="display:flex;gap:6px;width:100%;justify-content:center;margin-top:4px;">
               ${isAct
                 ? `<span class="cur-badge">⚓ 当前出航</span>`
@@ -1365,19 +1364,19 @@ window.SailGame = window.SailGame || {};
         </div>
         <div class="berth-grid">${berthCards}${emptyCards}</div>
 
-        <h3 class="sec-h">造船厂建造目录（航速：4级最快 &gt; 3/5级 &gt; 6级 &gt; 2/1级 · 护甲：6级最硬，低级弹无法破高级甲！）</h3>
+        <h3 class="sec-h">造船厂建造目录（航速：4级最快 &gt; 3/5级 &gt; 6级 &gt; 2/1级 · 护甲：6级最硬，低级弹先磨甲，碎甲后全额伤船）</h3>
         <div class="ship-grid three">${playerShips.map((s) => {
           const lock = w.getShipUnlockState ? w.getShipUnlockState(s.id) : { unlocked: true };
           const canBuy = lock.unlocked && !full && w.gold >= s.price;
           const t = Math.round(s.armorTier || s.tier || 1);
-          const armorPct = Math.round((s.armor || 0) * 100);
+          const armorHp = G.ARMOR_MAX_BY_TIER[t];
           return `
             <div class="ship-card" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
               <img src="${s.dirs.e.file}" alt="${s.name}" />
               <strong>[${t}级船] ${s.name} ${this._tierPillHtml(s.id)}</strong>
               <div class="ship-bars-3" style="width:100%;margin:4px 0;">
                 <div class="s-bar-kv"><span>血 <b>${s.hp}</b></span><div class="s-bar-track"><i style="width:${Math.min(100, Math.round((s.hp / 820) * 100))}%;background:#4ade80;"></i></div></div>
-                <div class="s-bar-kv"><span>${t}级甲 <b>${armorPct}%</b></span><div class="s-bar-track"><i style="width:${Math.min(100, Math.round((armorPct / 60) * 100))}%;background:#38bdf8;"></i></div></div>
+                <div class="s-bar-kv"><span>${t}级甲 <b>${armorHp}</b></span><div class="s-bar-track"><i style="width:${Math.min(100, Math.round((armorHp / G.ARMOR_MAX_BY_TIER[6]) * 100))}%;background:#38bdf8;"></i></div></div>
                 <div class="s-bar-kv"><span>速 <b>${s.speed}</b></span><div class="s-bar-track"><i style="width:${Math.min(100, Math.round((s.speed / 215) * 100))}%;background:#facc15;"></i></div></div>
               </div>
               <small>${s.desc}</small>
@@ -1459,23 +1458,7 @@ window.SailGame = window.SailGame || {};
       if (!el) return;
       el.textContent = msg;
       el.className = `toast show ${type}`;
-      this.toastTimer = 4.2;
-    }
-
-    showNewsToast(news) {
-      const port = this.assets.manifest.islands.find((i) => i.id === news.port);
-      const html = `
-        <img src="${this.assets.getPortraitSrc(news.npc)}" class="news-ava" />
-        <div>
-          <div class="news-title">📰 突发商讯 · ${news.title}</div>
-          <div class="news-body">${news.text}（目标：${port ? port.name : ''}）</div>
-        </div>`;
-      const box = $('news-popup');
-      box.innerHTML = html;
-      box.classList.add('show');
-      this.sound.playHorn(false);
-      clearTimeout(this._newsHide);
-      this._newsHide = setTimeout(() => box.classList.remove('show'), 7500);
+      this.toastTimer = this.world.mode === 'raid' ? 1.8 : 4.2;
     }
 
     // ==================== 每帧轻量刷新 HUD ====================
@@ -1516,11 +1499,25 @@ window.SailGame = window.SailGame || {};
       }
 
       // 精简战区血条、战利品估值、火药余量与区域
+      const armorFill = $('hud-armor-fill');
+      const armorSig = `${p.armorTier}/${p.armorHp}/${p.maxArmorHp}`;
+      if (armorFill && armorSig !== this._armorSig) {
+        this._armorSig = armorSig;
+        const current = Math.ceil(p.armorHp);
+        armorFill.style.width = (100 * p.armorHp / p.maxArmorHp) + '%';
+        armorFill.style.backgroundColor = G.AMMO_TYPES[`ammo_t${p.armorTier}`].color;
+        const meter = armorFill.parentElement;
+        if (meter) {
+          meter.title = `${p.armorTier}级甲 · ${current} / ${p.maxArmorHp}`;
+          meter.setAttribute('aria-valuemax', p.maxArmorHp);
+          meter.setAttribute('aria-valuenow', current);
+        }
+      }
       const hpPct = Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100));
       if ($('hud-hp-fill')) $('hud-hp-fill').style.width = hpPct + '%';
       if ($('hud-hp-text')) {
         $('hud-hp-text').textContent = (p.maxShield > 0 && p.shield > 0)
-          ? `${Math.ceil(p.hp)} / ${p.maxHp} (+${Math.ceil(p.shield)}🛡️)`
+          ? `${Math.ceil(p.hp)} / ${p.maxHp} (+${Math.ceil(p.shield)}🔷)`
           : `${Math.ceil(p.hp)} / ${p.maxHp}`;
       }
       if ($('hud-ship-name')) {
@@ -1550,7 +1547,7 @@ window.SailGame = window.SailGame || {};
       if (bossBar) {
         if (w.nearBoss && !w.nearBoss.dead && !this.activeModal) {
           bossBar.style.display = 'flex';
-          if ($('boss-name')) $('boss-name').textContent = `[${w.nearBoss.armorTier || 5}级甲] ${w.nearBoss.name} · 击杀掉落高危宝藏残骸`;
+          if ($('boss-name')) $('boss-name').textContent = `[${w.nearBoss.armorTier || 5}级甲] ${w.nearBoss.name}`;
           if ($('boss-hp-fill')) $('boss-hp-fill').style.width = Math.max(0, (w.nearBoss.hp / w.nearBoss.maxHp) * 100) + '%';
         } else {
           bossBar.style.display = 'none';
@@ -1573,16 +1570,17 @@ window.SailGame = window.SailGame || {};
         }
       }
 
-      // 三角洲读条打血进度条 (#repair-hud)
+      // 分阶段维修进度条 (#repair-hud)
       const repHud = $('repair-hud');
       if (repHud) {
         if (w.repairChannel && w.repairChannel.active) {
           repHud.style.display = 'block';
           const rc = w.repairChannel;
           const pct = Math.max(0, Math.min(100, (rc.healedSoFar / Math.max(1, rc.plannedHeal)) * 100));
-          const remSec = Math.max(0, (rc.plannedHeal - rc.healedSoFar) / Math.max(1, rc.healPerSec));
+          const armor = rc.repairType === 'armor';
+          repHud.classList.toggle('repair-armor', armor);
           if ($('repair-fill')) $('repair-fill').style.width = pct + '%';
-          if ($('repair-text')) $('repair-text').textContent = `🔧 ${rc.kitName} 打血中 (${rc.healPerSec} HP/s · 余 ${remSec.toFixed(1)}s · 按 F 取消)`;
+          if ($('repair-text')) $('repair-text').textContent = armor ? `🛡️ 修甲 ${rc.healPerSec}/s` : `🔧 修血 ${rc.healPerSec} HP/s`;
         } else {
           repHud.style.display = 'none';
         }
@@ -1599,8 +1597,12 @@ window.SailGame = window.SailGame || {};
         const isChan = !!(w.repairChannel && w.repairChannel.active);
         repBtn.classList.toggle('locked', kitsNow.length === 0 && !isChan);
         repBtn.classList.toggle('channeling', isChan);
+        const armor = isChan ? w.repairChannel.repairType === 'armor' : p.hp >= p.maxHp - 0.5 && p.armorHp < p.maxArmorHp - 0.5;
+        repBtn.classList.toggle('repair-armor', armor && isChan);
+        const icon = repBtn.querySelector('.k-icon');
+        if (icon) icon.textContent = armor ? '🛡️' : '🔧';
         const lbl = repBtn.querySelector('.k-lbl');
-        if (lbl) lbl.textContent = isChan ? '打血中' : (kitsNow.length > 0 ? `修包×${kitsNow.length}` : '无修包');
+        if (lbl) lbl.textContent = isChan ? `${armor ? '修甲' : '修血'} ${w.repairChannel.healPerSec}/s` : (kitsNow.length ? `${armor ? '修甲' : '维修'}×${kitsNow.length}` : '无修包');
       }
 
       this._setSkillCD('btn-dash', p.dashCd, 3.8);
@@ -1611,17 +1613,16 @@ window.SailGame = window.SailGame || {};
       // 战区极简情景按钮：仅响应「搜索敌船残骸 [G]」与「绿色撤离灯塔 [T]」
       const ctxBtn = $('btn-context');
       if (ctxBtn) {
-        const nearCrate = w.getSearchableCrate ? w.getSearchableCrate() : null;
+        const nearCrate = w.getSearchableTarget();
         const nearBuoy = w.buoys.find((b) => Math.hypot(p.x - b.x, p.y - b.y) <= b.radius + 35);
         if (nearCrate && !this.activeModal) {
-          const cnt = nearCrate.items.length + (nearCrate.armoryItems ? nearCrate.armoryItems.length : 0);
           ctxBtn.style.display = 'inline-flex';
           ctxBtn.className = 'context-btn port';
-          ctxBtn.textContent = `按 [G] 搜索「${nearCrate.name}」武器库与货舱 (${cnt}件)`;
+          ctxBtn.textContent = `[G] 搜索 ${nearCrate.name}`;
         } else if (nearBuoy && !w.extraction.active && !this.activeModal) {
           ctxBtn.style.display = 'inline-flex';
           ctxBtn.className = 'context-btn extract';
-          ctxBtn.textContent = `按 [T] 在「${nearBuoy.name}」启动 8 秒撤离回母港`;
+          ctxBtn.textContent = `[T] 撤离 · 8 秒`;
         } else {
           ctxBtn.style.display = 'none';
         }
@@ -1867,13 +1868,9 @@ window.SailGame = window.SailGame || {};
       const val = G.GOODS_DATA[item.id]?.basePrice
         || G.MODULES_DATA[item.id]?.price
         || (G.AMMO_TYPES[item.id] ? G.AMMO_TYPES[item.id].unitPrice * (item.qty || 20) : 0);
-      const isTear = item.id === 'good_ocean_tear';
       const isAmmo = item.kind === 'ammo';
-      const isMod = item.kind === 'module';
       el.className = tier.id >= 6 ? 'show' : 'gold-tier show';
-      const headline = tier.id >= 6
-        ? (isTear ? '绝密 1 格「海洋之泪」出货！' : (isAmmo ? '6级龙炎红火药出货！' : '绝密 3×3 大红出货！'))
-        : (isMod ? '小金传奇神炮出货！' : (isAmmo ? '5级黄金爆裂火药出货！' : '传说小金出货！'));
+      const headline = tier.id < 6 ? '小金出货' : isAmmo ? '红弹出货' : '大红出货';
       el.innerHTML = `
         <img src="${meta.file}" alt="${meta.name}" />
         <div>
@@ -1883,11 +1880,11 @@ window.SailGame = window.SailGame || {};
       clearTimeout(this._redBannerTimer);
       this._redBannerTimer = setTimeout(() => {
         if (el) el.classList.remove('show');
-      }, tier.id >= 6 ? 4200 : 2800);
+      }, 1800);
     }
 
     _onCrateItemRevealed(crate, item, tier) {
-      if (tier && tier.id >= 5) this._showDeltaRevealBanner(item, tier);
+      if (tier && tier.id >= 6) this._showDeltaRevealBanner(item, tier);
       if (this.activeModal === 'crate' && this.world.activeCrateId === crate.id) {
         this._lastRevealedUid = item.uid;
         this._refreshCrateLeftPane(crate);
@@ -2455,12 +2452,6 @@ window.SailGame = window.SailGame || {};
               const tier = G.getItemTier(fresh.id);
               this.sound.playCoin(tier.id >= 5 ? 4 : 2);
               this.sound.playSnap(evNow.stats.synergyCount > prevSyn);
-              const meta = this.assets.getItemMeta(fresh.id);
-              if (action.targetKey === 'safe') {
-                this.showToast(`🔐 「${meta.name}」已锁入秘密保险箱！`, 'gold');
-              } else if (action.targetKey === 'armory') {
-                this.showToast(`⚔️ 已扒下敌船装备「${meta.name}」装入武器库！`, 'gold');
-              }
               shouldRefresh = true;
             }
           }
@@ -2708,16 +2699,17 @@ window.SailGame = window.SailGame || {};
 
     openCrateModal(crate) {
       if (!crate) return;
+      crate = this.world.beginCrateSearch(crate);
+      if (!crate) return;
       this.activeModal = 'crate';
-      this.world.beginCrateSearch(crate);
       this.world.paused = false; // 纯正三角洲实时不暂停！海面全速运转！
       this.selectedUid = null;
       this._lastRevealedUid = null;
       const bd = $('modal-backdrop');
       bd.classList.add('live-search');
       bd.style.display = 'flex';
-      const gradeTag = crate.grade === 'boss' ? '🔴 绝密红金宝库' : (crate.grade === 'elite' ? '🟣 精英军械残骸' : '📦 战船漂浮残骸');
-      $('modal-title').textContent = `🔍 实时搜刮 · ${crate.name} [${gradeTag}]（海面实时运转中！）`;
+      const gradeTag = crate.isIslandLoot ? '无人岛物资' : crate.grade === 'boss' ? '🔴 绝密红金宝库' : (crate.grade === 'elite' ? '🟣 精英军械残骸' : '📦 战船漂浮残骸');
+      $('modal-title').textContent = `🔍 实时搜刮 · ${crate.name} [${gradeTag}]`;
       $('modal-tabs').innerHTML = '';
       $('modal-npc-bar').style.display = 'none';
       this.renderCrateModal();
@@ -2867,7 +2859,7 @@ window.SailGame = window.SailGame || {};
           <div class="cg-item ${it.kind} tier-${tier.id} ${isSel ? 'selected' : ''} ${hasSyn ? 'synergized' : ''}"
                data-uid="${it.uid}" data-size="${it.w}x${it.h}"
                style="left:${it.x * cellPx + 2}px;top:${it.y * cellPx + 2}px;width:${it.w * cellPx - 4}px;height:${it.h * cellPx - 4}px;"
-               title="${meta.name} [${tier.name} · ${it.w}×${it.h}] — ${meta.synergy || G.MODULES_DATA[it.id]?.desc || meta.desc || ''}">
+               title="${meta.name} [${tier.name} · ${it.w}×${it.h}] — ${itemDescription(it.id, meta)}">
             ${priceBadge}
             ${qtyBadge}
             <img src="${meta.file}" class="${it.rotated ? 'rot90' : ''}" />
@@ -2921,8 +2913,8 @@ window.SailGame = window.SailGame || {};
       const meta = this.assets.getItemMeta(selItem.id);
       const tier = G.getItemTier ? G.getItemTier(selItem.id) : { id: 1, name: '普通', color: '#cbd5e1' };
       const combEv = this.world.getCombinedEval();
-      const desc = meta.synergy || G.MODULES_DATA[selItem.id]?.desc || G.AMMO_TYPES[selItem.id]?.desc || (G.REPAIR_KITS && G.REPAIR_KITS[selItem.id]?.desc) || meta.desc || '';
-      const activeTags = (combEv.itemBonuses[selItem.uid]?.tags || []).join(' · ');
+      const desc = itemDescription(selItem.id, meta);
+      const activeTags = (combEv.itemBonuses[selItem.uid]?.tags || []).map(synergyLabel).join(' · ');
       const inHarbor = portId === 'harbor' || this.world.mode === 'harbor';
       const sellVal = inHarbor ? this.world.getHarborItemSellValue(selItem, combEv) : 0;
       const inSafe = srcGrid === this.world.safeBox;
@@ -2981,13 +2973,13 @@ window.SailGame = window.SailGame || {};
         const md = G.MODULES_DATA[it.id];
         const ad = G.AMMO_TYPES && G.AMMO_TYPES[it.id];
         const kt = G.REPAIR_KITS && G.REPAIR_KITS[it.id];
-        const activeTags = (combEv.itemBonuses[it.uid]?.tags || []);
+        const activeTags = (combEv.itemBonuses[it.uid]?.tags || []).map(synergyLabel);
         const wgt = gd ? gd.weight : (md ? md.weight : 1);
         let valStr = `装备区模块 · ${wgt}t`;
         if (it.kind === 'ammo' && ad) {
           valStr = `弹药 ×${it.qty || 0} · ${ad.penTier || ad.tier}级穿甲 · 贴火炮享联动`;
         } else if (it.kind === 'kit' && kt) {
-          valStr = `剩余 ${Math.round(it.hpLeft || kt.maxHp)}/${kt.maxHp}HP · 打血 ${kt.healPerSec}HP/s`;
+          valStr = `剩余 ${Math.round(it.hpLeft || kt.maxHp)}/${kt.maxHp}HP · 维修 ${kt.healPerSec}/s`;
         } else if (it.kind === 'rig') {
           valStr = `装备舱 · 拖入「⚔️ 装备舱」槽更换`;
         } else if (it.kind === 'pack') {
@@ -3003,13 +2995,13 @@ window.SailGame = window.SailGame || {};
             : (it.kind === 'pack'
               ? '（拖入右侧「🎒 货舱槽」直接更换，或双击装备）'
               : (it.kind === 'kit'
-                ? '（战区按 [F] 消耗血池读条打血，可放货舱/武器库/保险箱）'
+                ? '（按 F 修血，满血后再按 F 修甲）'
                 : (it.kind === 'ammo'
                   ? '（拖入装备区紧贴火炮触发射速/增伤联动！）'
                   : (it.kind === 'good' ? '（可拖入秘密保险箱）' : '')))));
         tipEl.innerHTML = `
           <div class="tip-hd"><b style="color:${tier.color}">[${tier.name}] ${meta.name}</b><span>${it.w}×${it.h} · ${valStr}</span></div>
-          <div class="tip-desc">${meta.synergy || (md ? md.desc : (ad ? ad.desc : (kt ? kt.desc : (meta.desc || ''))))}</div>
+          <div class="tip-desc">${itemDescription(it.id, meta)}</div>
           ${activeTags.length ? `<div class="tip-act">✨ 已生效：${activeTags.join(' · ')}</div>` : `<div class="tip-sub">✋ 按住自由拖动${dragHint} · R/右键旋转</div>`}`;
         tipEl.style.display = 'block';
         const tx = Math.min((window.innerWidth || 1280) - 285, evt.clientX + 16);
@@ -3729,7 +3721,7 @@ window.SailGame = window.SailGame || {};
 
       const linksList = armEv.links.length === 0
         ? `<div class="syn-empty">把<b>黑火药桶</b>或<b>提督望远镜</b>紧贴任意火炮摆放，立刻点亮武器库连携光束！</div>`
-        : armEv.links.map((l) => `<div class="syn-row" style="border-left:3px solid ${l.color}">${l.label}</div>`).join('');
+        : armEv.links.map((l) => `<div class="syn-row" style="border-left:3px solid ${l.color}">${synergyLabel(l.label)}</div>`).join('');
 
       const dockScaleHtml = portId ? `
         <div class="sell-scale" id="sell-drop-zone" style="width:100%;max-width:460px;">
@@ -3759,7 +3751,7 @@ window.SailGame = window.SailGame || {};
               <h3>⚔️ 旗舰实时武装与特勤性能</h3>
               <div class="st-grid">
                 <div><span>船体上限</span><b>${this.world.player.maxHp} HP${this.world.player.maxShield > 0 ? ` <span style="color:#45e5d2">+${this.world.player.maxShield}🛡️</span>` : ''}</b></div>
-                <div><span>装甲减伤</span><b>${Math.round(ev.stats.dmgReduce * 100)}%</b></div>
+                <div><span>护甲耐久</span><b>${Math.ceil(this.world.player.armorHp)} / ${this.world.player.maxArmorHp}</b></div>
                 <div><span>每秒火力</span><b style="color:#ff944d">${dps} DPS (特勤+${Math.round(hb.dmgPct * 100)}%)</b></div>
                 <div><span>满载航速</span><b style="color:#45e5d2">${baseSpd} 节 (轮机+${Math.round(hb.speedPct * 100)}%)</b></div>
                 <div><span>残骸搜刮速度</span><b style="color:#c084fc">+${Math.round(hb.searchSpeed * 100)}%</b></div>
@@ -3776,7 +3768,7 @@ window.SailGame = window.SailGame || {};
                 <li>💣 <b>黑火药桶 + 任意火炮</b>：射速 +45% / 伤害 +25%（贴龙炎炮 <b>+50%</b>！）</li>
                 <li>🔭 <b>提督望远镜 + 任意火炮</b>：射程 <b>+25%</b> + <b>15% 黄金暴击率</b>！</li>
                 <li>🛡️ <b>海神晶盾仪 + 铁甲板 / 修船台</b>：+85 可再生晶盾 + <b>+35 HP</b>！</li>
-                <li>🛡️ <b>铁甲板 + 木工修船台</b>：铜墙铁壁额外 <b>+6% 减伤</b>！</li>
+                <li>🛡️ <b>铁甲板</b> 增加 45 护甲。<b>木工修船台</b> 脱战仅回船血。</li>
                 <li>⚙️ <b>蒸汽涡轮 + 疾风副帆 / 破浪撞角</b>：疾驰与撞角巨伤再 <b>+25%</b>！</li>
                 <li>⚡ <b>三叉戟雷炮 + 晶盾仪 / 金声纳</b>：伤害 <b>+40%</b> 且电弧连锁 <b>+1 目标</b>！</li>
                 <li>👻 <b>幽灵噬魂炮 + 静默铃 / 晶盾仪</b>：伤害 <b>+45%</b> 且实时吸血飙至 <b>30%</b>！</li>
@@ -3987,7 +3979,6 @@ window.SailGame = window.SailGame || {};
           if (took.pending) return;
           this.world._recalcPlayerStats(false);
           this.sound.playCoin(G.getItemTier(it.id).id >= 5 ? 4 : 2);
-          this.showToast(took.msg, 'gold');
           this._lastAmmoSig = '';
           this._renderAmmoBar();
           if (this.activeModal === 'crate') this.renderCrateModal();
@@ -4062,7 +4053,7 @@ window.SailGame = window.SailGame || {};
       const hpFill = $('live-hp-fill');
       if (hpFill) hpFill.style.width = hpPct + '%';
       const hpTxt = $('live-hp-txt');
-      if (hpTxt) hpTxt.textContent = `${Math.ceil(p.hp)}/${p.maxHp}${p.shield > 0 ? ` (+${Math.ceil(p.shield)}🛡️)` : ''}`;
+      if (hpTxt) hpTxt.textContent = `${Math.ceil(p.hp)}/${p.maxHp}${p.shield > 0 ? ` (+${Math.ceil(p.shield)}🔷)` : ''}`;
 
       const threats = this.world.getNearbyThreats(680);
       const bar = $('live-alert-bar');
@@ -4240,7 +4231,6 @@ window.SailGame = window.SailGame || {};
           this.sound.playCoin(3);
           this._lastAmmoSig = '';
           this._renderAmmoBar();
-          this.showToast(`一键搜刮带走 ${taken} 件装备与战利品！`, 'gold');
           if (this.activeModal === 'crate') this.renderCrateModal();
         } else {
           this.showToast('对应舱位已满，请先整理空位！', 'warn');
@@ -5243,7 +5233,7 @@ window.SailGame = window.SailGame || {};
           <div class="ship-card">
             <img src="${meta.file}" style="height:52px;" />
             <strong>${meta.name} <span class="tag hot">${d.tag}</span></strong>
-            <small>${meta.synergy || G.MODULES_DATA[d.id]?.desc || ''}</small>
+            <small>${itemDescription(d.id, meta)}</small>
             <button class="px-btn sm ${canBuy ? 'gold' : 'disabled'}" data-bazaar-buy="${d.id}" data-bazaar-price="${d.price}" ${canBuy ? '' : 'disabled'}>🐈‍⬛ 购入 ${d.price} G</button>
           </div>`;
       }).join('');

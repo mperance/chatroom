@@ -71,7 +71,8 @@ window.SailGame = window.SailGame || {};
     shipState() {
       const w = this.world, p = w.player, ship = w.assets.getShipMeta(w.shipId);
       return {
-        shipId: w.shipId, shipName: ship.name, armorTier: ship.armorTier || Math.round(ship.tier || 1),
+        shipId: w.shipId, shipName: ship.name, armorTier: p.armorTier,
+        armorHp: p.armorHp, maxArmorHp: p.maxArmorHp,
         x: p.x, y: p.y, angle: p.angle, sectorNum: G.getSectorAt(p.x, p.y).num,
         hp: p.hp, maxHp: p.maxHp, shield: p.shield, maxShield: p.maxShield,
       };
@@ -157,7 +158,10 @@ window.SailGame = window.SailGame || {};
       }
       // 周期快照省略名字，保留进场包中的身份和当前绘制位置。
       const { x, y, angle, ...state } = s;
+      const armorTier = s.armorTier ?? p.armorTier ?? this.world.assets.getShipMeta(s.shipId)?.armorTier ?? 1;
+      const maxArmorHp = s.maxArmorHp ?? p.maxArmorHp ?? G.ARMOR_MAX_BY_TIER[armorTier];
       Object.assign(p, { extractProgress: 0, extractBuoyId: '' }, state, {
+        armorTier, maxArmorHp, armorHp: s.armorHp ?? p.armorHp ?? maxArmorHp,
         targetX: x, targetY: y, targetAngle: angle || 0, vx: s.vx || 0, vy: s.vy || 0,
         username: s.username || p.username || '船长',
         shipName: s.shipName || this.world.assets.getShipMeta(s.shipId)?.name || p.shipName,
@@ -205,7 +209,6 @@ window.SailGame = window.SailGame || {};
         for (const p of d.players || []) this.upsertPlayer(p);
         for (const c of d.crates || []) w.upsertSharedCrate(c);
         this.sendState();
-        w.callbacks.onToast?.(`🌊 已连入聊天室共享海域（同海 ${w.mpOnlineCount} 位船长），部署于 [${w.raidStats.startSector}号出生角]！`, 'gold');
         return;
       }
       if (!w.mpConnected) return;
@@ -280,7 +283,6 @@ window.SailGame = window.SailGame || {};
         w.sound.playPvpKill ? w.sound.playPvpKill() : w.sound.playExplosion();
         w.callbacks.onPvpKill?.(d.username, w.raidPlayerKills);
       }
-      if (d.text) w.callbacks.onToast?.((d.kind === 'extract_start' ? '🚨 ' : d.kind === 'pvp_sunk' ? '☠️ ' : '⛵ ') + d.text, 'info');
     }
 
     take(crateId, item, done) {

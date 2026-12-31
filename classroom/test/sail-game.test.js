@@ -219,7 +219,7 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
-  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-mp-v2");
+  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-v3");
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_toggle_game",
