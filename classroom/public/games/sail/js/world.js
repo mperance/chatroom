@@ -1557,15 +1557,26 @@ window.SailGame = window.SailGame || {};
       const curLv = Number(this.hideout[facId]) || 0;
       if (curLv >= fac.levels.length) return { ok: false, msg: `「${fac.name}」已升至满级！` };
       const next = fac.levels[curLv];
-      const reqFilter = next.reqFilter || 1;
-      const have = this.countHarborItem(FILTER_ID);
-      if (have < reqFilter) return {
-        ok: false, missingFilter: true, need: reqFilter, have,
-        msg: `升级庇护所需要「海水过滤器」×${reqFilter}（当前持有 ${have} 个）！仅可在 [5] 核心区击败 Boss 或搜索核心区无人岛获得，无法购买！`,
-      };
+      const reqItem = next.reqItem || null;
+      const reqQty = next.reqQty || (reqItem ? 1 : 0);
+      if (reqItem) {
+        const have = this.countHarborItem(reqItem);
+        if (have < reqQty) {
+          const meta = this.assets.getItemMeta(reqItem);
+          const tier = G.getItemTier(reqItem);
+          const missingFilter = reqItem === FILTER_ID;
+          const material = `「${meta.name}」×${reqQty}（当前持有 ${have} 个）！`;
+          return {
+            ok: false, missingMaterial: true, missingFilter, missingItemId: reqItem, need: reqQty, have,
+            msg: missingFilter
+              ? `升至满级需要${material}仅可在 [5] 核心区击败 Boss 或搜索核心区无人岛获得，无法购买！`
+              : `升级 Lv.${next.lv} 需要【${tier.short}】${material}可出海搜刮小岛/残骸或在港口购得！`,
+          };
+        }
+      }
       if (this.gold < next.cost) return { ok: false, msg: `金币不足，升级至 Lv.${next.lv} 还差 ${(next.cost - this.gold).toLocaleString()} G！` };
       this.gold -= next.cost;
-      this.consumeHarborItem(FILTER_ID, reqFilter);
+      if (reqItem) this.consumeHarborItem(reqItem, reqQty);
       this.hideout[facId] = next.lv;
       this.syncGridCapacities();
       this._recalcPlayerStats(false);

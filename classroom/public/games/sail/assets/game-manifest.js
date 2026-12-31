@@ -3,7 +3,7 @@ window.SAIL_GAME_MANIFEST = {
   "project": "sail-raiders",
   "version": "pxl-truepixel-v2",
   "artStack": "uilianks/pxl + patch-gg/pixelfx (0% AI diffusion)",
-  "generatedAt": "2026-12-31T10:48:41.384Z",
+  "generatedAt": "2026-12-31T11:46:43.833Z",
   "counts": {
     "shipClasses": 11,
     "shipDirSprites": 44,
@@ -1871,7 +1871,7 @@ window.SAIL_GAME_MANIFEST = {
         3
       ],
       "tag": "唯一3×3红",
-      "synergy": "【唯一 3×3 绝密大红 · 庇护所升级必要产物】无法在任何商店购买！仅可在 [5] 核心区击败 Boss 或搜索核心区无人岛摸出！携舱净水续航 +3HP/s，回港用于升级庇护所设施！",
+      "synergy": "【唯一 3×3 绝密大红 · 庇护所满级升级必要产物】无法在任何商店购买！仅可在 [5] 核心区击败 Boss 或搜索核心区无人岛摸出！携舱净水续航 +3HP/s，每项庇护所设施升至满级消耗 1 个！",
       "file": "assets/pxl/out/delta_red_treasures/sprites/good_seawater_filter.png",
       "w": 58,
       "h": 58

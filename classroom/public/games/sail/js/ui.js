@@ -1300,8 +1300,13 @@ window.SailGame = window.SailGame || {};
         const curTier = lv > 0 ? f.levels[lv - 1] : null;
         const nextTier = lv < maxLv ? f.levels[lv] : null;
         const pips = Array.from({ length: maxLv }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
-        const reqFilter = nextTier?.reqFilter || 1;
-        const canUp = nextTier && w.gold >= nextTier.cost && have >= reqFilter;
+        const reqItem = nextTier?.reqItem || null;
+        const reqQty = nextTier?.reqQty || (reqItem ? 1 : 0);
+        const haveMat = reqItem ? w.countHarborItem(reqItem) : 0;
+        const enough = haveMat >= reqQty;
+        const canUp = nextTier && w.gold >= nextTier.cost && enough;
+        const meta = reqItem && this.assets.getItemMeta(reqItem);
+        const tier = reqItem && G.getItemTier(reqItem);
         const curText = curTier
           ? curTier.label
           : (f.id === 'safe_box'
@@ -1316,8 +1321,11 @@ window.SailGame = window.SailGame || {};
             <div class="fac-lv-pips">${pips}</div>
             <div class="fac-cur">${curText}</div>
             <div class="fac-next">${nextTier ? `下一级：${nextTier.label}` : '已达满级'}</div>
-            ${nextTier ? `<div class="fac-req-row ${have >= reqFilter ? 'enough' : 'missing'}">
-              <img src="${filterIcon}" alt="" />海水过滤器 ×${reqFilter}<span>${have >= reqFilter ? '已备齐' : '缺 ' + (reqFilter - have)}</span>
+            ${reqItem ? `<div class="fac-req-row ${enough ? 'enough' : 'missing'}" style="border-color:${tier.border}80">
+              <img src="${meta.file}" alt="" />
+              <b style="color:${tier.color}">${tier.short}</b>
+              ${meta.name} ×${reqQty}
+              <span>${enough ? '已备齐' : '缺 ' + (reqQty - haveMat)}</span>
             </div>` : ''}
             ${nextTier
               ? `<button class="px-btn sm ${canUp ? 'gold' : 'disabled'}" data-upgrade-fac="${f.id}" ${canUp ? '' : 'disabled'}>升级 Lv.${nextTier.lv} (${G.goldHtml(nextTier.cost)})</button>`
@@ -1349,7 +1357,7 @@ window.SailGame = window.SailGame || {};
         <div class="filter-banner">
           <img src="${filterIcon}" alt="海水过滤器" />
           <div><strong>海水过滤器 ×${have}</strong>
-          <small>唯一 3×3 绝密大红 · 无法购买 · 仅 [5] 核心区击败 Boss 或搜索核心区无人岛产出</small></div>
+          <small>满级升级必要核心 · 唯一 3×3 大红 · 无法购买 · 仅 [5] 核心区击败 Boss 或搜索核心区无人岛产出（升级阶梯：Lv.1 绿 → Lv.2 蓝 → Lv.3 紫 → Lv.4 小金 → 满级 海水过滤器）</small></div>
         </div>
         <h3 class="sec-h">庇护所 · 港口永久设施（沉船永不丢失）</h3>
         <div class="hideout-grid">${facCards}</div>
