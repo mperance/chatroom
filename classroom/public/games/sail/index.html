@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>碧海淘金客 · 像素大航海 (45° 俯视搜打撤 × 动态经济跑商)</title>
+<title>三角海行动 · 像素大航海海上搜打撤</title>
 <style>
   :root {
     --ink: #0f121b;
@@ -1193,7 +1193,7 @@
   .m-item-desc { font-size: 11.5px; color: var(--text-sub); line-height: 1.45; }
   .m-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.06); }
 
-  /* 战区底部极简 1~6 级火药弹药选择条 */
+  /* 战区底部极简 1~7 级火药弹药选择条 */
   .ammo-bar {
     pointer-events: auto; display: flex; align-items: center; gap: 5px;
     background: rgba(12, 18, 30, 0.90); border: 1px solid rgba(148, 163, 184, 0.28);
@@ -1216,13 +1216,59 @@
   .ammo-slot .a-cnt { font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; margin-top: 1px; }
   .ammo-slot.empty .a-cnt { color: #f25f5c; }
 
+  :root {
+    --prism: linear-gradient(110deg, #ff7796, #ffda77, #93ffab, #62f1ff, #93aaff, #f595ff, #ff7796);
+  }
+  @keyframes rainbowFlow { to { background-position: 200% 50%; } }
+  .tier-7, .ammo-slot.rainbow, #drag-ghost.tier-7 {
+    border: 2px solid transparent;
+    background: linear-gradient(135deg, #362245, #142c41 65%, #281832) padding-box, var(--prism) border-box;
+    background-size: 200% 100%;
+    box-shadow: 0 0 12px #ff77ff55, inset 0 0 9px #64caff30;
+    animation: rainbowFlow 4s linear infinite;
+  }
+  .ammo-slot.rainbow.active { outline: 2px solid white; box-shadow: 0 0 16px #ff77ffab; }
+  .ammo-slot.rainbow.empty { opacity: .65; }
+  .rainbow-pill, .ws-card .rainbow-pill, .tier-7 .m-item-top strong {
+    background: var(--prism) 0 50% / 200% 100%;
+    background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    animation: rainbowFlow 3s linear infinite;
+  }
+  .tier-pill.rainbow-pill { border-color: #ff77ff; }
+  .cg-item.tier-7[data-size="1x1"] .cg-tier-dot { display: block; top: 0; left: 0; bottom: auto; right: auto; padding: 0 2px; }
+  .cg-item.good.tier-6 .cg-tier-dot { top: 2px; bottom: auto; right: 2px; }
+  .filter-banner, .fac-req-row {
+    display: flex; align-items: center; gap: 10px; border-radius: 8px;
+    background: linear-gradient(100deg, #391928, #171f30); border: 1px solid #ff617866;
+  }
+  .filter-banner { padding: 10px 14px; margin-bottom: 12px; }
+  .filter-banner strong { color: #ff8294; font-size: 15px; }
+  .filter-banner small { display: block; color: #e8d8de; margin-top: 4px; line-height: 1.5; }
+  .filter-banner img, .fac-req-row img, .recipe-icon { width: 42px; height: 42px; object-fit: contain; image-rendering: pixelated; }
+  .fac-req-row { gap: 6px; padding: 4px 7px; font-size: 12px; font-weight: bold; color: #ff8693; }
+  .fac-req-row.enough { background: #16312d; border-color: #4ce1aa55; color: #74efbe; }
+  .fac-req-row img { width: 22px; height: 22px; }
+  .fac-req-row span { margin-left: auto; font-size: 11px; }
+  .recipe-icon { float: left; margin: 0 8px 3px 0; width: 34px; height: 34px; }
+  .ws-card small { display: block; margin-top: 4px; }
+  .laser-card { background: linear-gradient(135deg, #471829, #221626); border-color: #ff4757; box-shadow: inset 0 0 12px #ff47572b; }
+  .laser-card strong { color: #ff91a1; }
+  .ws-card.locked:is(.tier-7, .laser-card) { opacity: .9; }
+  @media (max-width: 540px) {
+    .workshop-grid, .hideout-grid { grid-template-columns: 1fr; }
+    .ammo-slot { width: min(11vw, 48px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tier-7, .rainbow-pill, .ammo-slot.rainbow, .tier-7 .m-item-top strong, .ws-card .rainbow-pill { animation: none; }
+  }
+
   /* 敌船残骸双区搜索（上：敌船武器库 / 下：敌船货舱） */
   .crate-section-hd {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
     font-size: 12px; font-weight: 800; color: var(--text-main); margin-bottom: 5px;
   }
 
-  /* ============ 碧海淘金客 · 实景海港游戏开始界面 (#title-screen) ============ */
+  /* ============ 三角海行动 · 实景海港游戏开始界面 (#title-screen) ============ */
   #title-screen {
     position: fixed; inset: 0; z-index: 45; display: none;
     align-items: center; justify-content: center; padding: 24px;
@@ -1424,8 +1470,8 @@
 <!-- 轻量化资源加载条（加载完毕自动进入实景母港大厅，零冗余文字墙！） -->
 <div id="splash">
   <div class="splash-card" style="max-width:460px;padding:24px 28px;">
-    <img src="assets/pxl/out/extras/sprites/title_emblem.png" style="height:50px;image-rendering:pixelated;margin-bottom:8px;" alt="碧海淘金客" />
-    <h1 style="font-size:24px;">碧海淘金客 · 母港入港中</h1>
+    <img src="assets/pxl/out/extras/sprites/title_emblem.png" style="height:50px;image-rendering:pixelated;margin-bottom:8px;" alt="三角海行动" />
+    <h1 style="font-size:24px;">三角海行动 · 母港入港中</h1>
     <div id="load-wrap" style="margin-top:14px;">
       <div class="load-bar"><div class="load-fill" id="load-fill"></div></div>
       <div id="load-txt">正在加载 291 件纯像素精灵与动效...</div>
@@ -1433,16 +1479,16 @@
   </div>
 </div>
 
-<!-- 碧海淘金客 · 实景像素母港开始界面 -->
+<!-- 三角海行动 · 实景像素母港开始界面 -->
 <div id="title-screen">
   <div class="title-stage">
     <div class="title-emblem-row">
       <img class="title-flank-ico" src="assets/pxl/out/ships_player/sprites/ship_sloop_e.png" alt="翡翠轻帆船" />
-      <img class="title-emblem" src="assets/pxl/out/extras/sprites/title_emblem.png" alt="碧海淘金客纹章" />
+      <img class="title-emblem" src="assets/pxl/out/extras/sprites/title_emblem.png" alt="三角海行动纹章" />
       <img class="title-flank-ico r" src="assets/pxl/out/delta_red_treasures/sprites/good_ocean_tear.png" alt="海洋之泪" />
     </div>
     <div>
-      <div class="title-logo">碧海淘金客</div>
+      <div class="title-logo">三角海行动</div>
       <div class="title-sub">像素大航海 · 海上搜打撤</div>
     </div>
     <div id="title-body-slot" style="width:100%;"></div>
@@ -1453,7 +1499,7 @@
     <div class="title-guide-pop" id="title-guide-pop">
       <div class="title-guide-grid">
         <div><b>WASD</b> 掌舵航行</div>
-        <div><b>左键 / 1-6</b> 开炮 / 切火药</div>
+        <div><b>左键 / 1-7</b> 开炮 / 切火药</div>
         <div><b>Space / Q / E</b> 疾驰 / 烟幕 / 鱼雷(需装备)</div>
         <div><b>F / G / T</b> 修血或修甲 / 搜刮 / 撤离</div>
         <div><b>B / V</b> 整备舱 / 九宫大地图</div>
@@ -1469,7 +1515,7 @@
   <header class="harbor-nav">
     <div class="harbor-brand">
       <img src="assets/pxl/out/extras/sprites/title_emblem.png" alt="母港" />
-      <span>碧海淘金客 · 母港<small id="harbor-sea-status" class="sea-badge"></small></span>
+      <span>三角海行动 · 母港<small id="harbor-sea-status" class="sea-badge"></small></span>
     </div>
     <nav class="harbor-tabs" id="harbor-tabs">
       <button class="h-tab active" data-htab="overview">港口</button>
@@ -1483,7 +1529,7 @@
       <button class="icon-btn" id="harbor-music" title="开关背景配乐 (N)">🎵</button>
       <button class="icon-btn" id="harbor-mute" title="开关全部音效 (M)">🔊</button>
       <button class="icon-btn" id="harbor-title" title="返回开始界面">标题</button>
-      <button class="icon-btn" id="harbor-reset" title="重开新档">重置</button>
+      <button class="icon-btn" id="harbor-reset" disabled style="display:none" title="重开新档">重置</button>
     </div>
   </header>
 
@@ -1597,16 +1643,16 @@
 </div>
 
 <!-- 100% 离线/云课堂双模脚本顺序加载 -->
-<script src="assets/game-manifest.js?v=sail3"></script>
-<script src="js/config.js?v=sail3"></script>
-<script src="js/audio.js?v=sail3"></script>
-<script src="js/assets.js?v=sail3"></script>
-<script src="js/cargo.js?v=sail3"></script>
-<script src="js/economy.js?v=sail3"></script>
-<script src="js/net.js?v=sail3"></script>
-<script src="js/world.js?v=sail3"></script>
-<script src="js/renderer.js?v=sail3"></script>
-<script src="js/ui.js?v=sail3"></script>
+<script src="assets/game-manifest.js?v=sail4"></script>
+<script src="js/config.js?v=sail4"></script>
+<script src="js/audio.js?v=sail4"></script>
+<script src="js/assets.js?v=sail4"></script>
+<script src="js/cargo.js?v=sail4"></script>
+<script src="js/economy.js?v=sail4"></script>
+<script src="js/net.js?v=sail4"></script>
+<script src="js/world.js?v=sail4"></script>
+<script src="js/renderer.js?v=sail4"></script>
+<script src="js/ui.js?v=sail4"></script>
 <script>
 (function () {
   const G = window.SailGame;
@@ -1617,6 +1663,12 @@
 
   const params = new URLSearchParams(window.location.search || '');
   const isChatroomEmbed = params.get('embed') === 'chatroom' && window.parent && window.parent !== window;
+  G.isChatroomEmbed = isChatroomEmbed;
+  G.isTeacher = isChatroomEmbed ? false : true;
+  if (isChatroomEmbed) {
+    const resetBtn = document.getElementById('harbor-reset');
+    if (resetBtn) resetBtn.style.display = 'none';
+  }
 
   let world = null, renderer = null, ui = null;
   let rafId = null;
@@ -1709,19 +1761,27 @@
     if (!user || !user.userId) return;
     chatUser = user;
     chatToken = token || chatToken;
+    G.isTeacher = !!(user.isAdmin || user.isSuperAdmin || user.role === 'teacher' || user.role === 'admin' || user.role === 'superadmin');
+    if (ui && typeof ui.syncResetPermissionUI === 'function') ui.syncResetPermissionUI();
     const uid = String(user.userId);
     G.SAVE_KEY = 'sail_raiders_save_v3_' + uid;
     if (world && world.net) {
       world.net.selfUserId = uid;
       world.net.username = String(user.username || user.name || world.net.username || '');
     }
-    if (!world || !ui || cloudLoadedUserId === uid) return;
+    if (!world || !ui) return;
+    if (cloudLoadedUserId === uid) {
+      if (!world.inGame) ui.showTitleScreen();
+      return;
+    }
     cloudLoadedUserId = uid;
 
     if (world.hasSave()) {
       world.loadGame();
       world.mode = 'harbor';
       world.inGame = false;
+      ui.showTitleScreen();
+    } else if (!world.inGame) {
       ui.showTitleScreen();
     }
 
@@ -1734,6 +1794,10 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data || data.status !== 'ok' || !world || !ui) return;
+        if (data.self) {
+          G.isTeacher = !!(data.self.isTeacher || data.self.isSuperAdmin || data.self.isAdmin);
+          if (typeof ui.syncResetPermissionUI === 'function') ui.syncResetPermissionUI();
+        }
         if (data.gameEnabled === false || data.gameBanned) {
           stageLocked = true;
           applyStageMute(true);
@@ -1821,8 +1885,10 @@
       };
       const origReset = world.resetNewGame.bind(world);
       world.resetNewGame = function () {
+        if (typeof G.canResetSave === 'function' && !G.canResetSave()) return false;
         origReset();
         pushCloudSave(true);
+        return true;
       };
     }
 

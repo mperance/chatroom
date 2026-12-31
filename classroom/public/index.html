@@ -73,9 +73,6 @@
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-draw-btn">
             <span class="pill-label" id="hub-admin-draw-text">画画运行中</span>
           </button>
-          <button type="button" class="admin-pill-btn active-success" id="hub-admin-snake-btn">
-            <span class="pill-label" id="hub-admin-snake-text">贪吃蛇运行中</span>
-          </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-fps3d-btn">
             <span class="pill-label" id="hub-admin-fps3d-text">3D枪战运行中</span>
           </button>
@@ -91,8 +88,8 @@
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-magepk-btn" title="点击开关贵族魔法PK场服务">
             <span class="pill-label" id="hub-admin-magepk-text">魔法PK运行中</span>
           </button>
-          <button type="button" class="admin-pill-btn active-success" id="hub-admin-sail-btn" title="点击开关碧海淘金客服务">
-            <span class="pill-label" id="hub-admin-sail-text">航海运行中</span>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-sail-btn" title="点击开关三角海行动服务">
+            <span class="pill-label" id="hub-admin-sail-text">三角海行动运行中</span>
           </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-vibe-btn" title="点击开关 VibeCoding 实验室">
             <span class="pill-label" id="hub-admin-vibe-text">实验室开放中</span>
@@ -153,7 +150,7 @@
           </div>
           <div class="spatial-kpi-sep" aria-hidden="true"></div>
           <div class="spatial-kpi-item">
-            <span class="spatial-kpi-num" id="hub-kpi-games">4/4</span>
+            <span class="spatial-kpi-num" id="hub-kpi-games">8/8</span>
             <span class="spatial-kpi-unit">NODES · 引擎运行</span>
           </div>
           <div class="spatial-kpi-sep" aria-hidden="true"></div>
@@ -245,7 +242,7 @@
             <div class="portal-hero-badges">
               <span class="portal-status-chip is-game">
                 <span class="bento-pulse-dot game" aria-hidden="true"></span>
-                <span id="hub-games-active-count">4/4 运行中</span>
+                <span id="hub-games-active-count">8/8 运行中</span>
               </span>
               <span class="portal-unread-chip warn" id="hub-games-drops-chip" style="display:none;">待领奖励</span>
             </div>
@@ -270,13 +267,13 @@
               <span class="hub-mini-sub" id="hub-mini-sub-arena">5回合悬空决MVP</span>
             </button>
 
-            <button type="button" class="hub-game-mini tone-snake" id="hub-mini-snake" data-launch-game="snake">
+            <button type="button" class="hub-game-mini tone-sail" id="hub-mini-sail" data-launch-game="sail">
               <div class="hub-game-mini-top">
-                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/snake.svg" alt="贪吃蛇大作战图标"></span>
-                <span class="hub-mini-pill is-running" id="hub-mini-state-snake">运行中</span>
+                <span class="hub-mini-icon"><img class="portal-feature-img" src="/games/sail/assets/pxl/out/extras/sprites/title_emblem.png" alt="三角海行动图标" style="image-rendering:pixelated;object-fit:contain;"></span>
+                <span class="hub-mini-pill is-running" id="hub-mini-state-sail">运行中</span>
               </div>
-              <strong>贪吃蛇大作战</strong>
-              <span class="hub-mini-sub" id="hub-mini-sub-snake">实时加速抢分</span>
+              <strong>三角海行动</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-sail">九宫海域 · 海上搜打撤</span>
             </button>
 
             <button type="button" class="hub-game-mini tone-draw" id="hub-mini-draw" data-launch-game="draw">
@@ -435,21 +432,21 @@
           </div>
         </button>
 
-        <button type="button" class="game-hub-card tone-snake spatial-tilt-card" id="game-hub-card-snake" data-game-route="snake" data-tilt="true">
-          <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="assets/previews/snake.gif" alt="" loading="lazy">
+        <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-sail" data-game-route="sail" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true" style="background:radial-gradient(circle at 76% 24%, rgba(56,189,248,0.42), rgba(12,26,48,0.95) 64%), linear-gradient(135deg, rgba(223,164,66,0.22), rgba(11,18,34,0.94));">
+            <img class="cartridge-gif" src="/games/sail/assets/art/bg_harbor_dusk.png" alt="" style="image-rendering: pixelated; object-fit: cover; opacity: 0.48;">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
             <div class="game-hub-card-top">
-              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/snake.svg" alt="贪吃蛇大作战图标"></span>
-              <span class="game-hub-state is-running" id="game-hub-state-snake">运行中</span>
+              <span class="game-hub-icon"><img class="portal-feature-img" src="/games/sail/assets/pxl/out/extras/sprites/title_emblem.png" alt="三角海行动图标" style="image-rendering:pixelated;object-fit:contain;"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-sail">运行中</span>
             </div>
-            <h3>贪吃蛇大作战</h3>
-            <p>多人实时走位争霸 · 加速截击 · 吞噬光点冲刺高分</p>
+            <h3>三角海行动</h3>
+            <p>纯像素大航海海上搜打撤 · 同海图实时多人 · 三角洲护甲破甲 · 90座无人小岛寻宝 · 凯旋战利品结算</p>
             <div class="game-hub-card-foot">
-              <span id="game-hub-meta-snake">实时多人积分榜</span>
-              <span class="game-hub-play">开始游戏 →</span>
+              <span id="game-hub-meta-sail">免登录直进 · 九宫格搜打撤 · 云存档</span>
+              <span class="game-hub-play">扬帆起航 →</span>
             </div>
           </div>
         </button>
@@ -566,25 +563,6 @@
             </div>
           </div>
         </button>
-
-        <button type="button" class="game-hub-card tone-spire spatial-tilt-card" id="game-hub-card-sail" data-game-route="sail" data-tilt="true">
-          <div class="cartridge-preview-layer" aria-hidden="true" style="background:radial-gradient(circle at 76% 24%, rgba(56,189,248,0.42), rgba(12,26,48,0.95) 64%), linear-gradient(135deg, rgba(223,164,66,0.22), rgba(11,18,34,0.94));">
-            <img class="cartridge-gif" src="/games/sail/assets/pxl/out/islands/sprites/port_sunhaven.png" alt="" style="image-rendering:pixelated;object-fit:contain;opacity:0.42;transform:scale(0.85) translate(24%, -6%);">
-            <div class="cartridge-scrim"></div>
-          </div>
-          <div class="cartridge-content">
-            <div class="game-hub-card-top">
-              <span class="game-hub-icon"><img class="portal-feature-img" src="/games/sail/assets/pxl/out/extras/sprites/title_emblem.png" alt="碧海淘金客图标" style="image-rendering:pixelated;object-fit:contain;"></span>
-              <span class="game-hub-state is-running" id="game-hub-state-sail">运行中</span>
-            </div>
-            <h3>碧海淘金客 · 像素大航海</h3>
-            <p>纯手绘像素海上搜打撤 · 九宫格数字盘海域 · 6级护甲穿深 &amp; 1%大红搜刮 · 4层母港仓库 · 读条维修包与海战配乐</p>
-            <div class="game-hub-card-foot">
-              <span id="game-hub-meta-sail">免登录直进 · 九宫格搜打撤 · 云存档</span>
-              <span class="game-hub-play">扬帆起航 →</span>
-            </div>
-          </div>
-        </button>
       </div>
     </div>
   </section>
@@ -667,10 +645,6 @@
         <button type="button" class="rail-item" id="rail-games-btn" title="切换到游戏中心 (/games)" aria-label="游戏">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
           <span class="rail-label">游戏</span>
-        </button>
-        <button type="button" class="rail-item rail-game-shortcut" id="rail-snake-btn" title="多人贪吃蛇大作战" aria-label="贪吃蛇">
-          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-          <span class="rail-label">贪吃蛇</span>
         </button>
         <button type="button" class="rail-item rail-game-shortcut" id="rail-toggle-game-btn" title="展开/收起你画我猜画板" aria-label="游戏">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
@@ -761,10 +735,6 @@
                 <svg class="ui-icon pill-icon" id="admin-draw-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
                 <span class="pill-label" id="admin-draw-text">画画运行中</span>
               </button>
-              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-snake-btn" title="点击开关贪吃蛇服务">
-                <svg class="ui-icon pill-icon" id="admin-snake-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-                <span class="pill-label" id="admin-snake-text">贪吃蛇运行中</span>
-              </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-fps3d-btn" title="点击开关 3D 团队死斗服务">
                 <svg class="ui-icon pill-icon" id="admin-fps3d-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
                 <span class="pill-label" id="admin-fps3d-text">3D枪战运行中</span>
@@ -793,9 +763,9 @@
                 <svg class="ui-icon pill-icon" id="admin-magepk-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
                 <span class="pill-label" id="admin-magepk-text">魔法PK运行中</span>
               </button>
-              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-sail-btn" title="点击开关碧海淘金客服务">
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-sail-btn" title="点击开关三角海行动服务">
                 <svg class="ui-icon pill-icon" id="admin-sail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-wind"></use></svg>
-                <span class="pill-label" id="admin-sail-text">航海运行中</span>
+                <span class="pill-label" id="admin-sail-text">三角海行动运行中</span>
               </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-vibe-btn" title="点击开关 VibeCoding 实验室">
                 <svg class="ui-icon pill-icon" id="admin-vibe-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
@@ -828,21 +798,6 @@
           <span class="channel-tag" style="background:rgba(16, 185, 129, 0.2);color:#34d399;">多人联机</span>
         </div>
         <div id="sidebar-games-list">
-          <!-- 贪吃蛇大作战卡片 -->
-          <div class="channel-card game-card" id="channel-card-snake" data-session-type="game_snake" data-target-id="snake_lobby">
-            <div class="channel-avatar game-avatar snake-glow-icon" aria-hidden="true">
-              <svg class="ui-icon"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-            </div>
-            <div class="channel-meta">
-              <div class="channel-title-row">
-                <span class="channel-name">贪吃蛇大作战</span>
-                <span class="channel-tag" style="background:#10b981;color:#fff;">实时对战</span>
-              </div>
-              <div class="channel-preview" id="sidebar-snake-status" style="display:none;"></div>
-            </div>
-            <span class="channel-unread-badge" id="badge-snake-count" style="display:none;background:#10b981;">0条</span>
-          </div>
-
           <!-- 混乱大枪战卡片 -->
           <div
             class="channel-card game-card"
@@ -1004,10 +959,6 @@
 
         <div class="header-right">
           <!-- 顶部游戏快捷展开按钮 -->
-          <button type="button" class="header-game-btn header-game-btn-snake" id="header-toggle-snake-btn" title="打开/收起多人贪吃蛇大作战">
-            <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-            <span class="header-game-label">贪吃蛇</span>
-          </button>
           <button type="button" class="header-game-btn header-game-btn-arena" id="header-toggle-arena-btn" title="打开/收起混乱大枪战">
             <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
             <span class="header-game-label">混乱大枪战</span>
@@ -1049,83 +1000,6 @@
         </div>
         <div class="pinned-tasks-list" id="pinned-tasks-list"></div>
       </div>
-
-      <!-- 🐍 多人贪吃蛇大作战舞台 (Multiplayer Snake Battle Stage) -->
-      <section id="snake-game-stage" class="snake-game-stage" style="display:none;" aria-label="贪吃蛇大作战舞台">
-        <div class="game-stage-header">
-          <div class="game-info-left">
-            <span class="game-badge-round">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-              贪吃蛇
-            </span>
-            <span class="game-badge-timer" id="snake-alive-pill">0</span>
-            <span class="game-category-tag" id="snake-my-score-tag">0</span>
-          </div>
-
-          <div class="game-info-center">
-            <div class="game-word-prompt">
-              <span class="prompt-role">实时对战</span>
-              <span class="prompt-text" id="snake-prompt-tip" style="display:none;"></span>
-            </div>
-          </div>
-
-          <div class="game-info-right">
-            <button type="button" class="game-btn game-btn-action" id="snake-join-btn">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-              加入游戏
-            </button>
-            <button type="button" class="game-btn game-btn-fullscreen" id="snake-fullscreen-btn" title="全屏游戏" aria-pressed="false">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
-              <span class="fullscreen-label">全屏</span>
-            </button>
-            <button type="button" class="game-btn game-btn-close" id="snake-close-stage-btn" title="收起贪吃蛇舞台">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
-              收起
-            </button>
-          </div>
-        </div>
-
-        <div class="snake-canvas-wrapper">
-          <canvas id="snake-canvas" width="600" height="380" class="snake-canvas" style="cursor:crosshair;"></canvas>
-
-          <!-- 贪吃蛇排行榜挂件 -->
-          <div class="game-scores-widget snake-leaderboard" id="snake-leaderboard-widget">
-            <div class="scores-header">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
-              本局排行
-            </div>
-            <div class="scores-list" id="snake-leaderboard-list">
-              <div class="scores-empty">-</div>
-            </div>
-          </div>
-
-          <!-- 阵亡复活弹层 -->
-          <div class="snake-death-overlay" id="snake-death-overlay" style="display:none;">
-            <div class="death-dialog">
-              <div class="death-title">本局结束</div>
-              <div class="death-stats" id="snake-death-stats">最终得分: 0 · 长度: 4</div>
-              <p class="death-tip" style="display:none;"></p>
-              <button type="button" class="game-btn game-btn-action" id="snake-respawn-btn">
-                <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-refresh-cw"></use></svg>
-                重新加入
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 鼠标全向操作与加速冲刺控制条 -->
-        <div class="snake-controls-bar">
-          <div class="snake-keyboard-hint">
-            <kbd>鼠标</kbd> <kbd>左键</kbd> / <kbd>Space</kbd>
-          </div>
-          <div class="snake-action-controls">
-            <button type="button" class="snake-boost-btn" id="snake-boost-btn" title="按住冲刺加速">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-zap"></use></svg>
-              按住加速
-            </button>
-          </div>
-        </div>
-      </section>
 
       <!-- 💥 混乱大枪战舞台 (Gun Mayhem Stage) -->
       <section id="arena-game-stage" class="arena-game-stage" style="display:none;" aria-label="混乱大枪战">
@@ -1436,11 +1310,11 @@
         </div>
       </section>
 
-      <!-- ⛵ 碧海淘金客 iframe 舞台（纯手绘像素大航海 · 九宫格数字盘搜打撤 · 云存档 + 教师热暂停） -->
-      <section id="sail-game-stage" class="spire-game-stage" style="display:none;" aria-label="碧海淘金客">
+      <!-- ⛵ 三角海行动 iframe 舞台（纯手绘像素大航海 · 九宫格数字盘搜打撤 · 云存档 + 教师热暂停） -->
+      <section id="sail-game-stage" class="spire-game-stage" style="display:none;" aria-label="三角海行动">
         <div class="game-stage-header spire-stage-header">
           <div class="game-info-left">
-            <span class="game-badge-round">⛵ 碧海淘金客</span>
+            <span class="game-badge-round">⛵ 三角海行动</span>
             <span class="game-category-tag" id="sail-stage-status">纯手绘像素大航海 · 九宫格同海图实时多人搜打撤 · 凯旋战利品结算</span>
           </div>
           <div class="game-info-right">
@@ -1458,10 +1332,10 @@
         <div class="spire-playfield" id="sail-playfield">
           <iframe
             id="sail-game-frame"
-            title="碧海淘金客 · 像素大航海海上搜打撤"
+            title="三角海行动 · 像素大航海海上搜打撤"
             allow="autoplay; clipboard-write"
             style="display:block;width:100%;height:100%;border:0;"
-            data-src="/games/sail/index.html?embed=chatroom&v=sail3"
+            data-src="/games/sail/index.html?embed=chatroom&v=sail4"
           ></iframe>
         </div>
       </section>
@@ -2297,9 +2171,6 @@
       <div class="composer-shell">
         <div class="reaction-bar feishu-toolbar" aria-label="快捷互动工具栏">
           <div class="toolbar-tools">
-            <button type="button" class="toolbar-btn" id="btn-toggle-snake" title="展开/收起多人贪吃蛇大作战">
-              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg><span class="btn-label">贪吃蛇</span>
-            </button>
             <button type="button" class="toolbar-btn" id="btn-toggle-arena" title="展开/收起平台枪战">
               <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg><span class="btn-label">平台枪战</span>
             </button>
@@ -2931,14 +2802,14 @@
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1_awp2"></script>
-  <script src="game-fullscreen.js?v=sail1"></script>
-  <script src="app.js?v=sail3"></script>
+  <script src="game-fullscreen.js?v=sail4"></script>
+  <script src="app.js?v=sail4"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=perf1"></script>
   <script src="magepk-stage.js?v=perf1"></script>
-  <script src="sail-stage.js?v=sail3"></script>
+  <script src="sail-stage.js?v=sail4"></script>
   <script src="gun-mayhem-shared.js?v=gm15"></script>
   <script src="arena.js?v=gm15"></script>
 
@@ -3416,15 +3287,15 @@
             </div>
           </article>
 
-          <!-- 第 2 板块：全新像素大航海搜打撤游戏《碧海淘金客》重磅上线 -->
+          <!-- 第 2 板块：全新像素大航海搜打撤游戏《三角海行动》重磅上线 -->
           <article class="changelog-card">
             <div class="changelog-card-media" style="background:radial-gradient(circle at 50% 42%, #1e5f7a, #0e1a30 78%);display:flex;align-items:center;justify-content:center;gap:14px;">
-              <img src="/games/sail/assets/pxl/out/ships_player/sprites/ship_galleon_e.png" alt="碧海淘金客黄金战船" loading="lazy" style="width:auto;height:74%;object-fit:contain;image-rendering:pixelated;">
+              <img src="/games/sail/assets/pxl/out/ships_player/sprites/ship_galleon_e.png" alt="三角海行动黄金战船" loading="lazy" style="width:auto;height:74%;object-fit:contain;image-rendering:pixelated;">
               <img src="/games/sail/assets/pxl/out/delta_red_treasures/sprites/good_ocean_tear.png" alt="海洋之泪大红" loading="lazy" style="width:auto;height:52%;object-fit:contain;image-rendering:pixelated;">
               <span class="changelog-tag is-game">全新大作</span>
             </div>
             <div class="changelog-card-content">
-              <h4>碧海淘金客 · 像素大航海搜打撤</h4>
+              <h4>三角海行动 · 像素大航海搜打撤</h4>
               <ul>
                 <li><b>3×3 九宫格数字盘海域</b>：1/3/7/9 四角出生（仅 1~2 级船）、4/8/6/2 为 3~4 级中危区、正中 5 号核心区集结 5~6 级重甲旗舰；每格配有专属绿色撤离灯塔与同级拦截船。</li>
                 <li><b>硬核海上搜打撤</b>：实景母港 4 层仓库 &amp; 三联拖拽换装、6 级护甲严格穿深跳弹、1% 绝密大红（海洋之泪 / 3×3 藏宝箱）与 10% 小金转圈摸箱、读条维修包与原创像素配乐。</li>

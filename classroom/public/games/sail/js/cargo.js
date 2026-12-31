@@ -1,4 +1,4 @@
-// 《碧海淘金客》背包乱斗式「网格货舱 + 40物品相邻连携 + 智能中心寻优」核心引擎
+// 《三角海行动》背包乱斗式「网格货舱 + 40物品相邻连携 + 智能中心寻优」核心引擎
 window.SailGame = window.SailGame || {};
 
 (function (G) {
@@ -485,7 +485,11 @@ window.SailGame = window.SailGame || {};
             }
           }
 
-          // 4F. 沉没黄金海王冠（3×3 绝密大红）：四邻每一件贸易货物售价直接 +35%！
+          if (it.id === 'good_seawater_filter') {
+            stats.regenRate += 3;
+            itemBonuses[it.uid].tags.push('净水续航 +3HP/s');
+          }
+          // 4F. 沉没黄金海王冠（2×3 绝密大红）：四邻每一件贸易货物售价直接 +35%！
           if (it.id === 'good_royal_crown') {
             for (const nb of neighbors) {
               if (nb.kind === 'good') {
@@ -509,7 +513,7 @@ window.SailGame = window.SailGame || {};
             }
           }
 
-          // 4N. 亚特兰蒂斯黄金浑天仪（3×3 绝密大红）：测绘视野 +200，四邻星图/珍宝 +30%！
+          // 4N. 亚特兰蒂斯黄金浑天仪（2×3 绝密大红）：测绘视野 +200，四邻星图/珍宝 +30%！
           if (it.id === 'good_atlantis_astrolabe') {
             stats.visionBonus += 200;
             itemBonuses[it.uid].tags.push('🧭浑天仪+200视野');
@@ -522,7 +526,7 @@ window.SailGame = window.SailGame || {};
             }
           }
 
-          // 4O. 海神三叉戟黄金巨像（3×3 绝密大红）：携舱暴击伤害 +15%，四邻货物 +30%！
+          // 4O. 海神三叉戟黄金巨像（2×3 绝密大红）：携舱暴击伤害 +15%，四邻货物 +30%！
           if (it.id === 'good_poseidon_statue') {
             stats.critDmgBonus += 0.15;
             itemBonuses[it.uid].tags.push('🔱海神像+15%暴伤');
@@ -535,7 +539,7 @@ window.SailGame = window.SailGame || {};
             }
           }
 
-          // 4P. 深海巨龙琥珀心（3×3 绝密大红）：紧邻海龙翠鳞/火凤羽双方暴涨 +45%！
+          // 4P. 深海巨龙琥珀心（2×3 绝密大红）：紧邻海龙翠鳞/火凤羽双方暴涨 +45%！
           if (it.id === 'good_dragon_amber') {
             for (const nb of neighbors) {
               if (nb.id === 'good_dragonscale' || nb.id === 'good_phoenix_feather' || nb.id === 'good_ocean_tear') {
@@ -548,7 +552,7 @@ window.SailGame = window.SailGame || {};
             }
           }
 
-          // 4Q. 皇家传国金帆船模（3×3 绝密大红）：紧邻金锭/丝绸/青花瓷使其售价 +40%！
+          // 4Q. 皇家传国金帆船模（2×3 绝密大红）：紧邻金锭/丝绸/青花瓷使其售价 +40%！
           if (it.id === 'good_golden_flagship') {
             for (const nb of neighbors) {
               if (nb.id === 'good_goldbar' || nb.id === 'good_silk' || nb.id === 'good_porcelain') {
@@ -800,6 +804,10 @@ window.SailGame = window.SailGame || {};
             dmgMult += b;
             itemBonuses[it.uid].tags.push(`❄️极冰充能+${Math.round(b * 100)}%冰伤`);
             addLink(nb, it, `❄️极冰充能 冰炮+${Math.round(b * 100)}%伤害`, '#7de0dc');
+          } else if (it.id === 'mod_prism_laser' && (nb.id === 'mod_aegis_shield' || nb.id === 'mod_sonar_bell')) {
+            dmgMult += 0.30;
+            itemBonuses[it.uid].tags.push('激光聚能 +30%伤');
+            addLink(nb, it, '激光聚能 +30%伤', '#ff2e55');
           } else if (it.id === 'mod_trident' && (nb.id === 'good_pearl' || nb.id === 'mod_aegis_shield' || nb.id === 'mod_sonar_bell')) {
             const b = nb.id === 'good_pearl' ? 0.45 : 0.40;
             dmgMult += b;
@@ -906,22 +914,14 @@ window.SailGame = window.SailGame || {};
     // 智能连携一键整理：多策略搜索最高连携数量的最佳紧凑排布！
     smartAutoPack() {
       const all = [...this.items, ...this.holding];
-      const allWeapons = [
-        'mod_swivel', 'mod_musket_rack', 'mod_culverin', 'mod_chain_shot', 'mod_cannon',
-        'mod_carronade', 'mod_scatter', 'mod_twin_brass', 'mod_harpoon',
-        'mod_freezer', 'mod_flamethrower', 'mod_mortar', 'mod_trident', 'mod_soul_cannon',
-      ];
-      const allAmmos = ['ammo_t6', 'ammo_t5', 'ammo_t4', 'ammo_t3', 'ammo_t2', 'ammo_t1'];
+      const allWeapons = Object.keys(G.MODULES_DATA).filter(id => G.MODULES_DATA[id].kind === 'weapon');
+      const allAmmos = [...G.AMMO_ORDER].reverse();
       const wantsAdj = {
         mod_powder: allWeapons,
         mod_spyglass: allWeapons,
         mod_anchor_charm: allWeapons,
-        ammo_t1: allWeapons,
-        ammo_t2: allWeapons,
-        ammo_t3: allWeapons,
-        ammo_t4: allWeapons,
-        ammo_t5: allWeapons,
-        ammo_t6: allWeapons,
+        ...Object.fromEntries(allAmmos.map(id => [id, allWeapons])),
+        mod_prism_laser: [...allAmmos, 'mod_powder', 'mod_spyglass', 'mod_anchor_charm', 'mod_aegis_shield', 'mod_sonar_bell'],
         mod_swivel: [...allAmmos, 'mod_powder', 'mod_spyglass', 'mod_anchor_charm'],
         mod_musket_rack: [...allAmmos, 'mod_powder', 'mod_spyglass', 'mod_anchor_charm'],
         mod_culverin: [...allAmmos, 'mod_powder', 'mod_spyglass', 'mod_anchor_charm'],

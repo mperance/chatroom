@@ -1,4 +1,4 @@
-// 《碧海淘金客》像素风全交互 UI：HUD、背包乱斗网格货舱排版器、4标签港口界面、撤离与沉船结算
+// 《三角海行动》像素风全交互 UI：HUD、背包乱斗网格货舱排版器、4标签港口界面、撤离与沉船结算
 window.SailGame = window.SailGame || {};
 
 (function (G) {
@@ -56,12 +56,18 @@ window.SailGame = window.SailGame || {};
 
       this._bindGlobalEvents();
       this._bindHarborEvents();
+      this.syncResetPermissionUI();
       this._bindCallbacks();
       this._initDraggablePanels();
       this._initTabletopDrag();
     }
 
     _bindCallbacks() {
+      this.world.callbacks.onResetPermissionChange = () => {
+        this.syncResetPermissionUI();
+        if (!this.world.inGame) this.showTitleScreen();
+        if (this.activeModal === 'codex' && this.codexTab === 'settings') this.openCodexModal();
+      };
       this.world.callbacks.onToast = (msg, type = 'info') => {
         this.showToast(msg, type);
       };
@@ -225,9 +231,9 @@ window.SailGame = window.SailGame || {};
         }
         if (this.activeModal) return;
 
-        // 战区实时切换 1~6 级火药弹药！
-        if (/^Digit[1-6]$/.test(e.code)) {
-          const idx = Number(e.code.slice(5)) - 1;
+        // 战区实时切换 1~7 级火药弹药！
+        if (/^Digit[1-7]$/.test(e.code) || /^[1-7]$/.test(e.key)) {
+          const idx = Number(/^Digit[1-7]$/.test(e.code) ? e.code.slice(5) : e.key) - 1;
           const aid = G.AMMO_ORDER && G.AMMO_ORDER[idx];
           if (aid) {
             const res = this.world.selectAmmo(aid);
@@ -399,6 +405,7 @@ window.SailGame = window.SailGame || {};
       if ($('harbor-reset')) {
         let armed = false;
         $('harbor-reset').onclick = () => {
+          if (!G.canResetSave()) return;
           if (!armed) {
             armed = true;
             $('harbor-reset').textContent = '确认重置?';
@@ -447,12 +454,13 @@ window.SailGame = window.SailGame || {};
           </div>
           <div class="title-cta-stack" style="margin-top:12px;">
             <button class="title-cta-primary" id="btn-title-continue">⛵ 继续航程 · 进入母港</button>
-            <button class="px-btn" id="btn-title-new" style="width:100%;">↺ 清档重置 · 开启新航程</button>
+            ${G.canResetSave() ? `<button class="px-btn" id="btn-title-new" style="width:100%;">↺ 清档重置 · 开启新航程</button>` : ''}
           </div>`;
         if ($('btn-title-continue')) $('btn-title-continue').onclick = () => this.enterHarborFromTitle(false);
         if ($('btn-title-new')) {
           let armed = false;
           $('btn-title-new').onclick = () => {
+            if (!G.canResetSave()) return;
             if (!armed) {
               armed = true;
               $('btn-title-new').textContent = '⚠️ 再点一次确认清空旧档并重开！';
@@ -479,6 +487,7 @@ window.SailGame = window.SailGame || {};
     }
 
     enterHarborFromTitle(startFresh = false) {
+      if (startFresh && this.world.hasSave() && !G.canResetSave()) return;
       this.sound.init();
       this.sound.playHarborBell();
       if (startFresh) {
@@ -504,7 +513,16 @@ window.SailGame = window.SailGame || {};
       return $(id);
     }
 
+    syncResetPermissionUI() {
+      const reset = $('harbor-reset');
+      if (!reset) return;
+      const allowed = G.canResetSave();
+      reset.style.display = allowed ? '' : 'none';
+      reset.disabled = !allowed;
+    }
+
     syncModeUI() {
+      this.syncResetPermissionUI();
       const hub = $('harbor-hub');
       const hud = $('hud');
       const ts = $('title-screen');
@@ -660,9 +678,9 @@ window.SailGame = window.SailGame || {};
         extraClass: 'safe-board', cellPx: safeCell, includeTray: false,
       });
 
-      const stashFloorGoodsVal = w.stash.items.filter((i) => i.kind === 'good' && i.id !== 'good_chest').reduce((s, i) => s + w.getHarborItemSellValue(i), 0);
-      const stashAllGoodsVal = stashFloors.reduce((sum, fl) => sum + fl.items.filter((i) => i.kind === 'good' && i.id !== 'good_chest').reduce((s, i) => s + w.getHarborItemSellValue(i), 0), 0);
-      const cargoGoodsVal = w.cargo.items.filter((i) => i.kind === 'good' && i.id !== 'good_chest').reduce((s, i) => s + w.getHarborItemSellValue(i), 0);
+      const stashFloorGoodsVal = w.stash.items.filter((i) => i.kind === 'good' && i.id !== 'good_chest' && i.id !== 'good_seawater_filter').reduce((s, i) => s + w.getHarborItemSellValue(i), 0);
+      const stashAllGoodsVal = stashFloors.reduce((sum, fl) => sum + fl.items.filter((i) => i.kind === 'good' && i.id !== 'good_chest' && i.id !== 'good_seawater_filter').reduce((s, i) => s + w.getHarborItemSellValue(i), 0), 0);
+      const cargoGoodsVal = w.cargo.items.filter((i) => i.kind === 'good' && i.id !== 'good_chest' && i.id !== 'good_seawater_filter').reduce((s, i) => s + w.getHarborItemSellValue(i), 0);
       const chestCount = w.countHarborChests ? w.countHarborChests() : 0;
       const totalStashCnt = w.getTotalStashItemCount ? w.getTotalStashItemCount() : w.stash.items.length;
       const ammoTotal = w.getAmmoCounts(false).total;
@@ -929,7 +947,33 @@ window.SailGame = window.SailGame || {};
       };
     }
 
-    // ==================== 母港 TAB 2: 军需市集（6档装备舱 / 6档货舱背包 / 6级火药 / 火炮配件 / 变现回收） ====================
+    // ==================== 母港 TAB 2: 军需市集（6档装备舱 / 6档货舱背包 / 7级火药 / 火炮配件 / 变现回收） ====================
+    _craftOnlyCard(meta, data) {
+      return `<div class="m-item-card ${data.rainbow ? 'tier-7' : 'laser-card'}">
+        <div class="m-item-top"><img src="${meta.file}" alt="${meta.name}" />
+          <div><strong>${meta.name} ${this._tierPillHtml(meta.id)}</strong>
+          <small>🔒 庇护所限定${data.rainbow ? '制造' : '红武'} · 需军需工坊 Lv.${data.reqWorkshopLv}</small></div>
+        </div>
+        <div class="m-item-desc">${data.desc}</div>
+        <button class="px-btn sm cyan" data-go-workshop="${meta.id}">前往庇护所制造</button>
+      </div>`;
+    }
+
+    _bindWorkshopLinks(body) {
+      body.querySelectorAll('[data-go-workshop]').forEach(button => {
+        button.onclick = () => {
+          if (this.world.mode === 'harbor') {
+            this.harborTab = 'facilities';
+            this.syncModeUI();
+          } else {
+            this.portTab = 'hideout';
+            this.renderPortModal();
+          }
+          body.querySelector('.workshop-grid')?.scrollIntoView?.({ block: 'nearest' });
+        };
+      });
+    }
+
     renderHarborMarket() {
       const body = $('harbor-panel-body');
       if (!body) return;
@@ -939,7 +983,7 @@ window.SailGame = window.SailGame || {};
       const subs = [
         ['rigs', '装备舱 (6档)'],
         ['packs', '货舱背包 (6档)'],
-        ['ammo', '1~6级火药'],
+        ['ammo', '1~7级火药'],
         ['kits', '维修包 (4阶)'],
         ['weapons', '火炮与配件'],
         ['sell', '战利品变现'],
@@ -1017,6 +1061,7 @@ window.SailGame = window.SailGame || {};
         contentHtml = `<div class="market-grid-3">${(G.AMMO_ORDER || []).map((aid) => {
           const ad = G.AMMO_TYPES[aid];
           const meta = this.assets.getAmmoMeta(aid);
+          if (ad.craftOnly) return this._craftOnlyCard(meta, ad);
           const lock = w.getMarketUnlockState ? w.getMarketUnlockState(aid) : { unlocked: true };
           const canBuy = lock.unlocked && w.gold >= ad.packPrice;
           return `
@@ -1077,6 +1122,7 @@ window.SailGame = window.SailGame || {};
         });
         contentHtml = `<div class="market-grid-3">${mods.map((m) => {
           const md = G.MODULES_DATA[m.id];
+          if (md.craftOnly) return this._craftOnlyCard(m, md);
           const lock = w.getMarketUnlockState ? w.getMarketUnlockState(m.id) : { unlocked: true };
           const canBuy = lock.unlocked && w.gold >= md.price;
           const statTxt = md.kind === 'weapon'
@@ -1143,6 +1189,7 @@ window.SailGame = window.SailGame || {};
       }
 
       body.innerHTML = subHtml + contentHtml;
+      this._bindWorkshopLinks(body);
       body.querySelectorAll('[data-msub]').forEach((b) => {
         b.onclick = () => { this.harborMarketSub = b.dataset.msub; this.renderHarborMarket(); };
       });
@@ -1238,16 +1285,23 @@ window.SailGame = window.SailGame || {};
     // ==================== 母港 TAB 3: 港口设施（极简 5 项永久基建 + 4 项军需自造） ====================
     renderHarborFacilities() {
       const body = $('harbor-panel-body');
+      this._renderFacilities(body, () => this.renderHarborUI());
+    }
+
+    _renderFacilities(body, refresh) {
       if (!body) return;
       const w = this.world;
       const hb = w.getHideoutBonuses();
+      const have = w.countHarborItem('good_seawater_filter');
+      const filterIcon = this.assets.getGoodMeta('good_seawater_filter').file;
       const facCards = (G.HARBOR_FACILITIES || []).map((f) => {
         const lv = Number(w.hideout[f.id]) || 0;
         const maxLv = f.levels.length;
         const curTier = lv > 0 ? f.levels[lv - 1] : null;
         const nextTier = lv < maxLv ? f.levels[lv] : null;
         const pips = Array.from({ length: maxLv }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
-        const canUp = nextTier && w.gold >= nextTier.cost;
+        const reqFilter = nextTier?.reqFilter || 1;
+        const canUp = nextTier && w.gold >= nextTier.cost && have >= reqFilter;
         const curText = curTier
           ? curTier.label
           : (f.id === 'safe_box'
@@ -1262,6 +1316,9 @@ window.SailGame = window.SailGame || {};
             <div class="fac-lv-pips">${pips}</div>
             <div class="fac-cur">${curText}</div>
             <div class="fac-next">${nextTier ? `下一级：${nextTier.label}` : '已达满级'}</div>
+            ${nextTier ? `<div class="fac-req-row ${have >= reqFilter ? 'enough' : 'missing'}">
+              <img src="${filterIcon}" alt="" />海水过滤器 ×${reqFilter}<span>${have >= reqFilter ? '已备齐' : '缺 ' + (reqFilter - have)}</span>
+            </div>` : ''}
             ${nextTier
               ? `<button class="px-btn sm ${canUp ? 'gold' : 'disabled'}" data-upgrade-fac="${f.id}" ${canUp ? '' : 'disabled'}>升级 Lv.${nextTier.lv} (${G.goldHtml(nextTier.cost)})</button>`
               : `<span class="cur-badge" style="text-align:center;">已满级</span>`}
@@ -1273,9 +1330,10 @@ window.SailGame = window.SailGame || {};
         const unlocked = wsLv >= r.reqLv;
         const canCraft = unlocked && w.gold >= r.cost;
         return `
-          <div class="ws-card ${unlocked ? '' : 'locked'}">
+          <div class="ws-card ${r.rainbow ? 'tier-7' : r.kind === 'module' ? 'laser-card' : ''} ${unlocked ? '' : 'locked'}">
             <div>
-              <strong>${r.name}</strong>
+              ${r.itemId ? `<img class="recipe-icon" src="${this.assets.getItemMeta(r.itemId).file}" alt="" />` : ''}
+              <strong class="${r.rainbow ? 'rainbow-pill' : ''}">${r.name}</strong>
               <small>${r.desc}</small>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
@@ -1288,16 +1346,21 @@ window.SailGame = window.SailGame || {};
       }).join('');
 
       body.innerHTML = `
-        <h3 class="sec-h">港口永久设施（沉船永不丢失）</h3>
+        <div class="filter-banner">
+          <img src="${filterIcon}" alt="海水过滤器" />
+          <div><strong>海水过滤器 ×${have}</strong>
+          <small>唯一 3×3 绝密大红 · 无法购买 · 仅 [5] 核心区击败 Boss 或搜索核心区无人岛产出</small></div>
+        </div>
+        <h3 class="sec-h">庇护所 · 港口永久设施（沉船永不丢失）</h3>
         <div class="hideout-grid">${facCards}</div>
         <h3 class="sec-h">军需工坊制造（工坊 Lv.${wsLv} · 成品直存母港仓库）</h3>
-        <div class="workshop-grid" style="grid-template-columns:repeat(4,1fr);">${wsCards}</div>`;
+        <div class="workshop-grid">${wsCards}</div>`;
 
       body.querySelectorAll('[data-upgrade-fac]').forEach((b) => {
         b.onclick = () => {
           const res = w.upgradeHideout(b.dataset.upgradeFac);
           this.showToast(res.msg, res.ok ? 'gold' : 'warn');
-          this.renderHarborUI();
+          refresh();
         };
       });
       body.querySelectorAll('[data-craft]').forEach((b) => {
@@ -1306,10 +1369,11 @@ window.SailGame = window.SailGame || {};
           this.showToast(res.msg, res.ok ? 'gold' : 'warn');
           if (res.itemId) {
             const tier = G.getItemTier(res.itemId);
-            const gm = this.assets.getGoodMeta(res.itemId);
-            if (tier.id >= 5 && gm) this._showDeltaRevealBanner({ id: res.itemId, baseW: gm.size[0], baseH: gm.size[1] }, tier);
+            const gm = this.assets.getItemMeta(res.itemId);
+            const recipe = G.WORKSHOP_RECIPES.find(r => r.id === b.dataset.craft);
+            if (tier.id >= 5 && gm) this._showDeltaRevealBanner({ id: res.itemId, qty: recipe.qty, kind: gm.kind, baseW: gm.size[0], baseH: gm.size[1] }, tier);
           }
-          this.renderHarborUI();
+          refresh();
         };
       });
     }
@@ -1412,7 +1476,7 @@ window.SailGame = window.SailGame || {};
       });
     }
 
-    // ==================== 战区底部 1~6 级火药快速切换条 ====================
+    // ==================== 战区底部 1~7 级火药快速切换条 ====================
     _renderAmmoBar() {
       const bar = $('ammo-bar');
       if (!bar) return;
@@ -1428,7 +1492,7 @@ window.SailGame = window.SailGame || {};
         const cnt = counts[aid] || 0;
         const active = selId === aid;
         return `
-          <button class="ammo-slot ${active ? 'active' : ''} ${cnt <= 0 ? 'empty' : ''}" data-sel-ammo="${aid}" title="[${idx + 1}] ${ad.name} · 伤害${Math.round(ad.dmgMult * 100)}% · 破甲${Math.round(ad.armorPen * 100)}%">
+          <button class="ammo-slot ${ad.rainbow ? 'rainbow' : ''} ${active ? 'active' : ''} ${cnt <= 0 ? 'empty' : ''}" data-sel-ammo="${aid}" title="[${idx + 1}] ${ad.name} · 伤害${Math.round(ad.dmgMult * 100)}% · 破甲${Math.round(ad.armorPen * 100)}%">
             <span class="a-key">${idx + 1}</span>
             <img src="${meta.file}" alt="${ad.short}" />
             <span class="a-cnt" style="color:${cnt > 0 ? ad.color : '#f25f5c'}">${cnt}</span>
@@ -1539,7 +1603,7 @@ window.SailGame = window.SailGame || {};
         $('hud-zone').style.color = zInfo.color;
       }
 
-      // 1~6 级火药弹药选择条实时同步
+      // 1~7 级火药弹药选择条实时同步
       this._renderAmmoBar();
 
       // Boss 血条提示
@@ -1870,7 +1934,7 @@ window.SailGame = window.SailGame || {};
         || (G.AMMO_TYPES[item.id] ? G.AMMO_TYPES[item.id].unitPrice * (item.qty || 20) : 0);
       const isAmmo = item.kind === 'ammo';
       el.className = tier.id >= 6 ? 'show' : 'gold-tier show';
-      const headline = tier.id < 6 ? '小金出货' : isAmmo ? '红弹出货' : '大红出货';
+      const headline = tier.rainbow ? '虹彩弑神弹出炉' : tier.id < 6 ? '小金出货' : isAmmo ? '红弹出货' : '大红出货';
       el.innerHTML = `
         <img src="${meta.file}" alt="${meta.name}" />
         <div>
@@ -2396,21 +2460,11 @@ window.SailGame = window.SailGame || {};
         const prevSyn = this.world.getCombinedEval().stats.synergyCount;
 
         if (d.source === 'shop' && port && destGrid) {
-          const entry = this.economy.prices[port.id]?.[d.itemId];
-          const price = this.world.getBuyPriceAdjusted(port.id, d.itemId);
-          if (!entry || entry.stock <= 0) {
-            this.showToast('该货物已售罄！', 'warn');
-          } else if (this.world.gold < price) {
-            this.showToast('金币不足！', 'warn');
-          } else if (destGrid.canPlace(action.gx, action.gy, d.w, d.h)) {
-            const it = destGrid.makeItem(d.itemId, {
-              originPort: port.id, originX: port.x, originY: port.y, buyPrice: price,
-            });
-            destGrid.insertItemAt(it, action.gx, action.gy, d.rotated);
-            this.world.gold -= price;
-            this.economy.onPlayerBuy(port.id, d.itemId);
-            const evNow = this.world._recalcPlayerStats(false);
-            this.selectedUid = it.uid;
+          const result = this.world.buyGood(port.id, d.itemId, destGrid, { ...action, rotated: d.rotated });
+          if (!result.ok) this.showToast(result.msg, 'warn');
+          else {
+            const evNow = result.ev;
+            this.selectedUid = result.item.uid;
             this.sound.playCoin(1);
             this.sound.playSnap(evNow.stats.synergyCount > prevSyn);
             const meta = this.assets.getItemMeta(d.itemId);
@@ -2800,7 +2854,7 @@ window.SailGame = window.SailGame || {};
 
     _tierPillHtml(itemId) {
       const tier = G.getItemTier ? G.getItemTier(itemId) : { id: 1, short: '白' };
-      return `<span class="tier-pill t${tier.id}">${tier.short}</span>`;
+      return `<span class="tier-pill t${tier.id}${tier.rainbow ? ' rainbow-pill' : ''}">${tier.short}</span>`;
     }
 
     _buildGridMarkup(opts) {
@@ -2841,6 +2895,8 @@ window.SailGame = window.SailGame || {};
         const isSel = it.uid === this.selectedUid;
         const tags = ev.itemBonuses[it.uid]?.tags || [];
         const hasSyn = tags.length > 0;
+        const tierLabel = it.id === 'good_seawater_filter' ? '3×3 绝密大红'
+          : it.kind === 'good' && tier.id === 6 && it.baseW === 2 && it.baseH === 3 ? '2×3 红' : tier.short;
         let priceBadge = '';
         if (it.id === 'good_chest' && (portId === 'harbor' || this.world.mode === 'harbor')) {
           priceBadge = `<span class="cg-price-tag" style="color:#ffe494;border:1px solid #facc15;">可开启!</span>`;
@@ -2864,7 +2920,7 @@ window.SailGame = window.SailGame || {};
             ${qtyBadge}
             <img src="${meta.file}" class="${it.rotated ? 'rot90' : ''}" />
             <span class="cg-lbl">${meta.name.slice(0, it.w >= 2 ? 6 : 4)}</span>
-            <span class="cg-tier-dot" style="color:${tier.color}">${tier.short}</span>
+            <span class="cg-tier-dot${tier.rainbow ? ' rainbow-pill' : ''}" style="color:${tier.color}">${tierLabel}</span>
             ${hasSyn ? `<span class="cg-star">✨</span>` : ''}
           </div>`;
       }).join('');
@@ -3215,7 +3271,7 @@ window.SailGame = window.SailGame || {};
         const it = this.world.cargo.items.find((i) => i.uid === this.selectedUid);
         if (!it) return;
         const spot = this.world.safeBox.findSpot(it.baseW, it.baseH);
-        if (!spot) { this.showToast('秘密保险箱空间不足！去「🏛️ 特勤处」升级保险箱可装 2×2 甚至 3×3 大红！', 'warn'); return; }
+        if (!spot) { this.showToast('秘密保险箱空间不足！去「🏛️ 特勤处」升级保险箱可装 2×2 甚至 3×3 海水过滤器！', 'warn'); return; }
         this.world.cargo.removeItem(it.uid);
         this.world.safeBox.insertItemAt(it, spot.x, spot.y, spot.rotated);
         this.world._recalcPlayerStats(false);
@@ -3300,7 +3356,7 @@ window.SailGame = window.SailGame || {};
         ribbonCards.push(`
           <div class="ribbon-card gold">
             <div>
-              <strong>🏆 ${chests.length} 只 3×3 绝密传奇藏宝箱待开！</strong>
+              <strong>🏆 ${chests.length} 只 2×3 绝密传奇藏宝箱待开！</strong>
               <span>一键开箱爆 3,600~5,000G，或直接拖到下方黄金天平开箱！</span>
             </div>
             <button id="btn-open-chests" class="px-btn sm gold">✨ 立刻开箱</button>
@@ -3368,7 +3424,7 @@ window.SailGame = window.SailGame || {};
       }
 
       // 左侧展示柜台（全部按三角洲 6 色品质高亮！）
-      const sortedGoods = [...this.assets.manifest.goods].sort((a, b) => {
+      const sortedGoods = this.assets.manifest.goods.filter(g => !G.GOODS_DATA[g.id].coreExclusive).sort((a, b) => {
         const ga = G.GOODS_DATA[a.id], gb = G.GOODS_DATA[b.id];
         const ea = this.economy.prices[port.id][a.id], eb = this.economy.prices[port.id][b.id];
         const scoreA = (ga.lootOnly ? 2 : (ea.stock > 0 ? 0 : 1));
@@ -3417,7 +3473,7 @@ window.SailGame = window.SailGame || {};
       }).join('');
 
       const sellAllEst = allGoodItems
-        .filter((x) => x.kind === 'good' && x.id !== 'good_chest')
+        .filter((x) => x.kind === 'good' && x.id !== 'good_chest' && x.id !== 'good_seawater_filter')
         .reduce((s, x) => s + this.world.getSellPriceAdjusted(x, port.id, combEv), 0);
 
       const defaultScaleTitle = '掌柜黄金收购天平（拖入货品当面成交！）';
@@ -3535,18 +3591,10 @@ window.SailGame = window.SailGame || {};
       body.querySelectorAll('[data-buy]').forEach((btn) => {
         btn.onclick = (e) => {
           e.stopPropagation();
-          const gid = btn.dataset.buy;
-          const price = this.world.getBuyPriceAdjusted(port.id, gid);
-          if (this.world.gold < price) { this.showToast('金币不足！', 'warn'); return; }
-          const added = cargo.addItem(gid, { originPort: port.id, originX: port.x, originY: port.y, buyPrice: price });
-          if (!added) {
-            this.showToast('货舱空间不够啦！去「🏛️ 特勤处」升级仓储中心扩容，或换更大的船！', 'warn');
-            return;
-          }
-          this.world.gold -= price;
-          this.economy.onPlayerBuy(port.id, gid);
-          const evNow = this.world._recalcPlayerStats(false);
-          this.selectedUid = added.uid;
+          const result = this.world.buyGood(port.id, btn.dataset.buy);
+          if (!result.ok) { this.showToast(result.msg, 'warn'); return; }
+          const evNow = result.ev;
+          this.selectedUid = result.item.uid;
           this.sound.playSnap(evNow.stats.synergyCount > combEv.stats.synergyCount);
           this.renderPortModal();
         };
@@ -3559,12 +3607,7 @@ window.SailGame = window.SailGame || {};
         for (const g of cheapGoods) {
           if (this.economy.getEffectiveMult(port.id, g.id) > 0.92 && bought > 0) break;
           while (this.economy.prices[port.id][g.id].stock > 0) {
-            const price = this.world.getBuyPriceAdjusted(port.id, g.id);
-            if (this.world.gold < price) break;
-            const added = cargo.addItem(g.id, { originPort: port.id, originX: port.x, originY: port.y, buyPrice: price });
-            if (!added) break;
-            this.world.gold -= price;
-            this.economy.onPlayerBuy(port.id, g.id);
+            if (!this.world.buyGood(port.id, g.id).ok) break;
             bought++;
           }
         }
@@ -3581,7 +3624,7 @@ window.SailGame = window.SailGame || {};
         const evalNow = this.world.getCombinedEval();
         let sum = 0;
         for (const grid of [cargo, safeBox]) {
-          const goodsNow = grid.items.filter((x) => x.kind === 'good' && x.id !== 'good_chest');
+          const goodsNow = grid.items.filter((x) => x.kind === 'good' && x.id !== 'good_chest' && x.id !== 'good_seawater_filter');
           for (const it of goodsNow) {
             const gain = this.world.getSellPriceAdjusted(it, port.id, evalNow);
             grid.removeItem(it.uid);
@@ -3792,85 +3835,7 @@ window.SailGame = window.SailGame || {};
 
     // ==================== TAB 4 / [U]: 🏛️ 船长特勤处 (Delta Hideout 6 部门升级 + 工坊制造) ====================
     renderHideoutPanel() {
-      const w = this.world;
-      const hb = w.getHideoutBonuses();
-      const facCards = (G.HIDEOUT_FACILITIES || []).map((f) => {
-        const lv = Number(w.hideout[f.id]) || 0;
-        const maxLv = f.levels.length;
-        const curTier = lv > 0 ? f.levels[lv - 1] : null;
-        const nextTier = lv < maxLv ? f.levels[lv] : null;
-        const pips = Array.from({ length: maxLv }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
-        const canUp = nextTier && w.gold >= nextTier.cost;
-        let curText = curTier ? curTier.label : '尚未扩建（Lv.0 基础状态）';
-        if (f.id === 'safe_box' && !curTier) curText = '基础 2×1（2格）保险箱 · 可锁 1×1「海洋之泪」';
-        return `
-          <div class="fac-card ${!nextTier ? 'maxed' : ''}" style="border-top-color:${f.color};">
-            <div class="fac-hd">
-              <strong>${f.name}</strong>
-              <span class="tag gold">Lv.${lv}/${maxLv}</span>
-            </div>
-            <div class="fac-lv-pips">${pips}</div>
-            <div class="fac-desc">${f.desc}</div>
-            <div class="fac-cur">当前生效：${curText}</div>
-            <div class="fac-next">${nextTier ? `下一级 Lv.${nextTier.lv}：${nextTier.label}` : '👑 该部门已达满级巅峰！'}</div>
-            ${nextTier
-              ? `<button class="px-btn sm ${canUp ? 'gold' : 'disabled'}" data-upgrade-fac="${f.id}" ${canUp ? '' : 'disabled'}>🏛️ 升级 Lv.${nextTier.lv} (${nextTier.cost.toLocaleString()} G)</button>`
-              : `<span class="cur-badge" style="text-align:center;">✅ 已满级</span>`}
-          </div>`;
-      }).join('');
-
-      const wsLv = hb.workshopLv;
-      const wsCards = (G.WORKSHOP_RECIPES || []).map((r) => {
-        const unlocked = wsLv >= r.reqLv;
-        const canCraft = unlocked && w.gold >= r.cost;
-        return `
-          <div class="ws-card ${unlocked ? '' : 'locked'}">
-            <div>
-              <strong>${r.name}</strong>
-              <small>${r.desc}</small>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
-              <span style="font-size:12px;font-weight:800;color:#ffe494;font-variant-numeric:tabular-nums;">${r.cost.toLocaleString()} G</span>
-              ${unlocked
-                ? `<button class="px-btn sm ${canCraft ? 'cyan' : 'disabled'}" data-craft="${r.id}" ${canCraft ? '' : 'disabled'}>🔨 立即制造</button>`
-                : `<span class="tag">🔒 需工坊 Lv.${r.reqLv}</span>`}
-            </div>
-          </div>`;
-      }).join('');
-
-      $('modal-body').innerHTML = `
-        <div class="pawn-ribbon" style="margin-bottom:12px;">
-          <div class="ribbon-card gold">
-            <div>
-              <strong>🏛️ 船长特勤处总览（所有升级永久保留 · 全舰通用！）</strong>
-              <span>当前货舱 <b>${w.cargo.cols}×${w.cargo.rows} (${w.cargo.cols * w.cargo.rows}格)</b> · 武器库 <b>${w.armory.cols}×${w.armory.rows}</b> · 保险箱 <b>${w.safeBox.cols}×${w.safeBox.rows}</b> · 航速 <b>+${Math.round(hb.speedPct * 100)}%</b> · 搜刮提速 <b>+${Math.round(hb.searchSpeed * 100)}%</b> · 卖价 <b>+${Math.round(hb.sellBonus * 100)}%</b></span>
-            </div>
-            <span style="font-size:15px;font-weight:800;color:#ffe494;white-space:nowrap;">💰 ${w.gold.toLocaleString()} G</span>
-          </div>
-        </div>
-        <h3 class="sec-h">🏗️ 六大特勤核心部门（升级货舱 / 安全箱 / 航速 / 搜索爆率 / 武器库 / 交易工坊）</h3>
-        <div class="hideout-grid">${facCards}</div>
-        <h3 class="sec-h">🧪 特勤海上工坊 · 军需制造台（当前工坊 Lv.${wsLv}）</h3>
-        <div class="workshop-grid">${wsCards}</div>`;
-
-      $('modal-body').querySelectorAll('[data-upgrade-fac]').forEach((btn) => {
-        btn.onclick = () => {
-          const res = w.upgradeHideout(btn.dataset.upgradeFac);
-          this.showToast(res.msg, res.ok ? 'gold' : 'warn');
-          this._refreshActiveCargoView();
-        };
-      });
-      $('modal-body').querySelectorAll('[data-craft]').forEach((btn) => {
-        btn.onclick = () => {
-          const res = w.craftWorkshopRecipe(btn.dataset.craft);
-          this.showToast(res.msg, res.ok ? 'gold' : 'warn');
-          if (res.itemId) {
-            const tier = G.getItemTier(res.itemId);
-            if (tier.id >= 5) this._showDeltaRevealBanner({ id: res.itemId, baseW: this.assets.getGoodMeta(res.itemId).size[0], baseH: this.assets.getGoodMeta(res.itemId).size[1] }, tier);
-          }
-          this._refreshActiveCargoView();
-        };
-      });
+      this._renderFacilities($('modal-body'), () => this._refreshActiveCargoView());
     }
 
     // ==================== 三角洲双区实时搜刮：敌船武器库（扒炮+火药）+ 敌船货舱（摸大红） ====================
@@ -4270,6 +4235,7 @@ window.SailGame = window.SailGame || {};
 
       const renderModCard = (m) => {
         const md = G.MODULES_DATA[m.id];
+        if (md.craftOnly) return this._craftOnlyCard(m, md);
         const canBuy = this.world.gold >= md.price;
         const ownedCnt = this.world.armory.items.filter((x) => x.id === m.id).length + this.world.armory.holding.filter((x) => x.id === m.id).length;
         return `
@@ -4457,11 +4423,12 @@ window.SailGame = window.SailGame || {};
         };
       });
 
+      this._bindWorkshopLinks($('modal-body'));
       $('modal-body').querySelectorAll('[data-buymod]').forEach((b) => {
         b.onclick = () => {
           const mid = b.dataset.buymod;
           const md = G.MODULES_DATA[mid];
-          if (this.world.gold < md.price) return;
+          if (!md || md.craftOnly || this.world.gold < md.price) return;
           const added = this.world.armory.addItem(mid);
           if (!added) { this.showToast('独立「⚔️ 武器库」空间不够！去「🏛️ 特勤处」升级军械整备台扩容吧！', 'warn'); return; }
           this.world.gold -= md.price;
@@ -5121,7 +5088,7 @@ window.SailGame = window.SailGame || {};
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button id="btn-save-export" class="px-btn sm cyan">📤 生成存档码</button>
                 <button id="btn-save-import" class="px-btn sm gold">📥 导入存档码</button>
-                <button id="btn-reset-save" class="px-btn sm" style="border-color:#ff7066;color:#ffd4cf;">🗑️ 清档重开</button>
+                ${G.canResetSave() ? `<button id="btn-reset-save" class="px-btn sm" style="border-color:#ff7066;color:#ffd4cf;">🗑️ 清档重开</button>` : ''}
               </div>
             </div>
             <textarea id="save-code-box" rows="3" placeholder="点「生成存档码」导出当前航程 JSON，或粘贴存档码后点「导入存档码」恢复进度..."></textarea>
@@ -5159,6 +5126,7 @@ window.SailGame = window.SailGame || {};
         if ($('btn-reset-save')) {
           let armed = false;
           $('btn-reset-save').onclick = () => {
+            if (!G.canResetSave()) return;
             if (!armed) {
               armed = true;
               $('btn-reset-save').textContent = '⚠️ 再点一次确认重开！';
@@ -5239,7 +5207,7 @@ window.SailGame = window.SailGame || {};
       }).join('');
 
       const ev = w.getCombinedEval();
-      const myExotics = [...w.cargo.items, ...(w.safeBox ? w.safeBox.items : [])].filter((i) => i.kind === 'good' && i.id !== 'good_chest');
+      const myExotics = [...w.cargo.items, ...(w.safeBox ? w.safeBox.items : [])].filter((i) => i.kind === 'good' && i.id !== 'good_chest' && i.id !== 'good_seawater_filter');
       const buybackHtml = myExotics.length === 0
         ? `<div class="empty-tip">船舱暂无可寄售珍品；带回紫/小金/绝密大红或海洋之泪来找墨墨可享 140% 珍品收购价喵！</div>`
         : myExotics.map((it) => {

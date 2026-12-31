@@ -1,4 +1,4 @@
-// 《碧海淘金客》双引擎沉浸式航海音频系统 (uilianks/chirp 工作室级 WAV 配乐/环境音/海战音效 + WebAudio 零外链混合总线)
+// 《三角海行动》双引擎沉浸式航海音频系统 (uilianks/chirp 工作室级 WAV 配乐/环境音/海战音效 + WebAudio 零外链混合总线)
 window.SailGame = window.SailGame || {};
 
 (function (G) {
@@ -672,6 +672,32 @@ window.SailGame = window.SailGame || {};
         osc.connect(g); g.connect(this.comp);
         osc.start(st); osc.stop(st + 0.19);
       });
+    }
+
+    playLaser(isRainbow = false) {
+      this.init(); if (!this.ctx || this.muted) return;
+      const ctx = this.ctx, t = ctx.currentTime;
+      const sweep = (type, start, end, volume, duration) => {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(start, t);
+        osc.frequency.exponentialRampToValueAtTime(end, t + duration);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(volume, t + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+        osc.connect(gain); gain.connect(this.comp);
+        osc.start(t); osc.stop(t + duration);
+      };
+      sweep('sawtooth', 2400, 125, 0.095, 0.24);
+      sweep('triangle', 4100, 360, 0.16, 0.19);
+      if (isRainbow) for (const hz of [880, 1100, 1320]) sweep('sine', hz, hz * 0.99, 0.052, 0.34);
+      const noise = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+      noise.buffer = this._noiseBuffer(0.09);
+      filter.type = 'highpass'; filter.frequency.value = 3200;
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      noise.connect(filter); filter.connect(gain); gain.connect(this.comp);
+      noise.start(t);
     }
 
     playLightning() {

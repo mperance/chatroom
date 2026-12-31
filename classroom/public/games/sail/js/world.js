@@ -1,4 +1,4 @@
-// 《碧海淘金客》45° 俯视大世界模拟、驾驶物理、海战、AI 船队、海怪 Boss 与海上搜打撤核心引擎
+// 《三角海行动》45° 俯视大世界模拟、驾驶物理、海战、AI 船队、海怪 Boss 与海上搜打撤核心引擎
 window.SailGame = window.SailGame || {};
 
 (function (G) {
@@ -10,6 +10,16 @@ window.SailGame = window.SailGame || {};
     if (d < 0) d += Math.PI * 2;
     return d - Math.PI;
   }
+
+  function pointToSegmentDist(px, py, x0, y0, x1, y1) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const t = clamp(((px - x0) * dx + (py - y0) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    return dist(px, py, x0 + t * dx, y0 + t * dy);
+  }
+
+  const RED_2X3_POOL = ['good_chest', 'good_royal_crown', 'good_atlantis_astrolabe', 'good_poseidon_statue', 'good_dragon_amber', 'good_golden_flagship'];
+  const FILTER_ID = 'good_seawater_filter';
+  const CRAFT_ONLY_MSG = '需先升级庇护所「军需工坊 Lv.5」后在军需工坊制造！';
 
   class GameWorld {
     constructor(assets, economy, sound) {
@@ -61,7 +71,7 @@ window.SailGame = window.SailGame || {};
       this.regionBonuses = new Set(); // 已领取 75% 海域探索制霸赏金的海域集合
       this.equippedRigId = 'rig_t2';  // 每次出海前装备的武装舱/装备区挂架（可从仓库拖拽更换！）
       this.equippedPackId = 'pack_t2'; // 每次出海前购置/装备的货舱背包（可从仓库拖拽更换，沉船丢失，撤离保留！）
-      this.selectedAmmoId = 'ammo_t1'; // 当前装填使用的 1~6 级火药弹药
+      this.selectedAmmoId = 'ammo_t1'; // 当前装填使用的 1~7 级火药弹药
       this.stashFloors = this._createEmptyStashFloors(); // 母港 4 层分层大仓库（每层 12×10 = 120 格，总计 480 格，沉船 100% 安全！）
       this.activeStashFloor = 0;
       this.cargo = new G.CargoGrid(5, 4, 'good'); // 货舱背包格（容积完全由 equippedPackId 决定，装战利品与备用火药！）
@@ -128,6 +138,7 @@ window.SailGame = window.SailGame || {};
       this.loots = [];       // 漂浮可打捞宝货！
       this.enemies = [];     // 海盗 / 商船 / 铁甲猎舰 / 幽灵舰
       this.bosses = [];      // 章鱼王 & 翡翠海龙王
+      this.laserBeams = [];
       this.projectiles = []; // 炮弹 / 迫击炮 / 鱼叉 / 鬼火 / 海龙雷球
       this.mines = [];       // 玩家投放的漂浮黑火药水雷
       this.smokes = [];      // 烟幕弹掩护区
@@ -827,10 +838,15 @@ window.SailGame = window.SailGame || {};
       };
     }
 
+    buyHarborAmmo(ammoId, target = 'auto') {
+      return this.buyAmmo(ammoId, target);
+    }
+
     buyAmmo(ammoId, target = 'auto') {
       if (this.mode !== 'harbor') return { ok: false, msg: '仅可在母港军需市集补给火药！' };
       const ad = G.AMMO_TYPES && G.AMMO_TYPES[ammoId];
       if (!ad) return { ok: false, msg: '无效火药类型' };
+      if (ad.craftOnly) return { ok: false, msg: CRAFT_ONLY_MSG };
       const lock = this.getMarketUnlockState(ammoId);
       if (!lock.unlocked) return { ok: false, msg: `${ad.name}尚未解锁：${lock.reason}` };
       if (this.gold < ad.packPrice) return { ok: false, msg: `金币不足，购买 ${ad.name}×${ad.packQty} 还差 ${G.formatGold(ad.packPrice - this.gold)}` };
@@ -873,6 +889,7 @@ window.SailGame = window.SailGame || {};
       if (this.mode !== 'harbor') return { ok: false, msg: '仅可在母港军需市集采购军械！' };
       const md = G.MODULES_DATA && G.MODULES_DATA[modId];
       if (!md) return { ok: false, msg: '无效军械模块' };
+      if (md.craftOnly) return { ok: false, msg: CRAFT_ONLY_MSG };
       const lock = this.getMarketUnlockState(modId);
       if (!lock.unlocked) return { ok: false, msg: `该高阶军械尚未解锁：${lock.reason}` };
       if (this.gold < md.price) return { ok: false, msg: `金币不足，还差 ${G.formatGold(md.price - this.gold)}` };
@@ -1298,7 +1315,7 @@ window.SailGame = window.SailGame || {};
       let count = 0;
       let total = 0;
       for (const gr of grids) {
-        const targets = gr.items.filter((x) => x.kind === 'good' && x.id !== 'good_chest');
+        const targets = gr.items.filter((x) => x.kind === 'good' && x.id !== 'good_chest' && x.id !== FILTER_ID);
         for (const it of targets) {
           const val = this.getHarborItemSellValue(it, ev);
           total += val;
@@ -1397,6 +1414,7 @@ window.SailGame = window.SailGame || {};
       });
       const spawnCity = spawnCities[Math.floor(Math.random() * spawnCities.length)] || cities[0] || this.islands[0];
 
+      this.laserBeams = [];
       this.projectiles = [];
       this.weaponCooldowns = {};
       this.repairChannel = null;
@@ -1506,14 +1524,48 @@ window.SailGame = window.SailGame || {};
       return targetGrid ? targetGrid.addItem(itemId, extra) : null;
     }
 
+    _harborGrids() {
+      return [...this.stashFloors, this.cargo, this.safeBox].filter(Boolean);
+    }
+
+    countHarborItem(itemId) {
+      let count = 0;
+      for (const grid of this._harborGrids()) {
+        for (const it of [...grid.items, ...grid.holding]) if (it.id === itemId) count += it.qty || 1;
+      }
+      return count;
+    }
+
+    consumeHarborItem(itemId, qty) {
+      if (!Number.isInteger(qty) || qty < 1 || this.countHarborItem(itemId) < qty) return false;
+      for (const grid of this._harborGrids()) {
+        for (const it of [...grid.items, ...grid.holding]) {
+          if (it.id !== itemId) continue;
+          const amount = it.qty || 1;
+          if (amount <= qty) grid.removeItem(it.uid);
+          else { it.qty -= qty; grid.invalidate(); }
+          qty -= Math.min(amount, qty);
+          if (!qty) return true;
+        }
+      }
+      return false;
+    }
+
     upgradeHideout(facId) {
       const fac = (G.HARBOR_FACILITIES || G.HIDEOUT_FACILITIES || []).find((f) => f.id === facId);
       if (!fac) return { ok: false, msg: '无效港口设施' };
       const curLv = Number(this.hideout[facId]) || 0;
       if (curLv >= fac.levels.length) return { ok: false, msg: `「${fac.name}」已升至满级！` };
       const next = fac.levels[curLv];
+      const reqFilter = next.reqFilter || 1;
+      const have = this.countHarborItem(FILTER_ID);
+      if (have < reqFilter) return {
+        ok: false, missingFilter: true, need: reqFilter, have,
+        msg: `升级庇护所需要「海水过滤器」×${reqFilter}（当前持有 ${have} 个）！仅可在 [5] 核心区击败 Boss 或搜索核心区无人岛获得，无法购买！`,
+      };
       if (this.gold < next.cost) return { ok: false, msg: `金币不足，升级至 Lv.${next.lv} 还差 ${(next.cost - this.gold).toLocaleString()} G！` };
       this.gold -= next.cost;
+      this.consumeHarborItem(FILTER_ID, reqFilter);
       this.hideout[facId] = next.lv;
       this.syncGridCapacities();
       this._recalcPlayerStats(false);
@@ -1531,20 +1583,33 @@ window.SailGame = window.SailGame || {};
       if (wsLv < rec.reqLv) return { ok: false, msg: `需先将「军需工坊」升至 Lv.${rec.reqLv} 解锁！` };
       if (this.gold < rec.cost) return { ok: false, msg: `金币不足，制造需要 ${rec.cost} G！` };
 
-      if (rec.kind === 'ammo') {
-        const added = this.addAmmoToAnyStash(rec.itemId, rec.qty || 30)
-          || (this.cargo && this.cargo.addAmmo(rec.itemId, rec.qty || 30));
-        if (!added) return { ok: false, msg: '母港仓库与货舱均已满，请先腾出 1 格空位！' };
+      if (rec.kind === 'module' || rec.kind === 'ammo') {
+        if (rec.kind === 'module') {
+          if (!this.addItemToAnyStash(rec.itemId)) return { ok: false, msg: '母港仓库需腾出 3×2 空位！' };
+        } else {
+          // 先确认能存下整批，避免仓库满时只制造部分弹药。
+          const maxStack = G.AMMO_TYPES[rec.itemId].maxStack;
+          const grids = [...this._orderedStashFloors(), this.cargo].filter(Boolean);
+          const room = grids.reduce((sum, grid) => sum + (grid.findSpot(1, 1) ? maxStack : 0)
+            + grid.items.reduce((n, it) => n + (it.id === rec.itemId ? maxStack - it.qty : 0), 0), 0);
+          if (room < rec.qty) return { ok: false, msg: '母港仓库与货舱均已满，请先腾出 1 格空位！' };
+          const left = rec.qty - this.addAmmoToAnyStash(rec.itemId, rec.qty);
+          if (left) this.cargo.addAmmo(rec.itemId, left);
+        }
         this.gold -= rec.cost;
-        this.sound.playSnap(true);
+        const tier = G.getItemTier(rec.itemId).id;
+        if (tier >= 6) {
+          this.sound.playTierReveal(tier);
+          this.vfx.spawn('fx_crit_burst', this.player.x, this.player.y, { scale: 1.4, layer: 'top' });
+        } else this.sound.playSnap(true);
         this.saveGame();
-        return { ok: true, msg: `工坊精造完成！${rec.name} 已直存母港仓库！` };
+        return { ok: true, itemId: rec.itemId, msg: `工坊精造完成！${rec.name} 已入库！` };
       }
       if (rec.kind === 'mystery') {
         const r = Math.random();
         let pick = 'good_pearl';
         if (r < 0.01) {
-          const reds = ['good_ocean_tear', 'good_chest', 'good_royal_crown', 'good_atlantis_astrolabe', 'good_poseidon_statue', 'good_dragon_amber', 'good_golden_flagship'];
+          const reds = ['good_ocean_tear', ...RED_2X3_POOL];
           pick = reds[Math.floor(Math.random() * reds.length)];
         } else if (r < 0.11) {
           const golds = ['good_mermaid_tear', 'good_dragonscale', 'good_chalice', 'good_whale_crystal', 'good_phoenix_feather', 'good_relic'];
@@ -1558,7 +1623,7 @@ window.SailGame = window.SailGame || {};
         }
         const added = this.addItemToAnyStash(pick, { originPort: 'harbor_workshop', originX: 760, originY: 1620, buyPrice: rec.cost })
           || (this.cargo && this.cargo.addItem(pick, { originPort: 'harbor_workshop', originX: 760, originY: 1620, buyPrice: rec.cost }));
-        if (!added) return { ok: false, msg: '母港仓库空间放不下这件大货（大红需 3×3 空位）！请先卖出部分藏品！' };
+        if (!added) return { ok: false, msg: '母港仓库空间放不下这件大货（大红需 2×3 空位）！请先卖出部分藏品！' };
         this.gold -= rec.cost;
         this.mysteryCratesOpened++;
         this._recalcPlayerStats(false);
@@ -1704,7 +1769,7 @@ window.SailGame = window.SailGame || {};
 
     // 残骸每格独立抽取，箱子品质只改变抽取次数与紫及以下分布。
     _rollDeltaCrateItems(grade, luckBonus = 0, forcedItems = [], danger = G.getSectorAt(this.player.x, this.player.y).danger,
-      redRate = danger >= 3 ? 0.10 : 0.05, isCore = redRate === 0.10) {
+      redRate = danger >= 3 ? 0.10 : 0.05, isCore = redRate === 0.10, { isIslandLoot = false, isBossDrop = false } = {}) {
       const goldRate = isCore ? 0.18 : 0.12;
       const pools = {
         1: ['good_coffee', 'good_spice', 'good_rum', 'good_ice'],
@@ -1712,14 +1777,26 @@ window.SailGame = window.SailGame || {};
         3: ['good_ambergris', 'good_ambrosia', 'good_star_chart', 'good_goldbar'],
         4: ['good_pearl', 'good_contraband', 'good_cat_idol', 'good_siren_harp'],
         5: ['good_mermaid_tear', 'good_dragonscale', 'good_chalice', 'good_whale_crystal', 'good_phoenix_feather', 'good_relic'],
-        6: ['good_ocean_tear', 'good_chest', 'good_royal_crown', 'good_atlantis_astrolabe', 'good_poseidon_statue', 'good_dragon_amber', 'good_golden_flagship'],
+        6: ['good_ocean_tear', ...RED_2X3_POOL],
       };
       const pickFrom = (t) => pools[t][Math.floor(Math.random() * pools[t].length)];
-      const ids = [...forcedItems];
+      const ids = forcedItems.filter(id => id !== FILTER_ID &&
+        (!isIslandLoot || isCore || G.getItemTier(id).id !== 6 || RED_2X3_POOL.includes(id)));
 
       const rollOne = () => {
         const r = Math.random();
-        if (r < redRate) return Math.random() < 0.20 ? 'good_ocean_tear' : pickFrom(6);
+        if (r < redRate) {
+          if (isIslandLoot) {
+            if (isCore) {
+              const roll = Math.random();
+              if (roll < 0.38) return FILTER_ID;
+              if (roll < 0.50) return 'good_ocean_tear';
+            }
+            return RED_2X3_POOL[Math.floor(Math.random() * RED_2X3_POOL.length)];
+          }
+          if (isCore && isBossDrop && Math.random() < 0.40) return FILTER_ID;
+          return Math.random() < 0.20 ? 'good_ocean_tear' : pickFrom(6);
+        }
         if (r < redRate + goldRate) return pickFrom(5);
         if (grade === 'boss') {
           if (r < 0.62) return pickFrom(4);
@@ -1744,6 +1821,7 @@ window.SailGame = window.SailGame || {};
 
       const targetCount = grade === 'boss' ? 6 : (grade === 'elite' ? 5 : 4);
       while (ids.length < targetCount) ids.push(rollOne());
+      if (isCore && isBossDrop && !isIslandLoot && !ids.includes(FILTER_ID) && Math.random() < 0.55) ids.push(FILTER_ID);
       return ids;
     }
 
@@ -1751,7 +1829,7 @@ window.SailGame = window.SailGame || {};
       const grade = opts.grade || 'std';
       const sector = G.getSectorAt(x, y);
       const danger = opts.danger ?? sector.danger;
-      const isCore = opts.isCore ?? sector.isCore;
+      const isCore = !!sector.isCore;
       const redRate = opts.redRate ?? (isCore ? 0.10 : 0.05);
       const cols = grade === 'boss' ? 7 : 6;
       const rows = grade === 'boss' ? 6 : (grade === 'elite' ? 5 : 4);
@@ -1759,7 +1837,9 @@ window.SailGame = window.SailGame || {};
       const speedFactor = 1 + hb.searchSpeed;
 
       // 1. 敌船货舱（按海域危险度分层产出，前期白/绿/蓝，高危区紫/小金/大红！）
-      const itemIds = this._rollDeltaCrateItems(grade, hb.luckBonus, opts.forcedItems || [], danger, redRate, isCore);
+      const itemIds = this._rollDeltaCrateItems(grade, hb.luckBonus, opts.forcedItems || [], danger, redRate, isCore, {
+        isIslandLoot: !!opts.isIslandLoot, isBossDrop: !!opts.isBossDrop,
+      });
       const layout = new G.CargoGrid(cols, rows, 'good');
       if (Math.random() < 0.42) {
         const kitId = grade === 'boss' ? (Math.random() < 0.25 ? 'kit_t5' : 'kit_t4')
@@ -1801,7 +1881,7 @@ window.SailGame = window.SailGame || {};
         return sb - sa;
       });
       for (const mid of sortedMods) {
-        if (!G.MODULES_DATA[mid]) continue;
+        if (!G.MODULES_DATA[mid] || G.MODULES_DATA[mid].craftOnly) continue;
         const it = armoryLayout.addItem(mid, { originPort: 'wreck_armory', originX: x, originY: y, buyPrice: 0 });
         if (!it) continue;
         const tier = G.getItemTier(mid);
@@ -1811,7 +1891,7 @@ window.SailGame = window.SailGame || {};
         it.searchDur = Math.max(0.26, Number((tier.searchSec / speedFactor).toFixed(2)));
       }
       for (const am of (loadout.ammo || [])) {
-        if (!G.AMMO_TYPES || !G.AMMO_TYPES[am.id]) continue;
+        if (!G.AMMO_TYPES?.[am.id] || G.AMMO_TYPES[am.id].craftOnly) continue;
         const it = armoryLayout.makeItem(am.id, { qty: am.qty || 24 });
         if (!armoryLayout.placeAuto(it)) continue;
         const tier = G.getItemTier(am.id);
@@ -2703,6 +2783,21 @@ window.SailGame = window.SailGame || {};
           }
         }
       }
+    }
+
+    buyGood(portId, goodId, grid = this.cargo, placement = null) {
+      const gd = G.GOODS_DATA[goodId];
+      if (!gd || gd.lootOnly || goodId === FILTER_ID) return { ok: false, msg: '该藏品无法购买！' };
+      const port = this.islands.find(i => i.id === portId);
+      if (!port || !(this.economy.prices[portId]?.[goodId]?.stock > 0)) return { ok: false, msg: '该货物已售罄！' };
+      const price = this.getBuyPriceAdjusted(portId, goodId);
+      if (this.gold < price) return { ok: false, msg: '金币不足！' };
+      const item = grid.makeItem(goodId, { originPort: portId, originX: port.x, originY: port.y, buyPrice: price });
+      const placed = placement ? grid.insertItemAt(item, placement.gx, placement.gy, placement.rotated) : grid.placeAuto(item);
+      if (!placed) return { ok: false, msg: '货舱空间不足！' };
+      this.gold -= price;
+      this.economy.onPlayerBuy(portId, goodId);
+      return { ok: true, item, ev: this._recalcPlayerStats(false) };
     }
 
     getBuyPriceAdjusted(portId, goodId) {
@@ -3664,6 +3759,8 @@ window.SailGame = window.SailGame || {};
     }
 
     buyFromBazaar(itemId, price) {
+      if (G.MODULES_DATA[itemId]?.craftOnly || G.AMMO_TYPES[itemId]?.craftOnly) return { ok: false, msg: CRAFT_ONLY_MSG };
+      if (!this.getBazaarDeals().some(d => d.id === itemId && d.price === price)) return { ok: false, msg: '集市暂无该商品！' };
       if (this.gold < price) return { ok: false, msg: `金币不足，喵～还差 ${price - this.gold} G！` };
       const added = this.addSmartItem(itemId, {
         originPort: 'moonlight_bazaar', originX: this.bazaarShip.x, originY: this.bazaarShip.y, buyPrice: price,
@@ -3808,6 +3905,49 @@ window.SailGame = window.SailGame || {};
       return null;
     }
 
+    _fireLaser(shot) {
+      const { x, y, angle, range, rainbow, isCrit, dmg, armorPen, ammoTier, burnDmg } = shot;
+      if (this.sound.playLaser) this.sound.playLaser(rainbow);
+      else this.sound.playLightning();
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      // 取射线与实心岛屿碰撞圆最近的入射点。
+      let length = range;
+      for (const island of this.islands) {
+        const ax = island.x - x, ay = island.y - y;
+        const along = ax * dx + ay * dy;
+        const cross = ax * dy - ay * dx;
+        const square = island.islandRadius ** 2 - cross ** 2;
+        if (square < 0) continue;
+        const half = Math.sqrt(square);
+        if (along + half >= 0) length = Math.min(length, Math.max(0, along - half));
+      }
+      const x2 = x + dx * length, y2 = y + dy * length;
+      this.laserBeams.push({ x0: x, y0: y, x1: x2, y1: y2, rainbow, isCrit, age: 0, life: 0.26, width: rainbow ? 12 : 9 });
+      if (this.mpConnected) this.net.sendFire({ ...shot, x2, y2, vx: dx * 1800, vy: dy * 1800 });
+      if (!length) return;
+
+      const hit = (target, remote = false) => {
+        if (target.dead || target.hp <= 0 || pointToSegmentDist(target.x, target.y, x, y, x2, y2) > (target.radius || 30) + shot.radius) return false;
+        if (!remote && burnDmg) {
+          target.burnTimer = 4;
+          target.burnDps = burnDmg;
+          target.burnTier = ammoTier;
+        }
+        this.vfx.spawn('fx_crit_burst', target.x, target.y, { scale: isCrit ? 1.25 : 0.65, layer: 'top' });
+        this.spawnParticles(target.x, target.y, 10, rainbow ? '#62ffef' : '#ff2e55', 175, 3);
+        return true;
+      };
+      // 击沉会立即从 enemies 删除目标，使用快照避免漏击相邻船。
+      for (const e of [...this.enemies]) if (hit(e)) this._damageEnemy(e, dmg, e.x, e.y, isCrit, armorPen, ammoTier);
+      for (const b of this.bosses) if (hit(b)) this._damageBoss(b, dmg, isCrit, armorPen, ammoTier);
+      for (const f of (this.forts || [])) if (hit(f)) this._damageFort(f, dmg, isCrit, armorPen);
+      if (this.mpConnected) {
+        for (const p of this.remotePlayers) {
+          if (hit(p, true)) this._hitRemoteShip(p, { ...shot, x: p.x, y: p.y });
+        }
+      }
+    }
+
     // 玩家开火：依次触发独立武器库内所有冷却就绪的火炮，每门炮消耗 1 发当前选中火药并按弹药等级计算伤害与破甲！
     firePlayerWeapons(targetX, targetY) {
       if (this.mode !== 'raid' || this.paused || this.dockedPort) return false;
@@ -3844,7 +3984,7 @@ window.SailGame = window.SailGame || {};
         const isCrit = (w.critChance || 0) > 0 && Math.random() < w.critChance;
         const ammoDmgMult = activeAmmo.dmgMult || 1.0;
         const ammoTier = activeAmmo.penTier || activeAmmo.tier;
-        const armorPen = Math.min(0.98, (activeAmmo.armorPen || 0) + (w.bonusArmorPen || 0));
+        const armorPen = Math.min(ammoTier >= 7 ? 1 : 0.98, (activeAmmo.armorPen || 0) + (w.bonusArmorPen || 0));
         const ammoBurn = Math.max(w.burnDmg || 0, activeAmmo.burn ? 16 : 0);
         const wDmg = Math.round(w.dmg * dmgScale * ammoDmgMult * (isCrit ? critMult : 1.0));
         const wRange = Math.round(w.range * rangeScale);
@@ -3865,6 +4005,11 @@ window.SailGame = window.SailGame || {};
           });
           this.vfx.spawn('fx_soul_leech', mx, my, { scale: 0.56, layer: 'top' });
           this.spawnParticles(mx, my, 6, '#8a5bd6', 120, 3.5);
+        } else if (w.weaponType === 'laser') {
+          this._fireLaser({
+            x: mx, y: my, angle: aimAngle, radius: 10, kind: 'laser', dmg: wDmg, ammoTier, armorPen,
+            range: wRange, rainbow: !!activeAmmo.rainbow, isCrit, burnDmg: ammoBurn, weaponName: '天枢聚能激光炮',
+          });
         } else if (w.weaponType === 'trident') {
           this.sound.playLightning();
           this.cam.shake = Math.max(this.cam.shake, 5);
@@ -3991,9 +4136,10 @@ window.SailGame = window.SailGame || {};
             scale: 0.52, angle: aimAngle, layer: 'top',
           });
         }
-        if (this.mpConnected) {
-          for (let i = firstShot; i < this.projectiles.length; i++) {
-            const pr = this.projectiles[i];
+        for (let i = firstShot; i < this.projectiles.length; i++) {
+          const pr = this.projectiles[i];
+          pr.rainbow = !!activeAmmo.rainbow;
+          if (this.mpConnected) {
             pr.weaponName = this.assets.getItemMeta(w.id)?.name || w.weaponType;
             this.net.sendFire(pr);
           }
@@ -4016,6 +4162,7 @@ window.SailGame = window.SailGame || {};
 
     update(dt) {
       this.net?.update(dt);
+      if (this.laserBeams.length) this.laserBeams = this.laserBeams.filter(beam => (beam.age += dt) < beam.life);
       if (this.mpEnabled && (!this.net.active || (this.mode === 'raid' && !this.mpConnected))) return;
       this.dryFireNoticeCd = Math.max(0, (this.dryFireNoticeCd || 0) - dt);
       if (this.mode === 'harbor') {
@@ -4913,16 +5060,20 @@ window.SailGame = window.SailGame || {};
       }
     }
 
+    _hitRemoteShip(target, pr) {
+      this.net.sendPvpHit(target.userId, pr);
+      // 只预估命中反馈，船血由对方快照确认。晶盾先承伤。
+      const absorbed = Math.min(target.shield || 0, pr.dmg);
+      target.shield = (target.shield || 0) - absorbed;
+      if (pr.dmg > absorbed) this._hitArmor(target, pr.dmg - absorbed, pr.ammoTier, pr.armorPen, pr.x, pr.y, pr.isCrit);
+    }
+
     _hitRemoteShips(pr, radius, splash = false) {
       if (!this.mpConnected || pr.escort) return false;
       for (const target of this.remotePlayers) {
         if (target.inSmoke || target.hp <= 0 || Math.abs(target.x - pr.x) > radius + 30 ||
             Math.abs(target.y - pr.y) > radius + 30 || dist(pr.x, pr.y, target.x, target.y) > radius + 30) continue;
-        this.net.sendPvpHit(target.userId, pr);
-        // 只预估命中反馈，船血由对方快照确认。晶盾先承伤。
-        const absorbed = Math.min(target.shield || 0, pr.dmg);
-        target.shield = (target.shield || 0) - absorbed;
-        if (pr.dmg > absorbed) this._hitArmor(target, pr.dmg - absorbed, pr.ammoTier, pr.armorPen, pr.x, pr.y, pr.isCrit);
+        this._hitRemoteShip(target, pr);
         if (!splash) return true;
       }
       return false;
@@ -4947,6 +5098,10 @@ window.SailGame = window.SailGame || {};
           const u = Math.min(1, pr.age / pr.flightTime);
           pr.x = pr.sx + (pr.tx - pr.sx) * u;
           pr.y = pr.sy + (pr.ty - pr.sy) * u;
+          if (pr.rainbow) {
+            (pr.trail ||= []).push([pr.x, pr.y - (pr.z || 0)]);
+            if (pr.trail.length > 8) pr.trail.shift();
+          }
           pr.z = Math.sin(u * Math.PI) * 95;
           if (u >= 1) {
             this.vfx.spawn('fx_powder_keg', pr.tx, pr.ty, { scale: 0.72, layer: 'top' });
@@ -4984,7 +5139,7 @@ window.SailGame = window.SailGame || {};
         const stepX = pr.vx * dt, stepY = pr.vy * dt;
         if (!pr.trail) pr.trail = [];
         pr.trail.push([pr.x, pr.y]);
-        if (pr.trail.length > 5) pr.trail.shift();
+        if (pr.trail.length > (pr.rainbow ? 8 : 5)) pr.trail.shift();
         pr.x += stepX; pr.y += stepY;
         pr.traveled += Math.hypot(stepX, stepY);
 
@@ -5234,7 +5389,7 @@ window.SailGame = window.SailGame || {};
       const shattered = newArmorHp === 0;
       let hpDmg = 0;
       if (gap <= 0) {
-        const fleshMult = gap === 0 ? 0.85 : gap === -1 ? 0.95 : 1;
+        const fleshMult = ammoTier >= 7 ? 1 : gap === 0 ? 0.85 : gap === -1 ? 0.95 : 1;
         hpDmg = Math.max(1, Math.round(rawFleshDmg * fleshMult));
       } else if (shattered) {
         hpDmg = Math.round(rawFleshDmg * ((armorDmg - targetArmorHp) / armorDmg));
@@ -5265,7 +5420,9 @@ window.SailGame = window.SailGame || {};
       }
       if (hit.hpDmg) {
         this.vfx.spawn('fx_hull_hit', hx, hy, { scale: crit ? 0.65 : 0.48, layer: 'top' });
-        this.addFloatText(target.x, y, `${crit ? '💥 ' : ''}-${hit.hpDmg}`, target === this.player ? '#ff6b6b' : '#ffe57f', crit ? 1.2 : 1);
+        const slayer = ammoTier >= 7 && this.bosses.includes(target);
+        if (slayer) this.addFloatText(target.x, y, `🌈 弑神 -${hit.hpDmg}`, 'rainbow', crit ? 1.65 : 1.4);
+        else this.addFloatText(target.x, y, `${crit ? '💥 ' : ''}-${hit.hpDmg}`, target === this.player ? '#ff6b6b' : '#ffe57f', crit ? 1.2 : 1);
       }
       return hit.hpDmg;
     }
@@ -5323,7 +5480,11 @@ window.SailGame = window.SailGame || {};
 
     _damageBoss(b, dmg, isCrit = false, armorPen = 0, ammoTier = 0) {
       if (b.dead) return;
-      const raw = dmg * (this.figureheadId === 'fig_kraken' ? 1.15 : 1);
+      const bossDmgMult = ammoTier >= 7 ? (G.AMMO_TYPES.ammo_t7?.bossDmgMult || 3.2) : 1;
+      const raw = dmg * bossDmgMult * (this.figureheadId === 'fig_kraken' ? 1.15 : 1);
+      if (ammoTier >= 7) {
+        for (const color of ['#ff4080', '#ffc540', '#48ffe6', '#b378ff']) this.spawnParticles(b.x, b.y, 5, color, 210, 4);
+      }
       b.hp -= this._hitArmor(b, raw, ammoTier, armorPen, b.x, b.y, isCrit);
 
       // Boss 血量首次跌破 50%：触发「狂暴二阶段」震波咆哮！
@@ -5366,6 +5527,7 @@ window.SailGame = window.SailGame || {};
         // Boss 宝库按击沉点所在海区抽取货舱珍宝。
         if (b.id === 'monster_whale_phantom') this.whaleSlain = true;
         this.spawnWreckCrate(b.x, b.y, {
+          isBossDrop: true,
           grade: 'boss',
           name: `👑 ${b.name}·秘宝残骸`,
         });
@@ -6424,6 +6586,8 @@ window.SailGame = window.SailGame || {};
     }
 
     resetNewGame() {
+      if (!G.canResetSave() && this.hasSave()) return false;
+      this.laserBeams = [];
       try {
         localStorage.removeItem(G.SAVE_KEY);
         localStorage.removeItem('sail_raiders_save_v2');

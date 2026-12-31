@@ -48,7 +48,7 @@ function sanitizeSailSavePayload(raw) {
 }
 
 /**
- * Persistent per-student cloud save store for 《碧海淘金客 · 像素大航海》
+ * Persistent per-student cloud save store for 《三角海行动 · 像素大航海》
  * (standalone progression, no CS points minted).
  */
 function createSailProfileStore(options = {}) {

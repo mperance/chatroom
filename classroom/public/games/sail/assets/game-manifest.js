@@ -1,17 +1,17 @@
-// Auto-generated offline-safe manifest for 《碧海淘金客》 (file:/// compatible)
+// Auto-generated offline-safe manifest for 《三角海行动》 (file:/// compatible)
 window.SAIL_GAME_MANIFEST = {
   "project": "sail-raiders",
   "version": "pxl-truepixel-v2",
   "artStack": "uilianks/pxl + patch-gg/pixelfx (0% AI diffusion)",
-  "generatedAt": "2026-12-30T08:04:57.321Z",
+  "generatedAt": "2026-12-31T10:48:41.384Z",
   "counts": {
     "shipClasses": 11,
     "shipDirSprites": 44,
     "islands": 12,
     "monsters": 6,
-    "props": 113,
-    "goods": 28,
-    "modules": 31,
+    "props": 114,
+    "goods": 29,
+    "modules": 32,
     "portraits": 10,
     "vfx": 47
   },
@@ -1444,6 +1444,13 @@ window.SAIL_GAME_MANIFEST = {
       "h": 26
     },
     {
+      "id": "ammo_t7",
+      "name": "7级虹光弑神弹",
+      "file": "assets/pxl/out/delta_packs_ammo/sprites/ammo_t7.png",
+      "w": 26,
+      "h": 26
+    },
+    {
       "id": "pack_t1",
       "name": "1级帆布轻舱袋",
       "file": "assets/pxl/out/delta_packs_ammo/sprites/pack_t1.png",
@@ -1704,11 +1711,11 @@ window.SAIL_GAME_MANIFEST = {
       "id": "good_chest",
       "name": "满载藏宝箱",
       "size": [
-        3,
+        2,
         3
       ],
       "tag": "传奇",
-      "synergy": "成功带回安全港直接开箱爆巨款！",
+      "synergy": "【2×3 绝密大红】成功带回安全港直接开箱爆巨款！",
       "file": "assets/pxl/out/items_goods/sprites/good_chest.png",
       "w": 46,
       "h": 46
@@ -1769,11 +1776,11 @@ window.SAIL_GAME_MANIFEST = {
       "id": "good_royal_crown",
       "name": "沉没黄金海王冠",
       "size": [
-        3,
+        2,
         3
       ],
       "tag": "大红",
-      "synergy": "【3×3 绝密大红】上下左右紧邻的每一件贸易货物售价直接+35%！",
+      "synergy": "【2×3 绝密大红】上下左右紧邻的每一件贸易货物售价直接+35%！",
       "file": "assets/pxl/out/fleet_and_treasures/sprites/good_royal_crown.png",
       "w": 48,
       "h": 48
@@ -1857,6 +1864,19 @@ window.SAIL_GAME_MANIFEST = {
       "h": 26
     },
     {
+      "id": "good_seawater_filter",
+      "name": "海水过滤器",
+      "size": [
+        3,
+        3
+      ],
+      "tag": "唯一3×3红",
+      "synergy": "【唯一 3×3 绝密大红 · 庇护所升级必要产物】无法在任何商店购买！仅可在 [5] 核心区击败 Boss 或搜索核心区无人岛摸出！携舱净水续航 +3HP/s，回港用于升级庇护所设施！",
+      "file": "assets/pxl/out/delta_red_treasures/sprites/good_seawater_filter.png",
+      "w": 58,
+      "h": 58
+    },
+    {
       "id": "good_ocean_tear",
       "name": "海洋之泪",
       "size": [
@@ -1873,11 +1893,11 @@ window.SAIL_GAME_MANIFEST = {
       "id": "good_atlantis_astrolabe",
       "name": "亚特兰蒂斯黄金浑天仪",
       "size": [
-        3,
+        2,
         3
       ],
       "tag": "大红",
-      "synergy": "【3×3 绝密大红】古文明星象仪！携舱测绘视野+200，四邻星图/珍宝售价+30%！",
+      "synergy": "【2×3 绝密大红】古文明星象仪！携舱测绘视野+200，四邻星图/珍宝售价+30%！",
       "file": "assets/pxl/out/delta_red_treasures/sprites/good_atlantis_astrolabe.png",
       "w": 58,
       "h": 58
@@ -1886,11 +1906,11 @@ window.SAIL_GAME_MANIFEST = {
       "id": "good_poseidon_statue",
       "name": "海神三叉戟黄金巨像",
       "size": [
-        3,
+        2,
         3
       ],
       "tag": "大红",
-      "synergy": "【3×3 绝密大红】海神圣像！携舱全船暴击伤害+15%，四邻货物售价+30%！",
+      "synergy": "【2×3 绝密大红】海神圣像！携舱全船暴击伤害+15%，四邻货物售价+30%！",
       "file": "assets/pxl/out/delta_red_treasures/sprites/good_poseidon_statue.png",
       "w": 58,
       "h": 58
@@ -1899,11 +1919,11 @@ window.SAIL_GAME_MANIFEST = {
       "id": "good_dragon_amber",
       "name": "深海巨龙琥珀心",
       "size": [
-        3,
+        2,
         3
       ],
       "tag": "大红",
-      "synergy": "【3×3 绝密大红】封印远古龙心的巨型琥珀！紧邻海龙翠鳞/火凤羽双方售价狂涨+45%！",
+      "synergy": "【2×3 绝密大红】封印远古龙心的巨型琥珀！紧邻海龙翠鳞/火凤羽双方售价狂涨+45%！",
       "file": "assets/pxl/out/delta_red_treasures/sprites/good_dragon_amber.png",
       "w": 58,
       "h": 58
@@ -1912,11 +1932,11 @@ window.SAIL_GAME_MANIFEST = {
       "id": "good_golden_flagship",
       "name": "皇家传国金帆船模",
       "size": [
-        3,
+        2,
         3
       ],
       "tag": "大红",
-      "synergy": "【3×3 绝密大红】纯金传世船模！紧邻皇家金锭/丝绸/青花瓷使其售价暴涨+40%！",
+      "synergy": "【2×3 绝密大红】纯金传世船模！紧邻皇家金锭/丝绸/青花瓷使其售价暴涨+40%！",
       "file": "assets/pxl/out/delta_red_treasures/sprites/good_golden_flagship.png",
       "w": 58,
       "h": 58
@@ -2273,6 +2293,19 @@ window.SAIL_GAME_MANIFEST = {
       "file": "assets/pxl/out/spectral_finale/sprites/mod_soul_cannon.png",
       "w": 38,
       "h": 24
+    },
+    {
+      "id": "mod_prism_laser",
+      "name": "天枢聚能激光炮",
+      "size": [
+        3,
+        2
+      ],
+      "tag": "红武激光",
+      "synergy": "【绝密红武 · 3×2 贯穿高能激光炮】庇护所军需工坊 Lv.5 限定制造！发射瞬间贯穿激光束横扫敌舰与 Boss！配 7 级虹光彩弹触发彩虹激光毁灭打击！紧邻火药/望远镜/晶盾仪大幅增伤！",
+      "file": "assets/pxl/out/delta_red_treasures/sprites/mod_prism_laser.png",
+      "w": 50,
+      "h": 34
     },
     {
       "id": "mod_aegis_shield",

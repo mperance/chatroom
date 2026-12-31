@@ -14423,7 +14423,6 @@
   function openFps3dStage() {
     if (!stage) return;
     if (typeof closeGameStage === "function") closeGameStage();
-    if (typeof closeSnakeStage === "function") closeSnakeStage();
     if (typeof window.closeArenaStage === "function") window.closeArenaStage();
 
     initThreeWorld();

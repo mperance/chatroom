@@ -1,16 +1,10 @@
-/* Shared presentation mode for the snake, arena, and drawing game stages. */
+/* Shared presentation mode for classroom game stages. */
 (() => {
   "use strict";
 
   const PRESENTING_CLASS = "game-stage-presenting";
   const ROOT_CLASS = "has-game-presentation";
   const configs = [
-    {
-      stage: document.getElementById("snake-game-stage"),
-      button: document.getElementById("snake-fullscreen-btn"),
-      content: () => document.querySelector("#snake-game-stage .snake-canvas-wrapper"),
-      canvas: () => document.getElementById("snake-canvas")
-    },
     {
       stage: document.getElementById("arena-game-stage"),
       button: document.getElementById("arena-fullscreen-btn"),
@@ -215,7 +209,7 @@
     state.observer.observe(state.stage);
     const header = state.stage.querySelector(".game-stage-header");
     const content = getConfig(state.stage)?.content();
-    const controls = state.stage.querySelector(".arena-controls-bar, .snake-controls-bar");
+    const controls = state.stage.querySelector(".arena-controls-bar");
     [header, content, controls].forEach((element) => {
       if (element) state.observer.observe(element);
     });

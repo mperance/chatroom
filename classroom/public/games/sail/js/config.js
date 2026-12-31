@@ -1,4 +1,4 @@
-// 《碧海淘金客》核心数值、动态行情配置与连携规则表 (file:/// offline safe)
+// 《三角海行动》核心数值、动态行情配置与连携规则表 (file:/// offline safe)
 window.SailGame = window.SailGame || {};
 
 (function (G) {
@@ -84,7 +84,16 @@ window.SailGame = window.SailGame || {};
   ];
 
   // 《三角洲行动》同款 6 阶品质色系与转圈搜索时长配置！
+  G.isChatroomEmbed = false;
+  G.isTeacher = null;
+  G.canResetSave = function () {
+    if (G.isTeacher === true) return true;
+    if (G.isTeacher === false) return false;
+    return !G.isChatroomEmbed;
+  };
+
   G.LOOT_TIERS = {
+    7: { id: 7, key: 'rainbow', name: '虹彩弑神', short: '彩', color: '#ff66ff', bg: 'linear-gradient(135deg, rgba(255,71,87,0.28), rgba(250,204,21,0.26), rgba(56,189,248,0.28), rgba(192,132,252,0.30))', border: '#ff77ff', glow: 'rgba(255, 119, 255, 0.78)', searchSec: 2.55, rainbow: true },
     1: { id: 1, key: 'white',  name: '普通',   short: '白',   color: '#cbd5e1', bg: 'rgba(148, 163, 184, 0.16)', border: '#94a3b8', glow: 'rgba(203, 213, 225, 0.25)', searchSec: 0.48 },
     2: { id: 2, key: 'green',  name: '精良',   short: '绿',   color: '#4ade80', bg: 'rgba(34, 197, 94, 0.18)',   border: '#22c55e', glow: 'rgba(74, 222, 128, 0.32)',  searchSec: 0.68 },
     3: { id: 3, key: 'blue',   name: '稀有',   short: '蓝',   color: '#38bdf8', bg: 'rgba(14, 165, 233, 0.20)',  border: '#38bdf8', glow: 'rgba(56, 189, 248, 0.38)',  searchSec: 0.92 },
@@ -165,10 +174,10 @@ window.SailGame = window.SailGame || {};
   G.CARGO_PACKS = [
     { id: 'pack_t1', name: '帆布轻舱袋',     tier: 1, cols: 4, rows: 3, price: 240,   reqArmoryLv: 0, desc: '12 格白阶基础跑刀袋，廉价轻便，适合低成本试水搜刮' },
     { id: 'pack_t2', name: '橡木商旅舱',     tier: 2, cols: 5, rows: 4, price: 950,   reqArmoryLv: 0, desc: '20 格绿阶实用中型货舱，开局标配，装满战利品绰绰有余' },
-    { id: 'pack_t3', name: '铁箍远洋舱',     tier: 3, cols: 6, rows: 4, price: 3800,  reqArmoryLv: 0, desc: '24 格蓝阶远洋战备货舱，稳稳塞下 3×3 绝密大红！' },
+    { id: 'pack_t3', name: '铁箍远洋舱',     tier: 3, cols: 6, rows: 4, price: 3800,  reqArmoryLv: 0, desc: '24 格蓝阶远洋战备货舱，装下 3×3 海水过滤器与 2×3 大红！' },
     { id: 'pack_t4', name: '秘银扩容巨舱',   tier: 4, cols: 7, rows: 5, price: 13500, reqArmoryLv: 1, desc: '35 格紫阶精英扩容货舱，兼顾大红、多组备用火药与连携' },
-    { id: 'pack_t5', name: '皇家黄金大货舱', tier: 5, cols: 8, rows: 5, price: 38000, reqArmoryLv: 3, desc: '40 格金阶豪商旗舰货舱，一次可装两件 3×3 大红+满舱小金！' },
-    { id: 'pack_t6', name: '海皇重型巨舱',   tier: 6, cols: 9, rows: 6, price: 88000, reqArmoryLv: 4, desc: '54 格红阶终极重型货舱，战区狂扫多件 3×3 绝密大红！' },
+    { id: 'pack_t5', name: '皇家黄金大货舱', tier: 5, cols: 8, rows: 5, price: 38000, reqArmoryLv: 3, desc: '40 格金阶豪商旗舰货舱，一次可装两件 2×3 大红+满舱小金！' },
+    { id: 'pack_t6', name: '海皇重型巨舱',   tier: 6, cols: 9, rows: 6, price: 88000, reqArmoryLv: 4, desc: '54 格红阶终极重型货舱，战区狂扫3×3 海水过滤器与 2×3 大红！' },
   ];
 
   // ==================== 6 级硬核火药弹药体系（6 级红弹 7,000 一发！穿甲等级严格克制护甲等级！） ====================
@@ -181,10 +190,18 @@ window.SailGame = window.SailGame || {};
     ammo_t4: { id: 'ammo_t4', name: '4级紫晶火药',   short: '4级弹', tier: 4, penTier: 4, reqArmoryLv: 1, dmgMult: 1.22, armorPen: 0.58, linkFireRate: 0.18, linkDmg: 0.28, linkPen: 0.22, linkRange: 0.10, unitPrice: 650,  packQty: 15, packPrice: 9750,  maxStack: 60, color: '#c084fc', desc: '4级穿甲 · 肉伤122% · 直穿≤4级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+18%/伤+28%/射程+10%' },
     ammo_t5: { id: 'ammo_t5', name: '5级黄金爆裂粉', short: '5级弹', tier: 5, penTier: 5, reqArmoryLv: 3, dmgMult: 1.30, armorPen: 0.80, linkFireRate: 0.20, linkDmg: 0.38, linkPen: 0.30, linkCrit: 0.10, unitPrice: 2200, packQty: 10, packPrice: 22000, maxStack: 60, color: '#facc15', desc: '5级穿甲 · 肉伤130% · 直穿≤5级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+20%/伤+38%/暴击+10%' },
     ammo_t6: { id: 'ammo_t6', name: '6级龙炎红火药', short: '6级弹', tier: 6, penTier: 6, reqArmoryLv: 4, dmgMult: 1.38, armorPen: 0.98, linkFireRate: 0.22, linkDmg: 0.50, linkPen: 0.40, linkCrit: 0.16, linkBurn: 24, burn: true, unitPrice: 7000, packQty: 5, packPrice: 35000, maxStack: 60, color: '#ff4757', desc: '6级穿甲 · 肉伤138% · 直穿≤6级甲，7K/发 · 紧邻火炮：射速+22%/伤+50%/暴击+16%/炽炎灼烧' },
+    ammo_t7: {
+      id: 'ammo_t7', name: '7级虹光弑神弹', short: '7级彩弹', tier: 7, penTier: 7,
+      reqArmoryLv: 5, reqWorkshopLv: 5, craftOnly: true, rainbow: true,
+      dmgMult: 1.65, bossDmgMult: 3.20, armorPen: 1.00,
+      linkFireRate: 0.25, linkDmg: 0.60, linkPen: 0.50, linkCrit: 0.22, linkBurn: 36, burn: true,
+      unitPrice: 12000, packQty: 5, packPrice: 60000, maxStack: 60, color: '#ff66ff',
+      desc: '【7级彩色弹 · Boss专杀 3.2× 超高伤害！】7级全穿甲无视6级重甲 · 升级庇护所「军需工坊 Lv.5」后可制造 · 紧邻火炮：射速+25%/伤+60%/暴击+22%/虹炎灼烧'
+    },
   };
-  G.AMMO_ORDER = ['ammo_t1', 'ammo_t2', 'ammo_t3', 'ammo_t4', 'ammo_t5', 'ammo_t6'];
+  G.AMMO_ORDER = ['ammo_t1', 'ammo_t2', 'ammo_t3', 'ammo_t4', 'ammo_t5', 'ammo_t6', 'ammo_t7'];
 
-  // 28 种贸易/搜打撤藏品完整经济、三角洲色阶(tier 1~6)与占格规则表（全盘同步 180K 红船与 7K 红弹经济！）
+  // 29 种贸易/搜打撤藏品完整经济、三角洲色阶(tier 1~6)与占格规则表（全盘同步 180K 红船与 7K 红弹经济！）
   G.GOODS_DATA = {
     // ⚪ 白（tier 1 · 基础贸易与保鲜品，1×1 / 1×2 / 2×1）
     good_coffee:     { basePrice: 240, weight: 1, rarity: 1, tier: 1, specialty: ['port_spice', 'port_mistisle'], highDemand: ['port_ironforge', 'port_frost', 'port_coralbay'], tag: '普通', color: '#cbd5e1' },
@@ -213,6 +230,7 @@ window.SailGame = window.SailGame || {};
     good_phoenix_feather: { basePrice: 35000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_ironforge', 'port_volcano_outpost', 'port_spice', 'port_blackmarket'], tag: '小金', color: '#facc15', lootOnly: true },
     good_relic:           { basePrice: 38000, weight: 3, rarity: 5, tier: 5, specialty: [], highDemand: ['port_blackmarket', 'port_mistisle', 'port_tortuga', 'port_sunhaven'], tag: '小金', color: '#facc15', lootOnly: true, cursed: true },
     // 🔴 大红（tier 6 · 外围 5% / 核心 10% 绝密巨宝：95K ~ 188K！出一件直接起飞！）
+    good_seawater_filter: { basePrice: 220000, weight: 8, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_ironforge', 'port_blackmarket'], tag: '唯一3×3红', color: '#ff4757', lootOnly: true, coreExclusive: true, hideoutMaterial: true },
     good_chest:              { basePrice: 95000,  weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_blackmarket', 'port_volcano_outpost'], tag: '绝密大红', color: '#ff4757', lootOnly: true, isChest: true },
     good_royal_crown:        { basePrice: 115000, weight: 5, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_tortuga', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
     good_atlantis_astrolabe: { basePrice: 128000, weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_mistisle', 'port_sunhaven', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
@@ -257,6 +275,12 @@ window.SailGame = window.SailGame || {};
     mod_sonar_bell:  { price: 13500, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'utility', sonarBoost: true, visionBonus: 90, color: '#c084fc', desc: '【寻宝声纳神钟】按 [X] 声纳冷却缩半至15秒，必浮起高阶可搜索沉船箱！' },
     // 🟡 小金（Tier 5 · 后期传奇神炮，前期不出现，需军械船坞 Lv.3 或击败深海 Boss / 禁区缴获！）
     mod_trident:     { price: 58000, weight: 3, tier: 5, reqArmoryLv: 3, kind: 'weapon', weaponType: 'trident',    dmg: 42, cd: 1.48, range: 470, projSpeed: 560, count: 1, chainCount: 2, color: '#facc15', desc: '【小金 4×2 海神三叉戟雷炮】巨型雷炮连锁弹射2艘敌舰！紧邻晶盾仪/金声纳+40%伤且连锁+1！' },
+    mod_prism_laser: {
+      price: 120000, weight: 4, tier: 6, reqArmoryLv: 5, reqWorkshopLv: 5, craftOnly: true,
+      kind: 'weapon', weaponType: 'laser', dmg: 56, cd: 0.90, range: 640, projSpeed: 1800,
+      count: 1, pierce: true, burnDmg: 16, color: '#ff2e55',
+      desc: '【绝密红武 3×2 天枢聚能激光炮】升级庇护所「军需工坊 Lv.5」后制造！发射贯穿式高能激光束同时洞穿沿途敌舰与 Boss，配 7 级彩弹爆发毁天灭地！'
+    },
     mod_soul_cannon: { price: 65000, weight: 3, tier: 5, reqArmoryLv: 3, kind: 'weapon', weaponType: 'soul',       dmg: 40, cd: 1.25, range: 470, projSpeed: 540, count: 1, lifesteal: 0.18, color: '#facc15', desc: '【小金 3×3 幽灵噬魂魔炮】巨型魔炮命中按18%伤害实时吸血！紧邻静默铃/晶盾仪+45%伤且吸血30%！' },
     mod_aegis_shield:{ price: 42000, weight: 1, tier: 5, reqArmoryLv: 2, kind: 'utility', shieldBonus: 85, color: '#facc15', desc: '【小金神装 · 海神庇护晶盾仪】+85可再生碧青晶盾！紧邻铁甲/修船台再+35HP！' },
     mod_overclock_turbine: { price: 36000, weight: 1, tier: 5, reqArmoryLv: 2, kind: 'utility', speedBonus: 32, dashCdReduce: 0.25, unlocksDash: true, color: '#facc15', desc: '【解锁 [Space] 涡轮疾驰！】航速+32节、疾驰冷却-25%！紧邻副帆/撞角+25%撞伤！' },
@@ -272,11 +296,11 @@ window.SailGame = window.SailGame || {};
       desc: '扩建造船厂停泊位上限（初始 3 艘），并逐级解锁紫/金/红阶重型战船建造',
       baseCap: 3,
       levels: [
-        { lv: 1, cost: 4500,   cap: 5,  label: '造船厂容量升至 5 艘 · 解锁紫船建造' },
-        { lv: 2, cost: 18000,  cap: 7,  label: '造船厂容量升至 7 艘 · 解锁金船建造' },
-        { lv: 3, cost: 55000,  cap: 9,  label: '造船厂容量升至 9 艘 · 解锁红船建造' },
-        { lv: 4, cost: 120000, cap: 12, label: '造船厂容量升至 12 艘 · 舰队轮换自由' },
-        { lv: 5, cost: 240000, cap: 16, label: '造船厂容量升至 16 艘 · 皇家超级船坞' },
+        { lv: 1, reqFilter: 1, cost: 4500,   cap: 5,  label: '造船厂容量升至 5 艘 · 解锁紫船建造' },
+        { lv: 2, reqFilter: 1, cost: 18000,  cap: 7,  label: '造船厂容量升至 7 艘 · 解锁金船建造' },
+        { lv: 3, reqFilter: 1, cost: 55000,  cap: 9,  label: '造船厂容量升至 9 艘 · 解锁红船建造' },
+        { lv: 4, reqFilter: 2, cost: 120000, cap: 12, label: '造船厂容量升至 12 艘 · 舰队轮换自由' },
+        { lv: 5, reqFilter: 2, cost: 240000, cap: 16, label: '造船厂容量升至 16 艘 · 皇家超级船坞' },
       ],
     },
     {
@@ -284,12 +308,12 @@ window.SailGame = window.SailGame || {};
       name: '秘密保险箱',
       icon: '🔐',
       color: '#ff4757',
-      desc: '沉船 100% 不掉的加密暗格，可锁海洋之泪、高阶红弹甚至 3×3 大红',
+      desc: '沉船 100% 不掉的加密暗格，可锁海洋之泪、高阶红弹甚至 3×3 海水过滤器',
       baseSize: [2, 1],
       levels: [
-        { lv: 1, cost: 8000,  size: [2, 2], label: '2×2（4格）铁壁保险箱' },
-        { lv: 2, cost: 28000, size: [3, 2], label: '3×2（6格）暗钢保险箱' },
-        { lv: 3, cost: 85000, size: [3, 3], label: '3×3（9格）海王保险箱（直锁 9 格大红）' },
+        { lv: 1, reqFilter: 1, cost: 8000,  size: [2, 2], label: '2×2（4格）铁壁保险箱' },
+        { lv: 2, reqFilter: 1, cost: 28000, size: [3, 2], label: '3×2（6格）暗钢保险箱' },
+        { lv: 3, reqFilter: 2, cost: 85000, size: [3, 3], label: '3×3（9格）海王保险箱（直锁唯一 3×3 海水过滤器）' },
       ],
     },
     {
@@ -299,11 +323,11 @@ window.SailGame = window.SailGame || {};
       color: '#45e5d2',
       desc: '永久提升全船航速与顺风疾驰响应，摸完大红极速撤离',
       levels: [
-        { lv: 1, cost: 3500,   speedPct: 0.10, dashCdPct: 0.06, label: '航速 +10% · 疾驰冷却 -6%' },
-        { lv: 2, cost: 12000,  speedPct: 0.20, dashCdPct: 0.12, label: '航速 +20% · 疾驰冷却 -12%' },
-        { lv: 3, cost: 32000,  speedPct: 0.30, dashCdPct: 0.18, label: '航速 +30% · 疾驰冷却 -18%' },
-        { lv: 4, cost: 72000,  speedPct: 0.38, dashCdPct: 0.24, label: '航速 +38% · 疾驰冷却 -24%' },
-        { lv: 5, cost: 140000, speedPct: 0.46, dashCdPct: 0.30, label: '航速 +46% · 疾驰冷却 -30%' },
+        { lv: 1, reqFilter: 1, cost: 3500,   speedPct: 0.10, dashCdPct: 0.06, label: '航速 +10% · 疾驰冷却 -6%' },
+        { lv: 2, reqFilter: 1, cost: 12000,  speedPct: 0.20, dashCdPct: 0.12, label: '航速 +20% · 疾驰冷却 -12%' },
+        { lv: 3, reqFilter: 1, cost: 32000,  speedPct: 0.30, dashCdPct: 0.18, label: '航速 +30% · 疾驰冷却 -18%' },
+        { lv: 4, reqFilter: 2, cost: 72000,  speedPct: 0.38, dashCdPct: 0.24, label: '航速 +38% · 疾驰冷却 -24%' },
+        { lv: 5, reqFilter: 2, cost: 140000, speedPct: 0.46, dashCdPct: 0.30, label: '航速 +46% · 疾驰冷却 -30%' },
       ],
     },
     {
@@ -313,11 +337,11 @@ window.SailGame = window.SailGame || {};
       color: '#c084fc',
       desc: '大幅缩短残骸转圈鉴定时间，强化高危残骸透视与情报收益',
       levels: [
-        { lv: 1, cost: 4000,   searchSpeed: 0.22, luckBonus: 0.15, label: '搜包提速 +22% · 残骸情报 +15%' },
-        { lv: 2, cost: 14000,  searchSpeed: 0.44, luckBonus: 0.30, label: '搜包提速 +44% · 残骸情报 +30%' },
-        { lv: 3, cost: 36000,  searchSpeed: 0.68, luckBonus: 0.45, label: '搜包提速 +68% · 雷达透视残骸' },
-        { lv: 4, cost: 80000,  searchSpeed: 0.92, luckBonus: 0.62, label: '搜包提速 +92% · 深度情报强化' },
-        { lv: 5, cost: 155000, searchSpeed: 1.20, luckBonus: 0.80, label: '搜包提速 +120% · 全海情报巅峰' },
+        { lv: 1, reqFilter: 1, cost: 4000,   searchSpeed: 0.22, luckBonus: 0.15, label: '搜包提速 +22% · 残骸情报 +15%' },
+        { lv: 2, reqFilter: 1, cost: 14000,  searchSpeed: 0.44, luckBonus: 0.30, label: '搜包提速 +44% · 残骸情报 +30%' },
+        { lv: 3, reqFilter: 1, cost: 36000,  searchSpeed: 0.68, luckBonus: 0.45, label: '搜包提速 +68% · 雷达透视残骸' },
+        { lv: 4, reqFilter: 2, cost: 80000,  searchSpeed: 0.92, luckBonus: 0.62, label: '搜包提速 +92% · 深度情报强化' },
+        { lv: 5, reqFilter: 2, cost: 155000, searchSpeed: 1.20, luckBonus: 0.80, label: '搜包提速 +120% · 全海情报巅峰' },
       ],
     },
     {
@@ -327,11 +351,11 @@ window.SailGame = window.SailGame || {};
       color: '#ff944d',
       desc: '解锁军需市集紫/金/红阶火炮、装备舱、货舱与高穿弹药，并永久增强火力与耐久',
       levels: [
-        { lv: 1, cost: 4200,   addCols: 0, addRows: 0, dmgPct: 0.08, hpBonus: 40,  label: '解锁紫阶军械/4级弹 · 炮伤 +8% · +40HP' },
-        { lv: 2, cost: 15000,  addCols: 0, addRows: 0, dmgPct: 0.15, hpBonus: 85,  label: '解锁金阶配件 · 炮伤 +15% · +85HP' },
-        { lv: 3, cost: 42000,  addCols: 0, addRows: 0, dmgPct: 0.22, hpBonus: 135, label: '解锁金阶神炮/装备舱/5级弹 · 炮伤 +22% · +135HP' },
-        { lv: 4, cost: 95000,  addCols: 0, addRows: 0, dmgPct: 0.28, hpBonus: 185, label: '解锁红阶装备舱/货舱/6级弹 · 炮伤 +28% · +185HP' },
-        { lv: 5, cost: 180000, addCols: 0, addRows: 0, dmgPct: 0.36, hpBonus: 250, label: '全阶军械满级精通 · 炮伤 +36% · +250HP' },
+        { lv: 1, reqFilter: 1, cost: 4200,   addCols: 0, addRows: 0, dmgPct: 0.08, hpBonus: 40,  label: '解锁紫阶军械/4级弹 · 炮伤 +8% · +40HP' },
+        { lv: 2, reqFilter: 1, cost: 15000,  addCols: 0, addRows: 0, dmgPct: 0.15, hpBonus: 85,  label: '解锁金阶配件 · 炮伤 +15% · +85HP' },
+        { lv: 3, reqFilter: 1, cost: 42000,  addCols: 0, addRows: 0, dmgPct: 0.22, hpBonus: 135, label: '解锁金阶神炮/装备舱/5级弹 · 炮伤 +22% · +135HP' },
+        { lv: 4, reqFilter: 2, cost: 95000,  addCols: 0, addRows: 0, dmgPct: 0.28, hpBonus: 185, label: '解锁红阶装备舱/货舱/6级弹 · 炮伤 +28% · +185HP' },
+        { lv: 5, reqFilter: 2, cost: 180000, addCols: 0, addRows: 0, dmgPct: 0.36, hpBonus: 250, label: '全阶军械满级精通 · 炮伤 +36% · +250HP' },
       ],
     },
     {
@@ -341,11 +365,11 @@ window.SailGame = window.SailGame || {};
       color: '#4ade80',
       desc: '永久提升港口战利品回收价，并解锁低价自造紫/金/红火药与绝密盲盒',
       levels: [
-        { lv: 1, cost: 3200,   sellBonus: 0.06, label: '卖出收益 +6% · 解锁 4 级紫火药特惠自造' },
-        { lv: 2, cost: 11000,  sellBonus: 0.12, label: '卖出收益 +12% · 解锁 5 级黄金爆裂粉自造' },
-        { lv: 3, cost: 30000,  sellBonus: 0.18, label: '卖出收益 +18% · 解锁绝密打捞盲盒' },
-        { lv: 4, cost: 68000,  sellBonus: 0.24, label: '卖出收益 +24% · 解锁 6 级龙炎红火药自造' },
-        { lv: 5, cost: 135000, sellBonus: 0.32, label: '卖出收益 +32% · 全线高阶军需特惠自造' },
+        { lv: 1, reqFilter: 1, cost: 3200,   sellBonus: 0.06, label: '卖出收益 +6% · 解锁 4 级紫火药特惠自造' },
+        { lv: 2, reqFilter: 1, cost: 11000,  sellBonus: 0.12, label: '卖出收益 +12% · 解锁 5 级黄金爆裂粉自造' },
+        { lv: 3, reqFilter: 1, cost: 30000,  sellBonus: 0.18, label: '卖出收益 +18% · 解锁绝密打捞盲盒' },
+        { lv: 4, reqFilter: 2, cost: 68000,  sellBonus: 0.24, label: '卖出收益 +24% · 解锁 6 级龙炎红火药自造' },
+        { lv: 5, reqFilter: 2, cost: 135000, sellBonus: 0.32, label: '解锁 7 级彩色 Boss 专杀弹 & 绝密红色激光炮制造 · 卖价 +32%' },
       ],
     },
   ];
@@ -357,6 +381,8 @@ window.SailGame = window.SailGame || {};
     { id: 'craft_ammo_t5', reqLv: 2, cost: 11000, itemId: 'ammo_t5', qty: 7,  name: '5级黄金爆裂粉 ×7', desc: '工坊 71 折自造 7 发黄金破甲弹（市价 15.4K），直存母港仓库', kind: 'ammo' },
     { id: 'craft_secret_box', reqLv: 3, cost: 8800, name: '绝密深海盲盒', desc: '开启抽取高阶藏品（严格遵循 1% 大红 / 10% 小金爆率）', kind: 'mystery' },
     { id: 'craft_ammo_t6', reqLv: 4, cost: 15500, itemId: 'ammo_t6', qty: 3,  name: '6级龙炎红火药 ×3', desc: '工坊 74 折自造 3 发天价龙炎红弹（市价 21K），直存母港仓库', kind: 'ammo' },
+    { id: 'craft_ammo_t7', reqLv: 5, cost: 28000, itemId: 'ammo_t7', qty: 5, name: '7级虹光弑神弹 ×5', desc: '【彩色 Boss 专杀弹 · 3.2× 对 Boss 巨伤】庇护所工坊 Lv.5 解锁自造，直存母港仓库', kind: 'ammo', rainbow: true },
+    { id: 'craft_red_laser', reqLv: 5, cost: 120000, itemId: 'mod_prism_laser', name: '天枢聚能激光炮（红武）', desc: '【绝密红色激光武器 · 3×2】发射高能贯穿激光束，庇护所工坊 Lv.5 解锁自造，直存母港仓库', kind: 'module', tier: 6 },
   ];
 
   // 动态突发商讯模板（每 38~55 秒随机爆发一条，推动全海跑商高潮！）

@@ -7,6 +7,7 @@ window.SailGame = window.SailGame || {};
       this.world = world;
       this.isChatroomEmbed = !!(window.parent && window.parent !== window &&
         window.location?.origin !== 'null' && new URLSearchParams(window.location.search).get('embed') === 'chatroom');
+      G.isChatroomEmbed = this.isChatroomEmbed;
       world.mpEnabled = this.isChatroomEmbed;
       world.mpConnected = false;
       world.mpOnlineCount = 0;
@@ -28,6 +29,8 @@ window.SailGame = window.SailGame || {};
         const msg = e.data;
         if (msg?.type === 'SAIL_WS_EVENT') this.handle(msg.message);
         if (msg?.type === 'SAIL_INIT') {
+          G.isTeacher = (msg.user?.isTeacher ?? msg.isTeacher ?? (msg.user?.role === 'teacher')) === true;
+          world.callbacks.onResetPermissionChange?.();
           this.username = msg.user?.username || msg.user?.name || '';
           this.selfUserId = msg.user?.userId || this.selfUserId;
         }
@@ -101,6 +104,7 @@ window.SailGame = window.SailGame || {};
       const vy = pr.vy ?? (pr.ty - pr.y) / pr.flightTime;
       const speed = Math.hypot(vx, vy);
       this.send('sail_fire', {
+        rainbow: !!pr.rainbow, x2: pr.x2, y2: pr.y2,
         x: pr.x, y: pr.y, vx, vy, speed, angle: pr.angle ?? Math.atan2(vy, vx),
         size: pr.radius, style: pr.kind, color: G.LOOT_TIERS[pr.ammoTier]?.color || '#ffe494',
         dmg: pr.dmg, ammoTier: pr.ammoTier, pen: pr.armorPen, life: pr.flightTime || pr.range / speed,
@@ -228,10 +232,17 @@ window.SailGame = window.SailGame || {};
           if (i >= 0) this.remotePlayers.splice(i, 1);
           break;
         }
-        case 'sail_remote_fire':
-          if (d.shooterId !== this.selfUserId) this.remoteProjectiles.push({ ...d, age: 0 });
+        case 'sail_fire':
+        case 'sail_remote_fire': {
+          if (d.shooterId === this.selfUserId) break;
+          if (d.style === 'laser' && [d.x, d.y, d.x2, d.y2].every(Number.isFinite)) {
+            const rainbow = !!d.rainbow || d.ammoTier >= 7;
+            w.laserBeams.push({ x0: d.x, y0: d.y, x1: d.x2, y1: d.y2, rainbow, isCrit: !!d.isCrit, age: 0, life: 0.26, width: rainbow ? 12 : 9 });
+          } else this.remoteProjectiles.push({ ...d, age: 0 });
           break;
+        }
         case 'sail_pvp_damage':
+          if (d.style === 'laser' && w.player.invuln <= 0) w.player.burnTimer = Math.max(w.player.burnTimer, 4);
           w._damagePlayer(d.dmg, d.hitX, d.hitY, '⚔️ 玩家 ' + d.attackerName, d.ammoTier, d.pen, d.attackerId, d.attackerName);
           break;
         case 'sail_pvp_hit_fx': {
@@ -366,6 +377,10 @@ window.SailGame = window.SailGame || {};
       }
       for (let i = this.remoteProjectiles.length - 1; i >= 0; i--) {
         const pr = this.remoteProjectiles[i];
+        if (pr.rainbow || pr.ammoTier >= 7) {
+          (pr.trail ||= []).push([pr.x, pr.y]);
+          if (pr.trail.length > 8) pr.trail.shift();
+        }
         pr.x += pr.vx * dt;
         pr.y += pr.vy * dt;
         pr.age += dt;

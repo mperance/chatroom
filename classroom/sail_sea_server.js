@@ -18,7 +18,7 @@ function clean(value, limit, fallback = "") {
 }
 
 function tier(value, fallback = 1) {
-  return Math.trunc(clamp(value, 1, 6, fallback));
+  return Math.trunc(clamp(value, 1, 7, fallback));
 }
 
 function sectorAt(x, y) {
@@ -217,7 +217,10 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
       vx: clamp(p.vx, -10000, 10000, 0), vy: clamp(p.vy, -10000, 10000, 0),
       angle: clamp(p.angle, -1e5, 1e5, s.angle),
       color: clean(p.color, 32, "#fff"), size: clamp(p.size, 1, 100),
-      style: clean(p.style, 32), dmg: clamp(p.dmg, 1, 450),
+      style: clean(p.style, 32), dmg: clamp(p.dmg, 1, 900),
+      rainbow: !!p.rainbow,
+      x2: Number.isFinite(p.x2) ? clamp(p.x2, 0, WIDTH) : undefined,
+      y2: Number.isFinite(p.y2) ? clamp(p.y2, 0, HEIGHT) : undefined,
       ammoTier: tier(p.ammoTier), pen: clamp(p.pen, 0, 1000),
       speed: clamp(p.speed, 0, 10000), life: clamp(p.life, 0, 60, 3)
     }, { except: player, volatile: true });
@@ -228,7 +231,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     if (!target || target === player) return;
     const damage = {
       attackerId: player.state.userId, attackerName: player.state.username,
-      dmg: clamp(p.dmg, 1, 450), pen: clamp(p.pen, 0, 1000), ammoTier: tier(p.ammoTier),
+      dmg: clamp(p.dmg, 1, 900), pen: clamp(p.pen, 0, 1000), ammoTier: tier(p.ammoTier),
       weaponName: clean(p.weaponName, 40), style: clean(p.style, 32),
       hitX: clamp(p.hitX, 0, WIDTH, target.state.x), hitY: clamp(p.hitY, 0, HEIGHT, target.state.y)
     };
@@ -352,7 +355,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     }
     if (type === "sail_deploy") {
       if (paused || !isEnabled()) {
-        safeSend(ws, { type: "sail_error", payload: { message: "老师已暂停【碧海淘金客】。" } });
+        safeSend(ws, { type: "sail_error", payload: { message: "老师已暂停【三角海行动】。" } });
       } else {
         deploy(ws, user, p, now);
       }
@@ -391,7 +394,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     if (player?.sockets.delete(ws) && !player.sockets.size) leave(player, "disconnect");
   }
 
-  function pauseAll(reason = "老师已暂停【碧海淘金客】。") {
+  function pauseAll(reason = "老师已暂停【三角海行动】。") {
     paused = true;
     stopTick();
     const recipients = new Set(subscribers);

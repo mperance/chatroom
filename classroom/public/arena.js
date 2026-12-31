@@ -5360,7 +5360,6 @@
       state.returnFocusElement = activeEl;
     }
     if (typeof closeGameStage === "function") closeGameStage();
-    if (typeof closeSnakeStage === "function") closeSnakeStage();
     if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
     if (typeof window.closeMagePkStage === "function") window.closeMagePkStage();
 

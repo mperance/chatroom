@@ -78,7 +78,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-31-sail-v3";
+const CLIENT_BUILD_VERSION = "2026-12-31-sail-v4";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -86,7 +86,6 @@ let isGlobalMuted = false;
 let globalMuteUndoTimeout = null;
 let globalMuteUndoUntil = 0;
 const gameConfig = {
-  snakeEnabled: true,
   drawEnabled: true,
   arenaEnabled: true,
   fps3dEnabled: true,
@@ -102,7 +101,6 @@ const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
   ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
   : 0;
 const gameGraceTimers = {
-  snake: null,
   draw: null,
   arena: null,
   fps3d: null,
@@ -115,7 +113,6 @@ const gameGraceTimers = {
   vibe: null
 };
 const gameShutdownGenerations = {
-  snake: 0,
   draw: 0,
   arena: 0,
   fps3d: 0,
@@ -128,7 +125,6 @@ const gameShutdownGenerations = {
   vibe: 0
 };
 const gameShutdownEndsAt = {
-  snake: 0,
   draw: 0,
   arena: 0,
   fps3d: 0,
@@ -141,7 +137,6 @@ const gameShutdownEndsAt = {
   vibe: 0
 };
 const gameArchives = {
-  snake: null,
   draw: null,
   arena: null,
   fps3d: null,
@@ -154,7 +149,6 @@ const gameArchives = {
   vibe: null
 };
 const GAME_CONFIG_KEYS = {
-  snake: "snakeEnabled",
   draw: "drawEnabled",
   arena: "arenaEnabled",
   fps3d: "fps3dEnabled",
@@ -167,7 +161,6 @@ const GAME_CONFIG_KEYS = {
   vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
-  snake: "多人贪吃蛇大作战",
   draw: "你画我猜趣味画板",
   arena: "平台枪战",
   fps3d: "3D团队死斗(Dust2)",
@@ -176,7 +169,7 @@ const GAME_DISPLAY_NAMES = {
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
   magepk: "贵族魔法PK场",
-  sail: "碧海淘金客",
+  sail: "三角海行动",
   vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
@@ -673,10 +666,6 @@ function broadcastToAdmins(wss, dataObj) {
 
 function getGameShutdownSnapshot() {
   return {
-    snake: {
-      active: !!gameGraceTimers.snake,
-      endsAt: gameShutdownEndsAt.snake || 0
-    },
     draw: {
       active: !!gameGraceTimers.draw,
       endsAt: gameShutdownEndsAt.draw || 0
@@ -797,16 +786,6 @@ groups.set("grp_lobby", {
   groupId: "grp_lobby",
   name: "云课堂全员大厅",
   avatar: "群",
-  creatorId: "system",
-  members: new Set(),
-  isDefault: true,
-  createdAt: Date.now()
-});
-
-groups.set("snake_lobby", {
-  groupId: "snake_lobby",
-  name: "多人贪吃蛇大作战",
-  avatar: "蛇",
   creatorId: "system",
   members: new Set(),
   isDefault: true,
@@ -1130,442 +1109,6 @@ function endDrawGame(game) {
 }
 
 // ============================================================================
-
-// ============================================================================
-// 2.2 现代多人贪吃蛇大作战游戏引擎 (Omnidirectional Slither Engine)
-// ============================================================================
-
-const SNAKE_ARENA_WIDTH = 1200;
-const SNAKE_ARENA_HEIGHT = 800;
-const MAX_SNAKE_FOOD_COUNT = 80;
-const SNAKE_BASE_SPEED = 3.6;
-const SNAKE_BOOST_SPEED = 27.2;
-const SNAKE_SEG_DISTANCE = 9.0;
-const SNAKE_INIT_LENGTH = 12;
-const SNAKE_BODY_RADIUS = 10;
-const SNAKE_TURN_RATE = 0.28;
-const SNAKE_GRID_COLS = 60;
-const SNAKE_GRID_ROWS = 40;
-const SNAKE_TICK_MS = Math.max(33, Math.min(100, Number(process.env.SNAKE_TICK_MS) || 50));
-
-const SNAKE_COLORS = [
-  "#10b981", "#3b82f6", "#f59e0b", "#ec4899",
-  "#8b5cf6", "#06b6d4", "#ef4444", "#eab308"
-];
-
-const snakeRooms = new Map();
-const socketSnakeRoom = new Map();
-
-function subscribeSnakeViewer(room, ws) {
-  const previousRoomId = socketSnakeRoom.get(ws);
-  if (previousRoomId && previousRoomId !== room.roomId) {
-    const previousRoom = snakeRooms.get(previousRoomId);
-    if (previousRoom) previousRoom.viewers.delete(ws);
-  }
-  room.viewers.add(ws);
-  socketSnakeRoom.set(ws, room.roomId);
-}
-
-function unsubscribeSnakeViewer(ws) {
-  const roomId = socketSnakeRoom.get(ws);
-  if (!roomId) return;
-  const room = snakeRooms.get(roomId);
-  if (room) room.viewers.delete(ws);
-  socketSnakeRoom.delete(ws);
-}
-
-function getOrCreateSnakeRoom(roomId = "grp_lobby") {
-  if (!snakeRooms.has(roomId)) {
-    const room = {
-      roomId,
-      snakes: new Map(),
-      foods: [],
-      nextFoodId: 1,
-      foodsDirty: true,
-      foodsVersion: 1,
-      tickSeq: 0,
-      timer: null,
-      viewers: new Set()
-    };
-    spawnSnakeInitialFoods(room);
-    snakeRooms.set(roomId, room);
-  }
-  return snakeRooms.get(roomId);
-}
-
-function spawnSnakeFood(room, count = 1, isSpecial = false, atX = null, atY = null) {
-  for (let i = 0; i < count; i++) {
-    let fx = atX;
-    let fy = atY;
-    if (fx === null || fy === null) {
-      fx = Math.floor(Math.random() * (SNAKE_ARENA_WIDTH - 80)) + 40;
-      fy = Math.floor(Math.random() * (SNAKE_ARENA_HEIGHT - 80)) + 40;
-    } else {
-      fx = Math.max(20, Math.min(SNAKE_ARENA_WIDTH - 20, fx + (Math.random() - 0.5) * 26));
-      fy = Math.max(20, Math.min(SNAKE_ARENA_HEIGHT - 20, fy + (Math.random() - 0.5) * 26));
-    }
-    const color = isSpecial
-      ? ["#fbbf24", "#f43f5e", "#a855f7", "#06b6d4"][Math.floor(Math.random() * 4)]
-      : ["#ef4444", "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6"][Math.floor(Math.random() * 7)];
-    room.foods.push({
-      id: room.nextFoodId++,
-      x: Math.round(fx),
-      y: Math.round(fy),
-      value: isSpecial ? 2 : 1,
-      color,
-      rad: isSpecial ? 5.5 : 3.5
-    });
-  }
-  if (count > 0) {
-    room.foodsDirty = true;
-    room.foodsVersion = (room.foodsVersion || 0) + 1;
-  }
-}
-
-function spawnSnakeInitialFoods(room) {
-  room.foods = [];
-  spawnSnakeFood(room, MAX_SNAKE_FOOD_COUNT, false);
-}
-
-function startSnakeLoop(room) {
-  if (room.timer) return;
-  room.timer = setInterval(() => {
-    updateSnakeRoom(room);
-  }, SNAKE_TICK_MS);
-}
-
-function stopSnakeLoopIfEmpty(room) {
-  let hasAlive = false;
-  for (const s of room.snakes.values()) {
-    if (s.isAlive) {
-      hasAlive = true;
-      break;
-    }
-  }
-  if (!hasAlive && room.timer) {
-    clearInterval(room.timer);
-    room.timer = null;
-  }
-}
-
-function updateSnakeRoom(room) {
-  const aliveSnakes = Array.from(room.snakes.values()).filter(s => s.isAlive);
-  if (aliveSnakes.length === 0) {
-    stopSnakeLoopIfEmpty(room);
-    return;
-  }
-  const now = Date.now();
-
-  // 1. 全向角度平滑插值与头部速度计算
-  aliveSnakes.forEach((snake) => {
-    if (typeof snake.targetAngle === "number") {
-      let diff = snake.targetAngle - snake.angle;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-
-      if (Math.abs(diff) < SNAKE_TURN_RATE) {
-        snake.angle = snake.targetAngle;
-      } else {
-        snake.angle += Math.sign(diff) * SNAKE_TURN_RATE;
-      }
-    }
-
-    const isBoost = snake.isBoosting && snake.body.length > 6;
-    const currentSpeed = isBoost ? SNAKE_BOOST_SPEED : SNAKE_BASE_SPEED;
-
-    if (isBoost) {
-      snake.boostTicks = (snake.boostTicks || 0) + 1;
-      if (snake.boostTicks >= 16) {
-        snake.boostTicks = 0;
-        if (snake.body.length > 6) {
-          const tail = snake.body.pop();
-          snake.length = snake.body.length;
-          if (room.foods.length < MAX_SNAKE_FOOD_COUNT + 40) {
-            spawnSnakeFood(room, 1, false, tail.x, tail.y);
-          }
-        }
-      }
-    }
-
-    const head = snake.body[0];
-    snake.pendingHead = {
-      x: Math.round(head.x + Math.cos(snake.angle) * currentSpeed),
-      y: Math.round(head.y + Math.sin(snake.angle) * currentSpeed)
-    };
-  });
-
-  // 2. 快速碰撞判定 (AABB 预过滤 + 平方距离比较，零开方运算)
-  const deadThisTick = new Set();
-  const r = SNAKE_BODY_RADIUS;
-  const hitRadius = SNAKE_BODY_RADIUS * 1.55;
-  const hitRadiusSq = hitRadius * hitRadius;
-  const headHitRadius = SNAKE_BODY_RADIUS * 1.7;
-  const headHitRadiusSq = headHitRadius * headHitRadius;
-
-  // 蛇级包围盒先排除远处目标，避免多人长蛇场景重复扫描整条身体。
-  aliveSnakes.forEach((snake) => {
-    let minX = snake.pendingHead.x;
-    let maxX = snake.pendingHead.x;
-    let minY = snake.pendingHead.y;
-    let maxY = snake.pendingHead.y;
-    for (let i = 0; i < snake.body.length; i++) {
-      const seg = snake.body[i];
-      if (seg.x < minX) minX = seg.x;
-      if (seg.x > maxX) maxX = seg.x;
-      if (seg.y < minY) minY = seg.y;
-      if (seg.y > maxY) maxY = seg.y;
-    }
-    snake.collisionBounds = { minX, maxX, minY, maxY };
-  });
-
-  aliveSnakes.forEach((snake) => {
-    const head = snake.pendingHead;
-    const isInvincible = now < (snake.invincibleUntil || 0);
-
-    // A. 边界碰撞
-    if (head.x < r || head.x > SNAKE_ARENA_WIDTH - r || head.y < r || head.y > SNAKE_ARENA_HEIGHT - r) {
-      if (isInvincible) {
-        snake.pendingHead.x = Math.max(r, Math.min(SNAKE_ARENA_WIDTH - r, head.x));
-        snake.pendingHead.y = Math.max(r, Math.min(SNAKE_ARENA_HEIGHT - r, head.y));
-        if (head.x <= r || head.x >= SNAKE_ARENA_WIDTH - r) snake.angle = Math.PI - snake.angle;
-        if (head.y <= r || head.y >= SNAKE_ARENA_HEIGHT - r) snake.angle = -snake.angle;
-        snake.targetAngle = snake.angle;
-      } else {
-        deadThisTick.add(snake);
-        return;
-      }
-    }
-
-    // B. 与其他小蛇碰撞 (自身自穿透无害)
-    for (let oIdx = 0; oIdx < aliveSnakes.length; oIdx++) {
-      const other = aliveSnakes[oIdx];
-      if (other === snake) continue;
-      const otherInvincible = now < (other.invincibleUntil || 0);
-      const otherBounds = other.collisionBounds;
-      if (
-        otherBounds &&
-        (head.x < otherBounds.minX - headHitRadius ||
-          head.x > otherBounds.maxX + headHitRadius ||
-          head.y < otherBounds.minY - headHitRadius ||
-          head.y > otherBounds.maxY + headHitRadius)
-      ) {
-        continue;
-      }
-
-      // 快速判断其他蛇的躯干碰撞 (AABB 预过滤)
-      const otherBody = other.body;
-      const oLen = otherBody.length;
-      for (let i = 1; i < oLen; i++) {
-        const seg = otherBody[i];
-        const dx = head.x - seg.x;
-        if (dx > hitRadius || dx < -hitRadius) continue;
-        const dy = head.y - seg.y;
-        if (dy > hitRadius || dy < -hitRadius) continue;
-
-        if (dx * dx + dy * dy < hitRadiusSq) {
-          if (!isInvincible && !otherInvincible) {
-            deadThisTick.add(snake);
-            other.score += 50;
-            other.killCount = (other.killCount || 0) + 1;
-            return;
-          }
-        }
-      }
-
-      // 头对头碰撞
-      if (other.pendingHead) {
-        const hdx = head.x - other.pendingHead.x;
-        if (hdx > headHitRadius || hdx < -headHitRadius) continue;
-        const hdy = head.y - other.pendingHead.y;
-        if (hdy > headHitRadius || hdy < -headHitRadius) continue;
-
-        if (hdx * hdx + hdy * hdy < headHitRadiusSq) {
-          if (!isInvincible && !otherInvincible) {
-            if (snake.length <= other.length) deadThisTick.add(snake);
-            if (other.length <= snake.length) deadThisTick.add(other);
-          }
-        }
-      }
-    }
-  });
-
-  // 3. 处理阵亡蛇：转化为战利品光点
-  deadThisTick.forEach((snake) => {
-    snake.isAlive = false;
-    for (let i = 0; i < snake.body.length; i += 2) {
-      spawnSnakeFood(room, 1, true, snake.body[i].x, snake.body[i].y);
-    }
-    safeSendUser(snake.userId, {
-      type: "snake_died",
-      payload: {
-        score: snake.score,
-        length: snake.length,
-        killCount: snake.killCount || 0
-      }
-    });
-    safeGroupSend(room.roomId, {
-      type: "system",
-      content: `【${snake.username}】的小蛇不慎阵亡，最终长度 ${snake.length}，得分 ${snake.score}。`,
-      timestamp: Date.now()
-    });
-  });
-
-  // 4. 生存蛇前进与身体约束跟随 (Distance Constraint Follow)
-  const eatRadius = SNAKE_BODY_RADIUS + 7;
-  const eatRadiusSq = eatRadius * eatRadius;
-
-  aliveSnakes.forEach((snake) => {
-    if (deadThisTick.has(snake)) return;
-
-    const newHead = snake.pendingHead;
-    const oldBody = snake.body;
-    const oldLen = oldBody.length;
-    const newBody = [newHead];
-
-    for (let i = 1; i < oldLen; i++) {
-      const prev = newBody[i - 1];
-      const curr = oldBody[i];
-      const dx = curr.x - prev.x;
-      const dy = curr.y - prev.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > SNAKE_SEG_DISTANCE) {
-        const ratio = SNAKE_SEG_DISTANCE / (dist || 1);
-        newBody.push({
-          x: Math.round(prev.x + dx * ratio),
-          y: Math.round(prev.y + dy * ratio)
-        });
-      } else {
-        newBody.push(curr);
-      }
-    }
-    snake.body = newBody;
-
-    // 5. 快速进食检测 (AABB 预过滤 + 平方距离比较)
-    const foodsToKeep = [];
-    let scoreGained = 0;
-    let foodEatenCount = 0;
-    const fLen = room.foods.length;
-
-    for (let i = 0; i < fLen; i++) {
-      const food = room.foods[i];
-      const fdx = newHead.x - food.x;
-      if (fdx > eatRadius || fdx < -eatRadius) { foodsToKeep.push(food); continue; }
-      const fdy = newHead.y - food.y;
-      if (fdy > eatRadius || fdy < -eatRadius) { foodsToKeep.push(food); continue; }
-
-      if (fdx * fdx + fdy * fdy <= eatRadiusSq) {
-        scoreGained += food.value * 10;
-        foodEatenCount += food.value;
-      } else {
-        foodsToKeep.push(food);
-      }
-    }
-
-    room.foods = foodsToKeep;
-
-    if (foodEatenCount > 0) {
-      room.foodsDirty = true;
-      room.foodsVersion = (room.foodsVersion || 0) + 1;
-      snake.score += scoreGained;
-      const tail = snake.body[snake.body.length - 1];
-      for (let k = 0; k < foodEatenCount; k++) {
-        snake.body.push({ x: tail.x, y: tail.y });
-      }
-      snake.length = snake.body.length;
-    }
-  });
-
-  // 6. 补充环境基础食物
-  while (room.foods.length < MAX_SNAKE_FOOD_COUNT) {
-    spawnSnakeFood(room, 1, false);
-  }
-
-  // 7. 广播当前帧
-  room.tickSeq = (room.tickSeq || 0) + 1;
-  broadcastSnakeSnapshot(room);
-}
-
-function buildSnakeSnapshot(room, options = {}) {
-  const snakesData = [];
-  const includeFoods = options.includeFoods !== false;
-  const includeLeaderboard = options.includeLeaderboard !== false;
-  const leaderboard = includeLeaderboard ? [] : null;
-  const now = Date.now();
-
-  for (const s of room.snakes.values()) {
-    const isInvincible = now < (s.invincibleUntil || 0);
-    const invincibleRemainingMs = isInvincible ? Math.max(0, s.invincibleUntil - now) : 0;
-
-    if (s.isAlive) {
-      snakesData.push({
-        userId: s.userId,
-        username: s.username,
-        color: s.color,
-        body: s.body,
-        score: s.score,
-        length: s.length,
-        angle: Math.round(s.angle * 100) / 100,
-        isBoosting: !!s.isBoosting,
-        isInvincible,
-        invincibleRemainingMs
-      });
-    }
-    if (leaderboard) {
-      leaderboard.push({
-        userId: s.userId,
-        username: s.username,
-        score: s.score,
-        length: s.length,
-        isAlive: s.isAlive,
-        isInvincible
-      });
-    }
-  }
-
-  const payload = {
-    roomId: room.roomId,
-    arenaWidth: SNAKE_ARENA_WIDTH,
-    arenaHeight: SNAKE_ARENA_HEIGHT,
-    gridCols: SNAKE_GRID_COLS,
-    gridRows: SNAKE_GRID_ROWS,
-    foodsVersion: room.foodsVersion || 1,
-    snakes: snakesData,
-    aliveCount: snakesData.length,
-    tickMs: SNAKE_TICK_MS
-  };
-  if (leaderboard) {
-    leaderboard.sort((a, b) => b.score - a.score);
-    payload.leaderboard = leaderboard.slice(0, 8);
-  }
-  if (includeFoods) {
-    payload.foods = room.foods;
-  }
-
-  return {
-    type: "snake_tick",
-    payload
-  };
-}
-
-function sendSnakeSnapshot(room, ws) {
-  if (!ws) return;
-  safeSend(ws, JSON.stringify(buildSnakeSnapshot(room, { includeFoods: true, includeLeaderboard: true })), true);
-}
-
-function broadcastSnakeSnapshot(room) {
-  if (!room.viewers || room.viewers.size === 0) return;
-  const sinceFoods = (room.tickSeq || 0) - (room.lastFoodsBroadcastTick || 0);
-  const includeFoods = (Boolean(room.foodsDirty) && sinceFoods >= 4) || (room.tickSeq % 40 === 0);
-  if (includeFoods) {
-    room.foodsDirty = false;
-    room.lastFoodsBroadcastTick = room.tickSeq || 0;
-  }
-  const includeLeaderboard = (room.tickSeq % 10 === 0) || room.tickSeq <= 2;
-  const tickMsg = JSON.stringify(buildSnakeSnapshot(room, { includeFoods, includeLeaderboard }));
-  room.viewers.forEach((ws) => safeSend(ws, tickMsg, true));
-}
-
-// ============================================================================
 // 2.3 混乱大枪战服务端权威模拟 (Gun Mayhem Engine)
 // ============================================================================
 
@@ -1596,7 +1139,11 @@ const app = express();
 app.use(express.json({ limit: "2mb" }));
 app.get("/favicon.ico", (req, res) => res.status(204).end());
 app.get(
-  ["/chat", "/chat/", "/teacher", "/teacher/", "/games", "/games/", "/games/:gameId", "/cases", "/cases/", "/vibe", "/vibe/"],
+  [
+    "/chat", "/teacher", "/games", "/cases", "/vibe",
+    "/games/fps3d", "/games/arena", "/games/sail", "/games/draw",
+    "/games/spire", "/games/knowledge-duel", "/games/squire", "/games/magepk"
+  ],
   (req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, "index.html"));
   }
@@ -1808,15 +1355,6 @@ function kickUserFromAllGames(userId) {
       spireRelay.disconnect(s);
       magepkEngine.handleDisconnect(s, uid);
       sailSeaEngine.handleDisconnect(s, uid);
-      unsubscribeSnakeViewer(s);
-    }
-  }
-  for (const room of snakeRooms.values()) {
-    const snake = room.snakes.get(uid);
-    if (snake) {
-      snake.isAlive = false;
-      room.snakes.delete(uid);
-      stopSnakeLoopIfEmpty(room);
     }
   }
   for (const game of drawGames.values()) {
@@ -1908,11 +1446,6 @@ function getLiveGameCounts() {
 
   const arenaPlayers = gunMayhemEngine.getLiveStats();
 
-  let snakePlayers = 0;
-  snakeRooms.forEach((room) => {
-    snakePlayers += room?.snakes?.size || 0;
-  });
-
   const lobbyDraw = drawGames.get("grp_lobby");
   const drawStatus = lobbyDraw ? lobbyDraw.status : "idle";
   const drawPlayers = lobbyDraw?.scores?.size || 0;
@@ -1920,7 +1453,6 @@ function getLiveGameCounts() {
   return {
     fps3d: fps3dPlayers,
     arena: arenaPlayers,
-    snake: snakePlayers,
     drawStatus,
     drawPlayers,
     ...spireRelay.getLiveCounts()
@@ -2478,7 +2010,7 @@ app.put("/api/squire/profile", handleSaveSquireProfile);
 app.post("/api/squire/profile", handleSaveSquireProfile);
 
 // ============================================================================
-// 《碧海淘金客 · 像素大航海》云端存档 API（九宫格搜打撤独立进度，不发放 CS 积分）
+// 《三角海行动 · 像素大航海》云端存档 API（九宫格搜打撤独立进度，不发放 CS 积分）
 // ============================================================================
 app.get("/api/sail/profile", (req, res) => {
   res.set("Cache-Control", "no-store, private");
@@ -2518,14 +2050,14 @@ function handleSaveSailProfile(req, res) {
   res.set("Cache-Control", "no-store, private");
   const auth = requireAuthSessionAllowCookie(req, res);
   if (!auth) return;
-  if (isUserGameBanned(auth.account)) {
-    return res.status(403).json({
-      status: "error",
-      code: "GAME_BANNED",
-      message: "老师已禁止你游玩游戏，当前不可保存航海存档"
-    });
-  }
   if (req.body && req.body.reset === true) {
+    if (!isAdminRole(auth.account.role)) {
+      return res.status(403).json({
+        status: "error",
+        code: "TEACHER_ONLY_RESET",
+        message: "仅教师端可重置三角海行动存档"
+      });
+    }
     sailProfileStore.resetProfile(auth.account.userId);
     return res.json({
       status: "ok",
@@ -2534,12 +2066,19 @@ function handleSaveSailProfile(req, res) {
       updatedAt: Date.now()
     });
   }
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({
+      status: "error",
+      code: "GAME_BANNED",
+      message: "老师已禁止你游玩游戏，当前不可保存航海存档"
+    });
+  }
   const payload = (req.body && req.body.profile && typeof req.body.profile === "object")
     ? req.body.profile
     : req.body;
   const saved = sailProfileStore.saveProfile(auth.account.userId, payload);
   if (!saved) {
-    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "碧海淘金客存档格式无效" });
+    return res.status(400).json({ status: "error", code: "INVALID_PROFILE", message: "三角海行动存档格式无效" });
   }
   return res.json({
     status: "ok",
@@ -4476,7 +4015,7 @@ function safeSendUser(userId, dataObj, volatile = false) {
 
 function safeGroupSend(groupId, dataObj, volatile = false) {
   const gId = String(groupId);
-  if (gId === "grp_lobby" || gId === "snake_lobby" || gId === "draw_lobby" || gId === "arena_lobby" || gId === "fps3d_lobby") {
+  if (gId === "grp_lobby" || gId === "draw_lobby" || gId === "arena_lobby" || gId === "fps3d_lobby") {
     userSockets.forEach((sockets) => {
       sockets.forEach((ws) => safeSend(ws, dataObj, volatile));
     });
@@ -4520,30 +4059,6 @@ function safeBroadcastAll(wss, dataObj, volatile = false) {
   } catch (err) {
     console.warn("[Broadcast Warn] 广播异常已化解:", err.message);
   }
-}
-
-function buildSnakeArchive() {
-  const leaderboard = [];
-  snakeRooms.forEach((room) => {
-    const roomBoard = Array.from(room.snakes.values())
-      .map((snake) => ({
-        roomId: room.roomId,
-        userId: snake.userId,
-        username: snake.username,
-        avatar: snake.avatar,
-        score: snake.score,
-        length: snake.length
-      }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8);
-    leaderboard.push(...roomBoard);
-  });
-  leaderboard.sort((a, b) => b.score - a.score);
-  return {
-    game: "snake",
-    archivedAt: Date.now(),
-    leaderboard: leaderboard.slice(0, 8)
-  };
 }
 
 function buildDrawArchive() {
@@ -4590,34 +4105,6 @@ function buildArenaArchive() {
     round: Array.from(arenaRooms.values()).reduce((max, room) => Math.max(max, room.round), 0),
     leaderboard: leaderboard.slice(0, 8)
   };
-}
-
-function finalizeSnakeShutdown(wss, generation) {
-  if (generation !== gameShutdownGenerations.snake || gameConfig.snakeEnabled) return;
-  gameGraceTimers.snake = null;
-  gameShutdownEndsAt.snake = 0;
-  gameArchives.snake = buildSnakeArchive();
-
-  snakeRooms.forEach((room) => {
-    if (room.timer) {
-      clearInterval(room.timer);
-      room.timer = null;
-    }
-    room.snakes.forEach((snake) => {
-      snake.isAlive = false;
-    });
-    broadcastSnakeSnapshot(room);
-  });
-
-  safeBroadcastAll(wss, {
-    type: "admin_game_config_update",
-    payload: {
-      gameConfig: { ...gameConfig },
-      game: "snake",
-      phase: "locked",
-      archive: gameArchives.snake
-    }
-  });
 }
 
 function finalizeDrawShutdown(wss, generation) {
@@ -4796,7 +4283,7 @@ function finalizeSailShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.sail || gameConfig.sailEnabled) return;
   gameGraceTimers.sail = null;
   gameShutdownEndsAt.sail = 0;
-  sailSeaEngine.pauseAll("老师已暂停【碧海淘金客】，本次航行已结束。");
+  sailSeaEngine.pauseAll("老师已暂停【三角海行动】，本次航行已结束。");
   gameArchives.sail = { game: "sail", archivedAt: Date.now() };
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",
@@ -4827,7 +4314,6 @@ function finalizeVibeShutdown(wss, generation) {
 
 function finalizeGameShutdownByType(wss, gameType, generation) {
   const finalizers = {
-    snake: finalizeSnakeShutdown,
     draw: finalizeDrawShutdown,
     fps3d: finalizeFps3dShutdown,
     pve: finalizePveShutdown,
@@ -4974,7 +4460,7 @@ function startServer(port, remainingAttempts) {
       const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
       const isSailGameTraffic = messageType === "sail_state" || messageType === "sail_fire" || messageType === "sail_pvp_hit";
       const rateChannel =
-        (isSpireGameTraffic || isSailGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
+        (isSpireGameTraffic || isSailGameTraffic || messageType === "draw_game_stroke" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
           ? "game"
           : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction" || messageType === "spire_invite" || messageType === "spire_match_result")
             ? "chat"
@@ -5601,151 +5087,6 @@ function startServer(port, remainingAttempts) {
             }
           });
         }
-        return;
-      }
-
-
-      // ======================================================================
-      // 🐍 多人贪吃蛇大作战信令分发 (鼠标全向与冲刺协议)
-      // ======================================================================
-
-      if (msg.type === "snake_join" || msg.type === "snake_respawn") {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
-        if (isUserGameBanned(currentProfile)) {
-          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
-          return;
-        }
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-        const existingRoom = snakeRooms.get(roomId);
-        const isGraceRespawn = msg.type === "snake_respawn" &&
-          !!gameGraceTimers.snake &&
-          existingRoom?.snakes.has(currentProfile.userId);
-        if (!gameConfig.snakeEnabled && !isGraceRespawn) {
-          safeSend(ws, {
-            type: "warning",
-            content: "贪吃蛇正在封盘或已被管理员老师关闭，请专心听讲。",
-            timestamp: Date.now()
-          });
-          return;
-        }
-        const room = getOrCreateSnakeRoom(roomId);
-
-        const startX = Math.floor(Math.random() * (SNAKE_ARENA_WIDTH - 300)) + 150;
-        const startY = Math.floor(Math.random() * (SNAKE_ARENA_HEIGHT - 200)) + 100;
-        const startAngle = Math.random() * Math.PI * 2;
-        const color = SNAKE_COLORS[Math.floor(Math.random() * SNAKE_COLORS.length)];
-        const isRespawn = msg.type === "snake_respawn";
-        const now = Date.now();
-
-        const initialBody = [];
-        for (let i = 0; i < SNAKE_INIT_LENGTH; i++) {
-          initialBody.push({
-            x: Math.round(startX - Math.cos(startAngle) * (i * SNAKE_SEG_DISTANCE)),
-            y: Math.round(startY - Math.sin(startAngle) * (i * SNAKE_SEG_DISTANCE))
-          });
-        }
-
-        const snake = {
-          userId: currentProfile.userId,
-          username: currentProfile.username,
-          avatar: currentProfile.avatar,
-          color,
-          body: initialBody,
-          angle: startAngle,
-          targetAngle: startAngle,
-          isBoosting: false,
-          score: 0,
-          length: SNAKE_INIT_LENGTH,
-          isAlive: true,
-          killCount: 0,
-          invincibleUntil: now + 1500
-        };
-
-        room.snakes.set(currentProfile.userId, snake);
-        subscribeSnakeViewer(room, ws);
-        startSnakeLoop(room);
-        sendSnakeSnapshot(room, ws);
-
-        safeSend(ws, {
-          type: "snake_joined_ack",
-          payload: {
-            roomId,
-            mySnake: {
-              color: snake.color,
-              score: snake.score,
-              length: snake.length,
-              invincibleUntil: snake.invincibleUntil,
-              isInvincible: true,
-              angle: snake.angle
-            }
-          }
-        });
-
-        safeGroupSend(roomId, {
-          type: "system",
-          content: isRespawn
-            ? `【${currentProfile.username}】重新加入，获得 1.5 秒保护。`
-            : `【${currentProfile.username}】加入了贪吃蛇对战，获得 1.5 秒保护。`,
-          timestamp: Date.now()
-        });
-        return;
-      }
-
-      if (msg.type === "snake_input") {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile || isUserGameBanned(currentProfile)) return;
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-        const room = snakeRooms.get(roomId);
-        if (!room) return;
-
-        const snake = room.snakes.get(currentProfile.userId);
-        if (snake && snake.isAlive) {
-          if (typeof msg.payload?.angle === "number") {
-            snake.targetAngle = msg.payload.angle;
-          } else if (msg.payload?.dir) {
-            const dirMap = {
-              up: -Math.PI / 2,
-              down: Math.PI / 2,
-              left: Math.PI,
-              right: 0
-            };
-            if (dirMap[msg.payload.dir] !== undefined) {
-              snake.targetAngle = dirMap[msg.payload.dir];
-            }
-          }
-          if (typeof msg.payload?.isBoosting === "boolean") {
-            snake.isBoosting = msg.payload.isBoosting;
-          }
-        }
-        return;
-      }
-
-      if (msg.type === "snake_unwatch") {
-        unsubscribeSnakeViewer(ws);
-        return;
-      }
-
-      if (msg.type === "snake_leave") {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-        const room = snakeRooms.get(roomId);
-        if (room && room.snakes.has(currentProfile.userId)) {
-          const snake = room.snakes.get(currentProfile.userId);
-          snake.isAlive = false;
-          stopSnakeLoopIfEmpty(room);
-        }
-        return;
-      }
-
-      if (msg.type === "snake_sync") {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-        const room = getOrCreateSnakeRoom(roomId);
-        subscribeSnakeViewer(room, ws);
-        sendSnakeSnapshot(room, ws);
         return;
       }
 
@@ -6410,7 +5751,6 @@ function startServer(port, remainingAttempts) {
       const closingProfile = socketUser.get(ws);
       if (closingProfile) magepkEngine.handleDisconnect(ws, closingProfile.userId);
       if (closingProfile) sailSeaEngine.handleDisconnect(ws, closingProfile.userId);
-      unsubscribeSnakeViewer(ws);
       unsubscribeArenaViewer(ws);
       fps3dEngine.unsubscribeViewer(ws);
       releaseIpAccount(clientIP, ws);
@@ -6433,13 +5773,6 @@ function startServer(port, remainingAttempts) {
             current.isOnline = false;
             current.lastSeen = Date.now();
 
-            snakeRooms.forEach((room) => {
-              if (room.snakes.has(current.userId)) {
-                const s = room.snakes.get(current.userId);
-                s.isAlive = false;
-                stopSnakeLoopIfEmpty(room);
-              }
-            });
             drawGames.forEach((game) => {
               if (game.status === "drawing" && game.drawerId === current.userId) {
                 revealDrawRound(game, `画师【${current.username}】断开连接，本轮提前揭晓：【${game.word}】`);

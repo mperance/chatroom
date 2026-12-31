@@ -115,7 +115,7 @@ test("sail_profile_store saves, reloads, validates, and resets student saves cle
   }
 });
 
-test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cloud save, game ban & live teacher lock", async (t) => {
+test("Sail Raiders (三角海行动) classroom integration: assets, 7d cache, cloud save, game ban & live teacher lock", async (t) => {
   const { server, wss } = startServer(0, 0);
   await new Promise((resolve) => server.once("listening", resolve));
   const port = server.address().port;
@@ -132,16 +132,35 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
   });
 
   // 1. Verify SPA route, stage wrapper, embedded HTML, JS modules, sprites & WAV audio
+  const home = await fetch(baseUrl + "/");
+  assert.equal(home.status, 200);
+  const html = await home.text();
+  const cards = [...html.matchAll(/id="game-hub-card-([^"]+)"[\s\S]*?<\/button>/g)];
+  assert.deepEqual(cards.map(match => match[1]), [
+    "fps3d", "arena", "sail", "draw", "spire", "cases", "knowledge-duel", "squire", "magepk"
+  ]);
+  for (const [, id] of cards) {
+    const route = id === "cases" ? "/cases" : "/games/" + id;
+    const page = await fetch(baseUrl + route, { method: "HEAD", redirect: "manual" });
+    assert.equal(page.status, 200, route);
+  }
+  assert.match(cards[2][0], /<h3>三角海行动<\/h3>/);
+  assert.ok(cards[2][0].includes('src="/games/sail/assets/art/bg_harbor_dusk.png"'));
+  for (const script of ["app.js", "game-fullscreen.js", "sail-stage.js"]) {
+    assert.ok(html.includes('src="' + script + '?v=sail4"'), script);
+  }
+  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail4"'));
+
   for (const urlPath of [
     "/games/sail",
-    "/sail-stage.js?v=sail1",
-    "/games/sail/index.html?embed=chatroom&v=sail1",
-    "/games/sail/assets/game-manifest.js?v=sail1",
-    "/games/sail/js/config.js?v=sail1",
-    "/games/sail/js/world.js?v=sail2",
-    "/games/sail/js/net.js?v=sail2",
-    "/games/sail/js/renderer.js?v=sail2",
-    "/games/sail/js/audio.js?v=sail2",
+    "/sail-stage.js?v=sail4",
+    "/games/sail/index.html?embed=chatroom&v=sail4",
+    "/games/sail/assets/game-manifest.js?v=sail4",
+    "/games/sail/js/config.js?v=sail4",
+    "/games/sail/js/world.js?v=sail4",
+    "/games/sail/js/net.js?v=sail4",
+    "/games/sail/js/renderer.js?v=sail4",
+    "/games/sail/js/audio.js?v=sail4",
     "/games/sail/assets/art/bg_ocean_vault.png",
     "/games/sail/assets/art/bg_harbor_dusk.png",
     "/games/sail/assets/art/bg_core5_storm.png",
@@ -219,7 +238,7 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
-  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-v3");
+  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-v4");
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_toggle_game",
@@ -231,7 +250,7 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
   );
   assert.equal(lockMsg.payload.phase, "locked");
   send(stuWs, "sail_deploy");
-  assert.match((await receive(stuWs, "sail_error")).message, /暂停/);
+  assert.match((await receive(stuWs, "sail_error")).message, /暂停【三角海行动】/);
 
   const lockedGet = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
   assert.equal(lockedGet.data.gameEnabled, false);
@@ -274,12 +293,28 @@ test("Sail Raiders (碧海淘金客) classroom integration: assets, 7d cache, cl
   }));
   await waitForMsg(stuWs.messages, (m) => m.type === "admin_game_ban_update" && m.payload?.gameBanned === false);
 
-  // 6. Reset profile works cleanly
-  const resetRes = await requestJson(baseUrl, "PUT", "/api/sail/profile", { reset: true }, stuHeaders);
-  assert.equal(resetRes.status, 200);
-  assert.equal(resetRes.data.reset, true);
-  const afterReset = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
-  assert.equal(afterReset.data.profile, null);
+  // 6. Only teachers can reset their own profile.
+  for (const method of ["PUT", "POST"]) {
+    const denied = await requestJson(baseUrl, method, "/api/sail/profile", { reset: true }, stuHeaders);
+    assert.equal(denied.status, 403);
+    assert.deepEqual(denied.data, {
+      status: "error", code: "TEACHER_ONLY_RESET", message: "仅教师端可重置三角海行动存档"
+    });
+  }
+  const teacherSave = await requestJson(baseUrl, "PUT", "/api/sail/profile", {
+    profile: { ...putSave.data.profile, gold: 12345 }
+  }, teacherHeaders);
+  assert.equal(teacherSave.status, 200);
+  assert.equal(teacherSave.data.profile.gold, 12345);
+  const teacherReset = await requestJson(baseUrl, "PUT", "/api/sail/profile", { reset: true }, teacherHeaders);
+  assert.equal(teacherReset.status, 200);
+  assert.equal(teacherReset.data.reset, true);
+  const teacherAfter = await requestJson(baseUrl, "GET", "/api/sail/profile", null, teacherHeaders);
+  assert.equal(teacherAfter.status, 200);
+  assert.equal(teacherAfter.data.profile, null);
+  const studentAfter = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
+  assert.equal(studentAfter.status, 200);
+  assert.deepEqual(studentAfter.data.profile, reloadGet.data.profile);
 
   async function connectStudent(account) {
     const login = await requestJson(baseUrl, "POST", "/api/auth/login", { account, password: "pass1234" });
@@ -334,11 +369,12 @@ async function exerciseSharedSea(t, teacher, a, b, c) {
     // 同一条连接的下一条可靠事件用作屏障。
     send(a, "sail_pvp_hit", { targetUserId: aId, dmg: 20 });
     send(a, "sail_pvp_hit", {
-      targetUserId: bId, dmg: 900, pen: 56, ammoTier: 3, weaponName: "舰炮", hitX: 15, hitY: 16
+      targetUserId: bId, dmg: 1200, pen: 56, ammoTier: 7, weaponName: "舰炮", hitX: 15, hitY: 16
     });
     const damage = await receive(b, "sail_pvp_damage");
     assert.equal(damage.attackerId, aId);
-    assert.equal(damage.dmg, 450);
+    assert.equal(damage.dmg, 900);
+    assert.equal(damage.ammoTier, 7);
     assert.equal(damage.weaponName, "舰炮");
     const fx = await receive(a, "sail_pvp_hit_fx");
     assert.equal(fx.targetUserId, bId);
@@ -348,6 +384,24 @@ async function exerciseSharedSea(t, teacher, a, b, c) {
     assert.equal(shots.length, 20);
     assert.equal(shots[0].payload.shooterId, aId);
     assert.equal(shots[0].payload.vx, 500);
+    assert.equal(shots[0].payload.x2, undefined);
+    assert.equal(shots[0].payload.y2, undefined);
+  });
+
+  await t.test("remote fire preserves tier 7 rainbow lasers and clamps beam endpoints", async () => {
+    const laser = { ammoTier: 7, style: "laser", rainbow: true, x2: 9200, y2: 6300, dmg: 750 };
+    send(c, "sail_fire", laser);
+    const shot = await receive(a, "sail_remote_fire");
+    assert.equal(shot.shooterId, cId);
+    assert.equal(shot.ammoTier, 7);
+    assert.equal(shot.style, "laser");
+    assert.equal(shot.rainbow, true);
+    assert.equal(shot.dmg, 750);
+    assert.deepEqual([shot.x2, shot.y2], [9200, 6300]);
+
+    send(c, "sail_fire", { ...laser, x2: 12000, y2: -10, dmg: 1200 });
+    const capped = await receive(a, "sail_remote_fire");
+    assert.deepEqual([capped.x2, capped.y2, capped.dmg], [10800, 0, 900]);
   });
 
   let crate;
@@ -358,7 +412,7 @@ async function exerciseSharedSea(t, teacher, a, b, c) {
         { uid: "gem", id: "ruby", name: "红宝石", tier: 5, qty: 2, extra: 123 },
         { uid: "gem", id: "duplicate" }, { id: "safe", insured: true }
       ],
-      armoryItems: [{ uid: "ammo", id: "shell", qty: 6 }]
+      armoryItems: [{ uid: "ammo", id: "shell", qty: 6, tier: 7 }]
     });
     const left = await receive(a, "sail_player_leave", p => p.userId === bId);
     assert.equal(left.onlineCount, 2);
@@ -371,6 +425,7 @@ async function exerciseSharedSea(t, teacher, a, b, c) {
     assert.equal(crate.killerName, a.authAck.self.username);
     assert.equal(crate.slots.length, 2);
     assert.equal(crate.slots[0].extra, undefined);
+    assert.equal(crate.slots[1].tier, 7);
     assert.equal((await receive(c, "sail_sea_event")).kind, "pvp_sunk");
     send(b, "sail_deploy", ship);
     assert.deepEqual((await receive(b, "sail_joined")).crates, [crate]);
@@ -529,7 +584,7 @@ test("sail stage forwards only its open same-origin iframe's sail messages and l
   const origin = "https://classroom.example";
   const source = { postMessage: (msg, target) => { assert.equal(target, origin); posted.push(msg); } };
   const elements = {
-    "sail-game-frame": { contentWindow: source, getAttribute: () => "loaded" },
+    "sail-game-frame": { contentWindow: source, dataset: {}, getAttribute: () => null },
     "sail-game-stage": { style: { display: "none" } }
   };
   const window = {
@@ -541,6 +596,7 @@ test("sail stage forwards only its open same-origin iframe's sail messages and l
     WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: str => sent.push(JSON.parse(str)) }
   });
   window.openSailStage();
+  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail4");
   const data = { type: "SAIL_WS_SEND", wsType: "sail_state", payload: { x: 10 } };
   window.onmessage({ origin: "https://elsewhere.example", source, data });
   window.onmessage({ origin, source: {}, data });

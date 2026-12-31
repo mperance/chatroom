@@ -1,4 +1,4 @@
-// 《碧海淘金客》45° 俯视纯像素画风主渲染器 + 航海海图小地图
+// 《三角海行动》45° 俯视纯像素画风主渲染器 + 航海海图小地图
 window.SailGame = window.SailGame || {};
 
 (function (G) {
@@ -285,6 +285,7 @@ window.SailGame = window.SailGame || {};
 
       // ==================== 6. 炮弹 / 迫击炮弧线 / 像素碎片粒子 / 烟幕 / 黄金垂钓浮标 / 顶层 PixelFX 特效 / 海鸥 / 跳字 ====================
       this._drawProjectiles(ctx);
+      this._drawLaserBeams(ctx);
       this._drawParticles(ctx);
       this._drawSmokes(ctx);
       this._drawFishingOverlay(ctx);
@@ -2256,14 +2257,92 @@ window.SailGame = window.SailGame || {};
       ctx.fillText(`${b.enraged ? '🔥' : '👑'} ${b.name} ${armorTag}`, b.x, topY - 6);
     }
 
+    _prismColor(i) {
+      return `hsl(${(this.world.time * 420 + i * 42) % 360}, 96%, 62%)`;
+    }
+
+    _prismGradient(ctx, x0, x1) {
+      const grad = ctx.createLinearGradient(x0, 0, x1, 0);
+      for (let i = 0; i <= 8; i++) grad.addColorStop(i / 8, this._prismColor(i));
+      return grad;
+    }
+
+    _drawLaserBeams(ctx) {
+      for (const b of this.world.laserBeams) {
+        const fade = Math.max(0, 1 - b.age / b.life);
+        const dx = b.x1 - b.x0, dy = b.y1 - b.y0;
+        const length = Math.hypot(dx, dy);
+        const width = b.width * Math.sqrt(fade) * (b.isCrit ? 1.25 : 1);
+        ctx.save();
+        ctx.translate(b.x0, b.y0);
+        ctx.rotate(Math.atan2(dy, dx));
+        const tint = b.rainbow ? this._prismGradient(ctx, 0, length) : '#ff2e55';
+        ctx.globalCompositeOperation = 'lighter';
+        for (const [scale, opacity, color] of [[3.6, 0.12, tint], [2, 0.35, tint], [1, 0.95, tint], [0.32, 1, '#fff']]) {
+          ctx.fillStyle = color;
+          ctx.globalAlpha = fade * opacity;
+          const h = Math.max(1, Math.round(width * scale));
+          ctx.fillRect(0, -h / 2, length, h);
+        }
+        // 方形光点沿光束推进，末端电弧随时间向外散开。
+        ctx.globalAlpha = fade;
+        for (let i = 0; i < 15; i++) {
+          ctx.fillStyle = b.rainbow ? this._prismColor(i) : '#ff8490';
+          ctx.fillRect(((i / 15 + b.age * 3) % 1) * length, Math.sin(i * 17) * width, 7, 3);
+        }
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(-width, -2, 2 * width, 4);
+        ctx.fillRect(-2, -width * 2, 4, 4 * width);
+        ctx.translate(length, 0);
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 8; i++) {
+          ctx.rotate(Math.PI / 4);
+          ctx.strokeStyle = b.rainbow ? this._prismColor(i) : '#ff7988';
+          const r = width + b.age * 95 + (i % 3) * 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 0); ctx.lineTo(r * 0.55, -3); ctx.lineTo(r * 0.65, 2); ctx.lineTo(r, -2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawRainbowShot(ctx, pr) {
+      const r = pr.radius || pr.size || 7;
+      const trail = pr.trail || [];
+      ctx.save();
+      for (let ti = 0; ti < trail.length; ti++) {
+        const [x, y] = trail[ti];
+        const f = (ti + 1) / trail.length, s = r * f;
+        ctx.fillStyle = this._prismColor(ti);
+        ctx.globalAlpha = f * 0.28;
+        ctx.fillRect(x - 2*s, y - 2*s, 4*s, 4*s);
+        ctx.globalAlpha = f;
+        ctx.fillRect(x - s, y - s, 2*s, 2*s);
+      }
+      ctx.translate(pr.x, pr.y - (pr.z || 0));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = this._prismGradient(ctx, -r, r);
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(-r * 0.45, -r * 0.45, r * 0.9, r * 0.9);
+      ctx.restore();
+    }
+
     _drawProjectiles(ctx) {
       for (const pr of this.world.projectiles) {
+        const rainbow = pr.rainbow || pr.ammoTier >= 7;
         if (pr.kind === 'mortar') {
           // 落点红色警戒圈 + 高抛发光火球！
           ctx.save();
           ctx.strokeStyle = 'rgba(255, 110, 70, 0.72)';
           ctx.lineWidth = 2;
           ctx.beginPath(); ctx.arc(pr.tx, pr.ty, pr.aoe * 0.45, 0, Math.PI * 2); ctx.stroke();
+          if (rainbow) {
+            this._drawRainbowShot(ctx, pr);
+            ctx.restore();
+            continue;
+          }
           const mImg = this.assets.get('vfx:fx_mortar_fireball');
           const mMeta = this.assets.manifest.vfx.fx_mortar_fireball;
           if (mImg && mMeta) {
@@ -2272,6 +2351,11 @@ window.SailGame = window.SailGame || {};
             ctx.fillStyle = '#ff7a3b'; ctx.beginPath(); ctx.arc(pr.x, pr.y - pr.z, 9, 0, Math.PI * 2); ctx.fill();
           }
           ctx.restore();
+          continue;
+        }
+
+        if (rainbow) {
+          this._drawRainbowShot(ctx, pr);
           continue;
         }
 
@@ -2482,6 +2566,10 @@ window.SailGame = window.SailGame || {};
         const z = cam.zoom || 1;
         if (Math.abs(rpr.x - cam.x) > cam.halfW / z + 80 || Math.abs(rpr.y - cam.y) > cam.halfH / z + 80) continue;
 
+        if (rpr.rainbow || rpr.ammoTier >= 7) {
+          this._drawRainbowShot(ctx, rpr);
+          continue;
+        }
         const style = rpr.style || '';
         const rCol = rpr.color || (style.includes('frost') || style.includes('ice') ? '#7de0dc'
           : style.includes('flame') || style.includes('fire') ? '#ff7a3b'
@@ -2697,7 +2785,7 @@ window.SailGame = window.SailGame || {};
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#161426';
         ctx.strokeText(ft.text, ft.x, ft.y);
-        ctx.fillStyle = ft.color;
+        ctx.fillStyle = ft.color === 'rainbow' ? this._prismGradient(ctx, ft.x - 60, ft.x + 60) : ft.color;
         ctx.fillText(ft.text, ft.x, ft.y);
         ctx.restore();
       }
