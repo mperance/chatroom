@@ -83,15 +83,15 @@ html, body {
   z-index: 6;
 }
 
-/* Decoupled Player Ownership Header + Live Hero Body Card */
+/* Decoupled Player Ownership Header + Enlarged Live Hero Portrait Card */
 .bs-pcard {
   display: flex;
   flex-direction: column;
-  background: rgba(24, 20, 37, 0.88);
-  border: 2px solid #ffe787;
-  box-shadow: 2px 2px 0 #181425, inset 0 0 0 1px rgba(255, 231, 135, 0.22);
+  background: rgba(24, 20, 37, 0.90);
+  border: 3px solid #ffe787;
+  box-shadow: 3px 3px 0 #181425, inset 0 0 0 1px rgba(255, 231, 135, 0.28);
   border-radius: 0;
-  min-width: 138px;
+  min-width: 214px;
 }
 
 .bs-pcard.is-dead {
@@ -100,59 +100,67 @@ html, body {
 }
 
 .bs-pcard-owner {
-  padding: 2px 6px;
-  font-size: 10px;
+  padding: 3px 8px;
+  font-size: 12px;
   font-weight: 900;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.5px;
   color: #181425;
   border-bottom: 2px solid #181425;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 162px;
+  max-width: 240px;
 }
 
 .bs-pcard-body {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: 10px;
+  padding: 7px 10px;
 }
 
 .bs-pcard-portrait {
-  width: 40px;
-  height: 40px;
+  width: 80px;
+  height: 80px;
   image-rendering: pixelated;
   border: 2px solid #181425;
-  box-shadow: inset 0 0 0 1px rgba(255, 231, 135, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(255, 231, 135, 0.45);
   background: #231b24;
   flex-shrink: 0;
   display: block;
 }
 
+.bs-squad-strip.is-coop .bs-pcard {
+  min-width: 176px;
+}
+.bs-squad-strip.is-coop .bs-pcard-portrait {
+  width: 64px;
+  height: 64px;
+}
+
 .bs-pcard-info {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   line-height: 1;
 }
 
 .bs-pcard-hero {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 900;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.5px;
   white-space: nowrap;
   text-shadow: 1px 1px 0 #181425;
 }
 
 .bs-pips {
   display: flex;
-  gap: 3px;
+  gap: 4px;
   align-items: center;
 }
 
 .bs-heart-pip {
-  font-size: 11px;
+  font-size: 15px;
   color: #463c52;
   text-shadow: 1px 1px 0 #181425;
 }
@@ -161,8 +169,8 @@ html, body {
 }
 
 .bs-sp-pip {
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
   border-radius: 0;
   background: #302a3d;
   border: 1px solid #181425;
@@ -358,14 +366,14 @@ html, body {
 .bs-overlay.show { display: flex; }
 
 .bs-card {
-  width: min(880px, 100%);
+  width: min(960px, 100%);
   max-height: 94%;
   overflow-y: auto;
   background: rgba(24, 20, 37, 0.96);
   border: 2px solid #181425;
   box-shadow: 6px 6px 0 #181425, inset 0 0 0 1px rgba(255, 231, 135, 0.42);
   border-radius: 0;
-  padding: 16px 20px;
+  padding: 14px 18px;
 }
 
 .bs-title-row {
@@ -411,22 +419,23 @@ html, body {
 
 .bs-heroes {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .bs-hero-btn {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
+  gap: 4px;
+  padding: 6px 5px;
   background: #231b2e;
   border: 2px solid #181425;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   border-radius: 0;
   color: var(--text);
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   font-family: inherit;
 }
@@ -439,25 +448,44 @@ html, body {
   box-shadow: inset 0 0 0 2px #ffe787;
 }
 .bs-hero-btn img {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   image-rendering: pixelated;
   border: 2px solid #181425;
   border-radius: 0;
   flex-shrink: 0;
 }
-.bs-hero-name { font-size: 13px; font-weight: 900; }
-.bs-hero-role { font-size: 10.5px; color: #ffe787; font-weight: 700; white-space: nowrap; }
-.bs-hero-desc { font-size: 10px; color: var(--muted); line-height: 1.25; margin-top: 2px; }
+.bs-hero-name { font-size: 11px; font-weight: 900; line-height: 1.15; }
+.bs-hero-role { font-size: 9.5px; color: #ffe787; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bs-hero-desc { display: none; }
+
+.bs-hero-detail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  background: #1b1526;
+  border: 2px solid #181425;
+  box-shadow: inset 0 0 0 1px rgba(255, 231, 135, 0.25);
+  font-size: 11px;
+}
+.bs-hero-detail img {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  border: 2px solid #181425;
+  flex-shrink: 0;
+}
 
 .bs-stages {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 10px;
 }
 .bs-stage-pill {
-  padding: 7px 6px;
+  padding: 6px 4px;
   background: #231b2e;
   border: 2px solid #181425;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
@@ -471,8 +499,8 @@ html, body {
   background: #4a242b;
   box-shadow: inset 0 0 0 2px #ff5e2b;
 }
-.bs-stage-pill strong { display: block; font-size: 12px; }
-.bs-stage-pill span { font-size: 10px; color: var(--muted); }
+.bs-stage-pill strong { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-stage-pill span { display: block; font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 
 .bs-actions {
   display: flex;
@@ -647,18 +675,18 @@ html, body {
 
 #bs-room-heroes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
 }
 #bs-room-heroes .bs-hero-btn {
   flex-direction: column;
   text-align: center;
-  padding: 8px 6px;
-  gap: 4px;
+  padding: 6px 4px;
+  gap: 3px;
 }
 #bs-room-heroes .bs-hero-role {
   white-space: normal;
-  font-size: 10px;
+  font-size: 9.5px;
 }
 #bs-room-heroes .bs-hero-desc {
   display: none;
@@ -667,12 +695,15 @@ html, body {
 @media (max-width: 720px) {
   .bs-hud-top { flex-wrap: wrap; gap: 6px; }
   .bs-squad-strip { bottom: 66px; left: 8px; right: 8px; }
+  .bs-pcard { min-width: 170px; }
+  .bs-pcard-portrait { width: 56px; height: 56px; }
   .bs-center-hud { padding: 3px 6px; gap: 5px; }
   .bs-stat-chip { font-size: 10px; }
   .bs-boss-bar { top: 44px; width: 90vw; }
   .bs-banner { top: 82px; font-size: 12px; padding: 5px 12px; }
   .bs-grid-2 { grid-template-columns: 1fr; }
-  .bs-heroes { grid-template-columns: 1fr; }
+  .bs-heroes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bs-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #bs-room-heroes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bs-hero-role { white-space: normal; }
   .bs-slots { grid-template-columns: repeat(2, 1fr); }
@@ -681,6 +712,7 @@ html, body {
 }
 @media (pointer: coarse) {
   .bs-squad-strip { bottom: 66px; left: 8px; }
+  .bs-pcard-portrait { width: 56px; height: 56px; }
   .bs-controls-bar, .bs-controls-toggle { display: none !important; }
   .bs-touch { display: flex; }
 }

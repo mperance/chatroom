@@ -52,7 +52,18 @@
     function isSupportTile(t) {
         return isSolidTile(t) || t === T_WOOD_BRIDGE || t === T_SCAFFOLD;
     }
-    const HERO_ORDER = ["rambone", "bazooker", "pyrobro", "falcon"];
+    const HERO_ORDER = [
+        "rambone",
+        "bazooker",
+        "pyrobro",
+        "falcon",
+        "neobro",
+        "governator",
+        "robocop",
+        "wickbro",
+        "indiana",
+        "judge",
+    ];
     const HEROES = {
         rambone: {
             id: "rambone",
@@ -122,13 +133,121 @@
             meleeCd: 0.24,
             desc: "五发贴脸轰杀 + 无敌穿透居合斩",
         },
+        neobro: {
+            id: "neobro",
+            name: "尼奥",
+            title: "救世主矩阵",
+            weapon: "双持脉冲枪",
+            specialName: "子弹时间弹反",
+            meleeName: "寸拳冲击",
+            color: "#4aff9b",
+            maxHp: 3,
+            speed: 118,
+            jumpVel: -278,
+            fireCd: 0.14,
+            specialCd: 1.1,
+            maxSpecial: 3,
+            meleeCd: 0.22,
+            desc: "双枪齐射 + 子弹时间震波反弹全弹幕",
+        },
+        governator: {
+            id: "governator",
+            name: "州长",
+            title: "T-800终结者",
+            weapon: "M134加特林",
+            specialName: "合金霸体连雷",
+            meleeName: "液压重拳",
+            color: "#ff4757",
+            maxHp: 4,
+            speed: 104,
+            jumpVel: -258,
+            fireCd: 0.052,
+            specialCd: 1.5,
+            maxSpecial: 2,
+            meleeCd: 0.32,
+            desc: "超高射速火神炮扫荡 + 2.2秒霸体无敌炸弹雨",
+        },
+        robocop: {
+            id: "robocop",
+            name: "机械战警",
+            title: "底特律铁警",
+            weapon: "自动九三连发",
+            specialName: "追踪飞弹齐射",
+            meleeName: "数据刺刀",
+            color: "#70a1ff",
+            maxHp: 4,
+            speed: 100,
+            jumpVel: -254,
+            fireCd: 0.26,
+            specialCd: 1.1,
+            maxSpecial: 3,
+            meleeCd: 0.28,
+            desc: "三连发穿甲点射 + 自动索敌追踪微飞弹",
+        },
+        wickbro: {
+            id: "wickbro",
+            name: "疾速杀神",
+            title: "夜魔刺客",
+            weapon: "莫桑比克穿甲",
+            specialName: "枪斗翻滚齐射",
+            meleeName: "致命铅笔",
+            color: "#eccc68",
+            maxHp: 3,
+            speed: 120,
+            jumpVel: -274,
+            fireCd: 0.21,
+            specialCd: 1.1,
+            maxSpecial: 3,
+            meleeCd: 0.20,
+            desc: "贯穿重弹串烧整排敌人 + 无敌翻滚双面枪斗术",
+        },
+        indiana: {
+            id: "indiana",
+            name: "夺宝奇兵",
+            title: "遗迹冒险家",
+            weapon: "重型左轮",
+            specialName: "超距引爆长鞭",
+            meleeName: "响尾皮鞭",
+            color: "#ffa502",
+            maxHp: 3,
+            speed: 114,
+            jumpVel: -270,
+            fireCd: 0.32,
+            specialCd: 0.72,
+            maxSpecial: 3,
+            meleeCd: 0.25,
+            desc: "高伤左轮破甲 + 超长鞭击远程引爆油桶/破笼",
+        },
+        judge: {
+            id: "judge",
+            name: "特警判官",
+            title: "重装执法者",
+            weapon: "立法者燃烧枪",
+            specialName: "高爆审判重炮",
+            meleeName: "电击警棍",
+            color: "#ffd32a",
+            maxHp: 4,
+            speed: 108,
+            jumpVel: -262,
+            fireCd: 0.24,
+            specialCd: 1.15,
+            maxSpecial: 2,
+            meleeCd: 0.26,
+            desc: "燃烧弹持续灼烧 + 大当量高爆破壁重炮",
+        },
     };
     const PLAYER_COLORS = ["#ff5252", "#3db4ff", "#49e07d", "#ffba3b"];
     const STAGE_META = [
-        { id: "jungle", name: "丛林哨站", subtitle: "第一关 · 摧毁铁血战车", theme: "jungle", bossType: "tank" },
-        { id: "canyon", name: "峡谷要塞", subtitle: "第二关 · 击破重装机甲", theme: "canyon", bossType: "mech" },
-        { id: "citadel", name: "赤钢基地", subtitle: "第三关 · 决战黑鹰战舰", theme: "citadel", bossType: "gunship" },
-        { id: "proving_ground", name: "爆破试验场", subtitle: "测试关 · 掩体爆破·5油桶·巨石坍塌", theme: "bunker", bossType: "tank" },
+        { id: "jungle", name: "丛林哨站", subtitle: "第1关 · 铁血重装战车", theme: "jungle", bossType: "tank" },
+        { id: "canyon", name: "断崖游击营", subtitle: "第2关 · 人形Boss 血狼上校", theme: "canyon", bossType: "commando_boss" },
+        { id: "harbor", name: "深海钻井港", subtitle: "第3关 · 人形Boss 炼狱纵火狂", theme: "harbor", bossType: "pyro_boss" },
+        { id: "proving_ground", name: "爆破试验掩体", subtitle: "第4关 · 泰坦重装机甲", theme: "bunker", bossType: "mech" },
+        { id: "neoncity", name: "霓虹矩阵大厦", subtitle: "第5关 · 人形Boss 矩阵特工长官", theme: "neoncity", bossType: "agent_boss" },
+        { id: "arctic", name: "极地冰原前哨", subtitle: "第6关 · 人形Boss 幽灵狙击手", theme: "arctic", bossType: "sniper_boss" },
+        { id: "citadel_dojo", name: "暗影忍宗要塞", subtitle: "第7关 · 人形Boss 绯红暗影忍者", theme: "citadel", bossType: "ninja_boss" },
+        { id: "foundry", name: "熔岩铸造厂", subtitle: "第8关 · 人形Boss 链锯狂徒", theme: "volcano", bossType: "juggernaut_boss" },
+        { id: "skycarrier", name: "高空钢铁母舰", subtitle: "第9关 · 黑鹰重型炮舰", theme: "citadel", bossType: "gunship" },
+        { id: "final_citadel", name: "赤钢终极堡垒", subtitle: "第10关 · 终极人形Boss 赤钢大统领", theme: "volcano", bossType: "overlord_boss" },
     ];
     // Deterministic PRNG (Mulberry32)
     function rngNext(state) {
@@ -205,12 +324,14 @@
         }
     }
     // -------------------------------------------------------------------------
-    // Handcrafted Stage Builders (112 cols x 22 rows = 1792 x 352 px)
+    // Handcrafted 10-Stage Campaign Builders (120 cols x 30 rows = 1920 x 480 px)
+    // Tall 3-5 story buildings (up to 21 tiles / 336px high) + destructible bunkers
     // -------------------------------------------------------------------------
     function buildStage(stageIndex) {
         const idx = clamp(stageIndex | 0, 0, STAGE_META.length - 1);
-        const cols = 112;
-        const rows = 22;
+        const cols = 120;
+        const rows = 30;
+        const groundY = 25;
         const g = makeGrid(cols, rows);
         const props = [];
         const enemies = [];
@@ -235,12 +356,12 @@
         };
         const addEnemy = (kind, tx, ty, extra) => {
             const stats = {
-                rifle: { hp: 2, w: 12, h: 15, fireCd: 1.45, speed: 32 },
-                shotgun: { hp: 4, w: 13, h: 15, fireCd: 1.75, speed: 24 },
-                rocket: { hp: 4, w: 13, h: 15, fireCd: 2.35, speed: 20 },
-                shield: { hp: 5, w: 14, h: 16, fireCd: 1.9, speed: 22 },
-                kamikaze: { hp: 2, w: 12, h: 15, fireCd: 99, speed: 74 },
-                turret: { hp: 6, w: 22, h: 16, fireCd: 1.15, speed: 0 },
+                rifle: { hp: 2 + Math.floor(idx / 4), w: 12, h: 15, fireCd: Math.max(1.05, 1.45 - idx * 0.04), speed: 34 },
+                shotgun: { hp: 4 + Math.floor(idx / 4), w: 13, h: 15, fireCd: 1.65, speed: 26 },
+                rocket: { hp: 4 + Math.floor(idx / 3), w: 13, h: 15, fireCd: 2.25, speed: 22 },
+                shield: { hp: 5 + Math.floor(idx / 3), w: 14, h: 16, fireCd: 1.85, speed: 24 },
+                kamikaze: { hp: 2, w: 12, h: 15, fireCd: 99, speed: 78 },
+                turret: { hp: 6 + Math.floor(idx / 3), w: 22, h: 16, fireCd: 1.1, speed: 0 },
             }[kind];
             enemies.push(Object.assign({
                 id: nid(),
@@ -257,7 +378,7 @@
                 alive: true,
                 alert: false,
                 alertTimer: 0,
-                fireTimer: 0.6 + (nextId % 5) * 0.18,
+                fireTimer: 0.6 + (nextId % 5) * 0.16,
                 telegraph: 0,
                 speed: stats.speed,
                 baseFireCd: stats.fireCd,
@@ -267,441 +388,242 @@
                 anim: 0,
             }, extra || {}));
         };
-        // Indestructible bottom bedrock + outer walls
+        // Indestructible bottom bedrock (rows 28..29) + outer world walls
         fillRect(g, 0, rows - 2, cols, 2, T_STEEL);
         fillRect(g, 0, 0, 1, rows, T_STEEL);
         fillRect(g, cols - 1, 0, 1, rows, T_STEEL);
-        let spawnX = 3 * TILE;
-        let spawnY = 16 * TILE;
-        let boss = null;
-        let evacX = (cols - 7) * TILE;
-        let evacY = 12 * TILE;
-        if (idx === 0) {
-            // === Stage 1: Jungle Outpost ===
-            fillRect(g, 1, 17, cols - 2, 3, T_DIRT);
-            spawnX = 4 * TILE;
-            spawnY = 16 * TILE - 8;
-            // Opening hill + wooden crate barricade + barrel chain + boulder overhang
-            fillRect(g, 10, 15, 5, 2, T_DIRT);
-            fillRect(g, 15, 16, 2, 1, T_WOOD);
-            addProp("barrel", 14, 14);
-            addEnemy("rifle", 13, 14);
-            addEnemy("rifle", 19, 16);
-            addProp("crate", 17, 16);
-            // Watchtower 1 with cage, wood bridge & boulder trap
-            fillRect(g, 24, 12, 6, 1, T_WOOD_BRIDGE);
-            fillRect(g, 24, 13, 1, 4, T_WOOD);
-            fillRect(g, 29, 13, 1, 4, T_WOOD);
-            fillRect(g, 21, 14, 3, 1, T_SCAFFOLD);
-            fillRect(g, 28, 11, 1, 1, T_BOULDER);
-            addProp("cage", 26, 11);
-            addProp("barrel", 27, 16);
-            addEnemy("rifle", 25, 11);
-            addEnemy("shotgun", 28, 16);
-            addProp("propane", 32, 16);
-            // Destructible dirt arch + subterranean tunnel shortcut
-            fillRect(g, 35, 11, 8, 6, T_DIRT);
-            fillRect(g, 37, 14, 4, 3, T_EMPTY);
-            addProp("barrel", 38, 16);
-            addProp("barrel", 40, 10);
-            addEnemy("rifle", 39, 10);
-            addEnemy("kamikaze", 44, 16);
-            fillRect(g, 34, 13, 2, 1, T_SCAFFOLD);
-            addProp("flag", 46, 16, { cpIdx: 0 });
-            checkpoints.push({ x: 46 * TILE + 8, y: 16 * TILE, raised: false });
-            // Camp compound with bunkers, scaffolds & POW cages
-            fillRect(g, 50, 14, 1, 3, T_WOOD);
-            fillRect(g, 50, 13, 8, 1, T_STONE);
-            fillRect(g, 57, 14, 1, 3, T_WOOD);
-            addProp("barrel", 53, 16);
-            addProp("propane", 55, 16);
-            addEnemy("shotgun", 54, 16);
-            addEnemy("rocket", 54, 12);
-            addProp("cage", 52, 12);
-            addProp("crate", 60, 16);
-            // Ravine wood bridge over spikes
-            fillRect(g, 62, 17, 9, 2, T_EMPTY);
-            fillRect(g, 62, 19, 9, 1, T_SPIKE);
-            fillRect(g, 62, 16, 9, 1, T_WOOD_BRIDGE);
-            addProp("barrel", 66, 15);
-            addEnemy("rifle", 65, 15);
-            addEnemy("kamikaze", 69, 15);
-            // Multi-tier jungle bunker
-            fillRect(g, 73, 14, 7, 3, T_DIRT);
-            fillRect(g, 74, 11, 5, 1, T_SCAFFOLD);
-            addProp("cage", 76, 10);
-            addEnemy("shield", 75, 13);
-            addEnemy("turret", 78, 13);
-            addProp("barrel", 79, 16);
-            addProp("flag", 83, 16, { cpIdx: 1 });
-            checkpoints.push({ x: 83 * TILE + 8, y: 16 * TILE, raised: false });
-            addProp("crate", 85, 16);
-            addProp("cage", 86, 16);
-            // Boss Arena: Iron Tank!
-            fillRect(g, 89, 17, 22, 3, T_STONE);
-            fillRect(g, 92, 13, 4, 1, T_SCAFFOLD);
-            fillRect(g, 100, 12, 4, 1, T_SCAFFOLD);
-            fillRect(g, 96, 10, 4, 1, T_SCAFFOLD);
-            fillRect(g, 90, 15, 2, 2, T_DIRT);
-            addProp("barrel", 93, 16);
-            addProp("barrel", 104, 16);
-            addProp("propane", 98, 16);
-            addEnemy("rifle", 94, 12);
-            // Extraction landing pad
-            fillRect(g, 105, 13, 6, 1, T_HAZARD);
-            evacX = 107 * TILE + 8;
-            evacY = 10 * TILE;
-            boss = {
-                id: nid(),
-                type: "tank",
-                name: "铁血战车",
-                x: 103 * TILE,
-                y: 17 * TILE,
-                vx: -28,
-                vy: 0,
-                w: 50,
-                h: 36,
-                dir: -1,
-                hp: 240,
-                maxHp: 240,
-                alive: true,
-                active: false,
-                phase: 1,
-                attackTimer: 1.5,
-                spawnTimer: 7.5,
-                hurtTimer: 0,
-                telegraph: 0,
-                arenaMinX: 90 * TILE,
-                arenaMaxX: 107 * TILE,
-                anim: 0,
-            };
-        }
-        else if (idx === 1) {
-            // === Stage 2: Canyon Fortress ===
-            fillRect(g, 1, 17, cols - 2, 3, T_DIRT);
-            fillRect(g, 1, 18, cols - 2, 2, T_STONE);
-            spawnX = 4 * TILE;
-            spawnY = 16 * TILE - 8;
-            // Step cliffs & minefield + overhead boulder
-            fillRect(g, 9, 14, 7, 3, T_STONE);
-            fillRect(g, 12, 11, 4, 1, T_WOOD_BRIDGE);
-            fillRect(g, 14, 10, 1, 1, T_BOULDER);
-            addProp("barrel", 11, 13);
-            addProp("mine", 18, 16);
-            addEnemy("rifle", 13, 13);
-            addEnemy("shotgun", 19, 16);
-            addProp("propane", 21, 16);
-            // Dual-bridge canyon chasm
-            fillRect(g, 24, 17, 13, 3, T_EMPTY);
-            fillRect(g, 24, 19, 13, 1, T_SPIKE);
-            fillRect(g, 24, 16, 13, 1, T_WOOD_BRIDGE);
-            fillRect(g, 26, 12, 9, 1, T_SCAFFOLD);
-            addProp("ladder", 25, 13);
-            fillRect(g, 25, 13, 1, 3, T_LADDER);
-            addProp("cage", 30, 11);
-            addProp("barrel", 29, 15);
-            addEnemy("rocket", 33, 11);
-            addEnemy("kamikaze", 35, 15);
-            addEnemy("turret", 38, 16);
-            // Stone pillbox fortress
-            fillRect(g, 41, 11, 10, 1, T_STONE);
-            fillRect(g, 41, 12, 1, 5, T_STONE);
-            fillRect(g, 50, 12, 1, 5, T_WOOD);
-            fillRect(g, 44, 14, 4, 1, T_SCAFFOLD);
-            addProp("barrel", 45, 16);
-            addProp("propane", 48, 16);
-            addEnemy("shield", 43, 16);
-            addEnemy("shotgun", 46, 13);
-            addEnemy("rifle", 46, 10);
-            addProp("cage", 48, 10);
-            addProp("flag", 53, 16, { cpIdx: 0 });
-            checkpoints.push({ x: 53 * TILE + 8, y: 16 * TILE, raised: false });
-            addProp("crate", 55, 16);
-            // Explosive vertical canyon tower with boulder collapse
-            fillRect(g, 58, 14, 9, 3, T_DIRT);
-            fillRect(g, 59, 9, 7, 1, T_WOOD_BRIDGE);
-            fillRect(g, 59, 10, 1, 4, T_WOOD);
-            fillRect(g, 65, 10, 1, 4, T_WOOD);
-            fillRect(g, 61, 8, 1, 1, T_BOULDER);
-            addProp("barrel", 62, 13);
-            addProp("barrel", 60, 8);
-            addProp("mine", 68, 16);
-            addProp("mine", 71, 16);
-            addEnemy("rocket", 63, 8);
-            addEnemy("shield", 61, 13);
-            addEnemy("kamikaze", 73, 16);
-            addProp("cage", 74, 16);
-            // Mortar ridge & checkpoint 2
-            fillRect(g, 76, 13, 6, 4, T_STONE);
-            fillRect(g, 77, 10, 4, 1, T_SCAFFOLD);
-            addEnemy("turret", 79, 12);
-            addEnemy("rocket", 78, 9);
-            addProp("barrel", 78, 16);
-            addProp("flag", 84, 16, { cpIdx: 1 });
-            checkpoints.push({ x: 84 * TILE + 8, y: 16 * TILE, raised: false });
-            addProp("crate", 86, 16);
-            addProp("cage", 86, 13);
-            fillRect(g, 85, 14, 3, 1, T_SCAFFOLD);
-            // Boss Arena: Heavy War Mech! (destructible temple stone floor + steel hazard pad at evac)
-            fillRect(g, 89, 17, 22, 3, T_STONE);
-            fillRect(g, 105, 17, 6, 1, T_HAZARD);
-            fillRect(g, 91, 13, 4, 1, T_SCAFFOLD);
-            fillRect(g, 98, 11, 5, 1, T_SCAFFOLD);
-            fillRect(g, 105, 13, 4, 1, T_SCAFFOLD);
-            addProp("barrel", 93, 16);
-            addProp("propane", 101, 10);
-            addProp("barrel", 106, 16);
-            evacX = 107 * TILE + 8;
-            evacY = 10 * TILE;
-            boss = {
-                id: nid(),
-                type: "mech",
-                name: "重装机甲",
-                x: 103 * TILE,
-                y: 17 * TILE,
-                vx: -24,
-                vy: 0,
-                w: 44,
-                h: 52,
-                dir: -1,
-                hp: 340,
-                maxHp: 340,
-                alive: true,
-                active: false,
-                phase: 1,
-                attackTimer: 1.4,
-                spawnTimer: 9.5,
-                hurtTimer: 0,
-                telegraph: 0,
-                arenaMinX: 90 * TILE,
-                arenaMaxX: 108 * TILE,
-                anim: 0,
-            };
-        }
-        else if (idx === 2) {
-            // === Stage 3: Iron Citadel ===
-            fillRect(g, 1, 17, cols - 2, 3, T_STONE);
-            fillRect(g, 1, 17, 8, 1, T_HAZARD);
-            spawnX = 4 * TILE;
-            spawnY = 16 * TILE - 8;
-            // Industrial gauntlet + lava pits + wood bridge
-            fillRect(g, 12, 17, 6, 2, T_EMPTY);
-            fillRect(g, 12, 19, 6, 1, T_LAVA);
-            fillRect(g, 12, 15, 6, 1, T_WOOD_BRIDGE);
-            addProp("barrel", 15, 14);
-            addEnemy("shield", 19, 16);
-            addEnemy("turret", 22, 16);
-            addProp("propane", 24, 16);
-            // Steel hangar deck
-            fillRect(g, 26, 12, 11, 1, T_STEEL);
-            fillRect(g, 26, 13, 1, 4, T_WOOD);
-            fillRect(g, 36, 13, 1, 4, T_WOOD);
-            fillRect(g, 29, 15, 5, 1, T_SCAFFOLD);
-            addProp("cage", 31, 11);
-            addEnemy("shotgun", 29, 16);
-            addEnemy("rocket", 34, 11);
-            addEnemy("kamikaze", 35, 16);
-            addProp("barrel", 32, 16);
-            addProp("mine", 39, 16);
-            addProp("mine", 42, 16);
-            // Double lava forge
-            fillRect(g, 44, 17, 9, 2, T_EMPTY);
-            fillRect(g, 44, 19, 9, 1, T_LAVA);
-            fillRect(g, 45, 14, 3, 1, T_SCAFFOLD);
-            fillRect(g, 49, 13, 3, 1, T_SCAFFOLD);
-            addEnemy("rocket", 50, 12);
-            addProp("flag", 54, 16, { cpIdx: 0 });
-            checkpoints.push({ x: 54 * TILE + 8, y: 16 * TILE, raised: false });
-            addProp("crate", 56, 16);
-            addProp("cage", 56, 13);
-            fillRect(g, 55, 14, 3, 1, T_SCAFFOLD);
-            // Multi-story citadel tower (destructible mayhem + boulders!)
-            fillRect(g, 60, 13, 12, 1, T_WOOD_BRIDGE);
-            fillRect(g, 60, 9, 12, 1, T_STONE);
-            fillRect(g, 60, 10, 1, 7, T_WOOD);
-            fillRect(g, 71, 10, 1, 7, T_WOOD);
-            fillRect(g, 65, 12, 2, 1, T_BOULDER);
-            addProp("barrel", 64, 16);
-            addProp("barrel", 67, 12);
-            addProp("propane", 63, 8);
-            addProp("cage", 68, 8);
-            addEnemy("shield", 63, 16);
-            addEnemy("shotgun", 66, 16);
-            addEnemy("turret", 69, 12);
-            addEnemy("rocket", 66, 8);
-            addEnemy("kamikaze", 74, 16);
-            addEnemy("kamikaze", 76, 16);
-            // Final approach
-            fillRect(g, 78, 17, 5, 2, T_EMPTY);
-            fillRect(g, 78, 19, 5, 1, T_LAVA);
-            fillRect(g, 78, 15, 5, 1, T_SCAFFOLD);
-            addProp("flag", 84, 16, { cpIdx: 1 });
-            checkpoints.push({ x: 84 * TILE + 8, y: 16 * TILE, raised: false });
-            addProp("crate", 86, 16);
-            addProp("cage", 86, 13);
-            fillRect(g, 85, 14, 3, 1, T_SCAFFOLD);
-            // Boss Arena: Blackhawk Gunship!
-            fillRect(g, 89, 17, 22, 3, T_STEEL);
-            fillRect(g, 89, 17, 22, 1, T_HAZARD);
-            fillRect(g, 92, 13, 4, 1, T_SCAFFOLD);
-            fillRect(g, 98, 11, 5, 1, T_SCAFFOLD);
-            fillRect(g, 104, 13, 4, 1, T_SCAFFOLD);
-            addProp("barrel", 92, 16);
-            addProp("barrel", 107, 16);
-            addProp("propane", 100, 16);
-            addEnemy("rifle", 94, 12);
-            evacX = 107 * TILE + 8;
-            evacY = 10 * TILE;
-            boss = {
-                id: nid(),
-                type: "gunship",
-                name: "黑鹰战舰",
-                x: 103 * TILE,
-                y: 8 * TILE,
-                vx: -36,
-                vy: 0,
-                w: 76,
-                h: 34,
-                dir: -1,
-                hp: 420,
-                maxHp: 420,
-                alive: true,
-                active: false,
-                phase: 1,
-                attackTimer: 1.3,
-                spawnTimer: 10,
-                hurtTimer: 0,
-                telegraph: 0,
-                arenaMinX: 91 * TILE,
-                arenaMaxX: 106 * TILE,
-                hoverY: 7.5 * TILE,
-                anim: 0,
-            };
+        // Tall Multi-Story Tower Builder (each story 4 tiles high; 3-5 stories = 12-20 tiles tall!)
+        const addTower = (tx0, baseY, w, stories, wallT, floorT, ladderSide = "right", garrison = ["rifle", "shotgun", "rocket"]) => {
+            const storyH = 4;
+            const topY = Math.max(3, baseY - stories * storyH);
+            const lx = ladderSide === "left" ? tx0 + 1 : (ladderSide === "center" ? tx0 + Math.floor(w / 2) : tx0 + w - 2);
+            for (let s = 0; s < stories; s++) {
+                const fy = baseY - (s + 1) * storyH;
+                const interiorY = baseY - s * storyH - 1;
+                // Side pillars (leave ground-level doorway open on s === 0)
+                if (s > 0) {
+                    fillRect(g, tx0, fy + 1, 1, storyH - 1, wallT);
+                    fillRect(g, tx0 + w - 1, fy + 1, 1, storyH - 1, wallT);
+                }
+                else {
+                    fillRect(g, tx0, fy + 1, 1, 1, wallT);
+                    fillRect(g, tx0 + w - 1, fy + 1, 1, 1, wallT);
+                }
+                // Story ceiling/floor slab (upper floors become bridges/roof slabs)
+                const slab = s === stories - 1 ? floorT : ((s % 2 === 0) ? T_WOOD_BRIDGE : floorT);
+                fillRect(g, tx0, fy, w, 1, slab);
+                // Enemies & barrels inside floors
+                const ek = garrison[(s + idx) % garrison.length];
+                addEnemy(ek, tx0 + 2 + ((s * 2) % Math.max(2, w - 4)), interiorY);
+                if (s % 2 === 0)
+                    addProp("barrel", tx0 + Math.max(2, Math.floor(w / 2) - 1), interiorY);
+                if (s === stories - 1) {
+                    // Rooftop lookout + optional hanging boulder + rescue cage
+                    addEnemy(idx >= 4 ? "rocket" : "rifle", tx0 + 2, fy - 1);
+                    addProp("cage", tx0 + Math.max(3, Math.floor(w / 2)), fy - 1);
+                    if (w >= 7) {
+                        const bx = ladderSide === "left" ? tx0 + 2 : tx0 + 1;
+                        fillRect(g, bx, fy, 2, 1, T_WOOD_BRIDGE);
+                        fillRect(g, bx, fy - 1, 1, 1, T_BOULDER);
+                    }
+                }
+            }
+            // Full-height ladder climbing cleanly to rooftop topY (allowing top jump!)
+            for (let ly = topY; ly < baseY; ly++) {
+                const cur = getTile({ cols, rows, tiles: g.tiles }, lx, ly);
+                if (cur === T_EMPTY || cur === T_WOOD_BRIDGE || cur === T_SCAFFOLD || cur === floorT) {
+                    fillRect(g, lx, ly, 1, 1, T_LADDER);
+                }
+            }
+        };
+        const addSkyBridge = (tx0, w, by, hazard) => {
+            fillRect(g, tx0, groundY, w, 3, T_EMPTY);
+            fillRect(g, tx0, groundY + 2, w, 1, hazard);
+            fillRect(g, tx0, by, w, 1, T_WOOD_BRIDGE);
+            fillRect(g, tx0 + 1, by - 5, Math.max(3, w - 2), 1, T_SCAFFOLD);
+            addProp("barrel", tx0 + Math.floor(w / 2), by - 1);
+            addEnemy(idx >= 5 ? "rocket" : "rifle", tx0 + Math.floor(w / 2) - 1, by - 6);
+        };
+        let spawnX = 4 * TILE;
+        let spawnY = (groundY - 1) * TILE - 8;
+        const evacX = 115 * TILE + 8;
+        const evacY = (groundY - 7) * TILE;
+        const themeFloor = [
+            T_DIRT, T_DIRT, T_STONE, T_DIRT, T_STONE,
+            T_STONE, T_STONE, T_STONE, T_STEEL, T_STONE,
+        ][idx];
+        const themeWall = [
+            T_WOOD, T_STONE, T_WOOD, T_DIRT, T_STONE,
+            T_STONE, T_WOOD, T_STONE, T_STEEL, T_STONE,
+        ][idx];
+        // Base continuous ground (rows 25..27)
+        fillRect(g, 1, groundY, cols - 2, 3, themeFloor);
+        if (themeFloor === T_DIRT)
+            fillRect(g, 1, groundY + 2, cols - 2, 1, T_STONE);
+        if (idx === 3) {
+            // === Stage 4: Subterranean Proving Bunker + 4-Story Watchtower + 5 Chain Barrels + Boulders ===
+            fillRect(g, 2, groundY, 6, 1, T_STEEL);
+            addProp("crate", 6, groundY - 1);
+            // Underground Bunker Chamber beneath destructible ceiling (tx=10..26, ty=26..27)
+            fillRect(g, 10, groundY + 1, 16, 2, T_EMPTY);
+            fillRect(g, 9, groundY, 1, 3, T_STEEL);
+            fillRect(g, 26, groundY, 1, 3, T_STEEL);
+            fillRect(g, 10, groundY, 16, 1, T_DIRT);
+            fillRect(g, 12, groundY, 3, 1, T_STONE);
+            fillRect(g, 18, groundY, 2, 1, T_WOOD);
+            fillRect(g, 22, groundY, 3, 1, T_STONE);
+            fillRect(g, 25, groundY, 1, 3, T_LADDER);
+            fillRect(g, 26, groundY + 1, 1, 2, T_WOOD);
+            addEnemy("rifle", 14, groundY + 2);
+            addEnemy("shield", 19, groundY + 2);
+            addEnemy("shotgun", 23, groundY + 2);
+            addProp("cage", 16, groundY + 2);
+            addProp("crate", 21, groundY + 2);
+            // 5 wave-chain barrels spaced 3 tiles apart (tx=11,14,17,20,23) + tall overhead boulder decks!
+            for (const bx of [11, 14, 17, 20, 23])
+                addProp("barrel", bx, groundY - 1);
+            fillRect(g, 10, groundY - 5, 4, 1, T_SCAFFOLD);
+            fillRect(g, 14, groundY - 5, 10, 1, T_WOOD_BRIDGE);
+            fillRect(g, 15, groundY - 6, 1, 1, T_BOULDER);
+            fillRect(g, 18, groundY - 6, 1, 1, T_BOULDER);
+            fillRect(g, 21, groundY - 6, 1, 1, T_BOULDER);
+            fillRect(g, 22, groundY - 3, 2, 1, T_WOOD_BRIDGE);
+            fillRect(g, 22, groundY - 4, 1, 1, T_BOULDER);
+            addTower(13, groundY - 5, 11, 3, T_WOOD, T_STONE, "left", ["rifle", "shotgun", "rocket"]);
+            // Wall-Climb / Wall-Jump Deep Shaft Pit (tx=30..36)
+            fillRect(g, 29, groundY - 4, 2, 4, T_STEEL);
+            fillRect(g, 30, groundY, 6, 3, T_EMPTY);
+            fillRect(g, 30, groundY + 2, 6, 1, T_DIRT);
+            fillRect(g, 36, groundY - 6, 2, 9, T_STEEL);
+            addProp("crate", 32, groundY + 1);
+            addProp("flag", 39, groundY - 1, { cpIdx: 0 });
+            checkpoints.push({ x: 39 * TILE + 8, y: (groundY - 1) * TILE, raised: false });
+            // Towering 4-Story Armory & Second Underground Bunker
+            addTower(44, groundY, 12, 4, T_STONE, T_STONE, "right", ["shotgun", "shield", "rocket", "turret"]);
+            addProp("propane", 57, groundY - 1);
+            fillRect(g, 61, groundY + 1, 16, 2, T_EMPTY);
+            fillRect(g, 60, groundY, 1, 3, T_STONE);
+            fillRect(g, 77, groundY, 1, 3, T_STONE);
+            fillRect(g, 61, groundY, 16, 1, T_DIRT);
+            fillRect(g, 66, groundY, 4, 1, T_WOOD_BRIDGE);
+            fillRect(g, 67, groundY - 1, 1, 1, T_BOULDER);
+            addTower(64, groundY - 1, 10, 4, T_WOOD, T_STONE, "left", ["rifle", "kamikaze", "rocket"]);
+            addProp("barrel", 63, groundY - 1);
+            addProp("barrel", 70, groundY + 2);
+            addProp("barrel", 73, groundY + 2);
+            addEnemy("shield", 65, groundY + 2);
+            addEnemy("rocket", 75, groundY + 2);
+            addProp("cage", 72, groundY + 2);
+            addProp("flag", 81, groundY - 1, { cpIdx: 1 });
+            checkpoints.push({ x: 81 * TILE + 8, y: (groundY - 1) * TILE, raised: false });
+            addTower(84, groundY, 9, 3, T_STONE, T_WOOD_BRIDGE, "right", ["turret", "shotgun"]);
         }
         else {
-            // === Stage 4: Proving Ground (Platforms + Underground Bunker + 5 Chain Barrels + Boulders) ===
-            fillRect(g, 1, 15, cols - 2, 5, T_DIRT);
-            fillRect(g, 1, 19, cols - 2, 1, T_STONE);
-            spawnX = 4 * TILE;
-            spawnY = 14 * TILE - 8;
-            // 1. Spawn pad (steel footing)
-            fillRect(g, 2, 15, 6, 1, T_STEEL);
-            addProp("crate", 6, 14);
-            // 2. Underground Bunker directly beneath destructible DIRT/STONE ceiling (tx=10..26)
-            // Hollow out bunker chamber inside dirt (ty=16..18)
-            fillRect(g, 10, 16, 16, 3, T_EMPTY);
-            // Steel load-bearing outer walls of bunker (indestructible pillars)
-            fillRect(g, 9, 15, 1, 5, T_STEEL);
-            fillRect(g, 26, 15, 1, 5, T_STEEL);
-            // Destructible ceiling above bunker: dirt (HP=1) + stone patches (HP=3) + wood hatch
-            fillRect(g, 10, 15, 16, 1, T_DIRT);
-            fillRect(g, 12, 15, 3, 1, T_STONE);
-            fillRect(g, 18, 15, 2, 1, T_WOOD);
-            fillRect(g, 22, 15, 3, 1, T_STONE);
-            // Bunker underground ladder & exit tunnel on right
-            fillRect(g, 25, 15, 1, 4, T_LADDER);
-            fillRect(g, 26, 17, 1, 2, T_WOOD); // Breakable side door out of bunker
-            // Bunker garrison + POW cage
-            addEnemy("rifle", 14, 18);
-            addEnemy("shield", 19, 18);
-            addEnemy("shotgun", 23, 18);
-            addProp("cage", 16, 18);
-            addProp("crate", 21, 18);
-            // 3. Elevated platform & WOOD_BRIDGE holding BOULDERS above bunker & 5-barrel chain!
-            // 5 chain barrels spaced 3 tiles (48px) apart so blast radius (42+10) triggers wave chain!
-            addProp("barrel", 11, 14);
-            addProp("barrel", 14, 14);
-            addProp("barrel", 17, 14);
-            addProp("barrel", 20, 14);
-            addProp("barrel", 23, 14);
-            // Elevated wood bridges & stone platforms above
-            fillRect(g, 10, 10, 4, 1, T_SCAFFOLD);
-            fillRect(g, 14, 10, 10, 1, T_WOOD_BRIDGE);
-            fillRect(g, 15, 9, 1, 1, T_BOULDER);
-            fillRect(g, 18, 9, 1, 1, T_BOULDER);
-            fillRect(g, 21, 9, 1, 1, T_BOULDER);
-            // Lower wood-bridge boulder positioned within Barrel #5 blast arc so chain triggers collapse too!
-            fillRect(g, 22, 12, 2, 1, T_WOOD_BRIDGE);
-            fillRect(g, 22, 11, 1, 1, T_BOULDER);
-            addEnemy("rifle", 16, 9);
-            addEnemy("rifle", 23, 9);
-            fillRect(g, 24, 10, 4, 1, T_STONE);
-            addProp("cage", 25, 9);
-            // 4. Wall-climb / Wall-jump Vertical Pit Challenge (tx=30..36)
-            fillRect(g, 29, 11, 2, 4, T_STEEL);
-            fillRect(g, 30, 15, 6, 4, T_EMPTY); // Deep crater pit
-            fillRect(g, 30, 19, 6, 1, T_DIRT);
-            fillRect(g, 36, 10, 2, 9, T_STEEL); // Vertical steel wall to climb/wall-jump out!
-            addProp("crate", 32, 18);
-            addProp("flag", 39, 14, { cpIdx: 0 });
-            checkpoints.push({ x: 39 * TILE + 8, y: 14 * TILE, raised: false });
-            // 5. Multi-tier Boulder & Wood Bridge Assault Zone (tx=42..86)
-            fillRect(g, 43, 10, 12, 1, T_WOOD_BRIDGE);
-            fillRect(g, 45, 9, 1, 1, T_BOULDER);
-            fillRect(g, 49, 9, 1, 1, T_BOULDER);
-            fillRect(g, 52, 9, 1, 1, T_BOULDER);
-            addProp("barrel", 47, 14);
-            addProp("barrel", 50, 14);
-            addEnemy("shotgun", 46, 14);
-            addEnemy("rocket", 53, 14);
-            addEnemy("turret", 57, 14);
-            addProp("propane", 59, 14);
-            // Second Underground Ammo Bunker (tx=62..78)
-            fillRect(g, 62, 16, 16, 3, T_EMPTY);
-            fillRect(g, 61, 15, 1, 5, T_STONE);
-            fillRect(g, 78, 15, 1, 5, T_STONE);
-            fillRect(g, 62, 15, 16, 1, T_DIRT);
-            fillRect(g, 67, 15, 4, 1, T_WOOD_BRIDGE);
-            fillRect(g, 68, 14, 1, 1, T_BOULDER);
-            addProp("barrel", 64, 14);
-            addProp("barrel", 71, 18);
-            addProp("barrel", 74, 18);
-            addEnemy("shield", 65, 18);
-            addEnemy("kamikaze", 69, 18);
-            addEnemy("rocket", 76, 18);
-            addProp("cage", 72, 18);
-            addProp("flag", 82, 14, { cpIdx: 1 });
-            checkpoints.push({ x: 82 * TILE + 8, y: 14 * TILE, raised: false });
-            addProp("crate", 84, 14);
-            // 6. Test Boss Arena
-            fillRect(g, 88, 15, 23, 5, T_STONE);
-            fillRect(g, 92, 11, 5, 1, T_WOOD_BRIDGE);
-            fillRect(g, 94, 10, 1, 1, T_BOULDER);
-            fillRect(g, 100, 10, 5, 1, T_WOOD_BRIDGE);
-            fillRect(g, 102, 9, 1, 1, T_BOULDER);
-            addProp("barrel", 91, 14);
-            addProp("barrel", 94, 14);
-            addProp("propane", 98, 14);
-            addProp("barrel", 104, 14);
-            addEnemy("rifle", 94, 10);
-            fillRect(g, 105, 11, 6, 1, T_HAZARD);
-            evacX = 107 * TILE + 8;
-            evacY = 8 * TILE;
-            boss = {
-                id: nid(),
-                type: "tank",
-                name: "试验型重装战车",
-                x: 103 * TILE,
-                y: 15 * TILE,
-                vx: -28,
-                vy: 0,
-                w: 50,
-                h: 36,
-                dir: -1,
-                hp: 200,
-                maxHp: 200,
-                alive: true,
-                active: false,
-                phase: 1,
-                attackTimer: 1.5,
-                spawnTimer: 8.5,
-                hurtTimer: 0,
-                telegraph: 0,
-                arenaMinX: 90 * TILE,
-                arenaMaxX: 107 * TILE,
-                anim: 0,
-            };
+            // === Tall Dynamic Multi-Story Fortress Architecture for Stages 1..3, 5..10 ===
+            const extraFloor = idx >= 4 ? 1 : 0; // Later campaigns climb 4 to 5 full stories tall!
+            // Zone 1 (tx = 11..34): Outpost Gatehouse + Tall Watchtower (3-4 stories)
+            fillRect(g, 9, groundY - 1, 3, 1, themeWall);
+            addProp("barrel", 11, groundY - 2);
+            addEnemy("rifle", 12, groundY - 2);
+            addTower(15, groundY, 10, 3 + extraFloor, themeWall, themeFloor, "right", ["rifle", "shotgun", "kamikaze"]);
+            addProp("propane", 26, groundY - 1);
+            addProp("mine", 28, groundY - 1);
+            addEnemy("turret", 30, groundY - 1);
+            // Zone 2 (tx = 32..56): Deep Hazard Chasm + High Sky-Bridge + Towering Skyscraper/Citadel (4-5 stories)
+            const hazard = idx >= 6 ? T_LAVA : T_SPIKE;
+            addSkyBridge(33, 9, groundY - 1, hazard);
+            addProp("flag", 44, groundY - 1, { cpIdx: 0 });
+            checkpoints.push({ x: 44 * TILE + 8, y: (groundY - 1) * TILE, raised: false });
+            addProp("crate", 46, groundY - 1);
+            addTower(49, groundY, 11, 4 + extraFloor, themeFloor, T_STONE, "left", ["shield", "shotgun", "rocket", "rifle"]);
+            addProp("barrel", 51, groundY - 1);
+            addProp("barrel", 54, groundY - 1);
+            // Zone 3 (tx = 62..92): Subterranean Vault OR Elevated Twin Towers + Checkpoint 2
+            if (idx % 2 === 1) {
+                fillRect(g, 63, groundY + 1, 14, 2, T_EMPTY);
+                fillRect(g, 62, groundY, 1, 3, T_STEEL);
+                fillRect(g, 77, groundY, 1, 3, T_STEEL);
+                fillRect(g, 63, groundY, 14, 1, T_DIRT);
+                fillRect(g, 68, groundY, 4, 1, T_WOOD_BRIDGE);
+                fillRect(g, 76, groundY, 1, 3, T_LADDER);
+                addEnemy("shotgun", 66, groundY + 2);
+                addEnemy("rocket", 72, groundY + 2);
+                addProp("barrel", 69, groundY + 2);
+                addProp("cage", 74, groundY + 2);
+            }
+            else {
+                addSkyBridge(63, 8, groundY - 1, hazard);
+            }
+            addTower(64, groundY - 1, 10, 4 + extraFloor, themeWall, themeFloor, "center", ["rocket", "shield", "turret", "shotgun"]);
+            addTower(78, groundY, 10, 3 + extraFloor, themeFloor, T_STONE, "right", ["kamikaze", "shotgun", "rocket"]);
+            addProp("barrel", 80, groundY - 1);
+            addProp("barrel", 83, groundY - 1);
+            addProp("propane", 86, groundY - 1);
+            addProp("flag", 90, groundY - 1, { cpIdx: 1 });
+            checkpoints.push({ x: 90 * TILE + 8, y: (groundY - 1) * TILE, raised: false });
+            addProp("crate", 92, groundY - 1);
+            addProp("cage", 92, groundY - 5);
+            fillRect(g, 91, groundY - 4, 3, 1, T_SCAFFOLD);
         }
+        // === Boss Arena (tx = 94..118) with Multi-Tier Tall Tactical Catwalks & Rooftop Helipad ===
+        fillRect(g, 94, groundY, 25, 3, idx >= 8 ? T_STEEL : T_STONE);
+        if (idx === 8 || idx === 9)
+            fillRect(g, 94, groundY, 25, 1, T_HAZARD);
+        fillRect(g, 97, groundY - 5, 5, 1, T_SCAFFOLD);
+        fillRect(g, 105, groundY - 9, 6, 1, T_SCAFFOLD);
+        fillRect(g, 98, groundY - 13, 5, 1, T_WOOD_BRIDGE);
+        fillRect(g, 106, groundY - 14, 1, 1, T_BOULDER);
+        fillRect(g, 105, groundY - 13, 3, 1, T_WOOD_BRIDGE);
+        // Tall Boss-arena flanking ladder for aerial dodges & high ground
+        fillRect(g, 97, groundY - 13, 1, 13, T_LADDER);
+        addProp("barrel", 96, groundY - 1);
+        addProp("barrel", 103, groundY - 1);
+        addProp("propane", 108, groundY - 10);
+        addProp("barrel", 111, groundY - 1);
+        // Extraction landing platform
+        fillRect(g, 112, groundY - 4, 7, 1, T_HAZARD);
+        const bossConfigs = {
+            tank: { name: "铁血战车", w: 50, h: 36, hp: 240, vx: -30 },
+            commando_boss: { name: "血狼上校", w: 28, h: 38, hp: 310, vx: -48 },
+            pyro_boss: { name: "炼狱纵火狂", w: 30, h: 40, hp: 360, vx: -44 },
+            mech: { name: "泰坦重装机甲", w: 44, h: 52, hp: 420, vx: -26 },
+            agent_boss: { name: "矩阵特工长官", w: 26, h: 38, hp: 460, vx: -54 },
+            sniper_boss: { name: "幽灵狙击手", w: 28, h: 38, hp: 480, vx: -38 },
+            ninja_boss: { name: "绯红暗影忍者", w: 28, h: 38, hp: 520, vx: -62 },
+            juggernaut_boss: { name: "链锯狂徒", w: 36, h: 42, hp: 600, vx: -40 },
+            gunship: { name: "黑鹰重型炮舰", w: 76, h: 34, hp: 640, vx: -42, airborne: true },
+            overlord_boss: { name: "赤钢大统领", w: 38, h: 46, hp: 780, vx: -50 },
+        };
+        const bType = STAGE_META[idx].bossType;
+        const bCfg = bossConfigs[bType];
+        const boss = {
+            id: nid(),
+            type: bType,
+            name: bCfg.name,
+            x: 109 * TILE,
+            y: bCfg.airborne ? (groundY - 12) * TILE : groundY * TILE,
+            vx: bCfg.vx,
+            vy: 0,
+            w: bCfg.w,
+            h: bCfg.h,
+            dir: -1,
+            hp: bCfg.hp,
+            maxHp: bCfg.hp,
+            alive: true,
+            active: false,
+            phase: 1,
+            attackTimer: 1.35,
+            spawnTimer: 7.5,
+            hurtTimer: 0,
+            telegraph: 0,
+            dashTimer: 0,
+            skillStep: 0,
+            aimTimer: 0,
+            arenaMinX: 95 * TILE,
+            arenaMaxX: 116 * TILE,
+            hoverY: bCfg.airborne ? (groundY - 11.5) * TILE : undefined,
+            anim: 0,
+        };
         return {
             stageIndex: idx,
             cols,
@@ -716,7 +638,7 @@
             checkpoints,
             activeCheckpoint: -1,
             boss,
-            evac: { active: false, x: evacX, y: evacY, targetY: (idx === 3 ? 11.5 : 13.5) * TILE, currentY: -40, arrived: false },
+            evac: { active: false, x: evacX, y: evacY, targetY: (groundY - 4.5) * TILE, currentY: -40, arrived: false },
             nextId,
         };
     }
@@ -756,7 +678,7 @@
             bossDeadTimer: 0,
             bossExplodeSeq: 0,
             camX: 0,
-            camY: 60,
+            camY: 185,
             events: [],
             hitstop: 0,
         };
@@ -802,6 +724,7 @@
             meleeTimer: 0,
             meleeAnim: 0,
             dashTimer: 0,
+            ladderCooldown: 0,
             c4Id: null,
             hurtTimer: 0,
             kills: 0,
@@ -1340,6 +1263,49 @@
             emit(state, { type: "sfx", name: "shotgun", x: p.x });
             emit(state, { type: "shake", amount: 0.25 });
         }
+        else if (p.heroId === "neobro") {
+            spawnBullet(state, { x: mx, y: my - 2, vx: p.dir * 385, vy: (rngNext(state) - 0.5) * 10, dmg: 1, fromPlayer: true, ownerId: p.userId, kind: "laser_bolt", life: 0.72, radius: 2 });
+            spawnBullet(state, { x: mx + p.dir * 4, y: my + 2, vx: p.dir * 385, vy: (rngNext(state) - 0.5) * 10, dmg: 1, fromPlayer: true, ownerId: p.userId, kind: "laser_bolt", life: 0.72, radius: 2 });
+            emit(state, { type: "vfx", key: "muzzle_pistol", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "shell", x: p.x - p.dir * 2, y: p.y - 10, dir: -p.dir });
+            emit(state, { type: "sfx", name: "hmg", x: p.x });
+        }
+        else if (p.heroId === "governator") {
+            const spread = (rngNext(state) - 0.5) * 28;
+            spawnBullet(state, { x: mx + p.dir * 2, y: my + (rngNext(state) - 0.5) * 3, vx: p.dir * 395, vy: spread, dmg: 1, fromPlayer: true, ownerId: p.userId, kind: "bullet", life: 0.68, radius: 2 });
+            p.vx -= p.dir * 22;
+            emit(state, { type: "vfx", key: "muzzle_smg", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "shell", x: p.x - p.dir * 2, y: p.y - 10, dir: -p.dir });
+            if (state.tick % 2 === 0)
+                emit(state, { type: "sfx", name: "hmg", x: p.x });
+        }
+        else if (p.heroId === "robocop") {
+            for (let i = 0; i < 3; i++) {
+                spawnBullet(state, { x: mx - p.dir * i * 4, y: my, vx: p.dir * (360 + i * 24), vy: (i - 1) * 8, dmg: 1, fromPlayer: true, ownerId: p.userId, kind: "bullet", life: 0.75, radius: 2 });
+            }
+            emit(state, { type: "vfx", key: "muzzle_pistol", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "shell", x: p.x - p.dir * 2, y: p.y - 10, dir: -p.dir });
+            emit(state, { type: "sfx", name: "hmg", x: p.x });
+        }
+        else if (p.heroId === "wickbro") {
+            spawnBullet(state, { x: mx, y: my, vx: p.dir * 455, vy: 0, dmg: 3, fromPlayer: true, ownerId: p.userId, kind: "bullet", life: 0.75, radius: 2, pierce: true, hitIds: [] });
+            p.vx -= p.dir * 24;
+            emit(state, { type: "vfx", key: "muzzle_pistol", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "shell", x: p.x - p.dir * 2, y: p.y - 10, dir: -p.dir });
+            emit(state, { type: "sfx", name: "shotgun", x: p.x });
+        }
+        else if (p.heroId === "indiana") {
+            spawnBullet(state, { x: mx, y: my, vx: p.dir * 380, vy: 0, dmg: 3, fromPlayer: true, ownerId: p.userId, kind: "bullet", life: 0.78, radius: 3 });
+            p.vx -= p.dir * 32;
+            emit(state, { type: "vfx", key: "muzzle_pistol", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "sfx", name: "shotgun", x: p.x });
+        }
+        else if (p.heroId === "judge") {
+            spawnBullet(state, { x: mx, y: my, vx: p.dir * 340, vy: (rngNext(state) - 0.5) * 14, dmg: 2, fromPlayer: true, ownerId: p.userId, kind: "incin", life: 0.75, radius: 2 });
+            emit(state, { type: "vfx", key: "muzzle_pistol", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "sparks", x: mx, y: my, count: 4, dirX: p.dir });
+            emit(state, { type: "sfx", name: "hmg", x: p.x });
+        }
     }
     function performSpecial(state, p) {
         const h = HEROES[p.heroId];
@@ -1438,6 +1404,135 @@
             emit(state, { type: "sfx", name: "slash", x: p.x });
             emit(state, { type: "shake", amount: 0.35 });
         }
+        else if (p.heroId === "neobro") {
+            p.invuln = Math.max(p.invuln, 0.55);
+            const R = 96;
+            emit(state, { type: "vfx", key: "emp_blast", x: p.x, y: p.y - 8, flip: false });
+            emit(state, { type: "sfx", name: "slash", x: p.x });
+            emit(state, { type: "shake", amount: 0.42 });
+            for (const b of state.bullets) {
+                if (!b.fromPlayer && Math.hypot(b.x - p.x, b.y - (p.y - 8)) <= R) {
+                    b.fromPlayer = true;
+                    b.ownerId = p.userId;
+                    b.vx = -b.vx * 1.45;
+                    b.vy = -b.vy * 1.1;
+                    b.dmg = 4;
+                    b.kind = "laser_bolt";
+                    emit(state, { type: "vfx", key: "parry_flash", x: b.x, y: b.y, flip: false });
+                }
+            }
+            for (const e of state.enemies) {
+                if (e.alive && Math.hypot(e.x - p.x, e.y - p.y) <= R) {
+                    const kd = e.x >= p.x ? 1 : -1;
+                    e.vy = -150;
+                    hurtEnemy(state, e, 5, p, kd, 220);
+                }
+            }
+            if (state.boss && state.boss.alive && state.boss.active && Math.hypot(state.boss.x - p.x, state.boss.y - p.y) <= R + 18) {
+                hurtBoss(state, 9, p);
+            }
+            const ctxTile = Math.floor(p.x / TILE);
+            const ctyTile = Math.floor((p.y - 8) / TILE);
+            for (let ty = ctyTile - 2; ty <= ctyTile + 1; ty++) {
+                for (let tx = ctxTile - 2; tx <= ctxTile + 2; tx++) {
+                    const tt = getTile(state, tx, ty);
+                    if (tt === T_DIRT || tt === T_WOOD)
+                        damageTile(state, tx, ty, 2, false);
+                }
+            }
+        }
+        else if (p.heroId === "governator") {
+            p.invuln = Math.max(p.invuln, 2.2);
+            for (let k = -1; k <= 1; k++) {
+                state.grenades.push({
+                    id: state.nextId++,
+                    kind: "grenade",
+                    x: mx, y: my,
+                    vx: p.dir * (145 + k * 42),
+                    vy: -165 - Math.abs(k) * 28,
+                    fuse: 0.72 + Math.abs(k) * 0.14,
+                    ownerId: p.userId,
+                    sticky: false,
+                });
+            }
+            emit(state, { type: "vfx", key: "cartoon_pow", x: p.x, y: p.y - 12, flip: false });
+            emit(state, { type: "sfx", name: "big_boom", x: p.x });
+            emit(state, { type: "shake", amount: 0.45 });
+        }
+        else if (p.heroId === "robocop") {
+            for (let k = 0; k < 2; k++) {
+                spawnBullet(state, {
+                    x: mx,
+                    y: my - k * 4,
+                    vx: p.dir * 225,
+                    vy: k === 0 ? -45 : -95,
+                    dmg: 6,
+                    fromPlayer: true,
+                    ownerId: p.userId,
+                    kind: "homing",
+                    life: 2.0,
+                    radius: 4,
+                });
+            }
+            emit(state, { type: "sfx", name: "rpg", x: p.x });
+        }
+        else if (p.heroId === "wickbro") {
+            p.dashTimer = 0.22;
+            p.invuln = Math.max(p.invuln, 0.36);
+            p.vx = p.dir * 255;
+            p.vy = Math.min(p.vy, -85);
+            for (let k = 0; k < 4; k++) {
+                spawnBullet(state, { x: mx, y: my - 2 + k * 2, vx: p.dir * (390 + k * 25), vy: (k - 1.5) * 18, dmg: 2, fromPlayer: true, ownerId: p.userId, kind: "bullet", life: 0.65, radius: 2, pierce: true, hitIds: [] });
+            }
+            for (let k = 0; k < 2; k++) {
+                spawnBullet(state, { x: p.x - p.dir * 8, y: my + k * 2, vx: -p.dir * 380, vy: (k - 0.5) * 20, dmg: 2, fromPlayer: true, ownerId: p.userId, kind: "bullet", life: 0.65, radius: 2 });
+            }
+            emit(state, { type: "vfx", key: "muzzle_shotgun", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "sfx", name: "shotgun", x: p.x });
+        }
+        else if (p.heroId === "indiana") {
+            const reach = 96;
+            const xMin = p.dir > 0 ? p.x - 4 : p.x - reach;
+            const xMax = p.dir > 0 ? p.x + reach : p.x + 4;
+            emit(state, { type: "vfx", key: "sword_slash", x: p.x + p.dir * 32, y: p.y - 8, flip: p.dir < 0 });
+            emit(state, { type: "sfx", name: "slash", x: p.x });
+            let tipX = p.x + p.dir * reach;
+            for (const e of state.enemies) {
+                if (e.alive && e.x >= xMin && e.x <= xMax && Math.abs(e.y - p.y) <= 26) {
+                    hurtEnemy(state, e, 5, p, -p.dir, 140);
+                    tipX = e.x;
+                }
+            }
+            if (state.boss && state.boss.alive && state.boss.active && state.boss.x >= xMin - 20 && state.boss.x <= xMax + 20 && Math.abs(state.boss.y - p.y) <= 44) {
+                hurtBoss(state, 8, p);
+                tipX = state.boss.x;
+            }
+            for (const pr of state.props) {
+                if (!pr.alive || pr.x < xMin || pr.x > xMax || Math.abs(pr.y - p.y) > 28)
+                    continue;
+                if (pr.type === "cage")
+                    breakCage(state, pr, p);
+                else if (pr.type === "barrel") {
+                    pr.lit = true;
+                    pr.ignited = true;
+                    pr.fuse = 0.04;
+                }
+                else if (pr.type === "propane") {
+                    pr.lit = true;
+                    pr.ignited = true;
+                    pr.fuse = 0.35;
+                    pr.vx = p.dir * 220;
+                }
+            }
+            explode(state, tipX, p.y - 8, 24, 5, p.userId, false);
+        }
+        else if (p.heroId === "judge") {
+            spawnBullet(state, { x: mx, y: my - 1, vx: p.dir * 290, vy: 0, dmg: 11, fromPlayer: true, ownerId: p.userId, kind: "highex", life: 1.5, radius: 4 });
+            p.vx -= p.dir * 60;
+            emit(state, { type: "vfx", key: "muzzle_shotgun", x: mx, y: my, flip: p.dir < 0 });
+            emit(state, { type: "sfx", name: "rpg", x: p.x });
+            emit(state, { type: "shake", amount: 0.3 });
+        }
     }
     function performMelee(state, p) {
         const h = HEROES[p.heroId];
@@ -1448,18 +1543,20 @@
             emit(state, { type: "sfx", name: "slash", x: p.x });
             return;
         }
-        const reach = p.heroId === "pyrobro" ? 26 : 22;
+        const reach = p.heroId === "indiana" ? 44 : (p.heroId === "neobro" ? 30 : (p.heroId === "pyrobro" ? 26 : 22));
+        const meleeDmg = p.heroId === "wickbro" ? 5 : (p.heroId === "governator" || p.heroId === "bazooker" ? 4 : 3);
+        const tileDmg = p.heroId === "governator" ? 3 : (p.heroId === "bazooker" ? 2 : 1);
         const bx = p.dir > 0 ? p.x : p.x - reach;
         const by = p.y - 17;
-        emit(state, { type: "vfx", key: "sword_slash", x: p.x + p.dir * 12, y: p.y - 8, flip: p.dir < 0 });
+        emit(state, { type: "vfx", key: p.heroId === "neobro" ? "parry_flash" : "sword_slash", x: p.x + p.dir * 12, y: p.y - 8, flip: p.dir < 0 });
         emit(state, { type: "sfx", name: "slash", x: p.x });
         const tx = Math.floor((p.x + p.dir * 14) / TILE);
         const ty1 = Math.floor((p.y - 4) / TILE);
         const ty2 = Math.floor((p.y - 12) / TILE);
         const tyFoot = Math.floor((p.y + 2) / TILE);
         const cx = Math.floor(p.x / TILE);
-        damageTile(state, tx, ty1, p.heroId === "bazooker" ? 2 : 1, false);
-        damageTile(state, tx, ty2, p.heroId === "bazooker" ? 2 : 1, false);
+        damageTile(state, tx, ty1, tileDmg, false);
+        damageTile(state, tx, ty2, tileDmg, false);
         if (getTile(state, cx, tyFoot) === T_WOOD_BRIDGE) {
             damageTile(state, cx, tyFoot, 2, false);
         }
@@ -1468,7 +1565,7 @@
             if (!e.alive)
                 continue;
             if (rectsOverlap(bx, by, reach, 18, e.x - e.w / 2, e.y - e.h, e.w, e.h)) {
-                hurtEnemy(state, e, p.heroId === "bazooker" ? 4 : 3, p, p.dir, 170);
+                hurtEnemy(state, e, meleeDmg, p, p.dir, p.heroId === "governator" ? 220 : 170);
                 emit(state, { type: "vfx", key: "cartoon_pow", x: e.x, y: e.y - 10, flip: false });
             }
         }
@@ -1495,13 +1592,61 @@
             }
         }
         for (const b of state.bullets) {
-            if (!b.fromPlayer && rectsOverlap(bx - 4, by - 2, reach + 8, 22, b.x - 4, b.y - 4, 8, 8)) {
+            const deflectPad = p.heroId === "neobro" ? 14 : 4;
+            if (!b.fromPlayer && rectsOverlap(bx - deflectPad, by - 4, reach + deflectPad * 2, 26, b.x - 4, b.y - 4, 8, 8)) {
                 b.fromPlayer = true;
                 b.ownerId = p.userId;
-                b.vx = -b.vx * 1.3;
-                b.vy = -b.vy * 0.5;
+                b.vx = -b.vx * 1.35;
+                b.vy = -b.vy * 0.6;
                 b.dmg = 3;
-                emit(state, { type: "vfx", key: "hit_spark", x: b.x, y: b.y, flip: false });
+                emit(state, { type: "vfx", key: "parry_flash", x: b.x, y: b.y, flip: false });
+            }
+        }
+    }
+    function victoryCollapseBlast(state, cx, cy, rad) {
+        state.explosions += 1;
+        emit(state, { type: "vfx", key: rad >= 54 ? "nuke_explosion" : "big_explosion", x: cx, y: cy + 12, flip: false });
+        emit(state, { type: "vfx", key: "dirt_explosion", x: cx + (rngNext(state) - 0.5) * 20, y: cy + 10, flip: false });
+        emit(state, { type: "explode_fx", x: cx, y: cy, radius: rad, count: 24 });
+        emit(state, { type: "sparks", x: cx, y: cy, count: 16, dirX: 0 });
+        emit(state, { type: "sfx", name: "big_boom", x: cx });
+        emit(state, { type: "shake", amount: 0.78 });
+        const tx0 = Math.max(1, Math.floor((cx - rad) / TILE));
+        const tx1 = Math.min(state.cols - 2, Math.floor((cx + rad) / TILE));
+        const ty0 = Math.max(1, Math.floor((cy - rad) / TILE));
+        // Collapse everything down to bedrock (preserve bottom 2 bedrock rows so abyss looks grounded)
+        const ty1 = Math.min(state.rows - 3, Math.floor((cy + rad) / TILE));
+        const r2 = rad * rad;
+        for (let ty = ty0; ty <= ty1; ty++) {
+            for (let tx = tx0; tx <= tx1; tx++) {
+                const cur = getTile(state, tx, ty);
+                if (cur === T_EMPTY)
+                    continue;
+                const d2 = (tx * TILE + 8 - cx) ** 2 + (ty * TILE + 8 - cy) ** 2;
+                if (d2 <= r2) {
+                    setTile(state, tx, ty, T_EMPTY, 0);
+                    if ((tx + ty) % 2 === 0) {
+                        emit(state, {
+                            type: "debris",
+                            x: tx * TILE + 8,
+                            y: ty * TILE + 8,
+                            kind: cur === T_WOOD || cur === T_WOOD_BRIDGE ? "wood" : (cur === T_DIRT ? "dirt" : "stone"),
+                            count: 4,
+                        });
+                    }
+                }
+            }
+        }
+        checkUnsupportedBoulders(state);
+        for (const pr of state.props) {
+            if (!pr.alive)
+                continue;
+            if (Math.hypot(pr.x - cx, pr.y - cy) <= rad + 16) {
+                if (pr.type === "barrel" || pr.type === "propane" || pr.type === "mine") {
+                    pr.lit = true;
+                    pr.ignited = true;
+                    pr.fuse = 0.08;
+                }
             }
         }
     }
@@ -1513,10 +1658,10 @@
             if (state.phase === "victory") {
                 const prevVic = state.victoryTimer;
                 state.victoryTimer += dt;
-                // Authentic Broforce Extraction Cutscene: chopper climbs away with heroes on ladder + celebration blasts
-                if (state.victoryTimer >= 0.25 && state.victoryTimer <= 2.65) {
-                    state.evac.currentY -= 86 * dt;
-                    state.evac.x += 54 * dt;
+                // Epic Broforce Extraction Collapse: chopper climbs upward & away while fortress crumbles!
+                if (state.victoryTimer >= 0.18 && state.victoryTimer <= 2.95) {
+                    state.evac.currentY -= 80 * dt;
+                    state.evac.x += 48 * dt;
                 }
                 const aliveList = state.players.filter((pl) => pl.alive);
                 for (let i = 0; i < aliveList.length; i++) {
@@ -1528,24 +1673,48 @@
                     pl.dir = 1;
                     pl.onGround = false;
                 }
-                // Staggered celebration explosions erupting across base below while chopper ascends
-                if (state.victoryTimer > 0.15 && state.victoryTimer < 2.2) {
-                    const prevBeat = Math.floor(prevVic / 0.26);
-                    const nextBeat = Math.floor(state.victoryTimer / 0.26);
-                    if (nextBeat > prevBeat) {
-                        const ex = Math.max(85 * TILE, Math.min((state.cols - 4) * TILE, state.evac.x - 20 + (rngNext(state) - 0.5) * 140));
-                        const ey = state.evac.y + 42 + (rngNext(state) - 0.5) * 44;
-                        emit(state, { type: "explode_fx", x: ex, y: ey, radius: 42, count: 16 });
-                        emit(state, { type: "sparks", x: ex, y: ey, count: 12, dirX: 0 });
-                        emit(state, { type: "sfx", name: nextBeat % 2 === 0 ? "big_boom" : "boom", x: ex });
-                        emit(state, { type: "shake", amount: 0.26 });
+                // Update any falling boulders released by collapsing buildings!
+                for (let i = state.boulders.length - 1; i >= 0; i--) {
+                    const b = state.boulders[i];
+                    b.rumble = 0;
+                    b.vy = Math.min(440, b.vy + 780 * dt);
+                    b.y += b.vy * dt;
+                    if (b.y >= (state.rows - 2) * TILE) {
+                        emit(state, { type: "debris", x: b.x, y: b.y, kind: "stone", count: 6 });
+                        state.boulders.splice(i, 1);
                     }
                 }
-                // Keep camera softly trailing climbing extraction chopper
-                const targetCamX = clamp(state.evac.x - VIEW_W * 0.55, 0, state.cols * TILE - VIEW_W);
-                const targetCamY = clamp(state.evac.currentY - VIEW_H * 0.36, 0, state.rows * TILE - VIEW_H);
-                state.camX += (targetCamX - state.camX) * Math.min(1, dt * 4.5);
-                state.camY += (targetCamY - state.camY) * Math.min(1, dt * 4.5);
+                // Earth-shattering sweeping chain collapse across entire fortress every 0.10s!
+                if (state.victoryTimer > 0.04 && state.victoryTimer < 2.85) {
+                    const prevBeat = Math.floor(prevVic / 0.10);
+                    const nextBeat = Math.floor(state.victoryTimer / 0.10);
+                    if (nextBeat > prevBeat) {
+                        const xMin = Math.max(16 * TILE, Math.round(state.camX) - 24);
+                        const xMax = Math.min((state.cols - 2) * TILE, Math.round(state.camX + VIEW_W + 48));
+                        const burstCount = nextBeat % 3 === 0 ? 3 : 2;
+                        for (let k = 0; k < burstCount; k++) {
+                            // Pick surviving structural tiles across visible viewport & sweep buildings top-to-bottom!
+                            let ex = xMin + rngNext(state) * Math.max(64, xMax - xMin);
+                            let ey = (8 + Math.floor(rngNext(state) * 18)) * TILE;
+                            for (let probe = 0; probe < 12; probe++) {
+                                const ptx = Math.floor((xMin + rngNext(state) * Math.max(64, xMax - xMin)) / TILE);
+                                const pty = 4 + Math.floor(rngNext(state) * (state.rows - 7));
+                                if (getTile(state, ptx, pty) !== T_EMPTY) {
+                                    ex = ptx * TILE + 8;
+                                    ey = pty * TILE + 8;
+                                    break;
+                                }
+                            }
+                            const rad = (nextBeat + k) % 3 === 0 ? 58 : 48;
+                            victoryCollapseBlast(state, ex, ey, rad);
+                        }
+                    }
+                }
+                // Camera smoothly backs out slightly over collapsing map behind ascending chopper
+                const targetCamX = clamp(state.evac.x - VIEW_W * 0.68, 0, state.cols * TILE - VIEW_W);
+                const targetCamY = clamp(state.evac.currentY - VIEW_H * 0.25, 0, state.rows * TILE - VIEW_H);
+                state.camX += (targetCamX - state.camX) * Math.min(1, dt * 3.8);
+                state.camY += (targetCamY - state.camY) * Math.min(1, dt * 3.8);
             }
             return;
         }
@@ -1615,6 +1784,8 @@
                 p.dashTimer = Math.max(0, p.dashTimer - dt);
             if (p.dropTimer > 0)
                 p.dropTimer = Math.max(0, p.dropTimer - dt);
+            if ((p.ladderCooldown || 0) > 0)
+                p.ladderCooldown = Math.max(0, (p.ladderCooldown || 0) - dt);
             if (p.specialCharges < h.maxSpecial) {
                 p.specialRefill += dt;
                 if (p.specialRefill >= 7.5) {
@@ -1638,13 +1809,26 @@
                 else if (p.vx > targetVx)
                     p.vx = Math.max(targetVx, p.vx - accel * dt);
             }
-            // Ladder check
+            // Ladder check & persistent top-rung grip so players can cleanly jump at ladder's peak!
             const centerTx = Math.floor(p.x / TILE);
-            const centerTy = Math.floor((p.y - 6) / TILE);
-            const onLadTile = getTile(state, centerTx, centerTy) === T_LADDER;
-            p.onLadder = onLadTile && (inp.up || inp.down);
-            // Coyote Time = 0.1s & Jump Buffer = 0.1s
-            if (p.onGround)
+            const bodyTy = Math.floor((p.y - 6) / TILE);
+            const feetTy = Math.floor((p.y - 1) / TILE);
+            const onLadBody = getTile(state, centerTx, bodyTy) === T_LADDER;
+            const onLadFeet = getTile(state, centerTx, feetTy) === T_LADDER;
+            const onAnyLad = onLadBody || onLadFeet;
+            const topLadTy = onLadBody ? bodyTy : feetTy;
+            const atLadderTop = onAnyLad && getTile(state, centerTx, topLadTy - 1) !== T_LADDER;
+            if ((p.ladderCooldown || 0) <= 0 && onAnyLad && (inp.up || inp.down || p.onLadder)) {
+                if (p.onGround && inp.down && !onLadFeet)
+                    p.onLadder = false;
+                else
+                    p.onLadder = true;
+            }
+            else if (!onAnyLad || (p.ladderCooldown || 0) > 0) {
+                p.onLadder = false;
+            }
+            // Coyote Time = 0.1s & Jump Buffer = 0.1s (also valid while holding ladder / atop ladder!)
+            if (p.onGround || p.onLadder)
                 p.coyote = 0.1;
             else
                 p.coyote = Math.max(0, p.coyote - dt);
@@ -1665,9 +1849,20 @@
             // Wall Climb UP when hugging vertical wall + holding Up (so players never get stuck in bombed pits!)
             const wantsWallClimb = !p.onLadder && !p.onGround && p.onWall !== 0 && inp.up && move === p.onWall;
             p.wallClimbing = wantsWallClimb;
-            // Jump / Wall-jump
+            // Jump / Ladder Jump / Wall-jump
             if (p.jumpBuf > 0) {
-                if (p.coyote > 0) {
+                if (p.onLadder) {
+                    if (inp.jumpSource === "space" || inp.jumpSource === "touch" || atLadderTop) {
+                        p.vy = h.jumpVel;
+                        p.onLadder = false;
+                        p.ladderCooldown = 0.22;
+                        p.coyote = 0;
+                        p.jumpBuf = 0;
+                        p.onGround = false;
+                        emit(state, { type: "sfx", name: "jump", x: p.x });
+                    }
+                }
+                else if (p.coyote > 0) {
                     p.vy = h.jumpVel;
                     p.coyote = 0;
                     p.jumpBuf = 0;
@@ -1683,13 +1878,21 @@
                     emit(state, { type: "sfx", name: "jump", x: p.x });
                 }
             }
+            // Smooth vault jump when climbing right over the highest rung of a ladder
+            if (p.onLadder && inp.up && atLadderTop && p.y <= topLadTy * TILE + 5 && !isSolidTile(getTile(state, centerTx, topLadTy - 1))) {
+                p.vy = h.jumpVel * 0.92;
+                p.onLadder = false;
+                p.ladderCooldown = 0.22;
+                p.coyote = 0;
+                emit(state, { type: "sfx", name: "jump", x: p.x });
+            }
             // Variable jump cut
-            if (!inp.jump && !p.wallClimbing && p.vy < -100) {
+            if (!inp.jump && !p.wallClimbing && !p.onLadder && p.vy < -100) {
                 p.vy *= 0.72;
             }
             // Gravity / Wall climb / Wall slide / Ladder
             if (p.onLadder) {
-                p.vy = inp.up ? -90 : (inp.down ? 95 : 0);
+                p.vy = inp.up ? -96 : (inp.down ? 96 : 0);
             }
             else if (p.wallClimbing) {
                 p.vy = -108;
@@ -2024,6 +2227,35 @@
         for (let i = state.bullets.length - 1; i >= 0; i--) {
             const b = state.bullets[i];
             b.life -= dt;
+            // Homing missile tracking (RoboCop special)
+            if (b.kind === "homing" && b.fromPlayer) {
+                let tgtX = null;
+                let tgtY = null;
+                let bestD = 260;
+                for (const e of state.enemies) {
+                    if (!e.alive)
+                        continue;
+                    const d = Math.hypot(e.x - b.x, (e.y - 8) - b.y);
+                    if (d < bestD) {
+                        bestD = d;
+                        tgtX = e.x;
+                        tgtY = e.y - 8;
+                    }
+                }
+                if (state.boss && state.boss.alive && state.boss.active) {
+                    const bd = Math.hypot(state.boss.x - b.x, (state.boss.y - state.boss.h * 0.5) - b.y);
+                    if (bd < bestD) {
+                        tgtX = state.boss.x;
+                        tgtY = state.boss.y - state.boss.h * 0.5;
+                    }
+                }
+                if (tgtX !== null && tgtY !== null) {
+                    const ang = Math.atan2(tgtY - b.y, tgtX - b.x);
+                    const spd = Math.hypot(b.vx, b.vy) || 235;
+                    b.vx += (Math.cos(ang) * spd - b.vx) * Math.min(1, dt * 6.5);
+                    b.vy += (Math.sin(ang) * spd - b.vy) * Math.min(1, dt * 6.5);
+                }
+            }
             if (b.gravity)
                 b.vy += b.gravity * dt;
             b.x += b.vx * dt;
@@ -2038,16 +2270,22 @@
             const tile = getTile(state, tx, ty);
             const hitWoodBridge = tile === T_WOOD_BRIDGE && (b.y - ty * TILE) <= 8;
             if (isSolidTile(tile) || hitWoodBridge) {
-                if (b.kind === "rocket" || b.kind === "enemy_rocket" || b.kind === "boss_shell") {
-                    explode(state, b.x, b.y, b.kind === "boss_shell" ? 30 : 32, b.kind === "rocket" ? 7 : 2, b.fromPlayer ? b.ownerId : null, false);
+                if (b.kind === "rocket" || b.kind === "homing" || b.kind === "highex" || b.kind === "enemy_rocket" || b.kind === "boss_shell") {
+                    const erad = b.kind === "highex" ? 48 : (b.kind === "homing" ? 34 : (b.kind === "boss_shell" ? 30 : 32));
+                    const edmg = b.kind === "highex" ? 11 : (b.kind === "homing" || b.kind === "rocket" ? 7 : 2);
+                    explode(state, b.x, b.y, erad, edmg, b.fromPlayer ? b.ownerId : null, b.kind === "highex");
                 }
-                else if (b.kind === "flame") {
+                else if (b.kind === "flame" || b.kind === "incin") {
                     if (tile === T_WOOD || tile === T_WOOD_BRIDGE) {
-                        damageTile(state, tx, ty, 1, false);
+                        damageTile(state, tx, ty, b.kind === "incin" ? 2 : 1, false);
                         checkUnsupportedBoulders(state);
                     }
                     else if (tile === T_DIRT && getTile(state, tx, ty - 1) === T_EMPTY) {
                         igniteSurfaceFire(state, tx, ty, b.ownerId, 2.5);
+                    }
+                    else if (b.kind === "incin") {
+                        damageTile(state, tx, ty, 1, false);
+                        checkUnsupportedBoulders(state);
                     }
                 }
                 else {
@@ -2118,23 +2356,31 @@
                 for (const e of state.enemies) {
                     if (!e.alive)
                         continue;
+                    if (b.hitIds && b.hitIds.includes(e.id))
+                        continue;
                     if (b.x >= e.x - e.w / 2 - b.radius && b.x <= e.x + e.w / 2 + b.radius && b.y >= e.y - e.h - b.radius && b.y <= e.y + b.radius) {
-                        if (b.kind === "rocket") {
-                            explode(state, b.x, b.y, 32, 7, b.ownerId, false);
+                        if (b.kind === "rocket" || b.kind === "homing" || b.kind === "highex") {
+                            const erad = b.kind === "highex" ? 48 : (b.kind === "homing" ? 34 : 32);
+                            explode(state, b.x, b.y, erad, b.kind === "highex" ? 11 : 7, b.ownerId, b.kind === "highex");
                             consumed = true;
                             break;
                         }
-                        if (e.kind === "shield" && b.kind !== "flame" && b.kind !== "kunai" && (e.dir < 0 ? b.vx > 0 : b.vx < 0)) {
+                        if (e.kind === "shield" && b.kind !== "flame" && b.kind !== "incin" && b.kind !== "kunai" && !b.pierce && (e.dir < 0 ? b.vx > 0 : b.vx < 0)) {
                             emit(state, { type: "vfx", key: "hit_spark", x: b.x, y: b.y, flip: b.vx > 0 });
                             emit(state, { type: "sparks", x: b.x, y: b.y, count: 5, dirX: b.vx > 0 ? -1 : 1 });
                             emit(state, { type: "sfx", name: "ricochet", x: b.x });
                             consumed = true;
                             break;
                         }
-                        if (b.kind === "flame")
-                            e.burnTimer = 2.4;
+                        if (b.kind === "flame" || b.kind === "incin")
+                            e.burnTimer = 2.6;
                         hurtEnemy(state, e, b.dmg, owner, b.vx >= 0 ? 1 : -1, b.kind === "pellet" ? 130 : 50);
-                        if (!b.pierce) {
+                        if (b.pierce) {
+                            if (!b.hitIds)
+                                b.hitIds = [];
+                            b.hitIds.push(e.id);
+                        }
+                        else {
                             consumed = true;
                             break;
                         }
@@ -2148,10 +2394,13 @@
                 if (state.boss && state.boss.alive) {
                     const bs = state.boss;
                     if (b.x >= bs.x - bs.w / 2 && b.x <= bs.x + bs.w / 2 && b.y >= bs.y - bs.h && b.y <= bs.y) {
-                        if (b.kind === "rocket")
-                            explode(state, b.x, b.y, 32, 8, b.ownerId, false);
-                        else
+                        if (b.kind === "rocket" || b.kind === "homing" || b.kind === "highex") {
+                            const erad = b.kind === "highex" ? 48 : (b.kind === "homing" ? 34 : 32);
+                            explode(state, b.x, b.y, erad, b.kind === "highex" ? 11 : 8, b.ownerId, b.kind === "highex");
+                        }
+                        else {
                             hurtBoss(state, b.dmg, owner);
+                        }
                         state.bullets.splice(i, 1);
                         continue;
                     }
@@ -2166,7 +2415,7 @@
                             explode(state, b.x, b.y, 26, 2, null, false);
                         }
                         else {
-                            hurtPlayer(state, p, 1, b.vx >= 0 ? 1 : -1);
+                            hurtPlayer(state, p, b.dmg || 1, b.vx >= 0 ? 1 : -1);
                         }
                         state.bullets.splice(i, 1);
                         break;
@@ -2274,23 +2523,27 @@
             }
             e.anim += dt * (Math.abs(e.vx) > 8 ? 8 : 2.5);
         }
-        // --- Update Boss ---
+        // --- Update Boss (10 Unique Bosses: Gravity + Wall Smash + Multi-Skills + Contact Damage) ---
         if (state.boss && state.boss.alive) {
             const b = state.boss;
             if (b.hurtTimer > 0)
                 b.hurtTimer = Math.max(0, b.hurtTimer - dt);
             if (b.telegraph > 0)
                 b.telegraph = Math.max(0, b.telegraph - dt);
+            if ((b.dashTimer || 0) > 0)
+                b.dashTimer = Math.max(0, (b.dashTimer || 0) - dt);
+            if ((b.aimTimer || 0) > 0)
+                b.aimTimer = Math.max(0, (b.aimTimer || 0) - dt);
             b.anim += dt * 7;
-            const nearPlayer = state.players.find((p) => p.alive && p.x > 82 * TILE);
+            const nearPlayer = state.players.find((p) => p.alive && p.x > 86 * TILE);
             if (nearPlayer && !b.active) {
                 b.active = true;
                 emit(state, { type: "banner", text: `🚨 BOSS 出现：${b.name}！`, color: "#ff5c40" });
                 emit(state, { type: "sfx", name: "boss_alert", x: b.x });
             }
             const speedMul = b.phase === 2 ? 1.38 : 1.0;
-            // Ground bosses (tank, mech) obey real gravity & solid tile terrain — never float over bombed craters!
-            if (b.type === "gunship") {
+            // Ground bosses obey real gravity & solid tile terrain — never float over bombed craters!
+            if (b.type === "gunship" || (b.type === "overlord_boss" && (b.dashTimer || 0) > 0.15)) {
                 if (b.active) {
                     b.x += b.vx * speedMul * dt;
                     if (b.x <= b.arenaMinX) {
@@ -2301,16 +2554,17 @@
                         b.x = b.arenaMaxX;
                         b.vx = -Math.abs(b.vx);
                     }
-                    b.y = (b.hoverY || 7.5 * TILE) + Math.sin(state.time * 2.1) * 20;
+                    const hv = b.hoverY || (state.rows - 14) * TILE;
+                    b.y = hv + Math.sin(state.time * 2.1) * 20;
                 }
             }
             else {
                 const prevVy = b.vy || 0;
-                b.vy = Math.min(360, prevVy + 740 * dt);
+                b.vy = Math.min(370, prevVy + 740 * dt);
                 const hw = b.w / 2;
                 const footHw = Math.max(10, Math.round(b.w * 0.36));
                 if (b.active && b.vx !== 0) {
-                    const vxMove = b.vx * speedMul;
+                    const vxMove = (b.dashTimer || 0) > 0 ? b.vx * 1.45 : b.vx * speedMul;
                     b.x += vxMove * dt;
                     const topTy = Math.floor((b.y - b.h + 4) / TILE);
                     const botTy = Math.floor((b.y - 4) / TILE);
@@ -2320,7 +2574,7 @@
                         const t = getTile(state, edgeTx, ty);
                         if (!isSolidTile(t))
                             continue;
-                        if (t === T_DIRT || t === T_WOOD) {
+                        if (t === T_DIRT || t === T_WOOD || (b.type === "juggernaut_boss" && (b.dashTimer || 0) > 0 && t === T_STONE)) {
                             damageTile(state, edgeTx, ty, 3, false);
                         }
                         if (isSolidTile(getTile(state, edgeTx, ty))) {
@@ -2366,17 +2620,54 @@
                 if (landed && prevVy > 110) {
                     emit(state, { type: "sfx", name: "boulder_land", x: b.x });
                     emit(state, { type: "debris", x: b.x, y: b.y, kind: "stone", count: 8 });
-                    emit(state, { type: "shake", amount: 0.32 });
+                    emit(state, { type: "shake", amount: 0.34 });
+                    if (b.type === "commando_boss" || b.type === "ninja_boss" || b.type === "juggernaut_boss" || b.type === "overlord_boss") {
+                        emit(state, { type: "vfx", key: "ground_slam", x: b.x, y: b.y, flip: false });
+                    }
                 }
             }
             if (b.active) {
                 const target = state.players.find((p) => p.alive) || null;
-                if (target)
+                if (target && (b.dashTimer || 0) <= 0)
                     b.dir = target.x < b.x ? -1 : 1;
+                // Fire sniper lock-on shot right when aimTimer crosses 0
+                if (b.type === "sniper_boss" && (b.aimTimer || 0) > 0 && target) {
+                    if ((b.aimTimer || 0) > 0.16) {
+                        b.aimX = target.x;
+                        b.aimY = target.y - 8;
+                    }
+                    if ((b.aimTimer || 0) - dt <= 0) {
+                        const tx = b.aimX || target.x;
+                        const ty = b.aimY || (target.y - 8);
+                        const ang = Math.atan2(ty - (b.y - 22), tx - b.x);
+                        spawnBullet(state, { x: b.x + b.dir * 12, y: b.y - 22, vx: Math.cos(ang) * 430, vy: Math.sin(ang) * 430, dmg: 2, fromPlayer: false, kind: "sniper_round", life: 1.4, radius: 3 });
+                        emit(state, { type: "vfx", key: "muzzle_shotgun", x: b.x + b.dir * 14, y: b.y - 22, flip: b.dir < 0 });
+                        emit(state, { type: "sfx", name: "shotgun", x: b.x });
+                        emit(state, { type: "shake", amount: 0.35 });
+                    }
+                }
+                // Boss Contact Collision Damage + Knockback against overlapping players
+                for (const p of state.players) {
+                    if (!p.alive || p.invuln > 0 || p.dashTimer > 0)
+                        continue;
+                    if (rectsOverlap(p.x - p.w / 2, p.y - p.h, p.w, p.h, b.x - b.w * 0.44, b.y - b.h + 2, b.w * 0.88, b.h - 2)) {
+                        const kdir = p.x >= b.x ? 1 : -1;
+                        const cdmg = ((b.dashTimer || 0) > 0 || b.type === "juggernaut_boss" || b.type === "overlord_boss") ? 2 : 1;
+                        hurtPlayer(state, p, cdmg, kdir);
+                        p.vx = kdir * 168;
+                        p.vy = -148;
+                        emit(state, { type: "vfx", key: "cartoon_pow", x: (p.x + b.x) / 2, y: p.y - 8, flip: false });
+                    }
+                }
+                // Rich Boss Skill State Machine (alternating per skillStep)
                 b.attackTimer -= dt * speedMul;
                 if (b.attackTimer <= 0.4 && b.attackTimer > 0)
                     b.telegraph = 0.4;
                 if (b.attackTimer <= 0) {
+                    const stepIdx = ((b.skillStep || 0) + 1) % 3;
+                    b.skillStep = stepIdx;
+                    const baseX = b.x + b.dir * 14;
+                    const baseY = b.y - b.h * 0.52;
                     if (b.type === "tank") {
                         b.attackTimer = 2.0;
                         spawnBullet(state, { x: b.x + b.dir * 26, y: b.y - 26, vx: b.dir * 195, vy: -90, dmg: 2, gravity: 210, fromPlayer: false, kind: "boss_shell", life: 2.2, radius: 4 });
@@ -2385,7 +2676,7 @@
                     }
                     else if (b.type === "mech") {
                         b.attackTimer = 1.55;
-                        if (Math.floor(state.time) % 2 === 0) {
+                        if (stepIdx !== 2) {
                             for (let k = -1; k <= 1; k++) {
                                 spawnBullet(state, { x: b.x + b.dir * 22, y: b.y - 30, vx: b.dir * 205, vy: k * 24, dmg: 1, fromPlayer: false, kind: "enemy_bullet", life: 1.8, radius: 3 });
                             }
@@ -2396,23 +2687,168 @@
                             emit(state, { type: "sfx", name: "rpg", x: b.x });
                         }
                     }
-                    else {
+                    else if (b.type === "gunship") {
                         b.attackTimer = 1.25;
                         spawnBullet(state, { x: b.x + b.dir * 16, y: b.y - 4, vx: b.dir * 140, vy: 155, dmg: 1, fromPlayer: false, kind: "enemy_bullet", life: 1.6, radius: 3 });
                         spawnBullet(state, { x: b.x, y: b.y - 2, vx: (rngNext(state) - 0.5) * 30, vy: 60, dmg: 2, gravity: 260, fromPlayer: false, kind: "boss_shell", life: 2.2, radius: 4 });
                         emit(state, { type: "vfx", key: "muzzle_smg", x: b.x + b.dir * 18, y: b.y - 6, flip: b.dir < 0 });
                     }
+                    else if (b.type === "commando_boss") {
+                        b.attackTimer = 1.45;
+                        if (stepIdx === 0) {
+                            for (let k = -2; k <= 2; k++) {
+                                spawnBullet(state, { x: baseX, y: baseY, vx: b.dir * 210, vy: k * 24, dmg: 1, fromPlayer: false, kind: "enemy_bullet", life: 1.0, radius: 2 });
+                            }
+                            emit(state, { type: "vfx", key: "muzzle_shotgun", x: baseX, y: baseY, flip: b.dir < 0 });
+                            emit(state, { type: "sfx", name: "shotgun", x: b.x });
+                        }
+                        else if (stepIdx === 1) {
+                            state.grenades.push({ id: state.nextId++, kind: "grenade", x: baseX, y: baseY - 6, vx: b.dir * 145, vy: -185, fuse: 1.15, ownerId: null, sticky: false });
+                            emit(state, { type: "sfx", name: "throw", x: b.x });
+                        }
+                        else {
+                            b.vy = -245;
+                            b.vx = b.dir * 125;
+                            b.dashTimer = 0.45;
+                        }
+                    }
+                    else if (b.type === "pyro_boss") {
+                        b.attackTimer = 1.35;
+                        if (stepIdx === 0) {
+                            for (let k = -2; k <= 2; k++) {
+                                spawnBullet(state, { x: baseX, y: baseY, vx: b.dir * (160 + rngNext(state) * 35), vy: k * 26, dmg: 1, fromPlayer: false, kind: "flame", life: 0.65, radius: 4 });
+                            }
+                            emit(state, { type: "vfx", key: "flamethrower", x: baseX + b.dir * 12, y: baseY, flip: b.dir < 0 });
+                            emit(state, { type: "sfx", name: "flame", x: b.x });
+                        }
+                        else if (stepIdx === 1) {
+                            state.grenades.push({ id: state.nextId++, kind: "molotov", x: baseX, y: baseY - 4, vx: b.dir * 155, vy: -170, fuse: 1.1, ownerId: null, sticky: false });
+                            state.grenades.push({ id: state.nextId++, kind: "molotov", x: baseX, y: baseY - 4, vx: b.dir * 105, vy: -200, fuse: 1.25, ownerId: null, sticky: false });
+                        }
+                        else {
+                            b.vx = b.dir * 185;
+                            b.dashTimer = 0.55;
+                            state.firePools.push({ x: b.x, y: b.y - 2, life: 3.0, radius: 24, ownerId: null });
+                        }
+                    }
+                    else if (b.type === "agent_boss") {
+                        b.attackTimer = 1.25;
+                        if (stepIdx === 0 && target) {
+                            emit(state, { type: "vfx", key: "warp_flash", x: b.x, y: b.y, flip: false });
+                            const side = target.x > 105 * TILE ? -1 : 1;
+                            b.x = clamp(target.x + side * 86, b.arenaMinX, b.arenaMaxX);
+                            b.y = target.y;
+                            b.vy = 0;
+                            emit(state, { type: "vfx", key: "warp_flash", x: b.x, y: b.y, flip: false });
+                        }
+                        else if (stepIdx === 1) {
+                            for (let k = -1; k <= 2; k++) {
+                                spawnBullet(state, { x: baseX, y: baseY, vx: b.dir * 265, vy: (k - 0.5) * 20, dmg: 1, fromPlayer: false, kind: "enemy_bullet", life: 1.4, radius: 2 });
+                            }
+                            emit(state, { type: "vfx", key: "muzzle_pistol", x: baseX, y: baseY, flip: b.dir < 0 });
+                        }
+                        else {
+                            b.vx = b.dir * 215;
+                            b.dashTimer = 0.42;
+                            emit(state, { type: "vfx", key: "emp_blast", x: b.x, y: b.y - 16, flip: false });
+                        }
+                    }
+                    else if (b.type === "sniper_boss") {
+                        b.attackTimer = 1.75;
+                        if (stepIdx === 0) {
+                            b.aimTimer = 0.65;
+                            b.vx = 0;
+                            if (target) {
+                                b.aimX = target.x;
+                                b.aimY = target.y - 8;
+                            }
+                        }
+                        else if (stepIdx === 1) {
+                            b.vy = -255;
+                            b.vx = -b.dir * 120;
+                            state.props.push({ id: state.nextId++, type: "mine", x: b.x, y: b.y, vx: 0, vy: 0, alive: true, lit: false, ignited: false, fuse: 0, raised: false, hp: 1 });
+                        }
+                        else {
+                            b.aimTimer = 0.55;
+                            if (target) {
+                                b.aimX = target.x;
+                                b.aimY = target.y - 8;
+                            }
+                        }
+                    }
+                    else if (b.type === "ninja_boss") {
+                        b.attackTimer = 1.15;
+                        if (stepIdx === 0) {
+                            for (let k = -2; k <= 2; k++) {
+                                spawnBullet(state, { x: baseX, y: baseY, vx: b.dir * 235, vy: k * 34, dmg: 1, fromPlayer: false, kind: "shuriken", life: 1.5, radius: 3 });
+                            }
+                            emit(state, { type: "sfx", name: "slash", x: b.x });
+                        }
+                        else if (stepIdx === 1) {
+                            b.vx = b.dir * 255;
+                            b.dashTimer = 0.36;
+                            emit(state, { type: "vfx", key: "sword_slash", x: baseX, y: baseY, flip: b.dir < 0 });
+                            emit(state, { type: "sfx", name: "slash", x: b.x });
+                        }
+                        else {
+                            b.vy = -275;
+                            b.vx = b.dir * 140;
+                        }
+                    }
+                    else if (b.type === "juggernaut_boss") {
+                        b.attackTimer = 1.45;
+                        if (stepIdx === 0) {
+                            b.vx = b.dir * 190;
+                            b.dashTimer = 0.65;
+                            emit(state, { type: "shake", amount: 0.42 });
+                            emit(state, { type: "sfx", name: "boss_alert", x: b.x });
+                        }
+                        else if (stepIdx === 1) {
+                            spawnBullet(state, { x: baseX, y: baseY, vx: b.dir * 220, vy: -30, dmg: 2, gravity: 110, fromPlayer: false, kind: "sawblade", life: 1.8, radius: 4 });
+                            spawnBullet(state, { x: baseX, y: baseY - 8, vx: b.dir * 190, vy: -95, dmg: 2, gravity: 140, fromPlayer: false, kind: "sawblade", life: 1.8, radius: 4 });
+                            emit(state, { type: "sfx", name: "slash", x: b.x });
+                        }
+                        else {
+                            b.vy = -225;
+                            b.vx = b.dir * 110;
+                        }
+                    }
+                    else if (b.type === "overlord_boss") {
+                        b.attackTimer = b.phase === 2 ? 1.05 : 1.3;
+                        if (stepIdx === 0) {
+                            for (let k = -2; k <= 2; k++) {
+                                spawnBullet(state, { x: baseX, y: baseY, vx: b.dir * 215, vy: k * 32, dmg: 1, fromPlayer: false, kind: "enemy_bullet", life: 1.7, radius: 3 });
+                            }
+                            emit(state, { type: "vfx", key: "emp_blast", x: baseX, y: baseY, flip: false });
+                        }
+                        else if (stepIdx === 1) {
+                            b.dashTimer = 1.0;
+                            b.hoverY = (state.rows - 13) * TILE;
+                            for (let k = -1; k <= 1; k++) {
+                                spawnBullet(state, { x: b.x + k * 14, y: b.y - 6, vx: b.dir * 130 + k * 45, vy: -80, dmg: 2, gravity: 240, fromPlayer: false, kind: "boss_shell", life: 2.2, radius: 4 });
+                            }
+                            emit(state, { type: "sfx", name: "rpg", x: b.x });
+                        }
+                        else if (target) {
+                            emit(state, { type: "vfx", key: "warp_flash", x: b.x, y: b.y, flip: false });
+                            b.x = clamp(target.x + (target.x > 105 * TILE ? -84 : 84), b.arenaMinX, b.arenaMaxX);
+                            b.y = target.y;
+                            b.vy = -120;
+                            emit(state, { type: "vfx", key: "ground_slam", x: b.x, y: b.y, flip: false });
+                            emit(state, { type: "shake", amount: 0.45 });
+                        }
+                    }
                 }
                 b.spawnTimer -= dt;
                 if (b.spawnTimer <= 0 && state.enemies.filter((e) => e.alive).length < 5) {
                     b.spawnTimer = b.phase === 2 ? 7.5 : 10.5;
-                    const sx = b.arenaMinX + 20 + rngNext(state) * 140;
+                    const sx = b.arenaMinX + 20 + rngNext(state) * 160;
                     state.enemies.push({
                         id: state.nextId++,
                         kind: rngNext(state) > 0.5 ? "rifle" : "kamikaze",
-                        x: sx, y: 12 * TILE, vx: 0, vy: 0, w: 12, h: 15, dir: -1,
+                        x: sx, y: (state.rows - 10) * TILE, vx: 0, vy: 0, w: 12, h: 15, dir: -1,
                         hp: 2, maxHp: 2, alive: true, alert: true, alertTimer: 0.5,
-                        fireTimer: 1.0, telegraph: 0, speed: 52, baseFireCd: 1.5,
+                        fireTimer: 1.0, telegraph: 0, speed: 54, baseFireCd: 1.5,
                         burnTimer: 0, hurtTimer: 0, patrolOrigin: sx, anim: 0,
                     });
                 }
@@ -2452,6 +2888,8 @@
             rescues: state.rescues,
             explosions: state.explosions,
             time: Number(state.time.toFixed(2)),
+            spawnX: state.spawnX,
+            spawnY: state.spawnY,
             activeCheckpoint: state.activeCheckpoint,
             evac: { ...state.evac },
             boss: state.boss ? { ...state.boss } : null,
@@ -2512,6 +2950,10 @@
                 a: state.boss.alive, act: state.boss.active, x: Math.round(state.boss.x), y: Math.round(state.boss.y),
                 dir: state.boss.dir, hp: state.boss.hp, mhp: state.boss.maxHp, h: Number(state.boss.hurtTimer.toFixed(2)),
                 tl: Number(state.boss.telegraph.toFixed(2)), an: Number(state.boss.anim.toFixed(1)),
+                dt: Number((state.boss.dashTimer || 0).toFixed(2)),
+                at: Number((state.boss.aimTimer || 0).toFixed(2)),
+                ax: state.boss.aimX !== undefined ? Math.round(state.boss.aimX) : undefined,
+                ay: state.boss.aimY !== undefined ? Math.round(state.boss.aimY) : undefined,
             } : null,
             pl: state.players.map((p) => [
                 p.slot, p.userId, p.name, p.heroId,

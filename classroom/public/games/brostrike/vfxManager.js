@@ -29,16 +29,20 @@
         ground_slam: { ax: 114, ay: 102, scale: 0.36 },
         rocket_flame: { ax: 191, ay: 16, scale: 0.30 },
         fireball_proj: { ax: 90, ay: 15, scale: 0.34 },
+        nuke_explosion: { ax: 198, ay: 281, scale: 0.42 },
+        emp_blast: { ax: 76, ay: 68, scale: 0.44 },
+        warp_flash: { ax: 93, ay: 128, scale: 0.42 },
+        parry_flash: { ax: 83, ay: 74, scale: 0.32 },
     };
     const pool = window.BroStrikeParticles.createPool();
     const effects = new Map();
     const active = [];
     const highlights = [];
     const motes = [];
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 48; i++) {
         motes.push({
-            x: (i * 73) % 860,
-            y: (i * 41) % 352,
+            x: (i * 73) % 920,
+            y: (i * 41) % 480,
             vx: -10 - (i % 4) * 5,
             vy: 3 + (i % 3) * 2,
             size: i % 5 === 0 ? 2 : 1,
@@ -111,7 +115,11 @@
         const r = radius || 36;
         let key = "small_explosion";
         let scale = Math.max(0.28, Math.min(0.46, r / 96));
-        if (r >= 46) {
+        if (r >= 54) {
+            key = "nuke_explosion";
+            scale = Math.max(0.38, Math.min(0.56, r / 120));
+        }
+        else if (r >= 46) {
             key = "big_explosion";
             scale = Math.max(0.38, Math.min(0.54, r / 112));
         }
@@ -124,13 +132,13 @@
             scale = Math.max(0.30, Math.min(0.42, r / 92));
         }
         spawnSheet(key, x, y, false, scale, 1);
-        pool.spawnDust(x, y, "stone", isBig ? 14 : 7);
-        pool.spawnSparks(x, y, isBig ? 14 : 7, 0);
+        pool.spawnDust(x, y, "stone", r >= 54 ? 22 : (isBig ? 14 : 7));
+        pool.spawnSparks(x, y, r >= 54 ? 20 : (isBig ? 14 : 7), 0);
         if (highlights.length > 16)
             highlights.shift();
-        highlights.push({ x, y, r: Math.min(64, r * 1.25), frames: 2 });
+        highlights.push({ x, y, r: Math.min(76, r * 1.3), frames: r >= 54 ? 3 : 2 });
         if (isBig)
-            addTrauma(0.25);
+            addTrauma(r >= 54 ? 0.36 : 0.25);
     }
     function triggerSlash(x, y, flip) {
         spawnSheet("sword_slash", x, y, flip, undefined, 1.15);

@@ -1,0 +1,132 @@
+{
+  "schema": "generate2dmap.parallax_plan.v1",
+  "viewport": [
+    560,
+    352
+  ],
+  "camera": {
+    "x": [
+      0,
+      1232
+    ],
+    "y": [
+      0,
+      0
+    ],
+    "zoom": [
+      1,
+      1
+    ],
+    "pivot": "top-left"
+  },
+  "layers": [
+    {
+      "id": "sky",
+      "role": "sky",
+      "image": "sky.png",
+      "alpha": "opaque",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0,
+        0
+      ],
+      "repeat": [
+        false,
+        false
+      ],
+      "require_canvas_coverage": true,
+      "allow_empty": false,
+      "kind": "sky",
+      "sha256": "c9d21321b27e8796cfda28fafb91c13689c4765bd5b1551a96e03136d90a66c8"
+    },
+    {
+      "id": "clouds",
+      "role": "far",
+      "image": "clouds.png",
+      "alpha": "transparent",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0.07,
+        0
+      ],
+      "repeat": [
+        true,
+        false
+      ],
+      "require_canvas_coverage": true,
+      "allow_empty": false,
+      "kind": "clouds",
+      "sha256": "451f814e97b9b6418e95dd648e567c8e0087f53b8e9ded75cc546fab1cb8114e"
+    },
+    {
+      "id": "far",
+      "role": "far",
+      "image": "far.png",
+      "alpha": "transparent",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0.16,
+        0
+      ],
+      "repeat": [
+        true,
+        false
+      ],
+      "require_canvas_coverage": true,
+      "allow_empty": false,
+      "kind": "ridge",
+      "sha256": "58778be4bd3b7a43c2d2140e6169dccdb53704c3aad5735095cc06059395d790"
+    },
+    {
+      "id": "mid",
+      "role": "mid",
+      "image": "mid.png",
+      "alpha": "transparent",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0.38,
+        0
+      ],
+      "repeat": [
+        true,
+        false
+      ],
+      "require_canvas_coverage": true,
+      "allow_empty": false,
+      "kind": "ridge",
+      "sha256": "e96cae229f2d18ce5aafab38a2de55635dd7b40f9c811e88f413747b8c3dfb2b"
+    }
+  ]
+}

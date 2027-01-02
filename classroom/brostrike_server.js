@@ -137,7 +137,7 @@ function createBroStrikeEngine({ safeSend, isEnabled, preSerialize = true }) {
   }
 
   function ensureLoop() {
-    const anyPlaying = Array.from(rooms.values()).some((r) => r.status === "playing" && r.state);
+    const anyPlaying = Array.from(rooms.values()).some((r) => (r.status === "playing" || (r.status === "victory" && r.state && r.state.victoryTimer < 3.0)) && r.state);
     if (!anyPlaying) {
       if (tickTimer) {
         clearInterval(tickTimer);
@@ -155,7 +155,7 @@ function createBroStrikeEngine({ safeSend, isEnabled, preSerialize = true }) {
       if (dt > 0.1) dt = 0.1;
 
       for (const room of rooms.values()) {
-        if (room.status !== "playing" || !room.state) continue;
+        if ((room.status !== "playing" && !(room.status === "victory" && room.state && room.state.victoryTimer < 3.0)) || !room.state) continue;
         room.acc += dt;
         let stepped = 0;
         while (room.acc >= SIM.TICK_DT && stepped < 4) {
@@ -172,10 +172,9 @@ function createBroStrikeEngine({ safeSend, isEnabled, preSerialize = true }) {
             payload: { roomId: room.roomId, delta },
           }, true);
         }
-        if (room.state.phase === "victory" || room.state.phase === "defeat") {
-          const prevStatus = room.status;
+        if ((room.state.phase === "victory" || room.state.phase === "defeat") && room.status === "playing") {
           room.status = room.state.phase;
-          if (room.status === "victory" && prevStatus === "playing") {
+          if (room.status === "victory") {
             recordStageClear(room);
           }
           broadcastRoomState(room);

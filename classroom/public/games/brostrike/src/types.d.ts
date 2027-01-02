@@ -2,9 +2,29 @@
 
 declare var module: { exports: any } | undefined;
 
-type HeroId = "rambone" | "bazooker" | "pyrobro" | "falcon";
-type StageTheme = "jungle" | "canyon" | "citadel" | "bunker";
-type BossType = "tank" | "mech" | "gunship";
+type HeroId =
+  | "rambone"
+  | "bazooker"
+  | "pyrobro"
+  | "falcon"
+  | "neobro"
+  | "governator"
+  | "robocop"
+  | "wickbro"
+  | "indiana"
+  | "judge";
+type StageTheme = "jungle" | "canyon" | "harbor" | "bunker" | "neoncity" | "arctic" | "citadel" | "volcano";
+type BossType =
+  | "tank"
+  | "mech"
+  | "gunship"
+  | "commando_boss"
+  | "pyro_boss"
+  | "agent_boss"
+  | "sniper_boss"
+  | "ninja_boss"
+  | "juggernaut_boss"
+  | "overlord_boss";
 type EnemyKind = "rifle" | "shotgun" | "rocket" | "shield" | "kamikaze" | "turret";
 type PropType = "barrel" | "propane" | "crate" | "cage" | "flag" | "mine" | "ladder";
 type GamePhase = "playing" | "victory" | "defeat";
@@ -83,6 +103,7 @@ interface PlayerEntity {
   meleeTimer: number;
   meleeAnim: number;
   dashTimer: number;
+  ladderCooldown?: number;
   c4Id: number | null;
   hurtTimer: number;
   kills: number;
@@ -217,6 +238,11 @@ interface BossEntity {
   arenaMinX: number;
   arenaMaxX: number;
   hoverY?: number;
+  dashTimer?: number;
+  skillStep?: number;
+  aimX?: number;
+  aimY?: number;
+  aimTimer?: number;
   anim: number;
 }
 

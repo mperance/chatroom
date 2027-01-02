@@ -43,5 +43,49 @@
     ],
     "failed_checks": [],
     "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\bunker\\parallax-qa.json"
+  },
+  "harbor": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\harbor\\parallax-qa.json"
+  },
+  "neoncity": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\neoncity\\parallax-qa.json"
+  },
+  "arctic": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\arctic\\parallax-qa.json"
+  },
+  "volcano": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\volcano\\parallax-qa.json"
   }
 }

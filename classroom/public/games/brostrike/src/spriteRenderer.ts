@@ -257,7 +257,39 @@
     const ay = -fh + (b.type === "gunship" ? 8 : b.type === "tank" ? 2 : 1);
     // Boss PNGs face LEFT by default; mirror when dir > 0
     const flip = b.dir > 0;
-    const frame = b.type === "gunship" ? (Math.floor(time * 24) % 2) : (Math.floor(Math.abs(b.anim || time * 5)) % 2);
+    let frame = 0;
+    if (sheet && sheet.meta.count >= 4) {
+      if (b.telegraph > 0 || (b.dashTimer || 0) > 0) frame = 3;
+      else if (Math.abs(b.vx || 0) > 6) frame = 1 + (Math.floor(Math.abs(b.anim || time * 5)) % 2);
+      else frame = Math.floor(time * 2.5) % 2;
+    } else {
+      frame = b.type === "gunship" ? (Math.floor(time * 24) % 2) : (Math.floor(Math.abs(b.anim || time * 5)) % 2);
+    }
+
+    // Dash trail afterimage during high-speed Boss blitz/charge
+    if ((b.dashTimer || 0) > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+      drawSheetFrame(ctx, sheet, 3, sx - b.dir * 8, sy, ax, ay, flip, false);
+      ctx.restore();
+    }
+
+    // Phantom Sniper crimson targeting beam during lock-on telegraph
+    if ((b.aimTimer || 0) > 0 && b.aimX !== undefined && b.aimY !== undefined) {
+      const lx0 = sx + b.dir * 12;
+      const ly0 = sy - Math.round(b.h * 0.56);
+      const lx1 = Math.round(b.aimX - camX);
+      const ly1 = Math.round(b.aimY - camY);
+      const flashWhite = b.aimTimer < 0.16 && Math.floor(time * 36) % 2 === 0;
+      ctx.save();
+      ctx.strokeStyle = flashWhite ? "#ffffff" : "#ff2468";
+      ctx.lineWidth = flashWhite ? 2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(lx0, ly0);
+      ctx.lineTo(lx1, ly1);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 2-frame pure-white hit flash silhouette on impact
     const useFlash = b.hurtTimer > 0.04;
@@ -449,14 +481,22 @@
         continue;
       }
 
-      if (b.kind === "rocket" || b.kind === "enemy_rocket") {
+      if (b.kind === "rocket" || b.kind === "enemy_rocket" || b.kind === "homing" || b.kind === "highex") {
         const flip = b.vx < 0;
         VFX.drawLoopEffect?.(ctx, "rocket_flame", sx + (flip ? 4 : -4), sy, flip, time + i * 0.11);
-        drawSheetFrame(ctx, projSheet, 1, sx, sy, -8, -4, flip);
+        drawSheetFrame(ctx, projSheet, (b.kind === "homing" || b.kind === "highex") ? 11 : 1, sx, sy, -8, -4, flip);
         continue;
       }
 
-      if (!b.fromPlayer) {
+      if (b.kind === "laser_bolt") {
+        drawSheetFrame(ctx, projSheet, 7, sx, sy, -8, -4, b.vx < 0);
+      } else if (b.kind === "shuriken") {
+        drawSheetFrame(ctx, projSheet, 8, sx, sy, -8, -4, Math.floor(time * 24 + i) % 2 === 0);
+      } else if (b.kind === "sniper_round") {
+        drawSheetFrame(ctx, projSheet, 9, sx, sy, -8, -4, b.vx < 0);
+      } else if (b.kind === "sawblade") {
+        drawSheetFrame(ctx, projSheet, 10, sx, sy, -8, -4, Math.floor(time * 28 + i) % 2 === 0);
+      } else if (!b.fromPlayer) {
         const frame = b.kind === "boss_shell" ? 6 : 5;
         drawSheetFrame(ctx, projSheet, frame, sx, sy, -8, -4, b.vx < 0);
       } else {

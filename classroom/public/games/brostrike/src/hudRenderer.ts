@@ -179,6 +179,7 @@
     scoreChipEl.textContent = `${st.score} PTS`;
 
     const pls = st.players || [];
+    squadStripEl?.classList.toggle("is-coop", pls.length >= 3);
     ensureCardCount(pls.length);
 
     for (let i = 0; i < pls.length; i++) {
@@ -220,7 +221,7 @@
         card.spRowEl.innerHTML = spHtml;
       }
 
-      // Live state-driven animated 40x40 portrait
+      // Live state-driven animated 40x40 portrait (upscaled crisply via CSS pixelated 80x80 / 64x64!)
       const stInfo = playerStates.get(p.userId) || { state: "IDLE" as PortraitState, lowHp: false };
       card.portraitCtx.clearRect(0, 0, 40, 40);
       PORTRAITS.renderPortrait(card.portraitCtx, p.heroId, stInfo.state, time, 0, 0, 1, stInfo.lowHp);

@@ -149,6 +149,228 @@
         }
       },
       "name": "\u82cd\u9e70"
+    },
+    "neobro": {
+      "sheet": {
+        "file": "hero_neobro.png",
+        "flashFile": "hero_neobro_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_neobro.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u5c3c\u5965"
+    },
+    "governator": {
+      "sheet": {
+        "file": "hero_governator.png",
+        "flashFile": "hero_governator_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_governator.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u5dde\u957f"
+    },
+    "robocop": {
+      "sheet": {
+        "file": "hero_robocop.png",
+        "flashFile": "hero_robocop_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_robocop.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u673a\u68b0\u6218\u8b66"
+    },
+    "wickbro": {
+      "sheet": {
+        "file": "hero_wickbro.png",
+        "flashFile": "hero_wickbro_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_wickbro.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u75be\u901f\u6740\u795e"
+    },
+    "indiana": {
+      "sheet": {
+        "file": "hero_indiana.png",
+        "flashFile": "hero_indiana_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_indiana.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u593a\u5b9d\u5947\u5175"
+    },
+    "judge": {
+      "sheet": {
+        "file": "hero_judge.png",
+        "flashFile": "hero_judge_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_judge.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u7279\u8b66\u5224\u5b98"
     }
   },
   "enemies": {
@@ -216,6 +438,55 @@
       "fw": 96,
       "fh": 48,
       "count": 2
+    },
+    "commando_boss": {
+      "file": "boss_commando_boss.png",
+      "flashFile": "boss_commando_boss_flash.png",
+      "fw": 36,
+      "fh": 40,
+      "count": 4
+    },
+    "pyro_boss": {
+      "file": "boss_pyro_boss.png",
+      "flashFile": "boss_pyro_boss_flash.png",
+      "fw": 38,
+      "fh": 42,
+      "count": 4
+    },
+    "agent_boss": {
+      "file": "boss_agent_boss.png",
+      "flashFile": "boss_agent_boss_flash.png",
+      "fw": 34,
+      "fh": 40,
+      "count": 4
+    },
+    "sniper_boss": {
+      "file": "boss_sniper_boss.png",
+      "flashFile": "boss_sniper_boss_flash.png",
+      "fw": 36,
+      "fh": 40,
+      "count": 4
+    },
+    "ninja_boss": {
+      "file": "boss_ninja_boss.png",
+      "flashFile": "boss_ninja_boss_flash.png",
+      "fw": 36,
+      "fh": 40,
+      "count": 4
+    },
+    "juggernaut_boss": {
+      "file": "boss_juggernaut_boss.png",
+      "flashFile": "boss_juggernaut_boss_flash.png",
+      "fw": 42,
+      "fh": 44,
+      "count": 4
+    },
+    "overlord_boss": {
+      "file": "boss_overlord_boss.png",
+      "flashFile": "boss_overlord_boss_flash.png",
+      "fw": 44,
+      "fh": 48,
+      "count": 4
     }
   },
   "props": {
@@ -259,7 +530,7 @@
       "file": "projectiles.png",
       "fw": 16,
       "fh": 8,
-      "count": 7
+      "count": 12
     },
     "chopper": {
       "file": "prop_chopper.png",

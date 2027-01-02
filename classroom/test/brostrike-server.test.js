@@ -71,12 +71,13 @@ test("BROSTRIKE sim: destructible terrain, chain barrels, POW revive, all 4 hero
   });
   assert.equal(SIM.addPlayer(st, { userId: "u4", name: "P5", heroId: "rambone" }), null, "Max 4 players enforced");
 
-  // 2. Carve crater in dirt while keeping steel bedrock intact
-  const dirtBefore = SIM.getTile(st, 12, 17);
+  // 2. Carve crater in dirt while keeping steel bedrock intact (groundY=25, bedrock=28..29)
+  assert.equal(st.rows, 30, "Taller multi-story world grid rows=30 (480px)");
+  const dirtBefore = SIM.getTile(st, 12, 25);
   assert.equal(dirtBefore, SIM.T_DIRT);
-  SIM.explode(st, 12 * 16 + 8, 17 * 16 + 8, 36, 8, "u0", false);
-  assert.equal(SIM.getTile(st, 12, 17), SIM.T_EMPTY, "Dirt should be destroyed by explosion");
-  assert.equal(SIM.getTile(st, 12, 20), SIM.T_STEEL, "Steel bedrock must stay indestructible");
+  SIM.explode(st, 12 * 16 + 8, 25 * 16 + 8, 36, 8, "u0", false);
+  assert.equal(SIM.getTile(st, 12, 25), SIM.T_EMPTY, "Dirt should be destroyed by explosion");
+  assert.equal(SIM.getTile(st, 12, 28), SIM.T_STEEL, "Steel bedrock must stay indestructible");
   assert.ok(st.dirtyTiles.size > 0, "Explosions record tile diffs");
 
   // 3. Fire each hero primary, special, and melee without errors
@@ -211,20 +212,20 @@ test("BROSTRIKE 4-player WS multiplayer, 5th-player cap, hot-pause & game-ban en
 });
 
 test("BROSTRIKE TypeScript MVP + Chain Reaction + Juice: HP rules, wave barrels, boulder collapse, fire spread, wall climb & 500-slot pool", () => {
-  // 1. Tile HP rules: DIRT=1, STONE=3, STEEL indestructible
+  // 1. Tile HP rules: DIRT=1, STONE=3, STEEL indestructible (Stage 4 proving_ground, groundY=25)
   const st = SIM.createGameState(3, 9911); // Stage 4: Proving Ground
   assert.equal(SIM.STAGE_META[3].id, "proving_ground");
-  assert.equal(SIM.getTile(st, 10, 15), SIM.T_DIRT);
-  assert.equal(SIM.getTile(st, 12, 15), SIM.T_STONE);
-  assert.equal(SIM.getTile(st, 9, 15), SIM.T_STEEL);
+  assert.equal(SIM.getTile(st, 10, 25), SIM.T_DIRT);
+  assert.equal(SIM.getTile(st, 12, 25), SIM.T_STONE);
+  assert.equal(SIM.getTile(st, 9, 25), SIM.T_STEEL);
 
-  assert.equal(SIM.damageTile(st, 10, 15, 1, false), true, "DIRT HP=1 breaks in 1 hit");
-  assert.equal(SIM.getTile(st, 10, 15), SIM.T_EMPTY);
+  assert.equal(SIM.damageTile(st, 10, 25, 1, false), true, "DIRT HP=1 breaks in 1 hit");
+  assert.equal(SIM.getTile(st, 10, 25), SIM.T_EMPTY);
 
-  assert.equal(SIM.damageTile(st, 12, 15, 1, false), false, "STONE HP=3 survives 1st hit");
-  assert.equal(SIM.damageTile(st, 12, 15, 1, false), false, "STONE HP=3 survives 2nd hit");
-  assert.equal(SIM.damageTile(st, 12, 15, 1, false), true, "STONE HP=3 breaks on 3rd hit");
-  assert.equal(SIM.getTile(st, 12, 15), SIM.T_EMPTY);
+  assert.equal(SIM.damageTile(st, 12, 25, 1, false), false, "STONE HP=3 survives 1st hit");
+  assert.equal(SIM.damageTile(st, 12, 25, 1, false), false, "STONE HP=3 survives 2nd hit");
+  assert.equal(SIM.damageTile(st, 12, 25, 1, false), true, "STONE HP=3 breaks on 3rd hit");
+  assert.equal(SIM.getTile(st, 12, 25), SIM.T_EMPTY);
 
   // 2. Stage 4 has >=5 barrels, shot barrel fuse=0.15s, wave-staggered 0.12s IGNITED chain & bunker breakthrough
   const stShot = SIM.createGameState(3, 1111);
@@ -271,13 +272,13 @@ test("BROSTRIKE TypeScript MVP + Chain Reaction + Juice: HP rules, wave barrels,
   for (let i = 0; i < 65; i++) SIM.step(stChain, SIM.TICK_DT);
   assert.equal(b5.alive, false, "Wave chain reaction should propagate to the 5th barrel");
   assert.ok(stChain.explosions >= 5, "All 5 barrels should have detonated sequentially");
-  assert.equal(SIM.getTile(stChain, 14, 15), SIM.T_EMPTY, "Underground bunker ceiling should be blasted open");
+  assert.equal(SIM.getTile(stChain, 14, 25), SIM.T_EMPTY, "Underground bunker ceiling should be blasted open");
 
   // 3. Fire spread from explosions (3s surface fire) + igniting passing enemy
   const stFire = SIM.createGameState(3, 555);
-  SIM.fillRect?.(stFire, 20, 15, 3, 1, SIM.T_WOOD);
-  for (let tx = 40; tx < 46; tx++) SIM.setTile(stFire, tx, 15, SIM.T_WOOD);
-  SIM.explode(stFire, 42 * 16 + 8, 15 * 16, 36, 6, null, false);
+  SIM.fillRect?.(stFire, 20, 25, 3, 1, SIM.T_WOOD);
+  for (let tx = 40; tx < 46; tx++) SIM.setTile(stFire, tx, 25, SIM.T_WOOD);
+  SIM.explode(stFire, 42 * 16 + 8, 25 * 16, 36, 6, null, false);
   for (let i = 0; i < 5; i++) SIM.step(stFire, SIM.TICK_DT);
   assert.ok(stFire.firePools.length >= 1, "Explosion should ignite surface fire on adjacent wood/dirt");
   const burnHostile = stFire.enemies.find((e) => e.alive);
@@ -290,23 +291,23 @@ test("BROSTRIKE TypeScript MVP + Chain Reaction + Juice: HP rules, wave barrels,
 
   // 4. BOULDER gravity collapse on WOOD_BRIDGE break -> crushes enemy + dirt below
   const stBld = SIM.createGameState(3, 777);
-  SIM.setTile(stBld, 50, 10, SIM.T_WOOD_BRIDGE);
-  SIM.setTile(stBld, 50, 9, SIM.T_BOULDER);
-  SIM.setTile(stBld, 50, 15, SIM.T_DIRT);
+  SIM.setTile(stBld, 50, 20, SIM.T_WOOD_BRIDGE);
+  SIM.setTile(stBld, 50, 19, SIM.T_BOULDER);
+  SIM.setTile(stBld, 50, 25, SIM.T_DIRT);
   const victim = {
-    id: stBld.nextId++, kind: "rifle", x: 50 * 16 + 8, y: 15 * 16, vx: 0, vy: 0, w: 12, h: 15, dir: -1,
+    id: stBld.nextId++, kind: "rifle", x: 50 * 16 + 8, y: 25 * 16, vx: 0, vy: 0, w: 12, h: 15, dir: -1,
     hp: 4, maxHp: 4, alive: true, alert: false, alertTimer: 0, fireTimer: 5, telegraph: 0,
     speed: 0, baseFireCd: 5, burnTimer: 0, hurtTimer: 0, patrolOrigin: 50 * 16 + 8, anim: 0,
   };
   stBld.enemies.push(victim);
   // Break supporting wood bridge
-  SIM.damageTile(stBld, 50, 10, 1, false);
+  SIM.damageTile(stBld, 50, 20, 1, false);
   SIM.step(stBld, SIM.TICK_DT);
-  assert.equal(SIM.getTile(stBld, 50, 9), SIM.T_EMPTY, "Unsupported boulder detaches from tile grid");
+  assert.equal(SIM.getTile(stBld, 50, 19), SIM.T_EMPTY, "Unsupported boulder detaches from tile grid");
   assert.equal(stBld.boulders.length, 1, "Boulder converts into dynamic falling physics body");
   for (let i = 0; i < 45; i++) SIM.step(stBld, SIM.TICK_DT);
   assert.equal(victim.alive, false, "Falling boulder deals lethal crush damage to enemy underneath");
-  assert.equal(SIM.getTile(stBld, 50, 15), SIM.T_EMPTY, "Falling boulder crushes soft dirt beneath");
+  assert.equal(SIM.getTile(stBld, 50, 25), SIM.T_EMPTY, "Falling boulder crushes soft dirt beneath");
 
   // 5. Coyote time (0.1s), Jump buffer (0.1s), upward Wall Climb, and Space Wall Jump
   const stMove = SIM.createGameState(3, 888);
@@ -325,7 +326,7 @@ test("BROSTRIKE TypeScript MVP + Chain Reaction + Juice: HP rules, wave barrels,
 
   // 5b. Jump buffer: press jump ~0.05s before landing -> fires on touchdown!
   mover.x = 4 * 16;
-  mover.y = 15 * 16 - 6;
+  mover.y = 25 * 16 - 6;
   mover.vy = 140;
   mover.onGround = false;
   mover.coyote = 0;
@@ -337,9 +338,9 @@ test("BROSTRIKE TypeScript MVP + Chain Reaction + Juice: HP rules, wave barrels,
   for (let i = 0; i < 6; i++) SIM.step(stMove, SIM.TICK_DT);
   assert.ok(mover.vy < -180, "Jump buffer (0.1s) triggers jump on landing");
 
-  // 5c. Upward Wall Climb inside pit (tx=36 wall)
+  // 5c. Upward Wall Climb inside pit (tx=36 wall, ty=19..27)
   mover.x = 36 * 16 - mover.w / 2 - 1;
-  mover.y = 17 * 16;
+  mover.y = 26 * 16;
   mover.vx = 0;
   mover.vy = 0;
   mover.onGround = false;
@@ -355,7 +356,7 @@ test("BROSTRIKE TypeScript MVP + Chain Reaction + Juice: HP rules, wave barrels,
 
   // 5d. Wall Jump via Space pushes horizontally away from wall and upward
   mover.x = 36 * 16 - mover.w / 2 - 1;
-  mover.y = 17 * 16;
+  mover.y = 26 * 16;
   mover.vx = 0;
   mover.vy = 20;
   mover.onGround = false;
@@ -385,8 +386,8 @@ test("BROSTRIKE TypeScript MVP + Chain Reaction + Juice: HP rules, wave barrels,
 });
 
 test("BROSTRIKE Boss gravity/terrain collision (no floating) & Victory evac takeoff cutscene", () => {
-  // 1. Ground bosses (tank & mech) drop into blasted craters onto bedrock instead of floating
-  for (const stageIdx of [0, 1, 3]) {
+  // 1. Ground bosses (tank, mech & humanoid bosses) drop into blasted craters onto bedrock instead of floating
+  for (const stageIdx of [0, 1, 2, 3, 4, 5, 6, 7, 9]) {
     const st = SIM.createGameState(stageIdx, 700 + stageIdx);
     const boss = st.boss;
     assert.ok(boss && boss.alive && boss.type !== "gunship");
@@ -405,18 +406,43 @@ test("BROSTRIKE Boss gravity/terrain collision (no floating) & Victory evac take
     assert.ok(boss.y <= (st.rows - 2) * SIM.TILE + 0.01, "Boss must land solidly on steel bedrock");
   }
 
-  // 2. Stage 3 Gunship remains airborne (does not drop to floor)
-  const stAir = SIM.createGameState(2, 702);
+  // 2. Stage 9 (idx=8) Gunship remains airborne (does not drop to floor)
+  const stAir = SIM.createGameState(8, 702);
   const gun = stAir.boss;
   assert.ok(gun && gun.type === "gunship");
   gun.active = true;
   for (let i = 0; i < 30; i++) SIM.step(stAir, SIM.TICK_DT);
-  assert.ok(gun.y < 12 * SIM.TILE, "Gunship boss must keep hovering in air");
+  assert.ok(gun.y < 18 * SIM.TILE, "Gunship boss must keep hovering in air");
 
-  // 3. Victory evac cutscene lifts helicopter & heroes upward while emitting celebratory blasts
+  // 3. Boss Collision Contact Damage hurts & knocks back overlapping player
+  const stTouch = SIM.createGameState(4, 777); // Stage 5: Matrix Agent Boss (Humanoid Boss)
+  const heroTouch = SIM.addPlayer(stTouch, { userId: "t1", name: "测试员", heroId: "neobro" });
+  assert.ok(heroTouch);
+  const touchBoss = stTouch.boss;
+  touchBoss.active = true;
+  touchBoss.attackTimer = 5;
+  heroTouch.invuln = 0;
+  heroTouch.x = touchBoss.x - 4;
+  heroTouch.y = touchBoss.y;
+  const hpBefore = heroTouch.hp;
+  SIM.step(stTouch, SIM.TICK_DT);
+  assert.ok(heroTouch.hp < hpBefore, "Touching active Boss must inflict contact collision damage");
+  assert.ok(heroTouch.invuln > 0.5, "Contact hit grants brief i-frames against multi-frame instakill");
+  assert.ok(Math.abs(heroTouch.vx) >= 100 && heroTouch.vy < 0, "Contact hit knocks player away from Boss");
+
+  // 4. Victory evac cutscene lifts helicopter & heroes upward AND demolishes map structures violently
   const stVic = SIM.createGameState(0, 703);
-  const hero = SIM.addPlayer(stVic, { userId: "v1", name: "撤离手", heroId: "rambone" });
+  const hero = SIM.addPlayer(stVic, { userId: "v1", name: "撤离手", heroId: "governator" });
   assert.ok(hero);
+  const solidBefore = (() => {
+    let cnt = 0;
+    for (let ty = 4; ty < stVic.rows - 2; ty++) {
+      for (let tx = 80; tx < stVic.cols - 2; tx++) {
+        if (SIM.getTile(stVic, tx, ty) !== SIM.T_EMPTY) cnt++;
+      }
+    }
+    return cnt;
+  })();
   stVic.boss.hp = 1;
   stVic.boss.active = true;
   SIM.explode(stVic, stVic.boss.x, stVic.boss.y - 16, 42, 10, "v1", true);
@@ -429,10 +455,93 @@ test("BROSTRIKE Boss gravity/terrain collision (no floating) & Victory evac take
   assert.equal(stVic.phase, "victory");
   const baseEvacY = stVic.evac.currentY;
   const baseEvacX = stVic.evac.x;
+  const expBefore = stVic.explosions;
   stVic.events.length = 0;
-  for (let i = 0; i < 60; i++) SIM.step(stVic, SIM.TICK_DT); // +1.0s victory exfil
+  for (let i = 0; i < 150; i++) SIM.step(stVic, SIM.TICK_DT); // +2.5s victory collapse
+  const solidAfter = (() => {
+    let cnt = 0;
+    for (let ty = 4; ty < stVic.rows - 2; ty++) {
+      for (let tx = 80; tx < stVic.cols - 2; tx++) {
+        if (SIM.getTile(stVic, tx, ty) !== SIM.T_EMPTY) cnt++;
+      }
+    }
+    return cnt;
+  })();
   assert.ok(stVic.evac.currentY < baseEvacY - 30, "Evac chopper must ascend off-screen during victory cutscene");
   assert.ok(stVic.evac.x > baseEvacX + 20, "Evac chopper flies diagonally away");
   assert.ok(hero.y <= stVic.evac.currentY + 36, "Hero clings to evac rope ladder during takeoff");
-  assert.ok(stVic.events.some((ev) => ev.type === "explode_fx"), "Celebration explosions fire during extraction");
+  assert.ok(stVic.explosions >= expBefore + 25, "Cascading map-demolishing explosions fire during extraction");
+  assert.ok(solidAfter < solidBefore * 0.65, `Extraction collapse must visibly flatten structures (before=${solidBefore}, after=${solidAfter})`);
+  assert.ok(stVic.events.some((ev) => ev.type === "vfx" && ev.key === "nuke_explosion"), "Nuke/massive VFX fire during extraction collapse");
+});
+
+test("BROSTRIKE 10 Heroes, 10 Stages & Diverse Bosses, Tall Buildings & Ladder-Top Jumping", () => {
+  // 1. All 10 heroes exist, have distinct sprites/portraits/skills, and operate cleanly
+  assert.equal(SIM.HERO_ORDER.length, 10, "Roster expanded to 10 heroes");
+  for (const reqHero of ["rambone", "bazooker", "pyrobro", "falcon", "neobro", "governator", "robocop", "wickbro", "indiana", "judge"]) {
+    assert.ok(SIM.HEROES[reqHero], `Missing hero ${reqHero}`);
+  }
+  const stHero = SIM.createGameState(4, 1010);
+  // Test Neo bullet-reflection special
+  const neo = SIM.addPlayer(stHero, { userId: "h_neo", name: "尼奥", heroId: "neobro" });
+  assert.ok(neo);
+  stHero.bullets.push({ id: 9901, x: neo.x + 28, y: neo.y - 8, vx: -180, vy: 0, dmg: 1, fromPlayer: false, ownerId: null, kind: "enemy_bullet", life: 2, radius: 2, gravity: 0, pierce: false, hitIds: null });
+  neo.input.special = true;
+  neo.input.specialPressed = true;
+  SIM.step(stHero, SIM.TICK_DT);
+  const reflected = stHero.bullets.find((b) => b.id === 9901);
+  assert.ok(reflected && reflected.fromPlayer && reflected.vx > 180, "Neo bullet-time special reflects enemy bullets back");
+  // Cycle remaining new heroes and trigger their weapons/specials/melee
+  for (const hid of ["governator", "robocop", "wickbro", "indiana", "judge"]) {
+    assert.equal(SIM.setPlayerHero(stHero, "h_neo", hid), true);
+    neo.input.fire = true;
+    neo.input.special = true;
+    neo.input.specialPressed = true;
+    neo.input.melee = true;
+    neo.input.meleePressed = true;
+    for (let i = 0; i < 6; i++) SIM.step(stHero, SIM.TICK_DT);
+  }
+
+  // 2. All 10 stages have tall buildings (>= 13 tiles high, up to row <= 12) & 10 distinct Boss types
+  assert.equal(SIM.STAGE_META.length, 10, "Campaign expanded to 10 stages");
+  const seenBosses = new Set();
+  for (let s = 0; s < 10; s++) {
+    const stS = SIM.createGameState(s, 500 + s);
+    assert.equal(stS.rows, 30);
+    assert.ok(stS.boss, `Stage ${s} has a boss`);
+    seenBosses.add(stS.boss.type);
+    // Verify tall elevated building tiles exist high up (ty <= 12, i.e., >= 13 tiles tall above groundY=25)
+    let minSolidTy = 99;
+    for (let ty = 1; ty < 25; ty++) {
+      for (let tx = 5; tx < stS.cols - 5; tx++) {
+        const t = SIM.getTile(stS, tx, ty);
+        if (t !== SIM.T_EMPTY && t !== SIM.T_LADDER) { minSolidTy = Math.min(minSolidTy, ty); }
+      }
+    }
+    assert.ok(minSolidTy <= 13, `Stage ${s} buildings must reach high vertically (minSolidTy=${minSolidTy})`);
+  }
+  assert.equal(seenBosses.size, 10, "Each of the 10 stages features a distinct Boss type");
+
+  // 3. Ladder-Top Jumping: climbing to top rung allows jumping upward smoothly via Space or W
+  const stLad = SIM.createGameState(0, 404);
+  const climber = SIM.addPlayer(stLad, { userId: "lad1", name: "攀爬者", heroId: "rambone" });
+  assert.ok(climber);
+  // Build clean freestanding vertical ladder column tx=5, ty=14..24
+  for (let tx = 3; tx <= 7; tx++) {
+    for (let ty = 10; ty < 25; ty++) SIM.setTile(stLad, tx, ty, SIM.T_EMPTY, 0);
+  }
+  for (let ty = 14; ty <= 24; ty++) SIM.setTile(stLad, 5, ty, SIM.T_LADDER, 0);
+  climber.x = 5 * 16 + 8;
+  climber.y = 14 * 16 + 8; // Chest at top ladder tile ty=14; ty=13 above is empty!
+  climber.vx = 0;
+  climber.vy = 0;
+  climber.onGround = false;
+  climber.onLadder = true;
+  climber.input.jump = true;
+  climber.input.jumpPressed = true;
+  climber.input.jumpSource = "space";
+  climber.prevJump = false;
+  SIM.step(stLad, SIM.TICK_DT);
+  assert.ok(climber.vy < -200, `Pressing Space at top of ladder must launch jump (vy=${climber.vy})`);
+  assert.equal(climber.onLadder, false, "Jumping off ladder releases ladder latch temporarily");
 });

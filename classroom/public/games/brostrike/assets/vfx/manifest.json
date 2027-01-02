@@ -216,8 +216,8 @@
     "respawn_beam": {
       "sourceId": "spawn/respawn-beam",
       "file": "respawn_beam.png",
-      "fw": 82,
-      "fh": 145,
+      "fw": 81,
+      "fh": 144,
       "cols": 9,
       "rows": 1,
       "count": 9,
@@ -225,7 +225,7 @@
       "loop": false,
       "pivotX": 42.0,
       "pivotY": 136.0,
-      "bytes": 14716
+      "bytes": 14696
     },
     "boss_zap": {
       "sourceId": "lightning/zap-hit",
@@ -282,6 +282,62 @@
       "pivotX": 90.0,
       "pivotY": 15.0,
       "bytes": 16628
+    },
+    "nuke_explosion": {
+      "sourceId": "explosions/nuke",
+      "file": "nuke_explosion.png",
+      "fw": 396,
+      "fh": 313,
+      "cols": 8,
+      "rows": 2,
+      "count": 16,
+      "fps": 20.0,
+      "loop": false,
+      "pivotX": 198.0,
+      "pivotY": 281.0,
+      "bytes": 380987
+    },
+    "emp_blast": {
+      "sourceId": "scifi/emp-blast",
+      "file": "emp_blast.png",
+      "fw": 152,
+      "fh": 82,
+      "cols": 8,
+      "rows": 2,
+      "count": 16,
+      "fps": 24.0,
+      "loop": false,
+      "pivotX": 76.0,
+      "pivotY": 68.0,
+      "bytes": 37612
+    },
+    "warp_flash": {
+      "sourceId": "scifi/warp-in",
+      "file": "warp_flash.png",
+      "fw": 185,
+      "fh": 144,
+      "cols": 6,
+      "rows": 2,
+      "count": 12,
+      "fps": 24.0,
+      "loop": false,
+      "pivotX": 93.0,
+      "pivotY": 128.0,
+      "bytes": 57241
+    },
+    "parry_flash": {
+      "sourceId": "impacts/parry",
+      "file": "parry_flash.png",
+      "fw": 164,
+      "fh": 75,
+      "cols": 8,
+      "rows": 2,
+      "count": 16,
+      "fps": 24.0,
+      "loop": false,
+      "pivotX": 83.0,
+      "pivotY": 74.0,
+      "bytes": 15555
     }
   }
 }

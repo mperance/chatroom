@@ -30,8 +30,9 @@
     const ch = stageEl.clientHeight || 720;
     if (cw <= 0 || ch <= 0) return;
     const aspect = cw / ch;
-    const mapW = 112 * SIM.TILE;
-    const mapH = 22 * SIM.TILE;
+    const active = typeof soloState !== "undefined" ? (mode === "solo" ? soloState : (mode === "online_play" ? onlineView : previewState)) : null;
+    const mapW = ((active && active.cols) || 120) * SIM.TILE;
+    const mapH = ((active && active.rows) || 30) * SIM.TILE;
 
     let nextW = SIM.VIEW_W;
     let nextH = SIM.VIEW_H;
@@ -208,6 +209,8 @@
           VFX.triggerBeam(vx, vy);
         } else if (ev.key === "hit_spark" || ev.key === "bullet_impact" || ev.key === "cartoon_pow") {
           VFX.triggerImpact(vx, vy, ev.key, !!ev.flip);
+        } else {
+          VFX.triggerEffect?.(ev.key, vx, vy, !!ev.flip);
         }
       } else if (ev.type === "debris") {
         VFX.pool.spawnDust(ev.x || 0, ev.y || 0, ev.kind || "dirt", ev.count || 5);
@@ -218,7 +221,7 @@
       } else if (ev.type === "explode_fx") {
         const rad = ev.radius || 36;
         VFX.triggerExplosion(ev.x || 0, ev.y || 0, rad, rad >= 36);
-        if (rad >= 34) screenFlash = Math.max(screenFlash, 0.18);
+        if (rad >= 34) screenFlash = Math.max(screenFlash, rad >= 54 ? 0.28 : 0.18);
       } else if (ev.type === "sfx" && ev.name) {
         AUDIO.play(ev.name);
       } else if (ev.type === "shake") {
@@ -241,14 +244,25 @@
       btn.type = "button";
       btn.className = `bs-hero-btn${activeId === hid ? " active" : ""}`;
       btn.innerHTML = `<img src="${PORTRAITS.getPortraitDataUrl(hid)}" alt="${h.name}" />
-        <div>
-          <div class="bs-hero-name" style="color:${h.color}">${h.name} · <span style="font-size:10px;opacity:0.85">${cfg.codename}</span></div>
-          <div class="bs-hero-role">${h.weapon} · ${h.specialName}</div>
-          <div class="bs-hero-desc">${h.desc}</div>
-        </div>`;
+        <div class="bs-hero-name" style="color:${h.color}">${h.name}</div>
+        <div class="bs-hero-role">${h.weapon}</div>
+        <div class="bs-hero-desc">${h.desc}</div>`;
       btn.addEventListener("click", () => onPick(hid));
       container.appendChild(btn);
     }
+  }
+
+  function renderHeroDetail(hid: HeroId): void {
+    const detailEl = document.getElementById("bs-hero-detail");
+    if (!detailEl) return;
+    const h = SIM.HEROES[hid] || SIM.HEROES.rambone;
+    const cfg = PORTRAITS.getConfig(hid);
+    detailEl.innerHTML = `<img src="${PORTRAITS.getPortraitDataUrl(hid)}" alt="${h.name}" />
+      <div>
+        <div style="font-weight:900;font-size:13px;color:${h.color}">${h.name} · ${cfg.codename} <span style="font-size:11px;color:#ffe787">(${h.title} · HP ${h.maxHp})</span></div>
+        <div style="color:#dfd7c8;margin-top:2px;">主武器：<strong>${h.weapon}</strong> ｜ 特技：<strong>${h.specialName}</strong> ｜ 近战：<strong>${h.meleeName}</strong></div>
+        <div style="color:#b5adc2;margin-top:2px;">${h.desc}</div>
+      </div>`;
   }
 
   function renderStageButtons(container: HTMLElement, activeIdx: number, disabled: boolean, onPick: (idx: number) => void): void {
@@ -258,7 +272,8 @@
       btn.type = "button";
       btn.disabled = !!disabled;
       btn.className = `bs-stage-pill${activeIdx === idx ? " active" : ""}`;
-      btn.innerHTML = `<strong>${idx + 1}. ${st.name}</strong><span>${st.subtitle}</span>`;
+      const bossShort = st.subtitle.replace(/^第\d+关\s*·\s*/, "");
+      btn.innerHTML = `<strong>${idx + 1}. ${st.name}</strong><span>${bossShort}</span>`;
       btn.addEventListener("click", () => onPick(idx));
       container.appendChild(btn);
     });
@@ -269,6 +284,7 @@
       selectedHero = hid;
       syncPickers();
     });
+    renderHeroDetail(selectedHero);
     renderStageButtons(stagePickerEl, selectedStage, false, (idx) => {
       selectedStage = idx;
       syncPickers();
@@ -355,7 +371,7 @@
     lobbyOverlay.classList.toggle("show", mode === "lobby");
     roomOverlay.classList.toggle("show", mode === "online_room");
     const st = getActiveView();
-    const victoryReady = st && st.phase === "victory" && endHoldTimer >= 2.35;
+    const victoryReady = st && st.phase === "victory" && endHoldTimer >= 3.05;
     const defeatReady = st && st.phase === "defeat" && endHoldTimer >= 0.85;
     const ended = !!(victoryReady || defeatReady) && (mode === "solo" || mode === "online_play");
     endOverlay.classList.toggle("show", !!ended);
@@ -462,7 +478,7 @@
       introElapsed = full.time || 0;
       introDropDone = true;
       introSpawnX = full.spawnX || (onlineView.players[0]?.x || 64);
-      introSpawnY = full.spawnY || (onlineView.players[0]?.y || 256);
+      introSpawnY = full.spawnY || (onlineView.players[0]?.y || 376);
       AUDIO.play("chopper");
     } else {
       introElapsed = 99;
@@ -497,6 +513,10 @@
       onlineView.boss.hurtTimer = d.bs.h;
       onlineView.boss.telegraph = d.bs.tl;
       onlineView.boss.anim = d.bs.an;
+      onlineView.boss.dashTimer = d.bs.dt || 0;
+      onlineView.boss.aimTimer = d.bs.at || 0;
+      onlineView.boss.aimX = d.bs.ax;
+      onlineView.boss.aimY = d.bs.ay;
     }
     if (Array.isArray(d.tc)) {
       for (let i = 0; i < d.tc.length; i += 3) {
@@ -552,8 +572,12 @@
   const THEME_COLORS: Record<StageTheme, { skyTop: string; deepFill: string }> = {
     jungle: { skyTop: "#459ed4", deepFill: "#275270" },
     canyon: { skyTop: "#241634", deepFill: "#361c2d" },
-    citadel: { skyTop: "#12101f", deepFill: "#191526" },
+    harbor: { skyTop: "#1a2742", deepFill: "#1b283b" },
     bunker: { skyTop: "#181425", deepFill: "#201729" },
+    neoncity: { skyTop: "#0c141c", deepFill: "#101e24" },
+    arctic: { skyTop: "#19284d", deepFill: "#274363" },
+    citadel: { skyTop: "#12101f", deepFill: "#191526" },
+    volcano: { skyTop: "#180c17", deepFill: "#22101a" },
   };
 
   function getParallaxTheme(theme: StageTheme): ParallaxLayer[] {
@@ -641,8 +665,17 @@
         ctx.fillRect(0, dy + ih, viewW, viewH - (dy + ih));
       }
 
-      // 18% warm aerial perspective haze separating background planes from combat tiles
-      if (layer.id === "far" && theme !== "jungle") {
+      // Atmospheric aerial perspective haze separating background planes from combat tiles
+      if (layer.id === "far" && theme === "neoncity") {
+        ctx.fillStyle = "rgba(40, 199, 111, 0.08)";
+        ctx.fillRect(0, 0, viewW, viewH);
+      } else if (layer.id === "far" && theme === "arctic") {
+        ctx.fillStyle = "rgba(160, 224, 255, 0.10)";
+        ctx.fillRect(0, 0, viewW, viewH);
+      } else if (layer.id === "far" && theme === "volcano") {
+        ctx.fillStyle = "rgba(225, 78, 32, 0.16)";
+        ctx.fillRect(0, 0, viewW, viewH);
+      } else if (layer.id === "far" && theme !== "jungle") {
         ctx.fillStyle = PAL.CANYON_HAZE;
         ctx.fillRect(0, 0, viewW, viewH);
       } else if (layer.id === "mid" && theme === "jungle") {
@@ -751,7 +784,7 @@
 
     // 8. Rescue / Hero Swap Arcade Diagonal Cut-In Banner + Exfil Celebration Ribbon
     PORTRAITS.renderRescueBanner(ctx, viewW, ambientTime);
-    if ((mode === "solo" || mode === "online_play") && st.phase === "victory" && endHoldTimer < 2.35) {
+    if ((mode === "solo" || mode === "online_play") && st.phase === "victory" && endHoldTimer < 3.05) {
       const cy = Math.round(viewH * 0.22);
       ctx.save();
       ctx.fillStyle = PAL.SHADOW_INK;
@@ -956,31 +989,6 @@
         sendOnlineInput(false);
         if (onlineView && (onlineView.phase === "victory" || onlineView.phase === "defeat")) {
           endHoldTimer += dt;
-          if (onlineView.phase === "victory") {
-            onlineView.victoryTimer = (onlineView.victoryTimer || 0) + dt;
-            if (endHoldTimer >= 0.25 && endHoldTimer <= 2.65 && onlineView.evac) {
-              onlineView.evac.currentY -= 86 * dt;
-              onlineView.evac.x += 54 * dt;
-              const alivePls = (onlineView.players || []).filter((pl: any) => pl.alive);
-              for (let i = 0; i < alivePls.length; i++) {
-                alivePls[i].x = onlineView.evac.x + (i - (alivePls.length - 1) * 0.5) * 9;
-                alivePls[i].y = onlineView.evac.currentY + 28;
-                alivePls[i].dir = 1;
-              }
-              onlineView.camX += ((onlineView.evac.x - SIM.VIEW_W * 0.55) - onlineView.camX) * Math.min(1, dt * 4.5);
-              onlineView.camY += ((onlineView.evac.currentY - SIM.VIEW_H * 0.36) - onlineView.camY) * Math.min(1, dt * 4.5);
-            }
-            if (endHoldTimer > 0.15 && endHoldTimer < 2.2) {
-              const beat = Math.floor(endHoldTimer / 0.26);
-              if (beat > lastOnlineFxBeat) {
-                lastOnlineFxBeat = beat;
-                const ex = (onlineView.evac?.x || 1700) - 20 + (PAL.hash2d(beat, 7) - 0.5) * 140;
-                const ey = (onlineView.evac?.y || 180) + 42 + (PAL.hash2d(beat, 11) - 0.5) * 44;
-                VFX.triggerExplosion(ex, ey, 42, true);
-                AUDIO.play(beat % 2 === 0 ? "big_boom" : "boom");
-              }
-            }
-          }
           showOverlays();
         } else {
           endHoldTimer = 0;
@@ -990,7 +998,7 @@
         HUD.update(onlineView, ambientTime, playerPortraitStates);
       } else if (mode === "lobby" || mode === "online_room") {
         previewState.camX = 60 + Math.sin(ambientTime * 0.16) * 280 + 220;
-        previewState.camY = 66;
+        previewState.camY = 160;
         HUD.tickControlsAutoHide(dt, false);
         HUD.update(previewState, ambientTime, playerPortraitStates);
       }
@@ -1218,6 +1226,8 @@
   PORTRAITS.init();
   getParallaxTheme("jungle");
   getParallaxTheme("canyon");
+  getParallaxTheme("neoncity");
+  getParallaxTheme("volcano");
   PORTRAITS.onReady?.(() => {
     syncPickers();
     if (mode === "online_room") renderWaitingRoom();
