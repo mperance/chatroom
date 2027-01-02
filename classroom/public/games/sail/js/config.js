@@ -153,137 +153,137 @@ window.SailGame = window.SailGame || {};
 
   // ==================== 《三角洲行动》同款 4 阶战地维修包（绿 / 蓝 / 紫 / 金 · 真实持续读条打血！） ====================
   G.REPAIR_KITS = {
-    kit_t2: { id: 'kit_t2', name: '简易木板维修包', short: '绿修包', tier: 2, size: [1, 1], maxHp: 120, healPerSec: 22, price: 260,   reqArmoryLv: 0, color: '#4ade80', cureBurn: false, cureSlow: false, desc: '耐久 120 · 22/s · 按 F 修血，满血后再按 F 修甲' },
-    kit_t3: { id: 'kit_t3', name: '海军应急抢修箱', short: '蓝修箱', tier: 3, size: [1, 2], maxHp: 260, healPerSec: 38, price: 1100,  reqArmoryLv: 0, color: '#38bdf8', cureBurn: true,  cureSlow: false, desc: '耐久 260 · 38/s · 按 F 修血，满血后再按 F 修甲，同步灭火' },
-    kit_t4: { id: 'kit_t4', name: '炼金蒸汽维修箱', short: '紫修箱', tier: 4, size: [2, 1], maxHp: 480, healPerSec: 62, price: 3800,  reqArmoryLv: 1, color: '#c084fc', cureBurn: true,  cureSlow: false, desc: '耐久 480 · 62/s · 按 F 修血，满血后再按 F 修甲，同步灭火' },
-    kit_t5: { id: 'kit_t5', name: '皇家海神金修箱', short: '金修箱', tier: 5, size: [2, 2], maxHp: 900, healPerSec: 98, price: 11500, reqArmoryLv: 3, color: '#facc15', cureBurn: true,  cureSlow: true,  desc: '耐久 900 · 98/s · 按 F 修血，满血后再按 F 修甲，同步灭火解减速' },
+    kit_t2: { id: 'kit_t2', name: '简易木板维修包', short: '绿修包', tier: 2, size: [1, 1], maxHp: 120, healPerSec: 22, price: 600,   reqArmoryLv: 0, color: '#4ade80', cureBurn: false, cureSlow: false, desc: '耐久 120 · 22/s · 按 F 修血，满血后再按 F 修甲' },
+    kit_t3: { id: 'kit_t3', name: '海军应急抢修箱', short: '蓝修箱', tier: 3, size: [1, 2], maxHp: 260, healPerSec: 38, price: 2400,  reqArmoryLv: 0, color: '#38bdf8', cureBurn: true,  cureSlow: false, desc: '耐久 260 · 38/s · 按 F 修血，满血后再按 F 修甲，同步灭火' },
+    kit_t4: { id: 'kit_t4', name: '炼金蒸汽维修箱', short: '紫修箱', tier: 4, size: [2, 1], maxHp: 480, healPerSec: 62, price: 8500,  reqArmoryLv: 1, color: '#c084fc', cureBurn: true,  cureSlow: false, desc: '耐久 480 · 62/s · 按 F 修血，满血后再按 F 修甲，同步灭火' },
+    kit_t5: { id: 'kit_t5', name: '皇家海神金修箱', short: '金修箱', tier: 5, size: [2, 2], maxHp: 900, healPerSec: 98, price: 26000, reqArmoryLv: 3, color: '#facc15', cureBurn: true,  cureSlow: true,  desc: '耐久 900 · 98/s · 按 F 修血，满血后再按 F 修甲，同步灭火解减速' },
   };
   G.REPAIR_KIT_ORDER = ['kit_t2', 'kit_t3', 'kit_t4', 'kit_t5'];
 
   // ==================== 6 档出航装备舱 / 武装挂架（三角洲胸挂模式 · 价格同步 6 阶高价值经济体系！） ====================
   G.ARMORY_RIGS = [
-    { id: 'rig_t1', name: '木架轻型武装舱', tier: 1, cols: 3, rows: 3, price: 280,   reqArmoryLv: 0, desc: '9 格轻便白阶武装舱，低成本装下白装火炮与火药联动' },
-    { id: 'rig_t2', name: '铜箍标准武装舱', tier: 2, cols: 4, rows: 3, price: 1100,  reqArmoryLv: 0, desc: '12 格绿阶标准武装舱，开局标配，轻松排布双炮+弹药联动' },
-    { id: 'rig_t3', name: '精钢海军武装舱', tier: 3, cols: 5, rows: 3, price: 4200,  reqArmoryLv: 0, desc: '15 格蓝阶宽幅武装舱，可容纳多炮+火药桶+高穿弹药全联动' },
-    { id: 'rig_t4', name: '秘银重装弹药舱', tier: 4, cols: 5, rows: 4, price: 14500, reqArmoryLv: 1, desc: '20 格紫阶纵深武装舱，轻松塞入重迫击炮与多组弹药' },
-    { id: 'rig_t5', name: '皇家黄金军械舱', tier: 5, cols: 6, rows: 4, price: 42000, reqArmoryLv: 3, desc: '24 格金阶旗舰级武装挂架，重火力与连携双拉满！' },
-    { id: 'rig_t6', name: '海皇终极战备舱', tier: 6, cols: 7, rows: 4, price: 98000, reqArmoryLv: 4, desc: '28 格红阶绝密装备舱，全海最豪华炮阵核心！' },
+    { id: 'rig_t1', name: '木架轻型武装舱', tier: 1, cols: 3, rows: 3, price: 600,   reqArmoryLv: 0, desc: '9 格轻便白阶武装舱，低成本装下白装火炮与火药联动' },
+    { id: 'rig_t2', name: '铜箍标准武装舱', tier: 2, cols: 4, rows: 3, price: 2400,  reqArmoryLv: 0, desc: '12 格绿阶标准武装舱，开局标配，轻松排布双炮+弹药联动' },
+    { id: 'rig_t3', name: '精钢海军武装舱', tier: 3, cols: 5, rows: 3, price: 9000,  reqArmoryLv: 0, desc: '15 格蓝阶宽幅武装舱，可容纳多炮+火药桶+高穿弹药全联动' },
+    { id: 'rig_t4', name: '秘银重装弹药舱', tier: 4, cols: 5, rows: 4, price: 32000, reqArmoryLv: 1, desc: '20 格紫阶纵深武装舱，轻松塞入重迫击炮与多组弹药' },
+    { id: 'rig_t5', name: '皇家黄金军械舱', tier: 5, cols: 6, rows: 4, price: 95000, reqArmoryLv: 3, desc: '24 格金阶旗舰级武装挂架，重火力与连携双拉满！' },
+    { id: 'rig_t6', name: '海皇终极战备舱', tier: 6, cols: 7, rows: 4, price: 240000, reqArmoryLv: 4, desc: '28 格红阶绝密装备舱，全海最豪华炮阵核心！' },
   ];
 
   // ==================== 6 档出航货舱背包（三角洲背包模式 · 价格同步 6 阶高价值经济体系！） ====================
   G.CARGO_PACKS = [
-    { id: 'pack_t1', name: '帆布轻舱袋',     tier: 1, cols: 4, rows: 3, price: 240,   reqArmoryLv: 0, desc: '12 格白阶基础跑刀袋，廉价轻便，适合低成本试水搜刮' },
-    { id: 'pack_t2', name: '橡木商旅舱',     tier: 2, cols: 5, rows: 4, price: 950,   reqArmoryLv: 0, desc: '20 格绿阶实用中型货舱，开局标配，装满战利品绰绰有余' },
-    { id: 'pack_t3', name: '铁箍远洋舱',     tier: 3, cols: 6, rows: 4, price: 3800,  reqArmoryLv: 0, desc: '24 格蓝阶远洋战备货舱，装下 3×3 海水过滤器与 2×3 大红！' },
-    { id: 'pack_t4', name: '秘银扩容巨舱',   tier: 4, cols: 7, rows: 5, price: 13500, reqArmoryLv: 1, desc: '35 格紫阶精英扩容货舱，兼顾大红、多组备用火药与连携' },
-    { id: 'pack_t5', name: '皇家黄金大货舱', tier: 5, cols: 8, rows: 5, price: 38000, reqArmoryLv: 3, desc: '40 格金阶豪商旗舰货舱，一次可装两件 2×3 大红+满舱小金！' },
-    { id: 'pack_t6', name: '海皇重型巨舱',   tier: 6, cols: 9, rows: 6, price: 88000, reqArmoryLv: 4, desc: '54 格红阶终极重型货舱，战区狂扫3×3 海水过滤器与 2×3 大红！' },
+    { id: 'pack_t1', name: '帆布轻舱袋',     tier: 1, cols: 4, rows: 3, price: 500,   reqArmoryLv: 0, desc: '12 格白阶基础跑刀袋，廉价轻便，适合低成本试水搜刮' },
+    { id: 'pack_t2', name: '橡木商旅舱',     tier: 2, cols: 5, rows: 4, price: 2000,   reqArmoryLv: 0, desc: '20 格绿阶实用中型货舱，开局标配，装满战利品绰绰有余' },
+    { id: 'pack_t3', name: '铁箍远洋舱',     tier: 3, cols: 6, rows: 4, price: 8000,  reqArmoryLv: 0, desc: '24 格蓝阶远洋战备货舱，装下 3×3 海水过滤器与 2×3 大红！' },
+    { id: 'pack_t4', name: '秘银扩容巨舱',   tier: 4, cols: 7, rows: 5, price: 28000, reqArmoryLv: 1, desc: '35 格紫阶精英扩容货舱，兼顾大红、多组备用火药与连携' },
+    { id: 'pack_t5', name: '皇家黄金大货舱', tier: 5, cols: 8, rows: 5, price: 85000, reqArmoryLv: 3, desc: '40 格金阶豪商旗舰货舱，一次可装两件 2×3 大红+满舱小金！' },
+    { id: 'pack_t6', name: '海皇重型巨舱',   tier: 6, cols: 9, rows: 6, price: 210000, reqArmoryLv: 4, desc: '54 格红阶终极重型货舱，战区狂扫3×3 海水过滤器与 2×3 大红！' },
   ];
 
-  // ==================== 6 级硬核火药弹药体系（6 级红弹 7,000 一发！穿甲等级严格克制护甲等级！） ====================
+  // ==================== 7 级硬核火药弹药体系（6 级红弹 20,000 一发！穿甲等级严格克制护甲等级！） ====================
   G.ARMOR_MAX_BY_TIER = { 1: 70, 2: 110, 3: 165, 4: 230, 5: 320, 6: 430 };
   G.ARMOR_DECAY_BY_GAP = { 1: 4/5, 2: 3/4, 3: 1/2, 4: 1/3, 5: 1/5 };
   G.AMMO_TYPES = {
-    ammo_t1: { id: 'ammo_t1', name: '1级黑火药',     short: '1级弹', tier: 1, penTier: 1, reqArmoryLv: 0, dmgMult: 1.00, armorPen: 0.00, linkFireRate: 0.10, linkDmg: 0.05, linkPen: 0.00, unitPrice: 12,   packQty: 30, packPrice: 360,   maxStack: 60, color: '#cbd5e1', desc: '1级穿甲 · 肉伤100% · 直穿≤1级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+10%/伤+5%' },
-    ammo_t2: { id: 'ammo_t2', name: '2级精炼火药',   short: '2级弹', tier: 2, penTier: 2, reqArmoryLv: 0, dmgMult: 1.07, armorPen: 0.15, linkFireRate: 0.13, linkDmg: 0.12, linkPen: 0.06, unitPrice: 45,   packQty: 30, packPrice: 1350,  maxStack: 60, color: '#4ade80', desc: '2级穿甲 · 肉伤107% · 直穿≤2级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+13%/伤+12%' },
-    ammo_t3: { id: 'ammo_t3', name: '3级蓝焰火药',   short: '3级弹', tier: 3, penTier: 3, reqArmoryLv: 0, dmgMult: 1.14, armorPen: 0.35, linkFireRate: 0.16, linkDmg: 0.20, linkPen: 0.14, unitPrice: 180,  packQty: 20, packPrice: 3600,  maxStack: 60, color: '#38bdf8', desc: '3级穿甲 · 肉伤114% · 直穿≤3级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+16%/伤+20%' },
-    ammo_t4: { id: 'ammo_t4', name: '4级紫晶火药',   short: '4级弹', tier: 4, penTier: 4, reqArmoryLv: 1, dmgMult: 1.22, armorPen: 0.58, linkFireRate: 0.18, linkDmg: 0.28, linkPen: 0.22, linkRange: 0.10, unitPrice: 650,  packQty: 15, packPrice: 9750,  maxStack: 60, color: '#c084fc', desc: '4级穿甲 · 肉伤122% · 直穿≤4级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+18%/伤+28%/射程+10%' },
-    ammo_t5: { id: 'ammo_t5', name: '5级黄金爆裂粉', short: '5级弹', tier: 5, penTier: 5, reqArmoryLv: 3, dmgMult: 1.30, armorPen: 0.80, linkFireRate: 0.20, linkDmg: 0.38, linkPen: 0.30, linkCrit: 0.10, unitPrice: 2200, packQty: 10, packPrice: 22000, maxStack: 60, color: '#facc15', desc: '5级穿甲 · 肉伤130% · 直穿≤5级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+20%/伤+38%/暴击+10%' },
-    ammo_t6: { id: 'ammo_t6', name: '6级龙炎红火药', short: '6级弹', tier: 6, penTier: 6, reqArmoryLv: 4, dmgMult: 1.38, armorPen: 0.98, linkFireRate: 0.22, linkDmg: 0.50, linkPen: 0.40, linkCrit: 0.16, linkBurn: 24, burn: true, unitPrice: 7000, packQty: 5, packPrice: 35000, maxStack: 60, color: '#ff4757', desc: '6级穿甲 · 肉伤138% · 直穿≤6级甲，7K/发 · 紧邻火炮：射速+22%/伤+50%/暴击+16%/炽炎灼烧' },
+    ammo_t1: { id: 'ammo_t1', name: '1级黑火药',     short: '1级弹', tier: 1, penTier: 1, reqArmoryLv: 0, dmgMult: 1.00, armorPen: 0.00, linkFireRate: 0.10, linkDmg: 0.05, linkPen: 0.00, unitPrice: 60, packQty: 30, packPrice: 1800, maxStack: 60, color: '#cbd5e1', desc: '1级穿甲 · 肉伤100% · 直穿≤1级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+10%/伤+5%' },
+    ammo_t2: { id: 'ammo_t2', name: '2级精炼火药',   short: '2级弹', tier: 2, penTier: 2, reqArmoryLv: 0, dmgMult: 1.07, armorPen: 0.15, linkFireRate: 0.13, linkDmg: 0.12, linkPen: 0.06, unitPrice: 200, packQty: 30, packPrice: 6000, maxStack: 60, color: '#4ade80', desc: '2级穿甲 · 肉伤107% · 直穿≤2级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+13%/伤+12%' },
+    ammo_t3: { id: 'ammo_t3', name: '3级蓝焰火药',   short: '3级弹', tier: 3, penTier: 3, reqArmoryLv: 0, dmgMult: 1.14, armorPen: 0.35, linkFireRate: 0.16, linkDmg: 0.20, linkPen: 0.14, unitPrice: 700, packQty: 20, packPrice: 14000, maxStack: 60, color: '#38bdf8', desc: '3级穿甲 · 肉伤114% · 直穿≤3级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+16%/伤+20%' },
+    ammo_t4: { id: 'ammo_t4', name: '4级紫晶火药',   short: '4级弹', tier: 4, penTier: 4, reqArmoryLv: 1, dmgMult: 1.22, armorPen: 0.58, linkFireRate: 0.18, linkDmg: 0.28, linkPen: 0.22, linkRange: 0.10, unitPrice: 2200, packQty: 15, packPrice: 33000, maxStack: 60, color: '#c084fc', desc: '4级穿甲 · 肉伤122% · 直穿≤4级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+18%/伤+28%/射程+10%' },
+    ammo_t5: { id: 'ammo_t5', name: '5级黄金爆裂粉', short: '5级弹', tier: 5, penTier: 5, reqArmoryLv: 3, dmgMult: 1.30, armorPen: 0.80, linkFireRate: 0.20, linkDmg: 0.38, linkPen: 0.30, linkCrit: 0.10, unitPrice: 6800, packQty: 10, packPrice: 68000, maxStack: 60, color: '#facc15', desc: '5级穿甲 · 肉伤130% · 直穿≤5级甲，对更高甲逐级降低破甲效率 · 紧邻火炮：射速+20%/伤+38%/暴击+10%' },
+    ammo_t6: { id: 'ammo_t6', name: '6级龙炎红火药', short: '6级弹', tier: 6, penTier: 6, reqArmoryLv: 4, dmgMult: 1.38, armorPen: 0.98, linkFireRate: 0.22, linkDmg: 0.50, linkPen: 0.40, linkCrit: 0.16, linkBurn: 24, burn: true, unitPrice: 20000, packQty: 5, packPrice: 100000, maxStack: 60, color: '#ff4757', desc: '6级穿甲 · 肉伤138% · 直穿≤6级甲，20K/发 · 紧邻火炮：射速+22%/伤+50%/暴击+16%/炽炎灼烧' },
     ammo_t7: {
       id: 'ammo_t7', name: '7级虹光弑神弹', short: '7级彩弹', tier: 7, penTier: 7,
       reqArmoryLv: 5, reqWorkshopLv: 5, craftOnly: true, rainbow: true,
       dmgMult: 1.65, bossDmgMult: 3.20, armorPen: 1.00,
       linkFireRate: 0.25, linkDmg: 0.60, linkPen: 0.50, linkCrit: 0.22, linkBurn: 36, burn: true,
-      unitPrice: 12000, packQty: 5, packPrice: 60000, maxStack: 60, color: '#ff66ff',
+      unitPrice: 35000, packQty: 5, packPrice: 175000, maxStack: 60, color: '#ff66ff',
       desc: '【7级彩色弹 · Boss专杀 3.2× 超高伤害！】7级全穿甲无视6级重甲 · 升级庇护所「军需工坊 Lv.5」后可制造 · 紧邻火炮：射速+25%/伤+60%/暴击+22%/虹炎灼烧'
     },
   };
   G.AMMO_ORDER = ['ammo_t1', 'ammo_t2', 'ammo_t3', 'ammo_t4', 'ammo_t5', 'ammo_t6', 'ammo_t7'];
 
-  // 29 种贸易/搜打撤藏品完整经济、三角洲色阶(tier 1~6)与占格规则表（全盘同步 180K 红船与 7K 红弹经济！）
+  // 29 种贸易/搜打撤藏品完整经济、三角洲色阶(tier 1~6)与占格规则表
   G.GOODS_DATA = {
     // ⚪ 白（tier 1 · 基础贸易与保鲜品，1×1 / 1×2 / 2×1）
-    good_coffee:     { basePrice: 240, weight: 1, rarity: 1, tier: 1, specialty: ['port_spice', 'port_mistisle'], highDemand: ['port_ironforge', 'port_frost', 'port_coralbay'], tag: '普通', color: '#cbd5e1' },
-    good_spice:      { basePrice: 280, weight: 1, rarity: 1, tier: 1, specialty: ['port_spice', 'port_oasis'], highDemand: ['port_frost', 'port_sunhaven', 'port_sakura'], tag: '普通', color: '#cbd5e1' },
-    good_rum:        { basePrice: 180, weight: 2, rarity: 1, tier: 1, specialty: ['port_sunhaven', 'port_tortuga'], highDemand: ['port_ironforge', 'port_frost', 'port_volcano_outpost'], tag: '普通', color: '#cbd5e1' },
-    good_ice:        { basePrice: 220, weight: 2, rarity: 1, tier: 1, specialty: ['port_frost'], highDemand: ['port_spice', 'port_ironforge', 'port_oasis', 'port_volcano_outpost'], tag: '普通', color: '#cbd5e1' },
+    good_coffee:     { basePrice: 580, weight: 1, rarity: 1, tier: 1, specialty: ['port_spice', 'port_mistisle'], highDemand: ['port_ironforge', 'port_frost', 'port_coralbay'], tag: '普通', color: '#cbd5e1' },
+    good_spice:      { basePrice: 680, weight: 1, rarity: 1, tier: 1, specialty: ['port_spice', 'port_oasis'], highDemand: ['port_frost', 'port_sunhaven', 'port_sakura'], tag: '普通', color: '#cbd5e1' },
+    good_rum:        { basePrice: 450, weight: 2, rarity: 1, tier: 1, specialty: ['port_sunhaven', 'port_tortuga'], highDemand: ['port_ironforge', 'port_frost', 'port_volcano_outpost'], tag: '普通', color: '#cbd5e1' },
+    good_ice:        { basePrice: 520, weight: 2, rarity: 1, tier: 1, specialty: ['port_frost'], highDemand: ['port_spice', 'port_ironforge', 'port_oasis', 'port_volcano_outpost'], tag: '普通', color: '#cbd5e1' },
     // 🟢 绿（tier 2 · 精良商贸品，2×1 / 2×2）
-    good_tuna:       { basePrice: 650,  weight: 3, rarity: 2, tier: 2, specialty: ['port_frost', 'port_coralbay'], highDemand: ['port_sunhaven', 'port_spice', 'port_sakura'], tag: '精良', color: '#4ade80' },
-    good_silk:       { basePrice: 880,  weight: 2, rarity: 2, tier: 2, specialty: ['port_sunhaven', 'port_sakura'], highDemand: ['port_frost', 'port_ironforge', 'port_oasis', 'port_blackmarket'], tag: '精良', color: '#4ade80' },
-    good_porcelain:  { basePrice: 1100, weight: 2, rarity: 2, tier: 2, specialty: ['port_spice', 'port_sakura'], highDemand: ['port_sunhaven', 'port_ironforge', 'port_oasis', 'port_coralbay'], tag: '精良', color: '#4ade80' },
+    good_tuna:       { basePrice: 1600,  weight: 3, rarity: 2, tier: 2, specialty: ['port_frost', 'port_coralbay'], highDemand: ['port_sunhaven', 'port_spice', 'port_sakura'], tag: '精良', color: '#4ade80' },
+    good_silk:       { basePrice: 2100,  weight: 2, rarity: 2, tier: 2, specialty: ['port_sunhaven', 'port_sakura'], highDemand: ['port_frost', 'port_ironforge', 'port_oasis', 'port_blackmarket'], tag: '精良', color: '#4ade80' },
+    good_porcelain:  { basePrice: 2600, weight: 2, rarity: 2, tier: 2, specialty: ['port_spice', 'port_sakura'], highDemand: ['port_sunhaven', 'port_ironforge', 'port_oasis', 'port_coralbay'], tag: '精良', color: '#4ade80' },
     // 🔵 蓝（tier 3 · 稀有远洋高值货，2×1 / 2×2）
-    good_ambergris:  { basePrice: 2200, weight: 1, rarity: 3, tier: 3, specialty: ['port_frost'], highDemand: ['port_sunhaven', 'port_sakura', 'port_mistisle', 'port_blackmarket'], tag: '稀有', color: '#38bdf8' },
-    good_ambrosia:   { basePrice: 2500, weight: 2, rarity: 3, tier: 3, specialty: ['port_coralbay', 'port_oasis'], highDemand: ['port_frost', 'port_sakura', 'port_blackmarket'], tag: '稀有', color: '#38bdf8' },
-    good_star_chart: { basePrice: 2800, weight: 1, rarity: 3, tier: 3, specialty: ['port_mistisle', 'port_oasis'], highDemand: ['port_frost', 'port_blackmarket', 'port_spice', 'port_sakura'], tag: '稀有', color: '#38bdf8' },
-    good_goldbar:    { basePrice: 3400, weight: 5, rarity: 3, tier: 3, specialty: ['port_ironforge', 'port_volcano_outpost'], highDemand: ['port_sunhaven', 'port_sakura', 'port_tortuga', 'port_blackmarket'], tag: '稀有', color: '#38bdf8' },
+    good_ambergris:  { basePrice: 5200, weight: 1, rarity: 3, tier: 3, specialty: ['port_frost'], highDemand: ['port_sunhaven', 'port_sakura', 'port_mistisle', 'port_blackmarket'], tag: '稀有', color: '#38bdf8' },
+    good_ambrosia:   { basePrice: 5800, weight: 2, rarity: 3, tier: 3, specialty: ['port_coralbay', 'port_oasis'], highDemand: ['port_frost', 'port_sakura', 'port_blackmarket'], tag: '稀有', color: '#38bdf8' },
+    good_star_chart: { basePrice: 6600, weight: 1, rarity: 3, tier: 3, specialty: ['port_mistisle', 'port_oasis'], highDemand: ['port_frost', 'port_blackmarket', 'port_spice', 'port_sakura'], tag: '稀有', color: '#38bdf8' },
+    good_goldbar:    { basePrice: 8200, weight: 5, rarity: 3, tier: 3, specialty: ['port_ironforge', 'port_volcano_outpost'], highDemand: ['port_sunhaven', 'port_sakura', 'port_tortuga', 'port_blackmarket'], tag: '稀有', color: '#38bdf8' },
     // 🟣 紫（tier 4 · 史诗珍宝，1×2 / 2×2 / 2×3）
-    good_pearl:      { basePrice: 6500,  weight: 1, rarity: 4, tier: 4, specialty: [], highDemand: ['port_sunhaven', 'port_spice', 'port_mistisle', 'port_blackmarket'], tag: '史诗', color: '#c084fc', lootOnly: true },
-    good_contraband: { basePrice: 7600,  weight: 3, rarity: 4, tier: 4, specialty: ['port_blackmarket', 'port_tortuga'], highDemand: ['port_sunhaven', 'port_spice', 'port_ironforge', 'port_oasis'], tag: '史诗', color: '#c084fc', heat: 25 },
-    good_cat_idol:   { basePrice: 8800,  weight: 2, rarity: 4, tier: 4, specialty: [], highDemand: ['port_sunhaven', 'port_sakura', 'port_spice', 'port_blackmarket'], tag: '史诗', color: '#c084fc', lootOnly: true },
-    good_siren_harp: { basePrice: 11000, weight: 2, rarity: 4, tier: 4, specialty: [], highDemand: ['port_sunhaven', 'port_coralbay', 'port_mistisle', 'port_blackmarket'], tag: '史诗', color: '#c084fc', lootOnly: true },
-    // 🟡 小金（tier 5 · 外围 12% / 核心 18% 传说重宝：22K ~ 38K！）
-    good_mermaid_tear:    { basePrice: 22000, weight: 1, rarity: 5, tier: 5, specialty: [], highDemand: ['port_sunhaven', 'port_coralbay', 'port_frost', 'port_blackmarket'], tag: '小金', color: '#facc15', lootOnly: true },
-    good_dragonscale:     { basePrice: 25000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_ironforge', 'port_volcano_outpost', 'port_blackmarket', 'port_sunhaven'], tag: '小金', color: '#facc15', lootOnly: true },
-    good_chalice:         { basePrice: 28000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_sunhaven', 'port_oasis', 'port_blackmarket', 'port_spice'], tag: '小金', color: '#facc15', lootOnly: true },
-    good_whale_crystal:   { basePrice: 32000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_frost', 'port_mistisle', 'port_blackmarket', 'port_sunhaven'], tag: '小金', color: '#facc15', lootOnly: true },
-    good_phoenix_feather: { basePrice: 35000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_ironforge', 'port_volcano_outpost', 'port_spice', 'port_blackmarket'], tag: '小金', color: '#facc15', lootOnly: true },
-    good_relic:           { basePrice: 38000, weight: 3, rarity: 5, tier: 5, specialty: [], highDemand: ['port_blackmarket', 'port_mistisle', 'port_tortuga', 'port_sunhaven'], tag: '小金', color: '#facc15', lootOnly: true, cursed: true },
-    // 🔴 大红（tier 6 · 外围 5% / 核心 10% 绝密巨宝：95K ~ 188K！出一件直接起飞！）
-    good_seawater_filter: { basePrice: 220000, weight: 8, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_ironforge', 'port_blackmarket'], tag: '唯一3×3红', color: '#ff4757', lootOnly: true, coreExclusive: true, hideoutMaterial: true, desc: '庇护所满级升级必要产物，每项设施升至满级消耗 1 个。' },
-    good_chest:              { basePrice: 95000,  weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_blackmarket', 'port_volcano_outpost'], tag: '绝密大红', color: '#ff4757', lootOnly: true, isChest: true },
-    good_royal_crown:        { basePrice: 115000, weight: 5, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_tortuga', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
-    good_atlantis_astrolabe: { basePrice: 128000, weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_mistisle', 'port_sunhaven', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
-    good_golden_flagship:    { basePrice: 138000, weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_ironforge', 'port_sunhaven', 'port_sakura'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
-    good_poseidon_statue:    { basePrice: 148000, weight: 7, rarity: 6, tier: 6, specialty: [], highDemand: ['port_coralbay', 'port_sunhaven', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
-    good_dragon_amber:       { basePrice: 162000, weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_volcano_outpost', 'port_ironforge', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
-    good_ocean_tear:         { basePrice: 188000, weight: 1, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_coralbay', 'port_blackmarket', 'port_mistisle'], tag: '1格绝密红', color: '#ff4757', lootOnly: true },
+    good_pearl:      { basePrice: 16000,  weight: 1, rarity: 4, tier: 4, specialty: [], highDemand: ['port_sunhaven', 'port_spice', 'port_mistisle', 'port_blackmarket'], tag: '史诗', color: '#c084fc', lootOnly: true },
+    good_contraband: { basePrice: 18500,  weight: 3, rarity: 4, tier: 4, specialty: ['port_blackmarket', 'port_tortuga'], highDemand: ['port_sunhaven', 'port_spice', 'port_ironforge', 'port_oasis'], tag: '史诗', color: '#c084fc', heat: 25 },
+    good_cat_idol:   { basePrice: 21500,  weight: 2, rarity: 4, tier: 4, specialty: [], highDemand: ['port_sunhaven', 'port_sakura', 'port_spice', 'port_blackmarket'], tag: '史诗', color: '#c084fc', lootOnly: true },
+    good_siren_harp: { basePrice: 26000, weight: 2, rarity: 4, tier: 4, specialty: [], highDemand: ['port_sunhaven', 'port_coralbay', 'port_mistisle', 'port_blackmarket'], tag: '史诗', color: '#c084fc', lootOnly: true },
+    // 🟡 小金（tier 5 · 外围 12% / 核心 18% 传说重宝：52K ~ 92K！）
+    good_mermaid_tear:    { basePrice: 52000, weight: 1, rarity: 5, tier: 5, specialty: [], highDemand: ['port_sunhaven', 'port_coralbay', 'port_frost', 'port_blackmarket'], tag: '小金', color: '#facc15', lootOnly: true },
+    good_dragonscale:     { basePrice: 58000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_ironforge', 'port_volcano_outpost', 'port_blackmarket', 'port_sunhaven'], tag: '小金', color: '#facc15', lootOnly: true },
+    good_chalice:         { basePrice: 66000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_sunhaven', 'port_oasis', 'port_blackmarket', 'port_spice'], tag: '小金', color: '#facc15', lootOnly: true },
+    good_whale_crystal:   { basePrice: 76000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_frost', 'port_mistisle', 'port_blackmarket', 'port_sunhaven'], tag: '小金', color: '#facc15', lootOnly: true },
+    good_phoenix_feather: { basePrice: 84000, weight: 2, rarity: 5, tier: 5, specialty: [], highDemand: ['port_ironforge', 'port_volcano_outpost', 'port_spice', 'port_blackmarket'], tag: '小金', color: '#facc15', lootOnly: true },
+    good_relic:           { basePrice: 92000, weight: 3, rarity: 5, tier: 5, specialty: [], highDemand: ['port_blackmarket', 'port_mistisle', 'port_tortuga', 'port_sunhaven'], tag: '小金', color: '#facc15', lootOnly: true, cursed: true },
+    // 🔴 大红（tier 6 · 外围 5% / 核心 10% 绝密巨宝：220K ~ 520K！出一件直接起飞！）
+    good_seawater_filter: { basePrice: 520000, weight: 8, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_ironforge', 'port_blackmarket'], tag: '唯一3×3红', color: '#ff4757', lootOnly: true, coreExclusive: true, hideoutMaterial: true, desc: '庇护所满级升级必要产物，每项设施升至满级消耗 1 个。' },
+    good_chest:              { basePrice: 220000,  weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_blackmarket', 'port_volcano_outpost'], tag: '绝密大红', color: '#ff4757', lootOnly: true, isChest: true },
+    good_royal_crown:        { basePrice: 260000, weight: 5, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_tortuga', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
+    good_atlantis_astrolabe: { basePrice: 295000, weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_mistisle', 'port_sunhaven', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
+    good_golden_flagship:    { basePrice: 320000, weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_ironforge', 'port_sunhaven', 'port_sakura'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
+    good_poseidon_statue:    { basePrice: 350000, weight: 7, rarity: 6, tier: 6, specialty: [], highDemand: ['port_coralbay', 'port_sunhaven', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
+    good_dragon_amber:       { basePrice: 380000, weight: 6, rarity: 6, tier: 6, specialty: [], highDemand: ['port_volcano_outpost', 'port_ironforge', 'port_blackmarket'], tag: '绝密大红', color: '#ff4757', lootOnly: true },
+    good_ocean_tear:         { basePrice: 460000, weight: 1, rarity: 6, tier: 6, specialty: [], highDemand: ['port_sunhaven', 'port_coralbay', 'port_blackmarket', 'port_mistisle'], tag: '1格绝密红', color: '#ff4757', lootOnly: true },
   };
 
-  // 31 种独立「装备区/武器库」舰船火炮与战斗配件（价格全盘同步白→绿→蓝→紫→小金阶梯！）
+  // 32 种独立「装备区/武器库」舰船火炮与战斗配件（价格全盘同步白→绿→蓝→紫→小金阶梯！）
   G.MODULES_DATA = {
     // ⚪ 白装（Tier 1 · 开局入门武器）
-    mod_swivel:      { price: 240,  weight: 1, tier: 1, reqArmoryLv: 0, kind: 'weapon', weaponType: 'swivel',     dmg: 12, cd: 0.72, range: 360, projSpeed: 520, count: 1, color: '#cbd5e1', desc: '【白装 2×1 回旋小炮】体积最轻便的填缝轻炮，装备区紧邻弹药盒即享射速/增伤联动！' },
-    mod_musket_rack: { price: 340,  weight: 2, tier: 1, reqArmoryLv: 0, kind: 'weapon', weaponType: 'musket',     dmg: 8,  cd: 0.96, range: 310, projSpeed: 550, count: 3, spread: 0.20, color: '#cbd5e1', desc: '【白装 2×2 燧发齐射枪架】近距三连燧发齐射，前期接舷海战物美价廉！' },
+    mod_swivel:      { price: 600,  weight: 1, tier: 1, reqArmoryLv: 0, kind: 'weapon', weaponType: 'swivel',     dmg: 12, cd: 0.72, range: 360, projSpeed: 520, count: 1, color: '#cbd5e1', desc: '【白装 2×1 回旋小炮】体积最轻便的填缝轻炮，装备区紧邻弹药盒即享射速/增伤联动！' },
+    mod_musket_rack: { price: 850,  weight: 2, tier: 1, reqArmoryLv: 0, kind: 'weapon', weaponType: 'musket',     dmg: 8,  cd: 0.96, range: 310, projSpeed: 550, count: 3, spread: 0.20, color: '#cbd5e1', desc: '【白装 2×2 燧发齐射枪架】近距三连燧发齐射，前期接舷海战物美价廉！' },
     // 🟢 绿装（Tier 2 · 初期主力过渡武器与配件）
-    mod_culverin:    { price: 920,  weight: 2, tier: 2, reqArmoryLv: 0, kind: 'weapon', weaponType: 'culverin',   dmg: 23, cd: 1.18, range: 520, projSpeed: 590, count: 1, color: '#4ade80', desc: '【绿装 3×1 长管蛇炮】超长射程高速狙击炮，放风筝点杀近海海盗利器！' },
-    mod_chain_shot:  { price: 1050, weight: 3, tier: 2, reqArmoryLv: 0, kind: 'weapon', weaponType: 'chain_shot', dmg: 21, cd: 1.28, range: 410, projSpeed: 465, count: 1, slow: 0.32, color: '#4ade80', desc: '【绿装 2×2 破帆链弹炮】发射旋转铁链双球减速敌船32%，追击与风筝神炮！' },
-    mod_cannon:      { price: 1350, weight: 3, tier: 2, reqArmoryLv: 0, kind: 'weapon', weaponType: 'cannon',     dmg: 26, cd: 1.05, range: 430, projSpeed: 470, count: 1, color: '#4ade80', desc: '【绿装 2×2 黄铜侧舷炮】攻守均衡的标准舷炮，紧邻火药桶或弹药盒射速暴增！' },
-    mod_powder:      { price: 780,  weight: 1, tier: 2, reqArmoryLv: 0, kind: 'synergy', color: '#4ade80', desc: '【武器库核心连携】上下左右紧邻火炮：射速+45%、伤害+25%！' },
-    mod_repair:      { price: 1200, weight: 1, tier: 2, reqArmoryLv: 0, kind: 'utility', regenRate: 6.5, color: '#4ade80', desc: '脱战自动回血 +6.5/s（仅回船血，无法修复护甲，护甲需用维修包修补）' },
-    mod_lantern:     { price: 850,  weight: 1, tier: 2, reqArmoryLv: 0, kind: 'utility', visionBonus: 180, color: '#4ade80', desc: '驱散风暴区迷雾+180视野，提前预警伏击海盗与残骸箱' },
+    mod_culverin:    { price: 2200,  weight: 2, tier: 2, reqArmoryLv: 0, kind: 'weapon', weaponType: 'culverin',   dmg: 23, cd: 1.18, range: 520, projSpeed: 590, count: 1, color: '#4ade80', desc: '【绿装 3×1 长管蛇炮】超长射程高速狙击炮，放风筝点杀近海海盗利器！' },
+    mod_chain_shot:  { price: 2600, weight: 3, tier: 2, reqArmoryLv: 0, kind: 'weapon', weaponType: 'chain_shot', dmg: 21, cd: 1.28, range: 410, projSpeed: 465, count: 1, slow: 0.32, color: '#4ade80', desc: '【绿装 2×2 破帆链弹炮】发射旋转铁链双球减速敌船32%，追击与风筝神炮！' },
+    mod_cannon:      { price: 3200, weight: 3, tier: 2, reqArmoryLv: 0, kind: 'weapon', weaponType: 'cannon',     dmg: 26, cd: 1.05, range: 430, projSpeed: 470, count: 1, color: '#4ade80', desc: '【绿装 2×2 黄铜侧舷炮】攻守均衡的标准舷炮，紧邻火药桶或弹药盒射速暴增！' },
+    mod_powder:      { price: 1800,  weight: 1, tier: 2, reqArmoryLv: 0, kind: 'synergy', color: '#4ade80', desc: '【武器库核心连携】上下左右紧邻火炮：射速+45%、伤害+25%！' },
+    mod_repair:      { price: 2800, weight: 1, tier: 2, reqArmoryLv: 0, kind: 'utility', regenRate: 6.5, color: '#4ade80', desc: '脱战自动回血 +6.5/s（仅回船血，无法修复护甲，护甲需用维修包修补）' },
+    mod_lantern:     { price: 1900,  weight: 1, tier: 2, reqArmoryLv: 0, kind: 'utility', visionBonus: 180, color: '#4ade80', desc: '驱散风暴区迷雾+180视野，提前预警伏击海盗与残骸箱' },
     // 🔵 蓝装（Tier 3 · 中前期精锐武器与核心配件）
-    mod_carronade:   { price: 4600, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'carronade',  dmg: 42, cd: 1.55, range: 320, projSpeed: 435, count: 1, knockback: 115, color: '#38bdf8', desc: '【蓝装 2×2 短管重击臼炮】近中距单发重锤并击退敌舰，配蓝/紫弹药破甲凶猛！' },
-    mod_scatter:     { price: 5200, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'scatter',    dmg: 15, cd: 1.25, range: 290, projSpeed: 450, count: 4, spread: 0.34, color: '#38bdf8', desc: '【蓝装 2×2 葡萄散弹炮】四连扇形爆发，近距贴脸撕碎海盗与快艇！' },
-    mod_twin_brass:  { price: 5800, weight: 4, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'twin_brass', dmg: 20, cd: 0.88, range: 440, projSpeed: 505, count: 2, spread: 0.09, color: '#38bdf8', desc: '【蓝装 3×2 双联青铜炮】双管平行高速连射，紧邻弹药盒输出爆表！' },
-    mod_harpoon:     { price: 6200, weight: 2, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'harpoon',    dmg: 22, cd: 1.65, range: 440, projSpeed: 560, count: 1, slow: 0.48, pullLoot: true, color: '#38bdf8', desc: '【蓝装 3×1 倒钩鱼叉炮】高速减速48%并击松敌舰甲板暗箱！' },
-    mod_sail:        { price: 3200, weight: 1, tier: 3, reqArmoryLv: 0, kind: 'utility', speedBonus: 26, dashBonus: 0.25, unlocksDash: true, color: '#38bdf8', desc: '【解锁 [Space] 顺风疾驰！】航速+26、冲刺更持久；未装备副帆或涡轮无法使用空格加速！' },
-    mod_smoke_gen:   { price: 1150, weight: 2, tier: 2, reqArmoryLv: 0, kind: 'utility', unlocksSmoke: true, color: '#4ade80', desc: '【解锁 [Q] 海雾烟幕！】装在武器库后方可释放海雾烟幕隐身脱战，掩护打维修包与撤离！' },
-    mod_torpedo_rack:{ price: 4200, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'utility', unlocksTorpedo: true, color: '#38bdf8', desc: '【解锁 [E] 鱼雷水雷！】装在武器库后方可投放高爆追踪鱼雷水雷，重创高速追兵！' },
-    mod_armor:       { price: 3600, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'utility', hpBonus: 55, dmgReduce: 0.08, color: '#38bdf8', desc: '船体上限 +55，护甲耐久上限 +45（护甲加成不叠加）' },
-    mod_compass:     { price: 2400, weight: 1, tier: 3, reqArmoryLv: 0, kind: 'utility', marketRadar: true, color: '#38bdf8', desc: '海图实时高亮暴涨港口与传奇残骸箱位置！紧邻大算盘再+8%卖价！' },
-    mod_magnet:      { price: 2800, weight: 1, tier: 3, reqArmoryLv: 0, kind: 'utility', lootRange: 130, color: '#38bdf8', desc: '残骸搜索与浮货交互半径+110px，满载奔逃更从容' },
-    mod_ram:         { price: 3800, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'utility', ramDamage: 95, color: '#38bdf8', desc: '【破浪撞角】按 Space 顺风疾驰时冲撞敌舰造成 95 点破甲巨伤+强击退！' },
+    mod_carronade:   { price: 11000, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'carronade',  dmg: 42, cd: 1.55, range: 320, projSpeed: 435, count: 1, knockback: 115, color: '#38bdf8', desc: '【蓝装 2×2 短管重击臼炮】近中距单发重锤并击退敌舰，配蓝/紫弹药破甲凶猛！' },
+    mod_scatter:     { price: 12500, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'scatter',    dmg: 15, cd: 1.25, range: 290, projSpeed: 450, count: 4, spread: 0.34, color: '#38bdf8', desc: '【蓝装 2×2 葡萄散弹炮】四连扇形爆发，近距贴脸撕碎海盗与快艇！' },
+    mod_twin_brass:  { price: 13800, weight: 4, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'twin_brass', dmg: 20, cd: 0.88, range: 440, projSpeed: 505, count: 2, spread: 0.09, color: '#38bdf8', desc: '【蓝装 3×2 双联青铜炮】双管平行高速连射，紧邻弹药盒输出爆表！' },
+    mod_harpoon:     { price: 14500, weight: 2, tier: 3, reqArmoryLv: 0, kind: 'weapon', weaponType: 'harpoon',    dmg: 22, cd: 1.65, range: 440, projSpeed: 560, count: 1, slow: 0.48, pullLoot: true, color: '#38bdf8', desc: '【蓝装 3×1 倒钩鱼叉炮】高速减速48%并击松敌舰甲板暗箱！' },
+    mod_sail:        { price: 7500, weight: 1, tier: 3, reqArmoryLv: 0, kind: 'utility', speedBonus: 26, dashBonus: 0.25, unlocksDash: true, color: '#38bdf8', desc: '【解锁 [Space] 顺风疾驰！】航速+26、冲刺更持久；未装备副帆或涡轮无法使用空格加速！' },
+    mod_smoke_gen:   { price: 2600, weight: 2, tier: 2, reqArmoryLv: 0, kind: 'utility', unlocksSmoke: true, color: '#4ade80', desc: '【解锁 [Q] 海雾烟幕！】装在武器库后方可释放海雾烟幕隐身脱战，掩护打维修包与撤离！' },
+    mod_torpedo_rack:{ price: 9800, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'utility', unlocksTorpedo: true, color: '#38bdf8', desc: '【解锁 [E] 鱼雷水雷！】装在武器库后方可投放高爆追踪鱼雷水雷，重创高速追兵！' },
+    mod_armor:       { price: 8500, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'utility', hpBonus: 55, dmgReduce: 0.08, color: '#38bdf8', desc: '船体上限 +55，护甲耐久上限 +45（护甲加成不叠加）' },
+    mod_compass:     { price: 5500, weight: 1, tier: 3, reqArmoryLv: 0, kind: 'utility', marketRadar: true, color: '#38bdf8', desc: '海图实时高亮暴涨港口与传奇残骸箱位置！紧邻大算盘再+8%卖价！' },
+    mod_magnet:      { price: 6200, weight: 1, tier: 3, reqArmoryLv: 0, kind: 'utility', lootRange: 130, color: '#38bdf8', desc: '残骸搜索与浮货交互半径+110px，满载奔逃更从容' },
+    mod_ram:         { price: 9000, weight: 3, tier: 3, reqArmoryLv: 0, kind: 'utility', ramDamage: 95, color: '#38bdf8', desc: '【破浪撞角】按 Space 顺风疾驰时冲撞敌舰造成 95 点破甲巨伤+强击退！' },
     // 🟣 紫装（Tier 4 · 中后期精英武器，需军械船坞 Lv.1 或高危战区残骸缴获！）
-    mod_freezer:     { price: 16500, weight: 3, tier: 4, reqArmoryLv: 1, kind: 'weapon', weaponType: 'frost',      dmg: 34, cd: 1.32, range: 460, projSpeed: 495, count: 1, slow: 0.42, color: '#c084fc', desc: '【紫装 3×2 冰霜重炮】发射高速寒晶冰锥减速敌舰42%；紧邻火药桶或定风锚符+35%伤！' },
-    mod_flamethrower:{ price: 18500, weight: 3, tier: 4, reqArmoryLv: 1, kind: 'weapon', weaponType: 'flame',      dmg: 38, cd: 1.40, range: 350, projSpeed: 440, count: 1, burnDmg: 12, color: '#c084fc', desc: '【紫装 3×2 希腊火龙炎炮】喷吐炽烈龙炎灼烧敌舰4秒！紧邻火药桶+50%伤害！' },
-    mod_mortar:      { price: 22000, weight: 5, tier: 4, reqArmoryLv: 1, kind: 'weapon', weaponType: 'mortar',     dmg: 62, cd: 2.25, range: 540, projSpeed: 330, count: 1, aoe: 88, color: '#c084fc', desc: '【紫装 3×3 巨型高抛迫击炮】大范围重炮轰炸专克海怪与重型铁甲舰！' },
-    mod_bell:        { price: 10500, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'utility', stealthBonus: 0.45, color: '#c084fc', desc: '压制诅咒神像怨念，大幅降低海怪与幽灵舰仇恨范围；紧邻噬魂炮+45%伤害！' },
-    mod_abacus:      { price: 11500, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'synergy', tradeBonus: 0.10, color: '#c084fc', desc: '【武器库贸易光环】全船卖货收益+10%！紧邻行情金罗盘额外再+8%！' },
-    mod_spyglass:    { price: 9500,  weight: 1, tier: 4, reqArmoryLv: 1, kind: 'synergy', color: '#c084fc', desc: '【精准连携】紧邻的每一门火炮射程+25%、暴击率+15%（触发1.8倍黄金暴击！）' },
-    mod_anchor_charm:{ price: 12500, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'utility', hpBonus: 45, antiWhirlpool: true, color: '#c084fc', desc: '【定风锚符】免疫大漩涡拉扯！船体上限+45HP，紧邻火炮装填射速+18%！' },
-    mod_sonar_bell:  { price: 13500, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'utility', sonarBoost: true, visionBonus: 90, color: '#c084fc', desc: '【寻宝声纳神钟】按 [X] 声纳冷却缩半至15秒，必浮起高阶可搜索沉船箱！' },
+    mod_freezer:     { price: 38000, weight: 3, tier: 4, reqArmoryLv: 1, kind: 'weapon', weaponType: 'frost',      dmg: 34, cd: 1.32, range: 460, projSpeed: 495, count: 1, slow: 0.42, color: '#c084fc', desc: '【紫装 3×2 冰霜重炮】发射高速寒晶冰锥减速敌舰42%；紧邻火药桶或定风锚符+35%伤！' },
+    mod_flamethrower:{ price: 44000, weight: 3, tier: 4, reqArmoryLv: 1, kind: 'weapon', weaponType: 'flame',      dmg: 38, cd: 1.40, range: 350, projSpeed: 440, count: 1, burnDmg: 12, color: '#c084fc', desc: '【紫装 3×2 希腊火龙炎炮】喷吐炽烈龙炎灼烧敌舰4秒！紧邻火药桶+50%伤害！' },
+    mod_mortar:      { price: 52000, weight: 5, tier: 4, reqArmoryLv: 1, kind: 'weapon', weaponType: 'mortar',     dmg: 62, cd: 2.25, range: 540, projSpeed: 330, count: 1, aoe: 88, color: '#c084fc', desc: '【紫装 3×3 巨型高抛迫击炮】大范围重炮轰炸专克海怪与重型铁甲舰！' },
+    mod_bell:        { price: 24000, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'utility', stealthBonus: 0.45, color: '#c084fc', desc: '压制诅咒神像怨念，大幅降低海怪与幽灵舰仇恨范围；紧邻噬魂炮+45%伤害！' },
+    mod_abacus:      { price: 26000, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'synergy', tradeBonus: 0.10, color: '#c084fc', desc: '【武器库贸易光环】全船卖货收益+10%！紧邻行情金罗盘额外再+8%！' },
+    mod_spyglass:    { price: 22000,  weight: 1, tier: 4, reqArmoryLv: 1, kind: 'synergy', color: '#c084fc', desc: '【精准连携】紧邻的每一门火炮射程+25%、暴击率+15%（触发1.8倍黄金暴击！）' },
+    mod_anchor_charm:{ price: 29000, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'utility', hpBonus: 45, antiWhirlpool: true, color: '#c084fc', desc: '【定风锚符】免疫大漩涡拉扯！船体上限+45HP，紧邻火炮装填射速+18%！' },
+    mod_sonar_bell:  { price: 32000, weight: 1, tier: 4, reqArmoryLv: 1, kind: 'utility', sonarBoost: true, visionBonus: 90, color: '#c084fc', desc: '【寻宝声纳神钟】按 [X] 声纳冷却缩半至15秒，必浮起高阶可搜索沉船箱！' },
     // 🟡 小金（Tier 5 · 后期传奇神炮，前期不出现，需军械船坞 Lv.3 或击败深海 Boss / 禁区缴获！）
-    mod_trident:     { price: 58000, weight: 3, tier: 5, reqArmoryLv: 3, kind: 'weapon', weaponType: 'trident',    dmg: 42, cd: 1.48, range: 470, projSpeed: 560, count: 1, chainCount: 2, color: '#facc15', desc: '【小金 4×2 海神三叉戟雷炮】巨型雷炮连锁弹射2艘敌舰！紧邻晶盾仪/金声纳+40%伤且连锁+1！' },
+    mod_trident:     { price: 138000, weight: 3, tier: 5, reqArmoryLv: 3, kind: 'weapon', weaponType: 'trident',    dmg: 42, cd: 1.48, range: 470, projSpeed: 560, count: 1, chainCount: 2, color: '#facc15', desc: '【小金 4×2 海神三叉戟雷炮】巨型雷炮连锁弹射2艘敌舰！紧邻晶盾仪/金声纳+40%伤且连锁+1！' },
     mod_prism_laser: {
-      price: 120000, weight: 4, tier: 6, reqArmoryLv: 5, reqWorkshopLv: 5, craftOnly: true,
+      price: 320000, weight: 4, tier: 6, reqArmoryLv: 5, reqWorkshopLv: 5, craftOnly: true,
       kind: 'weapon', weaponType: 'laser', dmg: 56, cd: 0.90, range: 640, projSpeed: 1800,
       count: 1, pierce: true, burnDmg: 16, color: '#ff2e55',
       desc: '【绝密红武 3×2 天枢聚能激光炮】升级庇护所「军需工坊 Lv.5」后制造！发射贯穿式高能激光束同时洞穿沿途敌舰与 Boss，配 7 级彩弹爆发毁天灭地！'
     },
-    mod_soul_cannon: { price: 65000, weight: 3, tier: 5, reqArmoryLv: 3, kind: 'weapon', weaponType: 'soul',       dmg: 40, cd: 1.25, range: 470, projSpeed: 540, count: 1, lifesteal: 0.18, color: '#facc15', desc: '【小金 3×3 幽灵噬魂魔炮】巨型魔炮命中按18%伤害实时吸血！紧邻静默铃/晶盾仪+45%伤且吸血30%！' },
-    mod_aegis_shield:{ price: 42000, weight: 1, tier: 5, reqArmoryLv: 2, kind: 'utility', shieldBonus: 85, color: '#facc15', desc: '【小金神装 · 海神庇护晶盾仪】+85可再生碧青晶盾！紧邻铁甲/修船台再+35HP！' },
-    mod_overclock_turbine: { price: 36000, weight: 1, tier: 5, reqArmoryLv: 2, kind: 'utility', speedBonus: 32, dashCdReduce: 0.25, unlocksDash: true, color: '#facc15', desc: '【解锁 [Space] 涡轮疾驰！】航速+32节、疾驰冷却-25%！紧邻副帆/撞角+25%撞伤！' },
+    mod_soul_cannon: { price: 155000, weight: 3, tier: 5, reqArmoryLv: 3, kind: 'weapon', weaponType: 'soul',       dmg: 40, cd: 1.25, range: 470, projSpeed: 540, count: 1, lifesteal: 0.18, color: '#facc15', desc: '【小金 3×3 幽灵噬魂魔炮】巨型魔炮命中按18%伤害实时吸血！紧邻静默铃/晶盾仪+45%伤且吸血30%！' },
+    mod_aegis_shield:{ price: 98000, weight: 1, tier: 5, reqArmoryLv: 2, kind: 'utility', shieldBonus: 85, color: '#facc15', desc: '【小金神装 · 海神庇护晶盾仪】+85可再生碧青晶盾！紧邻铁甲/修船台再+35HP！' },
+    mod_overclock_turbine: { price: 85000, weight: 1, tier: 5, reqArmoryLv: 2, kind: 'utility', speedBonus: 32, dashCdReduce: 0.25, unlocksDash: true, color: '#facc15', desc: '【解锁 [Space] 涡轮疾驰！】航速+32节、疾驰冷却-25%！紧邻副帆/撞角+25%撞伤！' },
   };
 
   // ==================== 港口核心设施（6 项硬核永久基建 · 费用全盘同步高价值经济体系！） ====================
@@ -296,11 +296,11 @@ window.SailGame = window.SailGame || {};
       desc: '扩建造船厂停泊位上限（初始 3 艘），并逐级解锁紫/金/红阶重型战船建造',
       baseCap: 3,
       levels: [
-        { lv: 1, reqItem: 'good_silk', reqQty: 1, cost: 4500,   cap: 5,  label: '造船厂容量升至 5 艘 · 解锁紫船建造' },
-        { lv: 2, reqItem: 'good_goldbar', reqQty: 1, cost: 18000,  cap: 7,  label: '造船厂容量升至 7 艘 · 解锁金船建造' },
-        { lv: 3, reqItem: 'good_pearl', reqQty: 1, cost: 55000,  cap: 9,  label: '造船厂容量升至 9 艘 · 解锁红船建造' },
-        { lv: 4, reqItem: 'good_dragonscale', reqQty: 1, cost: 120000, cap: 12, label: '造船厂容量升至 12 艘 · 舰队轮换自由' },
-        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 240000, cap: 16, label: '造船厂容量升至 16 艘 · 皇家超级船坞' },
+        { lv: 1, reqItem: 'good_silk', reqQty: 1, cost: 9000,   cap: 5,  label: '造船厂容量升至 5 艘 · 解锁紫船建造' },
+        { lv: 2, reqItem: 'good_goldbar', reqQty: 1, cost: 36000,  cap: 7,  label: '造船厂容量升至 7 艘 · 解锁金船建造' },
+        { lv: 3, reqItem: 'good_pearl', reqQty: 1, cost: 110000,  cap: 9,  label: '造船厂容量升至 9 艘 · 解锁红船建造' },
+        { lv: 4, reqItem: 'good_dragonscale', reqQty: 1, cost: 260000, cap: 12, label: '造船厂容量升至 12 艘 · 舰队轮换自由' },
+        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 520000, cap: 16, label: '造船厂容量升至 16 艘 · 皇家超级船坞' },
       ],
     },
     {
@@ -311,9 +311,9 @@ window.SailGame = window.SailGame || {};
       desc: '沉船 100% 不掉的加密暗格，可锁海洋之泪、高阶红弹甚至 3×3 海水过滤器',
       baseSize: [2, 1],
       levels: [
-        { lv: 1, reqItem: 'good_goldbar', reqQty: 1, cost: 8000,  size: [2, 2], label: '2×2（4格）铁壁保险箱' },
-        { lv: 2, reqItem: 'good_pearl', reqQty: 1, cost: 28000, size: [3, 2], label: '3×2（6格）暗钢保险箱' },
-        { lv: 3, reqItem: 'good_seawater_filter', reqQty: 1, cost: 85000, size: [3, 3], label: '3×3（9格）海王保险箱（直锁唯一 3×3 海水过滤器）' },
+        { lv: 1, reqItem: 'good_goldbar', reqQty: 1, cost: 18000,  size: [2, 2], label: '2×2（4格）铁壁保险箱' },
+        { lv: 2, reqItem: 'good_pearl', reqQty: 1, cost: 68000, size: [3, 2], label: '3×2（6格）暗钢保险箱' },
+        { lv: 3, reqItem: 'good_seawater_filter', reqQty: 1, cost: 210000, size: [3, 3], label: '3×3（9格）海王保险箱（直锁唯一 3×3 海水过滤器）' },
       ],
     },
     {
@@ -323,11 +323,11 @@ window.SailGame = window.SailGame || {};
       color: '#45e5d2',
       desc: '永久提升全船航速与顺风疾驰响应，摸完大红极速撤离',
       levels: [
-        { lv: 1, reqItem: 'good_tuna', reqQty: 1, cost: 3500,   speedPct: 0.10, dashCdPct: 0.06, label: '航速 +10% · 疾驰冷却 -6%' },
-        { lv: 2, reqItem: 'good_ambrosia', reqQty: 1, cost: 12000,  speedPct: 0.20, dashCdPct: 0.12, label: '航速 +20% · 疾驰冷却 -12%' },
-        { lv: 3, reqItem: 'good_contraband', reqQty: 1, cost: 32000,  speedPct: 0.30, dashCdPct: 0.18, label: '航速 +30% · 疾驰冷却 -18%' },
-        { lv: 4, reqItem: 'good_phoenix_feather', reqQty: 1, cost: 72000,  speedPct: 0.38, dashCdPct: 0.24, label: '航速 +38% · 疾驰冷却 -24%' },
-        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 140000, speedPct: 0.46, dashCdPct: 0.30, label: '航速 +46% · 疾驰冷却 -30%' },
+        { lv: 1, reqItem: 'good_tuna', reqQty: 1, cost: 8000,   speedPct: 0.10, dashCdPct: 0.06, label: '航速 +10% · 疾驰冷却 -6%' },
+        { lv: 2, reqItem: 'good_ambrosia', reqQty: 1, cost: 28000,  speedPct: 0.20, dashCdPct: 0.12, label: '航速 +20% · 疾驰冷却 -12%' },
+        { lv: 3, reqItem: 'good_contraband', reqQty: 1, cost: 78000,  speedPct: 0.30, dashCdPct: 0.18, label: '航速 +30% · 疾驰冷却 -18%' },
+        { lv: 4, reqItem: 'good_phoenix_feather', reqQty: 1, cost: 175000,  speedPct: 0.38, dashCdPct: 0.24, label: '航速 +38% · 疾驰冷却 -24%' },
+        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 340000, speedPct: 0.46, dashCdPct: 0.30, label: '航速 +46% · 疾驰冷却 -30%' },
       ],
     },
     {
@@ -337,11 +337,11 @@ window.SailGame = window.SailGame || {};
       color: '#c084fc',
       desc: '大幅缩短残骸转圈鉴定时间，强化高危残骸透视与情报收益',
       levels: [
-        { lv: 1, reqItem: 'good_porcelain', reqQty: 1, cost: 4000,   searchSpeed: 0.22, luckBonus: 0.15, label: '搜包提速 +22% · 残骸情报 +15%' },
-        { lv: 2, reqItem: 'good_star_chart', reqQty: 1, cost: 14000,  searchSpeed: 0.44, luckBonus: 0.30, label: '搜包提速 +44% · 残骸情报 +30%' },
-        { lv: 3, reqItem: 'good_siren_harp', reqQty: 1, cost: 36000,  searchSpeed: 0.68, luckBonus: 0.45, label: '搜包提速 +68% · 雷达透视残骸' },
-        { lv: 4, reqItem: 'good_whale_crystal', reqQty: 1, cost: 80000,  searchSpeed: 0.92, luckBonus: 0.62, label: '搜包提速 +92% · 深度情报强化' },
-        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 155000, searchSpeed: 1.20, luckBonus: 0.80, label: '搜包提速 +120% · 全海情报巅峰' },
+        { lv: 1, reqItem: 'good_porcelain', reqQty: 1, cost: 9000,   searchSpeed: 0.22, luckBonus: 0.15, label: '搜包提速 +22% · 残骸情报 +15%' },
+        { lv: 2, reqItem: 'good_star_chart', reqQty: 1, cost: 32000,  searchSpeed: 0.44, luckBonus: 0.30, label: '搜包提速 +44% · 残骸情报 +30%' },
+        { lv: 3, reqItem: 'good_siren_harp', reqQty: 1, cost: 88000,  searchSpeed: 0.68, luckBonus: 0.45, label: '搜包提速 +68% · 雷达透视残骸' },
+        { lv: 4, reqItem: 'good_whale_crystal', reqQty: 1, cost: 195000,  searchSpeed: 0.92, luckBonus: 0.62, label: '搜包提速 +92% · 深度情报强化' },
+        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 380000, searchSpeed: 1.20, luckBonus: 0.80, label: '搜包提速 +120% · 全海情报巅峰' },
       ],
     },
     {
@@ -351,11 +351,11 @@ window.SailGame = window.SailGame || {};
       color: '#ff944d',
       desc: '解锁军需市集紫/金/红阶火炮、装备舱、货舱与高穿弹药，并永久增强火力与耐久',
       levels: [
-        { lv: 1, reqItem: 'good_silk', reqQty: 1, cost: 4200,   addCols: 0, addRows: 0, dmgPct: 0.08, hpBonus: 40,  label: '解锁紫阶军械/4级弹 · 炮伤 +8% · +40HP' },
-        { lv: 2, reqItem: 'good_goldbar', reqQty: 1, cost: 15000,  addCols: 0, addRows: 0, dmgPct: 0.15, hpBonus: 85,  label: '解锁金阶配件 · 炮伤 +15% · +85HP' },
-        { lv: 3, reqItem: 'good_cat_idol', reqQty: 1, cost: 42000,  addCols: 0, addRows: 0, dmgPct: 0.22, hpBonus: 135, label: '解锁金阶神炮/装备舱/5级弹 · 炮伤 +22% · +135HP' },
-        { lv: 4, reqItem: 'good_relic', reqQty: 1, cost: 95000,  addCols: 0, addRows: 0, dmgPct: 0.28, hpBonus: 185, label: '解锁红阶装备舱/货舱/6级弹 · 炮伤 +28% · +185HP' },
-        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 180000, addCols: 0, addRows: 0, dmgPct: 0.36, hpBonus: 250, label: '全阶军械满级精通 · 炮伤 +36% · +250HP' },
+        { lv: 1, reqItem: 'good_silk', reqQty: 1, cost: 10000,   addCols: 0, addRows: 0, dmgPct: 0.08, hpBonus: 40,  label: '解锁紫阶军械/4级弹 · 炮伤 +8% · +40HP' },
+        { lv: 2, reqItem: 'good_goldbar', reqQty: 1, cost: 36000,  addCols: 0, addRows: 0, dmgPct: 0.15, hpBonus: 85,  label: '解锁金阶配件 · 炮伤 +15% · +85HP' },
+        { lv: 3, reqItem: 'good_cat_idol', reqQty: 1, cost: 100000,  addCols: 0, addRows: 0, dmgPct: 0.22, hpBonus: 135, label: '解锁金阶神炮/装备舱/5级弹 · 炮伤 +22% · +135HP' },
+        { lv: 4, reqItem: 'good_relic', reqQty: 1, cost: 230000,  addCols: 0, addRows: 0, dmgPct: 0.28, hpBonus: 185, label: '解锁红阶装备舱/货舱/6级弹 · 炮伤 +28% · +185HP' },
+        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 440000, addCols: 0, addRows: 0, dmgPct: 0.36, hpBonus: 250, label: '全阶军械满级精通 · 炮伤 +36% · +250HP' },
       ],
     },
     {
@@ -365,11 +365,11 @@ window.SailGame = window.SailGame || {};
       color: '#4ade80',
       desc: '永久提升港口战利品回收价，并解锁低价自造紫/金/红火药与绝密盲盒',
       levels: [
-        { lv: 1, reqItem: 'good_porcelain', reqQty: 1, cost: 3200,   sellBonus: 0.06, label: '卖出收益 +6% · 解锁 4 级紫火药特惠自造' },
-        { lv: 2, reqItem: 'good_ambergris', reqQty: 1, cost: 11000,  sellBonus: 0.12, label: '卖出收益 +12% · 解锁 5 级黄金爆裂粉自造' },
-        { lv: 3, reqItem: 'good_contraband', reqQty: 1, cost: 30000,  sellBonus: 0.18, label: '卖出收益 +18% · 解锁绝密打捞盲盒' },
-        { lv: 4, reqItem: 'good_chalice', reqQty: 1, cost: 68000,  sellBonus: 0.24, label: '卖出收益 +24% · 解锁 6 级龙炎红火药自造' },
-        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 135000, sellBonus: 0.32, label: '解锁 7 级彩色 Boss 专杀弹 & 绝密红色激光炮制造 · 卖价 +32%' },
+        { lv: 1, reqItem: 'good_porcelain', reqQty: 1, cost: 7500,   sellBonus: 0.06, label: '卖出收益 +6% · 解锁 4 级紫火药特惠自造' },
+        { lv: 2, reqItem: 'good_ambergris', reqQty: 1, cost: 26000,  sellBonus: 0.12, label: '卖出收益 +12% · 解锁 5 级黄金爆裂粉自造' },
+        { lv: 3, reqItem: 'good_contraband', reqQty: 1, cost: 72000,  sellBonus: 0.18, label: '卖出收益 +18% · 解锁绝密打捞盲盒' },
+        { lv: 4, reqItem: 'good_chalice', reqQty: 1, cost: 165000,  sellBonus: 0.24, label: '卖出收益 +24% · 解锁 6 级龙炎红火药自造' },
+        { lv: 5, reqItem: 'good_seawater_filter', reqQty: 1, cost: 320000, sellBonus: 0.32, label: '解锁 7 级彩色 Boss 专杀弹 & 绝密红色激光炮制造 · 卖价 +32%' },
       ],
     },
   ];
@@ -377,12 +377,12 @@ window.SailGame = window.SailGame || {};
 
   // 港口军需工坊精简制造表（匹配高阶高价弹药与 1%大红/10%小金 藏品经济）
   G.WORKSHOP_RECIPES = [
-    { id: 'craft_ammo_t4', reqLv: 1, cost: 4800,  itemId: 'ammo_t4', qty: 10, name: '4级紫晶火药 ×10', desc: '工坊 74 折自造 10 发高穿紫弹（市价 6.5K），直存母港仓库', kind: 'ammo' },
-    { id: 'craft_ammo_t5', reqLv: 2, cost: 11000, itemId: 'ammo_t5', qty: 7,  name: '5级黄金爆裂粉 ×7', desc: '工坊 71 折自造 7 发黄金破甲弹（市价 15.4K），直存母港仓库', kind: 'ammo' },
-    { id: 'craft_secret_box', reqLv: 3, cost: 8800, name: '绝密深海盲盒', desc: '开启抽取高阶藏品（严格遵循 1% 大红 / 10% 小金爆率）', kind: 'mystery' },
-    { id: 'craft_ammo_t6', reqLv: 4, cost: 15500, itemId: 'ammo_t6', qty: 3,  name: '6级龙炎红火药 ×3', desc: '工坊 74 折自造 3 发天价龙炎红弹（市价 21K），直存母港仓库', kind: 'ammo' },
-    { id: 'craft_ammo_t7', reqLv: 5, cost: 28000, itemId: 'ammo_t7', qty: 5, name: '7级虹光弑神弹 ×5', desc: '【彩色 Boss 专杀弹 · 3.2× 对 Boss 巨伤】庇护所工坊 Lv.5 解锁自造，直存母港仓库', kind: 'ammo', rainbow: true },
-    { id: 'craft_red_laser', reqLv: 5, cost: 120000, itemId: 'mod_prism_laser', name: '天枢聚能激光炮（红武）', desc: '【绝密红色激光武器 · 3×2】发射高能贯穿激光束，庇护所工坊 Lv.5 解锁自造，直存母港仓库', kind: 'module', tier: 6 },
+    { id: 'craft_ammo_t4', reqLv: 1, cost: 16500,  itemId: 'ammo_t4', qty: 10, name: '4级紫晶火药 ×10', desc: '工坊 75 折自造 10 发高穿紫弹（市价 22K），直存母港仓库', kind: 'ammo' },
+    { id: 'craft_ammo_t5', reqLv: 2, cost: 35000, itemId: 'ammo_t5', qty: 7,  name: '5级黄金爆裂粉 ×7', desc: '工坊 74 折自造 7 发黄金破甲弹（市价 47.6K），直存母港仓库', kind: 'ammo' },
+    { id: 'craft_secret_box', reqLv: 3, cost: 15000, name: '绝密深海盲盒', desc: '随机获得藏品（1% 大红 / 10% 小金）。母港回收价低于制造费，出航可按行情出售', kind: 'mystery' },
+    { id: 'craft_ammo_t6', reqLv: 4, cost: 45000, itemId: 'ammo_t6', qty: 3,  name: '6级龙炎红火药 ×3', desc: '工坊 75 折自造 3 发天价龙炎红弹（市价 60K），直存母港仓库', kind: 'ammo' },
+    { id: 'craft_ammo_t7', reqLv: 5, cost: 125000, itemId: 'ammo_t7', qty: 5, name: '7级虹光弑神弹 ×5', desc: '【彩色 Boss 专杀弹 · 3.2× 对 Boss 巨伤】庇护所工坊 Lv.5 解锁自造，直存母港仓库', kind: 'ammo', rainbow: true },
+    { id: 'craft_red_laser', reqLv: 5, cost: 320000, itemId: 'mod_prism_laser', name: '天枢聚能激光炮（红武）', desc: '【绝密红色激光武器 · 3×2】发射高能贯穿激光束，庇护所工坊 Lv.5 解锁自造，直存母港仓库', kind: 'module', tier: 6 },
   ];
 
   // 动态突发商讯模板（每 38~55 秒随机爆发一条，推动全海跑商高潮！）

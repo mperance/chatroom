@@ -18,6 +18,7 @@ window.SailGame = window.SailGame || {};
   }
 
   const RED_2X3_POOL = ['good_chest', 'good_royal_crown', 'good_atlantis_astrolabe', 'good_poseidon_statue', 'good_dragon_amber', 'good_golden_flagship'];
+  const STARTING_GOLD = 3600;
   const FILTER_ID = 'good_seawater_filter';
   const CRAFT_ONLY_MSG = '需先升级庇护所「军需工坊 Lv.5」后在军需工坊制造！';
 
@@ -44,7 +45,7 @@ window.SailGame = window.SailGame || {};
       this.windChangeTimer = 35;
 
       // 玩家核心状态
-      this.gold = 2500;
+      this.gold = STARTING_GOLD;
       this.bankBestHaul = 0;
       this.insuranceActive = false;
       this.wantedHeat = 0; // 0..100 悬赏热度
@@ -1171,7 +1172,7 @@ window.SailGame = window.SailGame || {};
 
       const hb = this.getHideoutBonuses();
       const bonusMult = 1 + (hb.sellBonus || 0);
-      const goldGain = Math.round((85000 + Math.floor(Math.random() * 40000)) * bonusMult);
+      const goldGain = Math.round((180000 + Math.floor(Math.random() * 80000)) * bonusMult);
       gr.removeItem(uid);
       this.gold += goldGain;
 
@@ -1268,7 +1269,12 @@ window.SailGame = window.SailGame || {};
 
     getHarborItemSellValue(it, ev = null) {
       if (!it) return 0;
-      if (it.kind === 'good') return this.getSellPriceAdjusted(it, 'port_sunhaven', ev || this.getCombinedEval());
+      if (it.kind === 'good') {
+        const value = this.getSellPriceAdjusted(it, 'port_sunhaven', ev || this.getCombinedEval());
+        // 工坊盲盒奖品在母港直接回收时，含全部加成的到手价仍须低于制造成本。
+        if (it.originPort === 'harbor_workshop' && it.buyPrice > 0) return Math.min(value, it.buyPrice - 1);
+        return value;
+      }
       if (it.kind === 'module') return Math.round((G.MODULES_DATA[it.id]?.price || 120) * 0.65);
       if (it.kind === 'ammo') {
         const ad = G.AMMO_TYPES[it.id];
@@ -2877,7 +2883,7 @@ window.SailGame = window.SailGame || {};
     }
 
     buyBlackMarketCrate() {
-      const cost = 6500;
+      const cost = 12000;
       if (this.gold < cost) return { ok: false, msg: `金币不足，开启黑市走私盲盒需要 ${G.formatGold(cost)}！` };
       const r = Math.random();
       let pick = 'good_pearl';
@@ -3085,7 +3091,7 @@ window.SailGame = window.SailGame || {};
           weapons: [pick(['mod_trident', 'mod_flamethrower', 'mod_mortar']), pick(['mod_freezer', 'mod_mortar'])],
           mods: [pick(['mod_aegis_shield', 'mod_spyglass', 'mod_powder'])],
           ammoId: 'ammo_t5',
-          ammoQty: 24,
+          ammoQty: 10,
         };
       }
       // Tier 6 核心终极 6 级红甲战列旗舰！
@@ -3093,7 +3099,7 @@ window.SailGame = window.SailGame || {};
         weapons: [pick(['mod_soul_cannon', 'mod_trident']), pick(['mod_mortar', 'mod_flamethrower'])],
         mods: [pick(['mod_aegis_shield', 'mod_overclock_turbine'])],
         ammoId: 'ammo_t6',
-        ammoQty: 14,
+        ammoQty: 5,
       };
     }
 
@@ -5529,7 +5535,7 @@ window.SailGame = window.SailGame || {};
         this.hitstop = 0.08;
         this.cam.shake = 16;
 
-        const reward = 12000;
+        const reward = 35000;
         this.gold += reward;
         this.economy.recordEvent('slay_boss', 1);
         this.economy.recordEvent('gold', this.gold);
@@ -6604,7 +6610,7 @@ window.SailGame = window.SailGame || {};
         localStorage.removeItem('sail_raiders_save_v2');
         localStorage.removeItem('sail_raiders_save_v1');
       } catch (_) {}
-      this.gold = 2500;
+      this.gold = STARTING_GOLD;
       this.mode = 'harbor';
       this.inGame = true;
       this.raidCityName = '';
