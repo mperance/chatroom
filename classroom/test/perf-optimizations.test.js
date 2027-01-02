@@ -44,8 +44,14 @@ test("Retired games are removed and static cache headers + WS deflate + hidden l
     const infoRes = await fetchRaw(`${baseUrl}/api/info`);
     assert.equal(infoRes.status, 200);
     const info = JSON.parse(infoRes.body);
-    assert.equal(info.clientVersion, "2026-12-31-sail-v5");
+    assert.equal(info.clientVersion, "2027-01-02-bs9");
     assert.equal(info.gameConfig.sailEnabled, true);
+    assert.equal(info.gameConfig.brostrikeEnabled, true);
+    assert.equal("drawEnabled" in info.gameConfig, false);
+    assert.equal("draw" in info.gameShutdowns, false);
+    assert.equal("draw" in info.liveGames, false);
+    assert.equal("drawStatus" in info.liveGames, false);
+    assert.equal("drawPlayers" in info.liveGames, false);
     assert.equal("pvzEnabled" in info.gameConfig, false);
     assert.equal("pvz" in info.gameShutdowns, false);
     assert.equal("snakeEnabled" in info.gameConfig, false);
@@ -53,9 +59,14 @@ test("Retired games are removed and static cache headers + WS deflate + hidden l
     assert.equal("snake" in info.liveGames, false);
 
     // 2. Retired routes & files are gone
-    for (const url of ["/games/snake", "/assets/previews/snake.gif", "/assets/portal-icons/snake.svg"]) {
+    for (const url of [
+      "/games/snake", "/assets/previews/snake.gif", "/assets/portal-icons/snake.svg",
+      "/games/draw", "/assets/previews/draw.gif", "/assets/portal-icons/draw.svg"
+    ]) {
       assert.equal((await fetchRaw(baseUrl + url)).status, 404, url);
     }
+    assert.equal((await fetchRaw(baseUrl + "/assets/audio/draw.ogg")).status, 200);
+    assert.equal((await fetchRaw(baseUrl + "/assets/audio/builtin-sfx.js")).status, 200);
     const pvzApi = await fetchRaw(`${baseUrl}/api/pvz/profile?optional=1`);
     assert.equal(pvzApi.status, 404);
     const pvzStage = await fetchRaw(`${baseUrl}/pvz-stage.js`);
@@ -68,9 +79,10 @@ test("Retired games are removed and static cache headers + WS deflate + hidden l
     assert.equal(htmlRes.status, 200);
     assert.doesNotMatch(htmlRes.body, /game-hub-card-pvz|pvz-stage\.js|三界昼夜防线/);
     assert.doesNotMatch(htmlRes.body, /game-hub-card-snake|snake-game-stage|贪吃蛇大作战/);
+    assert.doesNotMatch(htmlRes.body, /game-hub-card-draw|draw-game-stage|你画我猜/);
     assert.match(String(htmlRes.headers["cache-control"] || ""), /no-cache/i);
 
-    const jsVerRes = await fetchRaw(`${baseUrl}/app.js?v=sail5`);
+    const jsVerRes = await fetchRaw(`${baseUrl}/app.js?v=sail5_bs9`);
     assert.equal(jsVerRes.status, 200);
     assert.match(String(jsVerRes.headers["cache-control"] || ""), /max-age=604800/);
 

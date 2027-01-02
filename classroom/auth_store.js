@@ -12,7 +12,7 @@ const ROLE_TEACHER = "teacher";
 const ROLE_STUDENT = "student";
 const FORBIDDEN_NAMES = new Set(["系统", "管理员", "教师机", "system", "admin", "全员广播"]);
 const RESERVED_ACCOUNTS = new Set(["teacher", "admin", "system", "root", "sysadmin"]);
-const GAME_TEMP_GROUP_IDS = new Set(["draw_lobby", "arena_lobby", "fps3d_lobby"]);
+const GAME_TEMP_GROUP_IDS = new Set(["arena_lobby", "fps3d_lobby"]);
 const DEFAULT_INITIAL_STUDENT_PASSWORD = "123456";
 const MAX_CHAT_SESSIONS_DEFAULT = 300;
 

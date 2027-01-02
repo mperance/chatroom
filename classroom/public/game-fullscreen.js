@@ -13,12 +13,6 @@
       ratio: 16 / 9
     },
     {
-      stage: document.getElementById("draw-game-stage"),
-      button: document.getElementById("draw-fullscreen-btn"),
-      content: () => document.querySelector("#draw-game-stage .game-canvas-wrapper"),
-      canvas: () => document.getElementById("game-canvas")
-    },
-    {
       stage: document.getElementById("fps3d-game-stage"),
       button: document.getElementById("fps3d-fullscreen-btn"),
       content: () => document.querySelector("#fps3d-game-stage .fps3d-playfield"),

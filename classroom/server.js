@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 🎒 机房云课堂多媒体聊天室 - 进阶信息总邮局服务端 (server.js v2.5)
- * 支持：用户自定义资料、点对点私聊 (1v1)、多房间群组、表情包贴纸、你画我猜互动小游戏
+ * 支持：用户自定义资料、点对点私聊 (1v1)、多房间群组、表情包贴纸
  * 兼备：零新依赖、双引擎网卡探测、端口防冲突自增、会话隔离与全局容灾金钟罩
  * ============================================================================
  */
@@ -79,7 +79,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2026-12-31-sail-v5";
+const CLIENT_BUILD_VERSION = "2027-01-02-bs9";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -87,7 +87,6 @@ let isGlobalMuted = false;
 let globalMuteUndoTimeout = null;
 let globalMuteUndoUntil = 0;
 const gameConfig = {
-  drawEnabled: true,
   arenaEnabled: true,
   fps3dEnabled: true,
   pveEnabled: true,
@@ -103,7 +102,6 @@ const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
   ? Math.max(0, Number(process.env.CHAT_GAME_GRACE_MS) || 0)
   : 0;
 const gameGraceTimers = {
-  draw: null,
   arena: null,
   fps3d: null,
   pve: null,
@@ -116,7 +114,6 @@ const gameGraceTimers = {
   vibe: null
 };
 const gameShutdownGenerations = {
-  draw: 0,
   arena: 0,
   fps3d: 0,
   pve: 0,
@@ -129,7 +126,6 @@ const gameShutdownGenerations = {
   vibe: 0
 };
 const gameShutdownEndsAt = {
-  draw: 0,
   arena: 0,
   fps3d: 0,
   pve: 0,
@@ -142,7 +138,6 @@ const gameShutdownEndsAt = {
   vibe: 0
 };
 const gameArchives = {
-  draw: null,
   arena: null,
   fps3d: null,
   pve: null,
@@ -155,7 +150,6 @@ const gameArchives = {
   vibe: null
 };
 const GAME_CONFIG_KEYS = {
-  draw: "drawEnabled",
   arena: "arenaEnabled",
   fps3d: "fps3dEnabled",
   pve: "pveEnabled",
@@ -168,7 +162,6 @@ const GAME_CONFIG_KEYS = {
   vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
-  draw: "你画我猜趣味画板",
   arena: "平台枪战",
   fps3d: "3D团队死斗(Dust2)",
   pve: "反应堆核心(PvE)",
@@ -402,7 +395,7 @@ async function resolveBestLANIP() {
 }
 
 // ============================================================================
-// 2. 内存数据拓扑池 (用户、群组、会话缓冲、你画我猜)
+// 2. 内存数据拓扑池 (用户、群组、会话缓冲)
 // ============================================================================
 
 const userSockets = new Map();
@@ -675,10 +668,6 @@ function broadcastToAdmins(wss, dataObj) {
 
 function getGameShutdownSnapshot() {
   return {
-    draw: {
-      active: !!gameGraceTimers.draw,
-      endsAt: gameShutdownEndsAt.draw || 0
-    },
     arena: {
       active: !!gameGraceTimers.arena,
       endsAt: gameShutdownEndsAt.arena || 0
@@ -805,16 +794,6 @@ groups.set("grp_lobby", {
   createdAt: Date.now()
 });
 
-groups.set("draw_lobby", {
-  groupId: "draw_lobby",
-  name: "你画我猜趣味画板",
-  avatar: "画",
-  creatorId: "system",
-  members: new Set(),
-  isDefault: true,
-  createdAt: Date.now()
-});
-
 groups.set("arena_lobby", {
   groupId: "arena_lobby",
   name: "混乱大枪战",
@@ -923,205 +902,6 @@ for (const acct of authStore.listAllAccounts({ includeTeacher: true, includeDisa
 }
 
 // ============================================================================
-// 2.1 你画我猜游戏模块 (Draw & Guess Game Engine)
-// ============================================================================
-
-const drawGames = new Map(); // roomId -> GameSession
-
-const DRAW_WORD_BANK = [
-  // 2026 年热梗：优先选择校园友好、画面具体、适合猜画的词语。
-  { word: "哭哭马", hint: "三个字 · 马年嘴角缝反的委屈毛绒顶流", category: "2026马年顶流" },
-  { word: "萝卜纸巾猫", hint: "五个字 · 在三花猫面前考萝卜和纸巾", category: "2026萌宠" },
-  { word: "我的刀盾", hint: "四个字 · “What the dog doing”的魔性空耳", category: "2026校园热梗" },
-  { word: "鸽子摇", hint: "三个字 · 跟着洗脑节拍左右摇摆的魔性舞", category: "2026魔性舞蹈" },
-  { word: "背手负鼠", hint: "四个字 · 双手背后站窗边发呆的丑萌表情包", category: "2026动物萌梗" },
-  { word: "比比拉布", hint: "四个字 · 外网搞笑发音变成的课间社交暗号", category: "2026校园热梗" },
-  { word: "刀马刀马", hint: "四个字 · 小学生课间模仿的魔性口令舞", category: "2026校园热梗" },
-
-  // 2026 年情绪治愈与真实生活热梗。
-  { word: "爱你老己", hint: "四个字 · 把“你自己”放在第一位的温柔口号", category: "2026情绪治愈" },
-  { word: "电子布洛芬", hint: "五个字 · 刷萌宠视频缓解坏心情的电子止痛药", category: "2026情绪治愈" },
-  { word: "已读乱回", hint: "四个字 · 看到消息后故意答非所问", category: "2026社交热梗" },
-  { word: "沈腾鼓掌", hint: "四个字 · 电影热梗：从从容容、游刃有余地鼓掌", category: "2026电影热梗" },
-  { word: "丝瓜汤文学", hint: "五个字 · 用一碗温柔丝瓜汤化解矛盾的话", category: "2026治愈文学" },
-  { word: "活人感", hint: "三个字 · 不装完美、真实又有温度的状态", category: "2026社交热梗" },
-  { word: "快乐平替", hint: "四个字 · 不花大钱也能获得同样的快乐", category: "2026生活热梗" },
-  { word: "空降疲惫", hint: "四个字 · 刚接到任务就突然累到没力气", category: "2026校园共鸣" },
-  { word: "我要验牌", hint: "四个字 · 先别画饼，把证据亮出来检查", category: "2026网络热梗" },
-  { word: "票根经济", hint: "四个字 · 收藏门票车票，留住旅行回忆", category: "2026生活热梗" },
-  { word: "含人量拉满", hint: "五个字 · 内容真实温暖，一看就是真人做的", category: "2026网络热梗" },
-
-  // 2026 AI 科技与反差幽默热梗。
-  { word: "养龙虾", hint: "三个字 · 让AI工具帮忙干活，自己轻松摸鱼", category: "2026科技热梗" },
-  { word: "手搓AI", hint: "三个字 · 不靠现成工具亲手做出AI效果", category: "2026科技热梗" },
-  { word: "赛博对账", hint: "四个字 · 打开账单和朋友逐笔核对花销", category: "2026科技生活" },
-  { word: "不要鸡腿", hint: "四个字 · 小妖怪认真提醒：唐僧肉不能配鸡腿", category: "2026影视热梗" },
-  { word: "我是猪脚", hint: "四个字 · 谐音“主角”，普通人也自信发光", category: "2026自信热梗" },
-  { word: "胆子真是肥嘟嘟的", hint: "八个字 · 温和吐槽别人胆子实在太大", category: "2026搞笑热梗" }
-];
-
-function getOnlineRoomUsers(roomId) {
-  const onlineList = [];
-  const group = groups.get(roomId);
-  const isLobby = !group || group.isDefault || roomId === "grp_lobby";
-
-  for (const [userId, profile] of users.entries()) {
-    const socks = userSockets.get(userId);
-    if (socks && socks.size > 0) {
-      if (isLobby || (group && group.members.has(userId))) {
-        onlineList.push({ ...profile });
-      }
-    }
-  }
-  return onlineList;
-}
-
-function broadcastDrawGameState(game) {
-  const roomUsers = getOnlineRoomUsers(game.roomId);
-
-  roomUsers.forEach((u) => {
-    const isDrawer = (u.userId === game.drawerId);
-    safeSendUser(u.userId, {
-      type: "draw_game_state",
-      payload: {
-        roomId: game.roomId,
-        status: game.status,
-        round: game.round,
-        totalRounds: game.totalRounds,
-        drawerId: game.drawerId,
-        drawerName: game.drawerName,
-        drawerAvatar: game.drawerAvatar,
-        category: game.category,
-        hint: game.hint,
-        wordLength: game.word ? game.word.length : 0,
-        secretWord: (isDrawer || game.status === "revealed" || game.status === "ended") ? game.word : null,
-        timeLeft: game.timeLeft,
-        scores: game.scores,
-        isDrawer
-      }
-    }, true);
-  });
-}
-
-function startDrawRound(game) {
-  if (game.timer) {
-    clearInterval(game.timer);
-    game.timer = null;
-  }
-  if (game.pendingNextRoundTimer) {
-    clearTimeout(game.pendingNextRoundTimer);
-    game.pendingNextRoundTimer = null;
-  }
-
-  let availableWords = DRAW_WORD_BANK.filter(w => w.word !== game.word);
-  if (availableWords.length === 0) availableWords = DRAW_WORD_BANK;
-  const picked = availableWords[Math.floor(Math.random() * availableWords.length)];
-
-  game.word = picked.word;
-  game.hint = picked.hint;
-  game.category = picked.category;
-  game.status = "drawing";
-  game.timeLeft = 60;
-  game.strokes = [];
-  game.guessedUsers = new Set();
-
-  game.timer = setInterval(() => {
-    game.timeLeft--;
-    if (game.timeLeft <= 0) {
-      clearInterval(game.timer);
-      game.timer = null;
-      revealDrawRound(game, `时间到！本轮无人猜中，正确答案是：【${game.word}】`);
-    } else {
-      safeGroupSend(game.roomId, {
-        type: "draw_game_tick",
-        payload: { roomId: game.roomId, timeLeft: game.timeLeft }
-      }, true);
-    }
-  }, 1000);
-
-  broadcastDrawGameState(game);
-
-  safeGroupSend(game.roomId, {
-    type: "system",
-    content: `你画我猜第 ${game.round}/${game.totalRounds} 轮开启！画师是【${game.drawerName}】，请在聊天框输入答案。`,
-    timestamp: Date.now()
-  });
-}
-
-function revealDrawRound(game, reasonMsg) {
-  if (game.timer) {
-    clearInterval(game.timer);
-    game.timer = null;
-  }
-  game.status = "revealed";
-  broadcastDrawGameState(game);
-
-  safeGroupSend(game.roomId, {
-    type: "system",
-    content: reasonMsg,
-    timestamp: Date.now()
-  });
-
-  if (game.pendingNextRoundTimer) {
-    clearTimeout(game.pendingNextRoundTimer);
-  }
-  game.pendingNextRoundTimer = setTimeout(() => {
-    game.pendingNextRoundTimer = null;
-    if (game.status !== "revealed") return;
-
-    if (game.round >= game.totalRounds) {
-      endDrawGame(game);
-    } else {
-      game.round++;
-      const roomUsers = getOnlineRoomUsers(game.roomId);
-      if (roomUsers.length > 0) {
-        const curIdx = roomUsers.findIndex(u => u.userId === game.drawerId);
-        const nextUser = roomUsers[(curIdx + 1) % roomUsers.length];
-        game.drawerId = nextUser.userId;
-        game.drawerName = nextUser.username;
-        game.drawerAvatar = nextUser.avatar;
-      }
-      startDrawRound(game);
-    }
-  }, 4000);
-}
-
-function endDrawGame(game) {
-  if (game.timer) {
-    clearInterval(game.timer);
-    game.timer = null;
-  }
-  if (game.pendingNextRoundTimer) {
-    clearTimeout(game.pendingNextRoundTimer);
-    game.pendingNextRoundTimer = null;
-  }
-  game.status = "ended";
-  broadcastDrawGameState(game);
-
-  let topUser = null;
-  let topScore = -1;
-  for (const [uid, scoreObj] of Object.entries(game.scores)) {
-    if (scoreObj.score > topScore) {
-      topScore = scoreObj.score;
-      topUser = scoreObj;
-    }
-  }
-
-  let trophyText = "【你画我猜】比赛结束，排行榜已锁定。";
-  if (topUser && topScore > 0) {
-    trophyText += ` 恭喜冠军小智星【${topUser.username}】以 ${topScore} 分夺得头名金牌！`;
-  } else {
-    trophyText += " 大家都积极参与，表现精彩！";
-  }
-
-  safeGroupSend(game.roomId, {
-    type: "system",
-    content: trophyText,
-    timestamp: Date.now()
-  });
-}
-
-// ============================================================================
 // 2.3 混乱大枪战服务端权威模拟 (Gun Mayhem Engine)
 // ============================================================================
 
@@ -1154,7 +934,7 @@ app.get("/favicon.ico", (req, res) => res.status(204).end());
 app.get(
   [
     "/chat", "/teacher", "/games", "/cases", "/vibe",
-    "/games/fps3d", "/games/arena", "/games/sail", "/games/draw",
+    "/games/fps3d", "/games/arena", "/games/sail",
     "/games/spire", "/games/knowledge-duel", "/games/squire", "/games/magepk",
     "/games/brostrike"
   ],
@@ -1378,11 +1158,6 @@ function kickUserFromAllGames(userId) {
       sailSeaEngine.handleDisconnect(s, uid);
     }
   }
-  for (const game of drawGames.values()) {
-    if (game.status === "drawing" && game.drawerId === uid) {
-      revealDrawRound(game, `画师已被老师限制游戏权限，本轮自动跳过，答案是【${game.word}】。`);
-    }
-  }
   for (const inv of duelInvites.values()) {
     if (inv.status === "pending" && (inv.fromUserId === uid || inv.toUserId === uid)) {
       updateAndBroadcastDuelInvite(inv, "cancelled");
@@ -1467,15 +1242,9 @@ function getLiveGameCounts() {
 
   const arenaPlayers = gunMayhemEngine.getLiveStats();
 
-  const lobbyDraw = drawGames.get("grp_lobby");
-  const drawStatus = lobbyDraw ? lobbyDraw.status : "idle";
-  const drawPlayers = lobbyDraw?.scores?.size || 0;
-
   return {
     fps3d: fps3dPlayers,
     arena: arenaPlayers,
-    drawStatus,
-    drawPlayers,
     ...spireRelay.getLiveCounts()
   };
 }
@@ -4036,7 +3805,7 @@ function safeSendUser(userId, dataObj, volatile = false) {
 
 function safeGroupSend(groupId, dataObj, volatile = false) {
   const gId = String(groupId);
-  if (gId === "grp_lobby" || gId === "draw_lobby" || gId === "arena_lobby" || gId === "fps3d_lobby") {
+  if (gId === "grp_lobby" || gId === "arena_lobby" || gId === "fps3d_lobby") {
     userSockets.forEach((sockets) => {
       sockets.forEach((ws) => safeSend(ws, dataObj, volatile));
     });
@@ -4082,27 +3851,6 @@ function safeBroadcastAll(wss, dataObj, volatile = false) {
   }
 }
 
-function buildDrawArchive() {
-  const rooms = [];
-  drawGames.forEach((game) => {
-    const topScores = Object.values(game.scores || {})
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8)
-      .map((entry) => ({ ...entry }));
-    rooms.push({
-      roomId: game.roomId,
-      round: game.round,
-      totalRounds: game.totalRounds,
-      scores: topScores
-    });
-  });
-  return {
-    game: "draw",
-    archivedAt: Date.now(),
-    rooms
-  };
-}
-
 function buildArenaArchive() {
   const leaderboard = [];
   arenaRooms.forEach((room) => {
@@ -4126,36 +3874,6 @@ function buildArenaArchive() {
     round: Array.from(arenaRooms.values()).reduce((max, room) => Math.max(max, room.round), 0),
     leaderboard: leaderboard.slice(0, 8)
   };
-}
-
-function finalizeDrawShutdown(wss, generation) {
-  if (generation !== gameShutdownGenerations.draw || gameConfig.drawEnabled) return;
-  gameGraceTimers.draw = null;
-  gameShutdownEndsAt.draw = 0;
-  gameArchives.draw = buildDrawArchive();
-
-  drawGames.forEach((game) => {
-    if (game.timer) {
-      clearInterval(game.timer);
-      game.timer = null;
-    }
-    if (game.pendingNextRoundTimer) {
-      clearTimeout(game.pendingNextRoundTimer);
-      game.pendingNextRoundTimer = null;
-    }
-    game.status = "ended";
-    broadcastDrawGameState(game);
-  });
-
-  safeBroadcastAll(wss, {
-    type: "admin_game_config_update",
-    payload: {
-      gameConfig: { ...gameConfig },
-      game: "draw",
-      phase: "locked",
-      archive: gameArchives.draw
-    }
-  });
 }
 
 function finalizeArenaShutdown(wss, generation) {
@@ -4352,7 +4070,6 @@ function finalizeVibeShutdown(wss, generation) {
 
 function finalizeGameShutdownByType(wss, gameType, generation) {
   const finalizers = {
-    draw: finalizeDrawShutdown,
     fps3d: finalizeFps3dShutdown,
     pve: finalizePveShutdown,
     arena: finalizeArenaShutdown,
@@ -4440,7 +4157,7 @@ function resumeGame(wss, gameType, operatorName) {
 }
 
 // ============================================================================
-// 5. WebSocket 协议调度路由（支持私聊、群聊、表情、资料更新与你画我猜）
+// 5. WebSocket 协议调度路由（支持私聊、群聊、表情、资料更新）
 // ============================================================================
 
 const INITIAL_PORT = Math.max(1, Number(process.env.CHAT_INITIAL_PORT) || 3000);
@@ -4506,7 +4223,7 @@ function startServer(port, remainingAttempts) {
       const isBrostrikeGameTraffic = messageType === "brostrike_input";
       const isSailGameTraffic = messageType === "sail_state" || messageType === "sail_fire" || messageType === "sail_pvp_hit";
       const rateChannel =
-        (isSpireGameTraffic || isBrostrikeGameTraffic || isSailGameTraffic || messageType === "draw_game_stroke" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
+        (isSpireGameTraffic || isBrostrikeGameTraffic || isSailGameTraffic || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
           ? "game"
           : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction" || messageType === "spire_invite" || messageType === "spire_match_result")
             ? "chat"
@@ -4823,7 +4540,7 @@ function startServer(port, remainingAttempts) {
         if (spireRelay.handleMessage(ws, currentProfile, msg)) return;
       }
 
-      // 指令 3: chat 或 send_msg (含你画我猜自动答对识别 + 离线私聊支持)
+      // 指令 3: chat 或 send_msg (含离线私聊支持)
       if (msg.type === "chat" || msg.type === "send_msg") {
         const currentProfile = socketUser.get(ws);
         if (!currentProfile) return;
@@ -4872,46 +4589,6 @@ function startServer(port, remainingAttempts) {
           if (!group || (!group.isDefault && !group.members.has(currentProfile.userId) && !isAdminSocket(ws))) {
             safeSend(ws, { type: "warning", content: "你不在该群聊中，无法发送消息。" });
             return;
-          }
-        }
-
-        // 🎨 你画我猜猜词拦截逻辑：
-        if (chatType === "group" && contentType === "text") {
-          const game = drawGames.get(targetId);
-          if (game && game.status === "drawing") {
-            if (currentProfile.userId !== game.drawerId && !game.guessedUsers.has(currentProfile.userId)) {
-              const guessNorm = cleanContent.trim().toLowerCase();
-              const wordNorm = String(game.word || "").trim().toLowerCase();
-
-              if (guessNorm === wordNorm) {
-                game.guessedUsers.add(currentProfile.userId);
-
-                if (!game.scores[currentProfile.userId]) {
-                  game.scores[currentProfile.userId] = { username: currentProfile.username, avatar: currentProfile.avatar, score: 0 };
-                }
-                game.scores[currentProfile.userId].score += 10;
-
-                if (!game.scores[game.drawerId]) {
-                  game.scores[game.drawerId] = { username: game.drawerName, avatar: game.drawerAvatar, score: 0 };
-                }
-                game.scores[game.drawerId].score += 5;
-
-                safeGroupSend(targetId, {
-                  type: "draw_game_correct",
-                  payload: {
-                    roomId: targetId,
-                    winnerId: currentProfile.userId,
-                    winnerName: currentProfile.username,
-                    winnerAvatar: currentProfile.avatar,
-                    word: game.word,
-                    scores: game.scores
-                  }
-                });
-
-                revealDrawRound(game, `恭喜【${currentProfile.username}】猜中答案【${game.word}】，获得 10 分。`);
-                return;
-              }
-            }
           }
         }
 
@@ -5005,134 +4682,6 @@ function startServer(port, remainingAttempts) {
             });
           }
         });
-        return;
-      }
-
-      // ======================================================================
-      // 🎨 你画我猜游戏信令分发
-      // ======================================================================
-
-      if (msg.type === "draw_game_start") {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile) return;
-        if (isUserGameBanned(currentProfile)) {
-          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
-          return;
-        }
-        if (!gameConfig.drawEnabled) {
-          safeSend(ws, {
-            type: "warning",
-            content: "你画我猜正在封盘或已被管理员老师关闭，请专心听讲。",
-            timestamp: Date.now()
-          });
-          return;
-        }
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-
-        let game = drawGames.get(roomId);
-        if (!game || game.status === "idle" || game.status === "ended") {
-          const roomUsers = getOnlineRoomUsers(roomId);
-          const drawer = roomUsers.find(u => u.userId === currentProfile.userId) || roomUsers[0] || currentProfile;
-
-          game = {
-            roomId,
-            status: "idle",
-            round: 1,
-            totalRounds: 5,
-            drawerId: drawer.userId,
-            drawerName: drawer.username,
-            drawerAvatar: drawer.avatar,
-            word: "",
-            hint: "",
-            category: "",
-            timeLeft: 60,
-            timer: null,
-            strokes: [],
-            scores: {},
-            guessedUsers: new Set()
-          };
-          drawGames.set(roomId, game);
-        }
-
-        startDrawRound(game);
-        return;
-      }
-
-      if (msg.type === "draw_game_stroke") {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile || isUserGameBanned(currentProfile)) return;
-        const p = msg.payload || {};
-        const roomId = String(p.roomId || "grp_lobby").trim();
-        const game = drawGames.get(roomId);
-
-        if (game && game.status === "drawing" && game.drawerId === currentProfile.userId) {
-          const stroke = p.stroke;
-          if (stroke) {
-            if (stroke.type === "clear") {
-              game.strokes = [];
-            } else {
-              game.strokes.push(stroke);
-              if (game.strokes.length > 2500) game.strokes.shift();
-            }
-
-            safeGroupSend(roomId, {
-              type: "draw_game_stroke",
-              payload: { roomId, stroke }
-            }, true);
-          }
-        }
-        return;
-      }
-
-      if (msg.type === "draw_game_skip") {
-        const currentProfile = socketUser.get(ws);
-        if (!currentProfile || isUserGameBanned(currentProfile)) return;
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-        const game = drawGames.get(roomId);
-
-        if (game && game.status === "drawing" && game.drawerId === currentProfile.userId) {
-          revealDrawRound(game, `画师【${game.drawerName}】觉得太难了，跳过了词语【${game.word}】！`);
-        }
-        return;
-      }
-
-      if (msg.type === "draw_game_end") {
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-        const game = drawGames.get(roomId);
-        if (game && game.status !== "idle") {
-          endDrawGame(game);
-        }
-        return;
-      }
-
-      if (msg.type === "draw_game_sync") {
-        const currentProfile = socketUser.get(ws);
-        const roomId = String(msg.payload?.roomId || "grp_lobby").trim();
-        const game = drawGames.get(roomId);
-
-        if (game && game.status !== "idle") {
-          const isDrawer = (currentProfile && currentProfile.userId === game.drawerId);
-          safeSend(ws, {
-            type: "draw_game_sync_ack",
-            payload: {
-              roomId: game.roomId,
-              status: game.status,
-              round: game.round,
-              totalRounds: game.totalRounds,
-              drawerId: game.drawerId,
-              drawerName: game.drawerName,
-              drawerAvatar: game.drawerAvatar,
-              category: game.category,
-              hint: game.hint,
-              wordLength: game.word ? game.word.length : 0,
-              secretWord: (isDrawer || game.status === "revealed" || game.status === "ended") ? game.word : null,
-              timeLeft: game.timeLeft,
-              scores: game.scores,
-              strokes: game.strokes,
-              isDrawer
-            }
-          });
-        }
         return;
       }
 
@@ -5833,11 +5382,6 @@ function startServer(port, remainingAttempts) {
             current.isOnline = false;
             current.lastSeen = Date.now();
 
-            drawGames.forEach((game) => {
-              if (game.status === "drawing" && game.drawerId === current.userId) {
-                revealDrawRound(game, `画师【${current.username}】断开连接，本轮提前揭晓：【${game.word}】`);
-              }
-            });
             const arenaGroup = groups.get(ARENA_ROOM_ID);
             if (arenaGroup) arenaGroup.members.delete(current.userId);
             const fps3dGroup = groups.get(FPS3D_ROOM_ID);

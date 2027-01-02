@@ -137,7 +137,7 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
   const html = await home.text();
   const cards = [...html.matchAll(/id="game-hub-card-([^"]+)"[\s\S]*?<\/button>/g)];
   assert.deepEqual(cards.map(match => match[1]), [
-    "fps3d", "arena", "sail", "draw", "spire", "cases", "knowledge-duel", "squire", "magepk", "brostrike"
+    "fps3d", "arena", "sail", "brostrike", "spire", "cases", "knowledge-duel", "squire", "magepk"
   ]);
   for (const [, id] of cards) {
     const route = id === "cases" ? "/cases" : "/games/" + id;
@@ -146,7 +146,15 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
   }
   assert.match(cards[2][0], /<h3>三角舟行动<\/h3>/);
   assert.ok(cards[2][0].includes('src="/games/sail/assets/art/bg_harbor_dusk.png"'));
-  for (const [script, ver] of [["app.js", "sail5_bs8"], ["game-fullscreen.js", "sail5_bs8"], ["sail-stage.js", "sail5"]]) {
+  assert.equal(cards[3][1], "brostrike");
+  assert.match(cards[3][0], /<h3>武装突击队 · BROSTRIKE<\/h3>/);
+  const shortcuts = [...html.matchAll(/<button[^>]+data-launch-game="([^"]+)"[\s\S]*?<\/button>/g)];
+  assert.deepEqual(shortcuts.map(match => match[1]), ["fps3d", "arena", "sail", "brostrike"]);
+  assert.match(shortcuts[3][0], /id="hub-mini-brostrike"/);
+  assert.match(shortcuts[3][0], /id="hub-mini-state-brostrike"/);
+  assert.match(shortcuts[3][0], /像素横版破坏闯关/);
+  assert.ok(shortcuts[3][0].includes('src="/games/brostrike/assets/portrait_rambone.png?v=bs4"'));
+  for (const [script, ver] of [["app.js", "sail5_bs9"], ["game-fullscreen.js", "sail5_bs9"], ["sail-stage.js", "sail5"]]) {
     assert.ok(html.includes('src="' + script + '?v=' + ver + '"'), script);
   }
   assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail5"'));
@@ -238,7 +246,7 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
-  assert.equal(stuWs.authAck.clientVersion, "2026-12-31-sail-v5");
+  assert.equal(stuWs.authAck.clientVersion, "2027-01-02-bs9");
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_toggle_game",

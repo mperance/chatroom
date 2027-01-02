@@ -176,7 +176,7 @@ test("per-student game ban enforces authz, blocks all games, kicks live player, 
   const banStart = s1Conn.messages.length;
   await expectBanned("sail_deploy");
   assert.equal(sailSeaEngine.getLiveStats().onlineCount, 0);
-  await expectBanned("draw_game_start", { roomId: "grp_lobby" });
+  await expectBanned("brostrike_create_room");
   await expectBanned("fps3d_join", { roomId: "fps3d_dust2", team: "red" });
   await expectBanned("arena_join", { roomId: "arena_lobby" });
   await expectBanned("magepk_join", { roomId: "magepk_lobby" });

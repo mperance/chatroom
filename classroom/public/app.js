@@ -1,7 +1,7 @@
 /**
  * ======================================================================
  * 云课堂多媒体聊天室 - 前端核心客户端 (app.js v2.5)
- * 进阶支持：用户自定义资料、点对点私聊 (1v1)、多房间群组、表情贴纸系统、你画我猜互动小游戏
+ * 进阶支持：用户自定义资料、点对点私聊 (1v1)、多房间群组、表情贴纸系统
  * 设计守则：纯原生实现、零外部包、免授权音频、DOM 纯净防 XSS、断线自愈
  * ======================================================================
  */
@@ -283,9 +283,9 @@ function updateProfileUI() {
 }
 
 // ======================================================================
-// 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
+// 3. 多会话与游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-31-sail-v5";
+const LOCAL_CLIENT_VERSION = "2027-01-02-bs9";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -312,7 +312,7 @@ function maybeAutoReloadForHotUpdate(serverVersion) {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, magepkEnabled: true, brostrikeEnabled: true, sailEnabled: true, vibeEnabled: true };
+let gameConfig = { arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, magepkEnabled: true, brostrikeEnabled: true, sailEnabled: true, vibeEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -321,7 +321,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, magepk: 0, brostrike: 0, sail: 0, vibe: 0 };
+let pendingGameShutdowns = { arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, magepk: 0, brostrike: 0, sail: 0, vibe: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -384,25 +384,6 @@ function mergeSessionMessages(existingList, incomingList) {
   return merged;
 }
 
-// 🎨 你画我猜游戏客户端状态
-let currentGameState = {
-  roomId: "grp_lobby",
-  status: "idle", // "idle" | "drawing" | "revealed" | "ended"
-  isDrawer: false,
-  round: 1,
-  totalRounds: 5,
-  drawerId: "",
-  drawerName: "",
-  drawerAvatar: "",
-  category: "",
-  hint: "",
-  secretWord: "",
-  wordLength: 0,
-  timeLeft: 60,
-  scores: {},
-  isStageOpen: false
-};
-
 // ======================================================================
 // 4. WebSocket 连接与信令调度引擎
 // ======================================================================
@@ -455,14 +436,6 @@ function connect() {
       type: "auth",
       payload: { sessionToken: currentSessionToken, adminSecret: cachedAdminSecret }
     }));
-
-    // 若处于群聊或大厅中，主动探测当前游戏状态
-    if (activeSession.type === "group") {
-      ws.send(JSON.stringify({
-        type: "draw_game_sync",
-        payload: { roomId: activeSession.targetId }
-      }));
-    }
   };
 
   ws.onmessage = (event) => {
@@ -557,7 +530,6 @@ function handleIncomingMessage(data) {
     if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
     if (typeof window.handleBrostrikeLogout === "function") window.handleBrostrikeLogout();
     if (typeof window.handleSailLogout === "function") window.handleSailLogout();
-    if (typeof closeGameStage === "function") closeGameStage();
     resetLocalSessionState();
     openAuthGate(payload.message || "你的账号已下线，请重新登录。");
     return;
@@ -601,7 +573,6 @@ function handleIncomingMessage(data) {
       mutedUsersSet = new Set(payload.mutedUsers);
     }
     if (payload.gameShutdowns) {
-      pendingGameShutdowns.draw = payload.gameShutdowns.draw?.active ? payload.gameShutdowns.draw.endsAt : 0;
       pendingGameShutdowns.arena = payload.gameShutdowns.arena?.active ? payload.gameShutdowns.arena.endsAt : 0;
       pendingGameShutdowns.fps3d = payload.gameShutdowns.fps3d?.active ? payload.gameShutdowns.fps3d.endsAt : 0;
       pendingGameShutdowns.pve = payload.gameShutdowns.pve?.active ? payload.gameShutdowns.pve.endsAt : 0;
@@ -835,7 +806,7 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_phased_shutdown") {
     const game = data.payload?.game;
-    if (game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "magepk" || game === "brostrike" || game === "sail") {
+    if (game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "magepk" || game === "brostrike" || game === "sail") {
       pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
       showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
       updateGameControlsUI();
@@ -1299,41 +1270,6 @@ function handleIncomingMessage(data) {
     handleReactionEffect(data);
     return;
   }
-
-  // ======================================================================
-  // 🎨 你画我猜客户端信令接收
-  // ======================================================================
-  if (data.type === "draw_game_state" || data.type === "draw_game_sync_ack") {
-    handleDrawGameStateUpdate(data.payload);
-    return;
-  }
-
-  if (data.type === "draw_game_tick") {
-    if (data.payload && data.payload.roomId === activeSession.targetId) {
-      currentGameState.timeLeft = data.payload.timeLeft;
-      updateTimerBadge();
-    }
-    return;
-  }
-
-  if (data.type === "draw_game_stroke") {
-    if (data.payload && data.payload.roomId === activeSession.targetId) {
-      // 非画师本人在画板上重现笔触
-      if (!currentGameState.isDrawer) {
-        drawStroke(data.payload.stroke);
-      }
-    }
-    return;
-  }
-
-  if (data.type === "draw_game_correct") {
-    const p = data.payload;
-    if (p && p.roomId === activeSession.targetId) {
-      triggerConfetti();
-      sound.playChime();
-    }
-    return;
-  }
 }
 
 // ======================================================================
@@ -1757,14 +1693,6 @@ function switchSession(type, targetId, name, avatar, desc) {
     }));
   }
 
-  // 若切换到支持游戏的房间，同步该房间的画板状态
-  if (type === "group" && ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({
-      type: "draw_game_sync",
-      payload: { roomId: targetId }
-    }));
-  }
-
   if (type === "group" && typeof fetchGroupTasks === "function") {
     fetchGroupTasks(targetId);
   } else if (typeof renderPinnedTasksBar === "function") {
@@ -2040,7 +1968,7 @@ function renderGroupsSidebar() {
 
   container.textContent = "";
   const list = Array.from(myGroupsMap.values())
-    .filter((group) => group.groupId !== "draw_lobby" && group.groupId !== "arena_lobby" && group.groupId !== "fps3d_lobby");
+    .filter((group) => group.groupId !== "arena_lobby" && group.groupId !== "fps3d_lobby");
 
   if (list.length === 0) {
     const tip = document.createElement("div");
@@ -2879,424 +2807,6 @@ document.addEventListener("click", (e) => {
 });
 
 // ======================================================================
-// 12. 🎨 你画我猜画板前端引擎 (Canvas Engine & Game Controls)
-// ======================================================================
-const gameStage = document.getElementById("draw-game-stage");
-const gameCanvas = document.getElementById("game-canvas");
-const gameCtx = gameCanvas ? gameCanvas.getContext("2d") : null;
-
-const gameRoundPill = document.getElementById("game-round-pill");
-const gameTimerPill = document.getElementById("game-timer-pill");
-const gameCategoryTag = document.getElementById("game-category-tag");
-const gamePromptRole = document.getElementById("game-prompt-role");
-const gamePromptText = document.getElementById("game-prompt-text");
-const gameMainActionBtn = document.getElementById("game-main-action-btn");
-const gameSkipBtn = document.getElementById("game-skip-btn");
-const gameCloseStageBtn = document.getElementById("game-close-stage-btn");
-const gameScoresList = document.getElementById("game-scores-list");
-const gameCanvasToolbar = document.getElementById("game-canvas-toolbar");
-const gameGuesserHintbar = document.getElementById("game-guesser-hintbar");
-const gameClearCanvasBtn = document.getElementById("game-clear-canvas-btn");
-
-const railToggleGameBtn = document.getElementById("rail-toggle-game-btn");
-const headerToggleGameBtn = document.getElementById("header-toggle-game-btn");
-const btnToggleGame = document.getElementById("btn-toggle-game");
-
-let isDrawing = false;
-let lastX = 0;
-let lastY = 0;
-let lastSentX = 0;
-let lastSentY = 0;
-let currentColor = "#000000";
-let currentSize = 3;
-let pendingDrawStroke = null;
-let drawSendTimer = null;
-let lastDrawSendAt = 0;
-const DRAW_STROKE_SEND_INTERVAL_MS = 50;
-
-if (gameCtx) {
-  gameCtx.lineCap = "round";
-  gameCtx.lineJoin = "round";
-}
-
-function openGameStage() {
-  if (!gameStage) return;
-  if (typeof window.closeArenaStage === "function") window.closeArenaStage();
-  if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
-  gameStage.style.display = "flex";
-  currentGameState.isStageOpen = true;
-  if (ws && ws.readyState === WebSocket.OPEN && activeSession.type === "group") {
-    ws.send(JSON.stringify({
-      type: "draw_game_sync",
-      payload: { roomId: activeSession.targetId }
-    }));
-  }
-}
-
-function closeGameStage() {
-  if (!gameStage) return;
-  const wasOpen = currentGameState.isStageOpen || gameStage.style.display !== "none";
-  if (typeof window.exitGameFullscreen === "function") {
-    window.exitGameFullscreen(gameStage);
-  }
-  gameStage.style.display = "none";
-  currentGameState.isStageOpen = false;
-  if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
-    window.AppRouter.onStageClosed("draw");
-  }
-}
-
-function toggleGameStage() {
-  if (gameStage && gameStage.style.display === "none") {
-    openGameStage();
-  } else {
-    closeGameStage();
-  }
-}
-
-if (railToggleGameBtn) railToggleGameBtn.addEventListener("click", toggleGameStage);
-if (headerToggleGameBtn) headerToggleGameBtn.addEventListener("click", toggleGameStage);
-if (btnToggleGame) btnToggleGame.addEventListener("click", toggleGameStage);
-if (gameCloseStageBtn) gameCloseStageBtn.addEventListener("click", closeGameStage);
-
-// 画布坐标转换函数 (归一化 0.0 ~ 1.0)
-function getCanvasPos(e) {
-  if (!gameCanvas) return { x: 0, y: 0 };
-  const rect = gameCanvas.getBoundingClientRect();
-  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-  return {
-    x01: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
-    y01: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
-  };
-}
-
-function drawStroke(stroke) {
-  if (!gameCtx || !gameCanvas) return;
-
-  if (stroke.type === "clear") {
-    gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
-    return;
-  }
-
-  if (stroke.type === "draw") {
-    gameCtx.strokeStyle = stroke.color || "#000000";
-    gameCtx.lineWidth = stroke.size || 3;
-    gameCtx.beginPath();
-    gameCtx.moveTo(stroke.x0 * gameCanvas.width, stroke.y0 * gameCanvas.height);
-    gameCtx.lineTo(stroke.x1 * gameCanvas.width, stroke.y1 * gameCanvas.height);
-    gameCtx.stroke();
-  }
-}
-
-function sendDrawStrokeNow(stroke) {
-  if (!stroke || !ws || ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({
-    type: "draw_game_stroke",
-    payload: {
-      roomId: activeSession.targetId,
-      stroke
-    }
-  }));
-  lastSentX = stroke.x1;
-  lastSentY = stroke.y1;
-  lastDrawSendAt = Date.now();
-}
-
-function cancelPendingDrawStroke() {
-  if (drawSendTimer !== null) {
-    clearTimeout(drawSendTimer);
-    drawSendTimer = null;
-  }
-  pendingDrawStroke = null;
-}
-
-function flushPendingDrawStroke() {
-  if (drawSendTimer !== null) {
-    clearTimeout(drawSendTimer);
-    drawSendTimer = null;
-  }
-  const stroke = pendingDrawStroke;
-  pendingDrawStroke = null;
-  if (stroke) sendDrawStrokeNow(stroke);
-}
-
-function queueDrawStroke(pos) {
-  pendingDrawStroke = {
-    type: "draw",
-    x0: lastSentX,
-    y0: lastSentY,
-    x1: pos.x01,
-    y1: pos.y01,
-    color: currentColor,
-    size: currentSize
-  };
-
-  const elapsed = Date.now() - lastDrawSendAt;
-  const wait = Math.max(0, DRAW_STROKE_SEND_INTERVAL_MS - elapsed);
-  if (wait === 0) {
-    flushPendingDrawStroke();
-  } else if (drawSendTimer === null) {
-    drawSendTimer = setTimeout(flushPendingDrawStroke, wait);
-  }
-}
-
-function handlePointerDown(e) {
-  if (!currentGameState.isDrawer || currentGameState.status !== "drawing") return;
-  if (e.touches && e.touches.length > 1) return;
-  flushPendingDrawStroke();
-  isDrawing = true;
-  const pos = getCanvasPos(e);
-  lastX = pos.x01;
-  lastY = pos.y01;
-  lastSentX = pos.x01;
-  lastSentY = pos.y01;
-}
-
-function handlePointerMove(e) {
-  if (!isDrawing || !currentGameState.isDrawer || currentGameState.status !== "drawing") return;
-  if (e.cancelable) e.preventDefault();
-
-  const pos = getCanvasPos(e);
-  const stroke = {
-    type: "draw",
-    x0: lastX,
-    y0: lastY,
-    x1: pos.x01,
-    y1: pos.y01,
-    color: currentColor,
-    size: currentSize
-  };
-
-  // 本地先行渲染
-  drawStroke(stroke);
-
-  // 远端按 20Hz 合并发送，避免高频指针事件耗尽课堂消息令牌。
-  queueDrawStroke(pos);
-
-  lastX = pos.x01;
-  lastY = pos.y01;
-}
-
-function handlePointerUp() {
-  if (isDrawing) flushPendingDrawStroke();
-  isDrawing = false;
-}
-
-if (gameCanvas) {
-  gameCanvas.addEventListener("mousedown", handlePointerDown);
-  window.addEventListener("mousemove", handlePointerMove);
-  window.addEventListener("mouseup", handlePointerUp);
-
-  gameCanvas.addEventListener("touchstart", handlePointerDown, { passive: false });
-  gameCanvas.addEventListener("touchmove", handlePointerMove, { passive: false });
-  window.addEventListener("touchend", handlePointerUp);
-}
-
-function clearLocalCanvas() {
-  if (!gameCtx || !gameCanvas) return;
-  cancelPendingDrawStroke();
-  gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
-  lastSentX = lastX;
-  lastSentY = lastY;
-  lastDrawSendAt = 0;
-
-  if (currentGameState.isDrawer && ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({
-      type: "draw_game_stroke",
-      payload: {
-        roomId: activeSession.targetId,
-        stroke: { type: "clear" }
-      }
-    }));
-  }
-}
-
-if (gameClearCanvasBtn) {
-  gameClearCanvasBtn.addEventListener("click", clearLocalCanvas);
-}
-
-// 颜色选择器点击绑定
-document.querySelectorAll(".color-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".color-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    currentColor = btn.dataset.color || "#000000";
-    sound.playPop();
-  });
-});
-
-// 笔刷粗细点击绑定
-document.querySelectorAll(".size-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".size-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    currentSize = parseInt(btn.dataset.size, 10) || 3;
-    sound.playPop();
-  });
-});
-
-// 操作按钮点击
-if (gameMainActionBtn) {
-  gameMainActionBtn.addEventListener("click", () => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    if (currentGameState.status === "idle" || currentGameState.status === "ended") {
-      if (!gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now()) {
-        showToast("你画我猜正在平稳封盘，请等待管理员重新开放。", "info", 3000);
-        return;
-      }
-      ws.send(JSON.stringify({
-        type: "draw_game_start",
-        payload: { roomId: activeSession.targetId }
-      }));
-    } else {
-      if (confirm("确定要提前结束本场你画我猜比赛吗？")) {
-        ws.send(JSON.stringify({
-          type: "draw_game_end",
-          payload: { roomId: activeSession.targetId }
-        }));
-      }
-    }
-    sound.playPop();
-  });
-}
-
-if (gameSkipBtn) {
-  gameSkipBtn.addEventListener("click", () => {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: "draw_game_skip",
-        payload: { roomId: activeSession.targetId }
-      }));
-      sound.playPop();
-    }
-  });
-}
-
-function updateTimerBadge() {
-  if (!gameTimerPill) return;
-  gameTimerPill.textContent = `${currentGameState.timeLeft}s`;
-  if (currentGameState.timeLeft <= 10) {
-    gameTimerPill.classList.add("urgent");
-  } else {
-    gameTimerPill.classList.remove("urgent");
-  }
-}
-
-function updateGameScores(scores) {
-  if (!gameScoresList) return;
-  gameScoresList.textContent = "";
-
-  const list = Object.values(scores || {});
-  if (list.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "scores-empty";
-    empty.textContent = "猜中 +10 分，画师 +5 分";
-    gameScoresList.appendChild(empty);
-    return;
-  }
-
-  list.sort((a, b) => b.score - a.score);
-
-  list.forEach((item, idx) => {
-    const row = document.createElement("div");
-    row.className = "score-item";
-
-    const userBox = document.createElement("div");
-    userBox.className = "score-item-user";
-
-    const rank = String(idx + 1).padStart(2, "0");
-    userBox.textContent = `${rank}  ${item.username || "同学"}`;
-
-    const pts = document.createElement("span");
-    pts.className = "score-item-pts";
-    pts.textContent = `${item.score}分`;
-
-    row.appendChild(userBox);
-    row.appendChild(pts);
-    gameScoresList.appendChild(row);
-  });
-}
-
-function handleDrawGameStateUpdate(payload) {
-  if (!payload) return;
-  if (payload.roomId !== activeSession.targetId) return;
-
-  const isNewRound = (payload.status === "drawing" && payload.round !== currentGameState.round);
-  const shouldOpen = isNewRound || (currentGameState.isStageOpen && payload.status !== "ended");
-
-  currentGameState = {
-    ...currentGameState,
-    ...payload,
-    isStageOpen: shouldOpen
-  };
-
-  if (shouldOpen) {
-    openGameStage();
-  }
-
-  if (gameRoundPill) {
-    gameRoundPill.textContent = `第 ${currentGameState.round}/${currentGameState.totalRounds} 轮`;
-  }
-  updateTimerBadge();
-
-  if (gameCategoryTag) {
-    gameCategoryTag.textContent = currentGameState.category || "你画我猜";
-  }
-
-  // 角色与词语展示
-  if (currentGameState.status === "drawing") {
-    if (currentGameState.isDrawer) {
-      if (gamePromptRole) gamePromptRole.textContent = "画师";
-      if (gamePromptText) { gamePromptText.textContent = currentGameState.secretWord || ""; gamePromptText.style.display = "inline"; }
-      if (gameCanvasToolbar) gameCanvasToolbar.style.display = "flex";
-      if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
-      if (gameSkipBtn) gameSkipBtn.style.display = "inline-block";
-      if (gameCanvas) gameCanvas.classList.remove("disabled");
-    } else {
-      if (gamePromptRole) gamePromptRole.textContent = currentGameState.drawerName || "";
-      if (gamePromptText) {
-        gamePromptText.textContent = `${currentGameState.wordLength}字 · ${currentGameState.hint || ""}`;
-        gamePromptText.style.display = "inline";
-      }
-      if (gameCanvasToolbar) gameCanvasToolbar.style.display = "none";
-      if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
-      if (gameSkipBtn) gameSkipBtn.style.display = "none";
-      if (gameCanvas) gameCanvas.classList.add("disabled");
-    }
-    if (gameMainActionBtn) gameMainActionBtn.textContent = "结束";
-  } else if (currentGameState.status === "revealed") {
-    if (gamePromptRole) gamePromptRole.textContent = "答案";
-    if (gamePromptText) { gamePromptText.textContent = currentGameState.secretWord || ""; gamePromptText.style.display = "inline"; }
-    if (gameCanvasToolbar) gameCanvasToolbar.style.display = "none";
-    if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
-    if (gameSkipBtn) gameSkipBtn.style.display = "none";
-  } else if (currentGameState.status === "ended") {
-    if (gamePromptRole) gamePromptRole.textContent = "结束";
-    if (gamePromptText) { gamePromptText.textContent = ""; gamePromptText.style.display = "none"; }
-    if (gameCanvasToolbar) gameCanvasToolbar.style.display = "none";
-    if (gameGuesserHintbar) gameGuesserHintbar.style.display = "none";
-    if (gameSkipBtn) gameSkipBtn.style.display = "none";
-    if (gameMainActionBtn) gameMainActionBtn.textContent = "开始";
-  }
-
-  updateGameScores(currentGameState.scores);
-
-  // 若带画笔笔触，进行画板笔触重放
-  if (Array.isArray(payload.strokes)) {
-    if (gameCtx && gameCanvas) {
-      gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
-      payload.strokes.forEach(s => drawStroke(s));
-    }
-  } else if (currentGameState.status === "drawing" && payload.strokes === undefined) {
-    // 新一轮清空画板
-    if (gameCtx && gameCanvas) {
-      gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
-    }
-  }
-}
-
-// ======================================================================
 // 13. 特效动效处理 (Shake / Confetti / Rainbow)
 // ======================================================================
 let shakeTimer = null;
@@ -3475,7 +2985,6 @@ async function fetchServerInfo() {
       }
       if (typeof data.isGlobalMuted === "boolean") isGlobalMuted = data.isGlobalMuted;
       if (data.gameShutdowns) {
-        pendingGameShutdowns.draw = data.gameShutdowns.draw?.active ? data.gameShutdowns.draw.endsAt : 0;
         pendingGameShutdowns.arena = data.gameShutdowns.arena?.active ? data.gameShutdowns.arena.endsAt : 0;
         pendingGameShutdowns.fps3d = data.gameShutdowns.fps3d?.active ? data.gameShutdowns.fps3d.endsAt : 0;
         pendingGameShutdowns.pve = data.gameShutdowns.pve?.active ? data.gameShutdowns.pve.endsAt : 0;
@@ -3719,7 +3228,6 @@ async function performLogout() {
   }
   if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
   if (typeof window.closeArenaStage === "function") window.closeArenaStage();
-  if (typeof closeGameStage === "function") closeGameStage();
   if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
   if (typeof window.handleSquireLogout === "function") window.handleSquireLogout();
   if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
@@ -3764,18 +3272,6 @@ async function initClientApp() {
 }
 
 initClientApp().catch(() => openAuthGate());
-
-const channelCardDraw = document.getElementById("channel-card-draw");
-
-if (channelCardDraw) {
-  channelCardDraw.addEventListener("click", () => {
-    switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
-    openGameStage();
-    channelCardDraw.classList.add("active");
-    sound.playPop();
-    closeSidebar();
-  });
-}
 
 // ======================================================================
 // 👑 管理员控制台与管控前端逻辑 (Admin Management Engine)
@@ -3944,7 +3440,7 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
     magepk: "贵族魔法PK场",
     brostrike: "武装突击队",
     sail: "三角舟行动"
-  }[game] || "你画我猜";
+  }[game] || "游戏";
   overlay.classList.add("show");
 
   if (phase === "countdown") {
@@ -4003,22 +3499,6 @@ function updateAdminUI() {
       muteBtn.className = "admin-pill-btn";
       muteText.textContent = "专注已关闭";
       if (muteIcon) muteIcon.querySelector("use")?.setAttribute("href", "assets/icons.svg#icon-radio");
-    }
-  }
-
-  const drawBtn = document.getElementById("admin-toggle-draw-btn");
-  const drawText = document.getElementById("admin-draw-text");
-  if (drawBtn && drawText) {
-    const pending = pendingGameShutdowns.draw > Date.now();
-    if (pending) {
-      drawBtn.className = "admin-pill-btn active-danger";
-      drawText.textContent = "画画封盘中";
-    } else if (gameConfig.drawEnabled) {
-      drawBtn.className = "admin-pill-btn active-success";
-      drawText.textContent = "画画运行中";
-    } else {
-      drawBtn.className = "admin-pill-btn active-danger";
-      drawText.textContent = "画画已关闭";
     }
   }
 
@@ -4164,27 +3644,14 @@ function updateGlobalMuteUI() {
 }
 
 function updateGameControlsUI() {
-  const drawBtn = document.getElementById("header-toggle-game-btn");
   const arenaBtn = document.getElementById("header-toggle-arena-btn");
   const fps3dBtn = document.getElementById("header-toggle-fps3d-btn");
-  const drawCard = document.getElementById("channel-card-draw");
   const arenaCard = document.getElementById("channel-card-arena");
   const fps3dCard = document.getElementById("channel-card-fps3d");
-  const drawPending = pendingGameShutdowns.draw > Date.now();
   const arenaPending = pendingGameShutdowns.arena > Date.now();
   const fps3dPending = pendingGameShutdowns.fps3d > Date.now();
-  const drawUnavailable = !gameConfig.drawEnabled || drawPending;
   const arenaUnavailable = !gameConfig.arenaEnabled || arenaPending;
   const fps3dUnavailable = !gameConfig.fps3dEnabled || fps3dPending;
-
-  if (drawBtn) {
-    if (drawUnavailable) {
-      drawBtn.classList.add("game-disabled");
-      if (!gameConfig.drawEnabled && !drawPending && currentGameState?.isStageOpen) closeGameStage();
-    } else {
-      drawBtn.classList.remove("game-disabled");
-    }
-  }
 
   if (arenaBtn) {
     if (arenaUnavailable) {
@@ -4197,14 +3664,6 @@ function updateGameControlsUI() {
     }
   }
 
-  if (drawCard) {
-    const status = document.getElementById("sidebar-draw-status");
-    if (status) {
-      if (drawPending) status.textContent = "封盘冲刺中 · 完成本轮挑战";
-      else if (!gameConfig.drawEnabled) status.textContent = "管理员已关闭该游戏";
-      else status.textContent = "脑洞画板 · 你画我猜";
-    }
-  }
   if (arenaCard) {
     const status = document.getElementById("sidebar-arena-status");
     const joinBtn = document.getElementById("arena-join-btn");
@@ -4266,7 +3725,6 @@ function updateGameControlsUI() {
 
 // 👑 管理员控制按钮绑定
 const adminGlobalMuteBtn = document.getElementById("admin-global-mute-btn");
-const adminToggleDrawBtn = document.getElementById("admin-toggle-draw-btn");
 const adminToggleArenaBtn = document.getElementById("admin-toggle-arena-btn");
 const adminToggleFps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
 const adminTogglePveBtn = document.getElementById("admin-toggle-pve-btn");
@@ -4305,24 +3763,6 @@ if (adminGlobalMuteBtn) {
       ws.send(JSON.stringify({
         type: "admin_global_mute",
         payload: { isGlobalMuted: !isGlobalMuted }
-      }));
-      sound.playPop();
-    }
-  });
-}
-
-if (adminToggleDrawBtn) {
-  adminToggleDrawBtn.addEventListener("click", () => {
-    if (!myIdentity.isAdmin) return;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      const currentlyUnavailable =
-        !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
-      ws.send(JSON.stringify({
-        type: "admin_toggle_game",
-        payload: {
-          game: "draw",
-          enable: currentlyUnavailable
-        }
       }));
       sound.playPop();
     }
@@ -5690,7 +5130,7 @@ let activeManageGroupInitialMembers = new Set();
 function syncHeaderGroupAndTaskButtons() {
   const inGroup = activeSession.type === "group";
   const isCustomGroup = inGroup && activeSession.targetId && activeSession.targetId !== "grp_lobby"
-    && !["draw_lobby", "arena_lobby", "fps3d_lobby"].includes(activeSession.targetId);
+    && !["arena_lobby", "fps3d_lobby"].includes(activeSession.targetId);
   if (btnManageGroup) {
     btnManageGroup.style.display = myIdentity.isAdmin && isCustomGroup ? "inline-flex" : "none";
   }
@@ -6523,7 +5963,7 @@ if (reviewTaskDeleteBtn) {
 // 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
 // ======================================================================
 window.AppRouter = (() => {
-  const VALID_GAMES = new Set(["fps3d", "arena", "sail", "draw", "spire", "knowledge-duel", "squire", "magepk", "brostrike"]);
+  const VALID_GAMES = new Set(["fps3d", "arena", "sail", "brostrike", "spire", "knowledge-duel", "squire", "magepk"]);
   let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
   let hasAppliedInitialRoute = false;
   let currentRoute = "hub";
@@ -6533,7 +5973,7 @@ window.AppRouter = (() => {
   let isRoutingTransition = false;
   let latestEcoSnapshot = null;
   let pendingDuelAlert = null;
-  let latestLiveGames = { fps3d: 0, arena: 0, drawStatus: "idle", drawPlayers: 0, spireRooms: 0, spirePlayers: 0 };
+  let latestLiveGames = { fps3d: 0, arena: 0, spireRooms: 0, spirePlayers: 0 };
   let lastLiveFetchAt = 0;
 
   async function refreshLiveGamesSummary(force = false) {
@@ -6746,7 +6186,6 @@ window.AppRouter = (() => {
     if (myIdentity.gameBanned && !myIdentity.isAdmin) return true;
     if (gameId === "fps3d") return !gameConfig.fps3dEnabled || pendingGameShutdowns.fps3d > Date.now();
     if (gameId === "arena") return !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
-    if (gameId === "draw") return !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
     if (gameId === "spire") return !gameConfig.spireEnabled || pendingGameShutdowns.spire > Date.now();
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false || pendingGameShutdowns.knowledgeDuel > Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false || pendingGameShutdowns.squire > Date.now();
@@ -6760,7 +6199,6 @@ window.AppRouter = (() => {
     if (myIdentity.gameBanned && !myIdentity.isAdmin) return true;
     if (gameId === "fps3d") return !gameConfig.fps3dEnabled && pendingGameShutdowns.fps3d <= Date.now();
     if (gameId === "arena") return !gameConfig.arenaEnabled && pendingGameShutdowns.arena <= Date.now();
-    if (gameId === "draw") return !gameConfig.drawEnabled && pendingGameShutdowns.draw <= Date.now();
     if (gameId === "spire") return !gameConfig.spireEnabled && pendingGameShutdowns.spire <= Date.now();
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false && pendingGameShutdowns.knowledgeDuel <= Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false && pendingGameShutdowns.squire <= Date.now();
@@ -6777,7 +6215,6 @@ window.AppRouter = (() => {
   function closeAllStagesSilently() {
     isRoutingTransition = true;
     try {
-      if (typeof closeGameStage === "function") closeGameStage();
       if (typeof window.closeArenaStage === "function") window.closeArenaStage();
       if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
       if (typeof window.closeSpireStage === "function") window.closeSpireStage();
@@ -6808,11 +6245,6 @@ window.AppRouter = (() => {
       window.openBrostrikeStage();
     } else if (gameId === "sail" && typeof window.openSailStage === "function") {
       window.openSailStage();
-    } else if (gameId === "draw" && typeof openGameStage === "function") {
-      if (typeof switchSession === "function") {
-        switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
-      }
-      openGameStage();
     }
     setTimeout(() => {
       try { window.dispatchEvent(new Event("resize")); } catch (_) {}
@@ -7125,7 +6557,6 @@ window.AppRouter = (() => {
       if (ht && st) ht.textContent = st.textContent;
     };
     syncAdminBtnPair("hub-admin-mute-btn", "hub-admin-mute-text", "admin-global-mute-btn", "admin-mute-text");
-    syncAdminBtnPair("hub-admin-draw-btn", "hub-admin-draw-text", "admin-toggle-draw-btn", "admin-draw-text");
     syncAdminBtnPair("hub-admin-fps3d-btn", "hub-admin-fps3d-text", "admin-toggle-fps3d-btn", "admin-fps3d-text");
     syncAdminBtnPair("hub-admin-arena-btn", "hub-admin-arena-text", "admin-toggle-arena-btn", "admin-arena-text");
     syncAdminBtnPair("hub-admin-kd-btn", "hub-admin-kd-text", "admin-toggle-kd-btn", "admin-kd-text");
@@ -7147,7 +6578,6 @@ window.AppRouter = (() => {
     }
 
     // Game Center cards + Hub 2x2 mini tiles state sync
-    const drawBusy = latestLiveGames.drawStatus && latestLiveGames.drawStatus !== "idle";
     const gameMeta = [
       [
         "fps3d",
@@ -7162,13 +6592,6 @@ window.AppRouter = (() => {
         pendingGameShutdowns.arena > Date.now(),
         latestLiveGames.arena > 0 ? `${latestLiveGames.arena} 人同场竞技` : "2D 跳跃射击",
         latestLiveGames.arena > 0 ? `${latestLiveGames.arena} 人同场竞技` : "最多 8 人同场竞技"
-      ],
-      [
-        "draw",
-        gameConfig.drawEnabled,
-        pendingGameShutdowns.draw > Date.now(),
-        drawBusy ? "作画猜词中" : "画板互动猜词",
-        drawBusy ? "当前对局进行中" : "附带快速猜词频道"
       ],
       [
         "spire",
@@ -7210,7 +6633,7 @@ window.AppRouter = (() => {
         "brostrike",
         gameConfig.brostrikeEnabled !== false,
         pendingGameShutdowns.brostrike > Date.now(),
-        "像素爆破 · 4人联机",
+        "像素横版破坏闯关",
         gameConfig.brostrikeEnabled !== false
           ? "单人速通 · 最多 4 人联机"
           : "老师已暂停该游戏"
@@ -7462,7 +6885,6 @@ window.AppRouter = (() => {
       });
     };
     bindProxyClick("hub-admin-mute-btn", "admin-global-mute-btn");
-    bindProxyClick("hub-admin-draw-btn", "admin-toggle-draw-btn");
     bindProxyClick("hub-admin-fps3d-btn", "admin-toggle-fps3d-btn");
     bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
     bindProxyClick("hub-admin-kd-btn", "admin-toggle-kd-btn");
@@ -7487,8 +6909,6 @@ window.AppRouter = (() => {
     document.getElementById("rail-hub-btn")?.addEventListener("click", () => navigateTo("/"));
     document.getElementById("rail-games-btn")?.addEventListener("click", () => navigateTo("/games"));
     document.getElementById("rail-spire-btn")?.addEventListener("click", () => navigateTo("/games/spire"));
-    document.getElementById("draw-back-games-btn")?.addEventListener("click", () => navigateTo("/games"));
-    document.getElementById("draw-go-chat-btn")?.addEventListener("click", () => navigateTo("/chat"));
 
     const BLANK_PREVIEW_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     document.querySelectorAll("#games-hub-grid .game-hub-card").forEach((card) => {

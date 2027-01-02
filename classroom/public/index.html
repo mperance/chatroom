@@ -70,9 +70,6 @@
           <button type="button" class="admin-pill-btn" id="hub-admin-mute-btn" title="切换讲师专注模式">
             <span class="pill-label" id="hub-admin-mute-text">专注已关闭</span>
           </button>
-          <button type="button" class="admin-pill-btn active-success" id="hub-admin-draw-btn">
-            <span class="pill-label" id="hub-admin-draw-text">画画运行中</span>
-          </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-fps3d-btn">
             <span class="pill-label" id="hub-admin-fps3d-text">3D枪战运行中</span>
           </button>
@@ -279,13 +276,13 @@
               <span class="hub-mini-sub" id="hub-mini-sub-sail">九宫海域 · 海上搜打撤</span>
             </button>
 
-            <button type="button" class="hub-game-mini tone-draw" id="hub-mini-draw" data-launch-game="draw">
+            <button type="button" class="hub-game-mini tone-arena" id="hub-mini-brostrike" data-launch-game="brostrike">
               <div class="hub-game-mini-top">
-                <span class="hub-mini-icon"><img class="portal-feature-img" src="assets/portal-icons/draw.svg" alt="你画我猜图标"></span>
-                <span class="hub-mini-pill is-running" id="hub-mini-state-draw">运行中</span>
+                <span class="hub-mini-icon"><img class="portal-feature-img" src="/games/brostrike/assets/portrait_rambone.png?v=bs4" alt="武装突击队图标" style="image-rendering:pixelated;object-fit:contain;"></span>
+                <span class="hub-mini-pill is-running" id="hub-mini-state-brostrike">运行中</span>
               </div>
-              <strong>你画我猜</strong>
-              <span class="hub-mini-sub" id="hub-mini-sub-draw">画板互动猜词</span>
+              <strong>武装突击队</strong>
+              <span class="hub-mini-sub" id="hub-mini-sub-brostrike">像素横版破坏闯关</span>
             </button>
           </div>
 
@@ -454,21 +451,21 @@
           </div>
         </button>
 
-        <button type="button" class="game-hub-card tone-draw spatial-tilt-card" id="game-hub-card-draw" data-game-route="draw" data-tilt="true">
+        <button type="button" class="game-hub-card tone-arena spatial-tilt-card" id="game-hub-card-brostrike" data-game-route="brostrike" data-tilt="true">
           <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-gif-src="assets/previews/draw.gif" alt="" loading="lazy">
+            <img class="cartridge-gif" src="/games/brostrike/assets/cover.png?v=bs4" alt="" style="image-rendering:pixelated;">
             <div class="cartridge-scrim"></div>
           </div>
           <div class="cartridge-content">
             <div class="game-hub-card-top">
-              <span class="game-hub-icon"><img class="portal-feature-img" src="assets/portal-icons/draw.svg" alt="你画我猜图标"></span>
-              <span class="game-hub-state is-running" id="game-hub-state-draw">运行中</span>
+              <span class="game-hub-icon"><img class="portal-feature-img" src="/games/brostrike/assets/portrait_rambone.png?v=bs4" alt="武装突击队图标" style="image-rendering:pixelated;"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-brostrike">运行中</span>
             </div>
-            <h3>你画我猜</h3>
-            <p>轮流执笔作画 · 实时笔迹同步 · 抢答词库赢积分</p>
+            <h3>武装突击队 · BROSTRIKE</h3>
+            <p>武装原型风 16-bit 像素横版 · 炸穿地形连锁油桶 · 4大突击英雄 · 营救战俘 · 3大Boss战与撤离直升机</p>
             <div class="game-hub-card-foot">
-              <span id="game-hub-meta-draw">附带快速猜词频道</span>
-              <span class="game-hub-play">开始游戏 →</span>
+              <span id="game-hub-meta-brostrike">单人速通 · 最多 4 人联机</span>
+              <span class="game-hub-play">开始突击 →</span>
             </div>
           </div>
         </button>
@@ -566,25 +563,6 @@
             </div>
           </div>
         </button>
-
-        <button type="button" class="game-hub-card tone-arena spatial-tilt-card" id="game-hub-card-brostrike" data-game-route="brostrike" data-tilt="true">
-          <div class="cartridge-preview-layer" aria-hidden="true">
-            <img class="cartridge-gif" src="/games/brostrike/assets/cover.png?v=bs4" alt="" style="image-rendering:pixelated;">
-            <div class="cartridge-scrim"></div>
-          </div>
-          <div class="cartridge-content">
-            <div class="game-hub-card-top">
-              <span class="game-hub-icon"><img class="portal-feature-img" src="/games/brostrike/assets/portrait_rambone.png?v=bs4" alt="武装突击队图标" style="image-rendering:pixelated;"></span>
-              <span class="game-hub-state is-running" id="game-hub-state-brostrike">运行中</span>
-            </div>
-            <h3>武装突击队 · BROSTRIKE</h3>
-            <p>武装原型风 16-bit 像素横版 · 炸穿地形连锁油桶 · 4大突击英雄 · 营救战俘 · 3大Boss战与撤离直升机</p>
-            <div class="game-hub-card-foot">
-              <span id="game-hub-meta-brostrike">单人速通 · 最多 4 人联机</span>
-              <span class="game-hub-play">开始突击 →</span>
-            </div>
-          </div>
-        </button>
       </div>
     </div>
   </section>
@@ -668,10 +646,6 @@
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
           <span class="rail-label">游戏</span>
         </button>
-        <button type="button" class="rail-item rail-game-shortcut" id="rail-toggle-game-btn" title="展开/收起你画我猜画板" aria-label="游戏">
-          <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
-          <span class="rail-label">画板</span>
-        </button>
         <button type="button" class="rail-item rail-game-shortcut" id="rail-arena-btn" title="打开平台枪战" aria-label="平台枪战">
           <svg class="ui-icon rail-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
           <span class="rail-label">枪战</span>
@@ -752,10 +726,6 @@
               <button type="button" class="admin-pill-btn" id="admin-global-mute-btn" title="点击切换讲师专注模式">
                 <svg class="ui-icon pill-icon" id="admin-mute-icon" aria-hidden="true"><use href="assets/icons.svg#icon-radio"></use></svg>
                 <span class="pill-label" id="admin-mute-text">专注已关闭</span>
-              </button>
-              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-draw-btn" title="点击开关你画我猜服务">
-                <svg class="ui-icon pill-icon" id="admin-draw-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
-                <span class="pill-label" id="admin-draw-text">画画运行中</span>
               </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-fps3d-btn" title="点击开关 3D 团队死斗服务">
                 <svg class="ui-icon pill-icon" id="admin-fps3d-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
@@ -863,20 +833,6 @@
                 <span class="channel-tag fps3d-card-tag">Dust2 / 炼狱</span>
               </div>
               <div class="channel-preview" id="sidebar-fps3d-status" style="display:none;"></div>
-            </div>
-          </div>
-
-          <!-- 你画我猜卡片 -->
-          <div class="channel-card game-card" id="channel-card-draw" data-session-type="game_draw" data-target-id="draw_lobby">
-            <div class="channel-avatar game-avatar" aria-hidden="true">
-              <svg class="ui-icon"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
-            </div>
-            <div class="channel-meta">
-              <div class="channel-title-row">
-                <span class="channel-name">你画我猜</span>
-                <span class="channel-tag" style="background:#8b5cf6;color:#fff;">休闲猜词</span>
-              </div>
-              <div class="channel-preview" id="sidebar-draw-status" style="display:none;"></div>
             </div>
           </div>
         </div>
@@ -992,10 +948,6 @@
           <button type="button" class="header-game-btn header-game-btn-fps3d" id="header-toggle-fps3d-btn" title="打开/收起 3D 团队死斗 (Dust2)">
             <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-rocket"></use></svg>
             <span class="header-game-label">3D枪战</span>
-          </button>
-          <button type="button" class="header-game-btn header-game-btn-draw" id="header-toggle-game-btn" title="打开/收起你画我猜画板">
-            <svg class="ui-icon header-game-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>
-            <span class="header-game-label">你画我猜</span>
           </button>
           <!-- 聊天室访问地址 -->
           <div id="server-room-badge" class="server-room-badge"></div>
@@ -2089,104 +2041,6 @@
         </div>
       </section>
 
-      <!-- 🎨 你画我猜独立模式顶部返回条 -->
-      <div id="draw-route-bar" class="draw-route-bar" style="display:none;">
-        <button type="button" class="portal-action-btn" id="draw-back-games-btn">
-          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-gamepad-2"></use></svg>
-          <span>返回游戏中心</span>
-        </button>
-        <span class="draw-route-title">你画我猜 · 下方频道可直接输入猜词</span>
-        <button type="button" class="portal-action-btn portal-btn-chat" id="draw-go-chat-btn">
-          <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>
-          <span>切去聊天</span>
-        </button>
-      </div>
-
-      <!-- 🎨 你画我猜互动游戏舞台 (Draw & Guess Stage) -->
-      <section id="draw-game-stage" class="draw-game-stage" style="display:none;" aria-label="你画我猜画板">
-        <div class="game-stage-header">
-          <div class="game-info-left">
-            <span class="game-badge-round" id="game-round-pill">第 1/5 轮</span>
-            <span class="game-badge-timer" id="game-timer-pill">60s</span>
-            <span class="game-category-tag" id="game-category-tag">准备就绪</span>
-          </div>
-
-          <div class="game-info-center">
-            <div class="game-word-prompt" id="game-word-prompt">
-              <span class="prompt-role" id="game-prompt-role">等待开始</span>
-              <span class="prompt-text" id="game-prompt-text" style="display:none;"></span>
-            </div>
-          </div>
-
-          <div class="game-info-right">
-            <button type="button" class="game-btn game-btn-skip" id="game-skip-btn" style="display:none;" title="画师换一个词">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-refresh-cw"></use></svg>
-              换词
-            </button>
-            <button type="button" class="game-btn game-btn-action" id="game-main-action-btn">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-play"></use></svg>
-              开始游戏
-            </button>
-            <button type="button" class="game-btn game-btn-fullscreen" id="draw-fullscreen-btn" title="全屏游戏" aria-pressed="false">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
-              <span class="fullscreen-label">全屏</span>
-            </button>
-            <button type="button" class="game-btn game-btn-close" id="game-close-stage-btn" title="收起游戏舞台">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
-              收起
-            </button>
-          </div>
-        </div>
-
-        <div class="game-canvas-wrapper">
-          <canvas id="game-canvas" width="600" height="320" class="game-canvas"></canvas>
-
-          <div class="game-scores-widget" id="game-scores-widget">
-            <div class="scores-header">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
-              积分榜
-            </div>
-            <div class="scores-list" id="game-scores-list">
-              <div class="scores-empty">-</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="game-canvas-toolbar" id="game-canvas-toolbar" style="display:none;">
-          <div class="toolbar-group">
-            <span class="tool-label">画笔:</span>
-            <div class="color-picker-row" id="color-picker-row">
-              <button type="button" class="color-btn active" data-color="#000000" style="background:#000000;" title="黑色"></button>
-              <button type="button" class="color-btn" data-color="#ef4444" style="background:#ef4444;" title="红色"></button>
-              <button type="button" class="color-btn" data-color="#3b82f6" style="background:#3b82f6;" title="蓝色"></button>
-              <button type="button" class="color-btn" data-color="#10b981" style="background:#10b981;" title="绿色"></button>
-              <button type="button" class="color-btn" data-color="#f59e0b" style="background:#f59e0b;" title="黄色"></button>
-              <button type="button" class="color-btn" data-color="#8b5cf6" style="background:#8b5cf6;" title="紫色"></button>
-              <button type="button" class="color-btn" data-color="#ec4899" style="background:#ec4899;" title="粉色"></button>
-              <button type="button" class="color-btn" data-color="#ffffff" style="background:#ffffff; border:1px solid #cbd5e1;" title="橡皮擦"></button>
-            </div>
-          </div>
-
-          <div class="toolbar-group">
-            <span class="tool-label">粗细:</span>
-            <button type="button" class="size-btn active" data-size="3">细</button>
-            <button type="button" class="size-btn" data-size="6">中</button>
-            <button type="button" class="size-btn" data-size="12">粗</button>
-          </div>
-
-          <div class="toolbar-group toolbar-actions">
-            <button type="button" class="game-btn game-btn-secondary" id="game-clear-canvas-btn">
-              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
-              清空画板
-            </button>
-          </div>
-        </div>
-
-        <div class="game-guesser-hintbar" id="game-guesser-hintbar" style="display:none;">
-        <div class="game-guesser-hintbar" id="game-guesser-hintbar" style="display:none;"><span id="game-guesser-tip-text"></span></div>
-        </div>
-      </section>
-
       <!-- 消息列表视口 (Messages Stream) -->
       <div id="chat-messages" class="messages-container feishu-messages">
         <!-- 欢迎空状态 -->
@@ -2197,7 +2051,6 @@
           <h2 class="empty-title" id="empty-state-title">暂无消息</h2>
           <p class="empty-desc" id="empty-state-desc" style="display:none;"></p>
           <div class="empty-tags">
-            <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg>你画我猜</span>
             <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-message-circle"></use></svg>私聊</span>
             <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-users-round"></use></svg>学习小组</span>
             <span class="feishu-tag"><svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-smile"></use></svg>表情贴纸</span>
@@ -2236,9 +2089,6 @@
             <button type="button" class="toolbar-btn toolbar-cases-btn" id="btn-open-cases" title="打开 CS 武器库与开箱中心">
               <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg><span class="btn-label">武器库</span>
               <span class="toolbar-cases-badge" id="toolbar-cases-badge" style="display:none;">0</span>
-            </button>
-            <button type="button" class="toolbar-btn" id="btn-toggle-game" title="展开/收起你画我猜画板">
-              <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-paintbrush"></use></svg><span class="btn-label">你画我猜</span>
             </button>
             <button type="button" class="toolbar-btn" id="btn-toggle-emoji" title="选择表情与贴纸">
               <svg class="ui-icon btn-emoji" aria-hidden="true"><use href="assets/icons.svg#icon-smile"></use></svg><span class="btn-label">表情贴纸</span>
@@ -2858,8 +2708,8 @@
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1_awp2"></script>
-  <script src="game-fullscreen.js?v=sail5_bs8"></script>
-  <script src="app.js?v=sail5_bs8"></script>
+  <script src="game-fullscreen.js?v=sail5_bs9"></script>
+  <script src="app.js?v=sail5_bs9"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
