@@ -35,12 +35,9 @@ function createBroStrikeEngine({ safeSend, isEnabled, preSerialize = true }) {
 
   function sendToRoom(room, packet, volatile = false) {
     const out = preSerialize && typeof packet !== "string" ? JSON.stringify(packet) : packet;
-    const sent = new Set();
-    for (const m of room.members) {
-      if (!sent.has(m.userId)) {
-        sent.add(m.userId);
-        sendToUser(m.userId, out, volatile);
-      }
+    const members = room.members;
+    for (let i = 0; i < members.length; i++) {
+      sendToUser(members[i].userId, out, volatile);
     }
   }
 
@@ -136,9 +133,17 @@ function createBroStrikeEngine({ safeSend, isEnabled, preSerialize = true }) {
     }
   }
 
+  function hasActiveRoom() {
+    for (const r of rooms.values()) {
+      if ((r.status === "playing" || (r.status === "victory" && r.state && r.state.victoryTimer < 3.0)) && r.state) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function ensureLoop() {
-    const anyPlaying = Array.from(rooms.values()).some((r) => (r.status === "playing" || (r.status === "victory" && r.state && r.state.victoryTimer < 3.0)) && r.state);
-    if (!anyPlaying) {
+    if (!hasActiveRoom()) {
       if (tickTimer) {
         clearInterval(tickTimer);
         tickTimer = null;
@@ -154,9 +159,10 @@ function createBroStrikeEngine({ safeSend, isEnabled, preSerialize = true }) {
       lastTickAt = now;
       if (dt > 0.1) dt = 0.1;
 
+      let roomFinished = false;
       for (const room of rooms.values()) {
         if ((room.status !== "playing" && !(room.status === "victory" && room.state && room.state.victoryTimer < 3.0)) || !room.state) continue;
-        room.acc += dt;
+        room.acc = Math.min(SIM.TICK_DT * 4, room.acc + dt);
         let stepped = 0;
         while (room.acc >= SIM.TICK_DT && stepped < 4) {
           SIM.step(room.state, SIM.TICK_DT);
@@ -179,9 +185,10 @@ function createBroStrikeEngine({ safeSend, isEnabled, preSerialize = true }) {
           }
           broadcastRoomState(room);
           broadcastLobby();
+          roomFinished = true;
         }
       }
-      ensureLoop();
+      if (roomFinished || !hasActiveRoom()) ensureLoop();
     }, TICK_MS);
     if (tickTimer.unref) tickTimer.unref();
   }

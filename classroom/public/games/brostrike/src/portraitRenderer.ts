@@ -1,7 +1,8 @@
-/* Data-driven 40x40 CodeArt2D Portrait Renderer & Live Rescue Banner for BROSTRIKE.
- * Loads pre-baked 160x40 (4-frame) PixelSpec portrait strips (IDLE0, IDLE1, SHOOTING, HURT)
- * and layers minimal arcade background patterns, 2.5s visor glint, muzzle reflection,
- * <35% HP distress indicator, and 0.8s skewed RESCUE_BANNER at integer pixel magnification.
+/* Data-driven 80x80 Movie-Accurate Retro Arcade Portrait Renderer & Live Rescue Banner for BROSTRIKE.
+ * Loads 320x80 (4-frame) pixel-art portrait strips (IDLE0, IDLE1, SHOOTING, HURT)
+ * plus T-800 endoskeleton override for Governator special transformation.
+ * Layers crisp arcade background patterns, visor glint, muzzle reflection,
+ * <35% HP distress indicator, and skewed RESCUE_BANNER at native pixel precision.
  */
 (() => {
   "use strict";
@@ -9,7 +10,7 @@
   const PAL = window.BroStrikePalette;
   const SIM = window.BroStrikeSim;
 
-  const SIZE = 40;
+  const SIZE = 80;
   const HERO_IDS: HeroId[] = [
     "rambone", "bazooker", "pyrobro", "falcon",
     "neobro", "governator", "robocop", "wickbro", "indiana", "judge",
@@ -46,7 +47,7 @@
       suitMid: "#49593e",
       suitBright: "#6d855c",
       accent: "#f0a626",
-      hasVisorGlint: true,
+      hasVisorGlint: false,
     },
     pyrobro: {
       id: "pyrobro",
@@ -84,8 +85,8 @@
       id: "neobro",
       name: "尼奥",
       codename: "THE ONE",
-      bgBase: "#0d1f17",
-      bgAccent: "#18422d",
+      bgBase: "#0a1c14",
+      bgAccent: "#143d28",
       pattern: "radar",
       skinBase: "#ffcf9e",
       skinMid: "#eba06c",
@@ -99,7 +100,7 @@
     governator: {
       id: "governator",
       name: "州长",
-      codename: "GOVERNATOR",
+      codename: "BROMINATOR",
       bgBase: "#2b121b",
       bgAccent: "#541d26",
       pattern: "speedlines",
@@ -110,7 +111,7 @@
       suitMid: "#383d52",
       suitBright: "#8f9ec4",
       accent: "#ff3b47",
-      hasVisorGlint: true,
+      hasVisorGlint: false,
     },
     robocop: {
       id: "robocop",
@@ -182,6 +183,10 @@
     bg: HTMLCanvasElement;
     sheet: HTMLImageElement | null;
     loaded: boolean;
+    frameW: number;
+    frameH: number;
+    altSheet?: HTMLImageElement | null;
+    altLoaded?: boolean;
     dataUrls: Partial<Record<PortraitState, string>>;
   }
 
@@ -201,28 +206,36 @@
     ctx.fillRect(0, 0, SIZE, SIZE);
     ctx.fillStyle = cfg.bgAccent;
     if (cfg.pattern === "speedlines") {
-      for (const y of [4, 11, 20, 29, 35]) ctx.fillRect(0, y, SIZE, 2);
+      for (const y of [6, 18, 30, 44, 58, 70]) ctx.fillRect(0, y, SIZE, 4);
+      ctx.fillStyle = "rgba(255,255,255,0.05)";
+      for (const y of [12, 36, 64]) ctx.fillRect(0, y, SIZE, 2);
     } else if (cfg.pattern === "embers") {
-      ctx.fillRect(0, 25, SIZE, 15);
-      for (const [ex, ey] of [[5, 8], [33, 6], [8, 19], [34, 22], [12, 31], [31, 13]]) {
-        ctx.fillStyle = ex % 2 === 0 ? PAL.WARM_AMBER : PAL.RIM_GOLD;
-        ctx.fillRect(ex, ey, 2, 2);
+      ctx.fillRect(0, 48, SIZE, 32);
+      for (const [ex, ey] of [[10, 14], [66, 12], [14, 38], [68, 44], [22, 62], [60, 26], [42, 10]]) {
+        ctx.fillStyle = ex % 4 === 0 ? PAL.WARM_AMBER : PAL.RIM_GOLD;
+        ctx.fillRect(ex, ey, 3, 3);
       }
     } else if (cfg.pattern === "sunset") {
-      for (let y = 0; y < SIZE; y += 8) ctx.fillRect(0, y, SIZE, 3);
+      for (let y = 0; y < SIZE; y += 14) ctx.fillRect(0, y, SIZE, 6);
     } else {
-      for (let g = 8; g < SIZE; g += 8) {
+      for (let g = 16; g < SIZE; g += 16) {
         ctx.fillRect(g, 0, 1, SIZE);
         ctx.fillRect(0, g, SIZE, 1);
       }
+      ctx.fillStyle = "rgba(74, 255, 155, 0.08)";
+      for (let g = 8; g < SIZE; g += 16) ctx.fillRect(0, g, SIZE, 1);
     }
+    // Crisp dark corner vignette blocks for dramatic movie-poster depth
+    ctx.fillStyle = "rgba(12, 8, 20, 0.35)";
+    ctx.fillRect(0, 0, SIZE, 4);
+    ctx.fillRect(0, SIZE - 4, SIZE, 4);
     return canvas;
   }
 
   function frameIndexFor(state: PortraitState, time: number): number {
     if (state === "SHOOTING") return 2;
     if (state === "HURT") return 3;
-    return Math.floor(time / 0.6) % 2;
+    return Math.floor(time / 0.55) % 2;
   }
 
   function compositeInto(
@@ -231,45 +244,56 @@
     asset: HeroPortraitAsset,
     state: PortraitState,
     time: number,
-    lowHp: boolean
+    lowHp: boolean,
+    altMode = false
   ): void {
     ctx.drawImage(asset.bg, 0, 0);
-    if (asset.loaded && asset.sheet) {
-      const fIdx = frameIndexFor(state, time);
-      const bobY = state === "IDLE" ? (Math.floor(time / 0.6) % 2) : 0;
-      const shootJx = state === "SHOOTING" && Math.floor(time * 32) % 2 === 0 ? 1 : 0;
-      ctx.drawImage(asset.sheet, fIdx * SIZE, 0, SIZE, SIZE, shootJx, bobY, SIZE, SIZE);
+    if (altMode) {
+      ctx.fillStyle = "rgba(255, 36, 56, 0.24)";
+      ctx.fillRect(0, 0, SIZE, SIZE);
+    }
+    const useAlt = altMode && asset.altLoaded && asset.altSheet;
+    const img = useAlt ? asset.altSheet : (asset.loaded ? asset.sheet : null);
+    if (img) {
+      const fw = img.naturalHeight || asset.frameH || SIZE;
+      const fh = img.naturalHeight || asset.frameH || SIZE;
+      const frames = Math.max(1, Math.floor((img.naturalWidth || fw) / fw));
+      const fIdx = Math.min(frames - 1, frameIndexFor(state, time));
+      const bobY = state === "IDLE" ? (Math.floor(time / 0.55) % 2) * 2 : 0;
+      const shootJx = state === "SHOOTING" && Math.floor(time * 32) % 2 === 0 ? 2 : 0;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, fIdx * fw, 0, fw, fh, shootJx, bobY, SIZE, SIZE);
     }
 
     if (state === "HURT" && Math.floor(time * 24) % 4 < 3) {
-      ctx.fillStyle = "rgba(255, 42, 68, 0.34)";
+      ctx.fillStyle = "rgba(255, 42, 68, 0.28)";
       ctx.fillRect(0, 0, SIZE, SIZE);
     }
 
-    // Periodic 2.5s 45-degree visor glint
-    if (cfg.hasVisorGlint && state !== "HURT") {
-      const cycle = time % 2.5;
-      if (cycle < 0.24) {
-        const step = Math.floor((cycle / 0.24) * 14);
+    // Periodic 2.6s crisp diagonal visor glint
+    if (cfg.hasVisorGlint && state !== "HURT" && !altMode) {
+      const cycle = time % 2.6;
+      if (cycle < 0.26) {
+        const step = Math.floor((cycle / 0.26) * 28);
         ctx.fillStyle = "#FFFFFF";
-        for (let i = 0; i < 4; i++) {
-          const gx = 13 + step - i;
-          const gy = 13 + i;
-          if (gx >= 13 && gx <= 28 && gy >= 12 && gy <= 17) ctx.fillRect(gx, gy, 1, 1);
+        for (let i = 0; i < 6; i++) {
+          const gx = 24 + step - i;
+          const gy = 26 + i;
+          if (gx >= 24 && gx <= 56 && gy >= 24 && gy <= 35) ctx.fillRect(gx, gy, 2, 2);
         }
       }
     }
 
-    if (lowHp) {
+    if (lowHp && !altMode) {
       ctx.fillStyle = PAL.SHADOW_INK;
-      ctx.fillRect(13, 21, 6, 4);
+      ctx.fillRect(24, 42, 12, 6);
       ctx.fillStyle = "#f2dec4";
-      ctx.fillRect(14, 22, 4, 2);
-      const swY = 11 + (Math.floor(time * 4) % 3);
+      ctx.fillRect(26, 44, 8, 2);
+      const swY = 20 + (Math.floor(time * 4) % 5);
       ctx.fillStyle = PAL.SHADOW_INK;
-      ctx.fillRect(29, swY, 3, 4);
+      ctx.fillRect(58, swY, 5, 7);
       ctx.fillStyle = "#69e8ff";
-      ctx.fillRect(30, swY + 1, 1, 2);
+      ctx.fillRect(60, swY + 2, 2, 4);
     }
   }
 
@@ -296,16 +320,28 @@
         bg: bakePatternBg(CONFIGS[hid]),
         sheet: null,
         loaded: false,
+        frameW: SIZE,
+        frameH: SIZE,
+        altSheet: null,
+        altLoaded: false,
         dataUrls: {},
       };
       assets.set(hid, asset);
       refreshDataUrls(hid);
 
-      asset.sheet = PAL.loadImage(`assets/portrait_${hid}.png`, () => {
+      asset.sheet = PAL.loadImage(`assets/portrait_${hid}.png`, (img) => {
         asset.loaded = true;
+        asset.frameW = img.naturalHeight || SIZE;
+        asset.frameH = img.naturalHeight || SIZE;
         refreshDataUrls(hid);
         for (let i = 0; i < readyWaiters.length; i++) readyWaiters[i]();
       });
+
+      if (hid === "governator") {
+        asset.altSheet = PAL.loadImage("assets/portrait_governator_t800.png", () => {
+          asset.altLoaded = true;
+        });
+      }
     }
   }
 
@@ -340,7 +376,8 @@
     x: number,
     y: number,
     scale = 1,
-    lowHp = false
+    lowHp = false,
+    altMode = false
   ): void {
     init();
     const hid: HeroId = CONFIGS[heroId as HeroId] ? (heroId as HeroId) : "rambone";
@@ -349,7 +386,7 @@
 
     if (!scratch) scratch = PAL.createOffscreen(SIZE, SIZE);
     scratch.ctx.clearRect(0, 0, SIZE, SIZE);
-    compositeInto(scratch.ctx, CONFIGS[hid], asset, state, time, lowHp);
+    compositeInto(scratch.ctx, CONFIGS[hid], asset, state, time, lowHp, altMode);
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -383,13 +420,12 @@
     else if (p > 0.84) slideY = -Math.round(((p - 0.84) / 0.16) * 90);
 
     const isNarrow = viewW < 360;
-    const bw = Math.min(viewW - 20, 320);
-    const bh = isNarrow ? 72 : 86;
+    const bw = Math.min(viewW - 20, 326);
+    const bh = isNarrow ? 74 : 88;
     const bx = Math.round((viewW - bw) / 2);
-    const by = (isNarrow ? 108 : 48) + slideY;
+    const by = (isNarrow ? 108 : 44) + slideY;
 
     ctx.save();
-    // Hard-edge arcade skew backdrop
     ctx.fillStyle = PAL.SHADOW_INK;
     ctx.beginPath();
     ctx.moveTo(bx + 12, by);
@@ -412,16 +448,14 @@
     ctx.fillRect(bx + 14, by + 3, bw - 17, 2);
     ctx.fillRect(bx + 3, by + bh - 5, bw - 17, 2);
 
-    // Integer / crisp portrait frame inside banner
-    const pScale = isNarrow ? 1.5 : 2;
-    const pBox = Math.round(SIZE * pScale);
+    const pBox = isNarrow ? 58 : 76;
+    const pScale = pBox / SIZE;
     const px = bx + 16;
     const py = by + Math.round((bh - pBox) / 2);
     ctx.fillStyle = PAL.SHADOW_INK;
     ctx.fillRect(px - 2, py - 1, pBox + 4, pBox + 2);
     renderPortrait(ctx, bannerHeroId, "SHOOTING", time, px, py, pScale, false);
 
-    // Bold arcade hero codename & tagline
     const tx = px + pBox + 12;
     ctx.font = isNarrow ? "900 14px monospace" : "900 18px monospace";
     ctx.fillStyle = PAL.SHADOW_INK;
@@ -431,11 +465,11 @@
 
     ctx.font = isNarrow ? "bold 10px monospace" : "bold 12px monospace";
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillText(cfg.name, tx, by + (isNarrow ? 42 : 50));
+    ctx.fillText(cfg.name, tx, by + (isNarrow ? 42 : 51));
 
     ctx.font = isNarrow ? "bold 9px monospace" : "bold 10px monospace";
     ctx.fillStyle = cfg.accent;
-    ctx.fillText(bannerSubtitle, tx, by + (isNarrow ? 58 : 68));
+    ctx.fillText(bannerSubtitle, tx, by + (isNarrow ? 58 : 69));
     ctx.restore();
   }
 

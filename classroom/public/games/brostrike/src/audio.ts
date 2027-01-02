@@ -131,6 +131,16 @@
         case "throw":
           this.playTone("triangle", 320, 560, 0.08, 0.06);
           break;
+        case "pin_pull":
+          this.playTone("square", 980, 1420, 0.055, 0.055);
+          break;
+        case "grenade_bounce":
+          this.playTone("triangle", 520, 290, 0.045, 0.05);
+          break;
+        case "crate_smash":
+          this.playNoise(0.11, 0.16, 860, "bandpass", 180);
+          this.playTone("square", 170, 68, 0.09, 0.1);
+          break;
         case "hurt":
           this.playNoise(0.12, 0.18, 600, "lowpass", 120);
           this.playTone("sawtooth", 240, 70, 0.16, 0.14);
@@ -141,6 +151,88 @@
           break;
         case "ricochet":
           this.playTone("sine", 1450, 620, 0.07, 0.07);
+          break;
+        case "fear_scream":
+          this.playTone("square", 680, 980, 0.06, 0.045, 0);
+          this.playTone("sawtooth", 860, 410, 0.14, 0.045, 0.06);
+          break;
+        case "lock_on":
+          this.playTone("square", 1120, 1480, 0.045, 0.04, 0);
+          break;
+        case "minigun_spin":
+          this.playTone("sawtooth", 70, 190, 0.14, 0.07);
+          this.playNoise(0.12, 0.06, 900, "bandpass", 1800);
+          break;
+        case "minigun":
+          this.playNoise(0.055, 0.16, 1750, "bandpass", 360);
+          this.playTone("sawtooth", 215, 58, 0.048, 0.1);
+          break;
+        case "t800_transform":
+          this.playTone("sawtooth", 140, 42, 0.45, 0.2);
+          this.playTone("square", 660, 220, 0.16, 0.08, 0.05);
+          this.playTone("triangle", 880, 110, 0.3, 0.12, 0.14);
+          this.playNoise(0.32, 0.2, 700, "bandpass", 140);
+          break;
+        case "robocop_charge":
+          this.playTone("sine", 340, 720, 0.18, 0.055);
+          this.playTone("triangle", 170, 360, 0.18, 0.04);
+          break;
+        case "robocop_burst":
+          this.playNoise(0.05, 0.12, 2200, "bandpass", 600);
+          this.playTone("square", 280, 95, 0.045, 0.08);
+          break;
+        case "robocop_ap":
+          this.playNoise(0.08, 0.18, 2800, "bandpass", 420);
+          this.playTone("sawtooth", 420, 88, 0.07, 0.12);
+          break;
+        case "wick_shot":
+          this.playNoise(0.045, 0.14, 1900, "bandpass", 450);
+          this.playTone("triangle", 340, 90, 0.045, 0.08);
+          break;
+        case "wick_exec":
+          this.playNoise(0.16, 0.28, 1600, "lowpass", 110);
+          this.playTone("sawtooth", 240, 36, 0.15, 0.18);
+          this.playTone("square", 720, 180, 0.07, 0.08);
+          break;
+        case "wick_dash":
+          this.playNoise(0.14, 0.1, 1400, "bandpass", 280);
+          this.playTone("triangle", 260, 120, 0.12, 0.06);
+          break;
+        case "whip_crack":
+          this.playNoise(0.04, 0.18, 3600, "highpass", 1200);
+          this.playNoise(0.07, 0.24, 4800, "bandpass", 900);
+          this.playTone("triangle", 980, 140, 0.05, 0.09);
+          break;
+        case "revolver_boom":
+          this.playNoise(0.24, 0.3, 1100, "lowpass", 90);
+          this.playTone("sawtooth", 170, 34, 0.22, 0.2);
+          this.playTone("sine", 120, 28, 0.26, 0.2);
+          break;
+        case "pickaxe_dig":
+          this.playNoise(0.07, 0.15, 1800, "bandpass", 340);
+          this.playTone("square", 860, 220, 0.06, 0.07);
+          break;
+        case "lawgiver_shot":
+          this.playNoise(0.07, 0.15, 2100, "bandpass", 520);
+          this.playTone("square", 360, 110, 0.06, 0.09);
+          break;
+        case "rc_launch":
+          this.playNoise(0.24, 0.2, 1200, "bandpass", 240);
+          this.playTone("sawtooth", 180, 520, 0.22, 0.09);
+          this.playTone("square", 980, 1320, 0.05, 0.05, 0.08);
+          break;
+        case "rc_boost":
+          this.playNoise(0.28, 0.24, 1800, "bandpass", 220);
+          this.playTone("sawtooth", 240, 680, 0.22, 0.14);
+          break;
+        case "taser_zap":
+          this.playNoise(0.09, 0.15, 3800, "highpass", 1400);
+          this.playTone("sawtooth", 920, 280, 0.08, 0.08);
+          this.playTone("square", 1480, 420, 0.05, 0.06, 0.02);
+          break;
+        case "grapple_cast":
+          this.playNoise(0.08, 0.1, 2100, "bandpass", 700);
+          this.playTone("triangle", 390, 820, 0.06, 0.06);
           break;
         case "pickup":
           this.playTone("square", 523, 659, 0.08, 0.07, 0);

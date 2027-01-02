@@ -279,11 +279,17 @@
 
     for (let i = active.length - 1; i >= 0; i--) {
       active[i].age += dt;
-      if (active[i].age >= active[i].maxAge) active.splice(i, 1);
+      if (active[i].age >= active[i].maxAge) {
+        active[i] = active[active.length - 1];
+        active.pop();
+      }
     }
     for (let i = highlights.length - 1; i >= 0; i--) {
       highlights[i].frames -= 1;
-      if (highlights[i].frames <= 0) highlights.splice(i, 1);
+      if (highlights[i].frames <= 0) {
+        highlights[i] = highlights[highlights.length - 1];
+        highlights.pop();
+      }
     }
 
     for (const m of motes) {

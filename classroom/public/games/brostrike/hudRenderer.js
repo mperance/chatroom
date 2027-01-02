@@ -68,8 +68,8 @@
             const body = document.createElement("div");
             body.className = "bs-pcard-body";
             const portraitCanvas = document.createElement("canvas");
-            portraitCanvas.width = 40;
-            portraitCanvas.height = 40;
+            portraitCanvas.width = 80;
+            portraitCanvas.height = 80;
             portraitCanvas.className = "bs-pcard-portrait";
             const portraitCtx = portraitCanvas.getContext("2d");
             portraitCtx.imageSmoothingEnabled = false;
@@ -100,6 +100,7 @@
                 lastHeroId: "",
                 lastOwnerSig: "",
                 lastStatsSig: "",
+                lastPortraitKey: "",
             });
         }
         while (cardPool.length > count) {
@@ -154,14 +155,18 @@
             const pcol = SIM.PLAYER_COLORS[i % 4];
             const heroDef = SIM.HEROES[p.heroId] || SIM.HEROES.rambone;
             const pCfg = PORTRAITS.getConfig(p.heroId);
-            // Layer 1: Player Ownership Header (fixed player name + P1-P4 border color)
-            const ownerSig = `${i}_${p.name}_${pcol}_${p.alive}`;
+            // Layer 1: Player Ownership Header (fixed player name + P1-P4 border color + active RC / T-800 tag)
+            const isHijacking = !!(p.hijack && p.hijack.active);
+            const isT800 = (p.t800Timer || 0) > 0;
+            const ownerSig = `${i}_${p.name}_${pcol}_${p.alive}_${isHijacking}_${isT800}`;
             if (card.lastOwnerSig !== ownerSig) {
                 card.lastOwnerSig = ownerSig;
-                card.root.style.borderColor = pcol;
+                card.root.style.borderColor = isT800 ? "#ff2442" : (isHijacking ? "#38dfff" : pcol);
                 card.root.classList.toggle("is-dead", !p.alive);
-                card.ownerEl.style.background = pcol;
-                card.ownerEl.textContent = `P${i + 1} ${p.name}`;
+                card.root.classList.toggle("is-t800", isT800);
+                card.root.classList.toggle("is-rc", isHijacking);
+                card.ownerEl.style.background = isT800 ? "#ff2442" : (isHijacking ? "#38dfff" : pcol);
+                card.ownerEl.textContent = `P${i + 1} ${p.name}${isHijacking ? " [遥控]" : (isT800 ? " [T-800]" : "")}`;
             }
             // Layer 2: Current Hero Identity & Stats (updates cleanly on hero swap)
             const statsSig = `${p.heroId}_${p.hp}_${p.maxHp}_${p.specialCharges}`;
@@ -182,10 +187,23 @@
                 }
                 card.spRowEl.innerHTML = spHtml;
             }
-            // Live state-driven animated 40x40 portrait (upscaled crisply via CSS pixelated 80x80 / 64x64!)
+            // Live state-driven animated 80x80 native movie-accurate portrait (memoized per animation step!)
             const stInfo = playerStates.get(p.userId) || { state: "IDLE", lowHp: false };
-            card.portraitCtx.clearRect(0, 0, 40, 40);
-            PORTRAITS.renderPortrait(card.portraitCtx, p.heroId, stInfo.state, time, 0, 0, 1, stInfo.lowHp);
+            const t800Show = (p.t800Timer || 0) > 0 && ((p.t800Timer || 0) > 1.0 || Math.floor(time * 14) % 2 === 0);
+            const bobIdx = stInfo.state === "IDLE" ? (Math.floor(time / 0.55) % 2) : 0;
+            const shootIdx = stInfo.state === "SHOOTING" ? (Math.floor(time * 32) % 2) : 0;
+            const hurtBlink = stInfo.state === "HURT" ? (Math.floor(time * 24) % 4 < 3 ? 1 : 0) : 0;
+            const cycle = time % 2.6;
+            const glintIdx = (pCfg.hasVisorGlint && stInfo.state !== "HURT" && !t800Show && cycle < 0.26)
+                ? Math.floor((cycle / 0.26) * 28)
+                : -1;
+            const sweatIdx = (stInfo.lowHp && !t800Show) ? (Math.floor(time * 4) % 5) : -1;
+            const portraitKey = `${p.heroId}_${stInfo.state}_${bobIdx}_${shootIdx}_${hurtBlink}_${glintIdx}_${sweatIdx}_${t800Show ? 1 : 0}`;
+            if (card.lastPortraitKey !== portraitKey) {
+                card.lastPortraitKey = portraitKey;
+                card.portraitCtx.clearRect(0, 0, 80, 80);
+                PORTRAITS.renderPortrait(card.portraitCtx, p.heroId, stInfo.state, time, 0, 0, 1, stInfo.lowHp, t800Show);
+            }
         }
         // Top-center Boss HP Bar with delayed white damage trail
         if (st.boss && st.boss.alive && st.boss.active) {

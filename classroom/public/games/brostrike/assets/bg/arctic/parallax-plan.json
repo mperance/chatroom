@@ -45,7 +45,7 @@
       "require_canvas_coverage": true,
       "allow_empty": false,
       "kind": "sky",
-      "sha256": "5739f8210c228d6a06e9327a80bddc828b2d1fb4e139059530966fb27d71a88a"
+      "sha256": "31715fc838ba03cbc79e42d4f7e8901e48a180df14a0b80ab63d7362958de751"
     },
     {
       "id": "clouds",
@@ -72,7 +72,7 @@
       "require_canvas_coverage": true,
       "allow_empty": false,
       "kind": "clouds",
-      "sha256": "c2a3a22a2bb75d03d0730437c937b4a109c5e8491c29ecbe4526b0a0d8f07f27"
+      "sha256": "eec0084a6d66e73dbdf4309f23c703df792ca0c9a1a2c4c2e01aa223ccde2fa9"
     },
     {
       "id": "far",
@@ -99,7 +99,7 @@
       "require_canvas_coverage": true,
       "allow_empty": false,
       "kind": "ridge",
-      "sha256": "02ccdc1c60c8ac151ac4d10ebe8bc7fb9967311b9a52eeda06fc9f34274b0399"
+      "sha256": "5d7e74a220ce83325420ba6527ee61a0f71c035268782e6b32647ea3390193ac"
     },
     {
       "id": "mid",
@@ -126,7 +126,7 @@
       "require_canvas_coverage": true,
       "allow_empty": false,
       "kind": "ridge",
-      "sha256": "9ba4ef02ca6760b8a012b428e5c023dfd7f37f4d1f005bde7de1c11ce3a36214"
+      "sha256": "a2e5b3424af0c667fac3023832467bc4312161c41e962819d79b810f7f46feb7"
     }
   ]
 }

@@ -50,15 +50,17 @@
   function init(): void {
     if (initialized) return;
     initialized = true;
+    const T = SIM.TILE;
+    const capH = 7;
 
     // 1. Pre-allocate 4-bit autotile canvases (16 masks x 4 variants)
-    // Sheet layout verified from stone_bevel.tileset.json: 4 cols x 16 rows, idx = variant * 16 + mask
+    // Sheet layout: 4 cols x 16 rows, idx = variant * 16 + mask
     (["dirt", "stone", "wood", "steel"] as MatKey[]).forEach((mat) => {
       autoCache[mat] = [];
       for (let mask = 0; mask < 16; mask++) {
         const vars: HTMLCanvasElement[] = [];
         for (let v = 0; v < 4; v++) {
-          vars.push(makePlaceholder(16, 16));
+          vars.push(makePlaceholder(T, T));
         }
         autoCache[mat][mask] = vars;
       }
@@ -72,29 +74,29 @@
             const c = dst.getContext("2d");
             if (!c) continue;
             c.imageSmoothingEnabled = false;
-            c.clearRect(0, 0, 16, 16);
-            c.drawImage(img, col * 16, row * 16, 16, 16, 0, 0, 16, 16);
+            c.clearRect(0, 0, T, T);
+            c.drawImage(img, col * T, row * T, T, T, 0, 0, T, T);
           }
         }
       });
     });
 
-    // 2. Temple carved decals, damage cracks, moss patches (80x16 -> 5 x 16x16)
-    for (let i = 0; i < 5; i++) decalSprites.push(makePlaceholder(16, 16));
-    PAL.loadImage("assets/tile_decals.png", (img) => sliceInto(decalSprites, img, 5, 16, 16));
+    // 2. Temple carved decals, damage cracks, moss patches (5 x T x T)
+    for (let i = 0; i < 5; i++) decalSprites.push(makePlaceholder(T, T));
+    PAL.loadImage("assets/tile_decals.png", (img) => sliceInto(decalSprites, img, 5, T, T));
 
-    // 3. Grass tufts & hanging jungle vines (64x10 -> 4 x 16x10)
-    for (let i = 0; i < 4; i++) grassCaps.push(makePlaceholder(16, 10));
-    PAL.loadImage("assets/grass_caps.png", (img) => sliceInto(grassCaps, img, 4, 16, 10));
+    // 3. Grass tufts & hanging jungle vines (4 x T x capH)
+    for (let i = 0; i < 4; i++) grassCaps.push(makePlaceholder(T, capH));
+    PAL.loadImage("assets/grass_caps.png", (img) => sliceInto(grassCaps, img, 4, T, img.naturalHeight || capH));
 
-    for (let i = 0; i < 4; i++) vineCaps.push(makePlaceholder(16, 10));
-    PAL.loadImage("assets/vine_caps.png", (img) => sliceInto(vineCaps, img, 4, 16, 10));
+    for (let i = 0; i < 4; i++) vineCaps.push(makePlaceholder(T, capH));
+    PAL.loadImage("assets/vine_caps.png", (img) => sliceInto(vineCaps, img, 4, T, img.naturalHeight || capH));
 
-    // 4. Extra structural tiles (176x16 -> 11 x 16x16)
-    for (let i = 0; i < 11; i++) extraSprites.push(makePlaceholder(16, 16));
+    // 4. Extra structural tiles (11 x T x T)
+    for (let i = 0; i < 11; i++) extraSprites.push(makePlaceholder(T, T));
     backwallTempleCanvas = extraSprites[9];
     supportBraceCanvas = extraSprites[10];
-    PAL.loadImage("assets/tiles_extra.png", (img) => sliceInto(extraSprites, img, 11, 16, 16));
+    PAL.loadImage("assets/tiles_extra.png", (img) => sliceInto(extraSprites, img, 11, T, T));
   }
 
   function tileMatchesGroup(t: number, self: number): boolean {
@@ -119,10 +121,14 @@
     const y0 = Math.max(0, Math.floor(camY / T) - 1);
     const y1 = Math.min(st.rows - 2, Math.ceil((camY + viewH) / T) + 1);
 
-    // Track cells already covered by backwall so braces don't double-darken unnecessarily
+    // Non-collision underground backwalls & X-braced timber/steel supports beneath bridges & platforms
+    // Zero per-tile ctx.save()/restore(): batch translucent braces cleanly!
+    const prevAlpha = ctx.globalAlpha;
+    const bracePositions: number[] = [];
     for (let ty = y0; ty <= y1; ty++) {
+      const rowOff = ty * st.cols;
       for (let tx = x0; tx <= x1; tx++) {
-        const t = st.tiles[ty * st.cols + tx];
+        const t = st.tiles[rowOff + tx];
         if (t !== SIM.T_EMPTY && t !== SIM.T_LADDER && t !== SIM.T_SCAFFOLD) continue;
 
         const wx = Math.round(tx * T - camX);
@@ -133,7 +139,7 @@
         for (let up = 1; up <= 5 && ty - up >= 0; up++) {
           const rt = st.tiles[(ty - up) * st.cols + tx];
           if (SIM.isSolidTile(rt) || rt === SIM.T_WOOD_BRIDGE || rt === SIM.T_SCAFFOLD) {
-            if (ty >= 10 || rt === SIM.T_DIRT || rt === SIM.T_STONE || rt === SIM.T_STEEL) {
+            if (ty >= 14 || rt === SIM.T_DIRT || rt === SIM.T_STONE || rt === SIM.T_STEEL) {
               hasRoof = true;
             }
             break;
@@ -141,13 +147,9 @@
         }
 
         if (hasRoof) {
-          // Quiet muted stone bunker wall; sparse wooden support pillars every 4 columns so foreground pops
           if (backwallTempleCanvas) ctx.drawImage(backwallTempleCanvas, wx, wy);
           if (supportBraceCanvas && tx % 4 === 0) {
-            ctx.save();
-            ctx.globalAlpha = 0.45;
-            ctx.drawImage(supportBraceCanvas, wx, wy);
-            ctx.restore();
+            bracePositions.push(wx, wy, 0);
           }
           ctx.fillStyle = "rgba(18, 14, 24, 0.34)";
           ctx.fillRect(wx, wy, T, T);
@@ -155,7 +157,6 @@
         }
 
         // 2. Vertical structural support pillars below floating wood bridges / hazard beams
-        // Anchor ends (or every 3rd span tile) drop struts down to the canyon floor
         let overheadType = 0;
         let overheadTy = -1;
         for (let up = 1; up <= 4 && ty - up >= 0; up++) {
@@ -171,17 +172,22 @@
         if (overheadType && overheadTy >= 0) {
           const leftSame = SIM.getTile(st, tx - 1, overheadTy) === overheadType;
           const rightSame = SIM.getTile(st, tx + 1, overheadTy) === overheadType;
-          const isEdge = !leftSame || !rightSame;
-          if (isEdge || (tx % 3 === 0)) {
-            if (supportBraceCanvas) {
-              ctx.save();
-              ctx.globalAlpha = 0.72;
-              ctx.drawImage(supportBraceCanvas, wx, wy);
-              ctx.restore();
-            }
+          if (!leftSame || !rightSame || (tx % 3 === 0)) {
+            if (supportBraceCanvas) bracePositions.push(wx, wy, 1);
           }
         }
       }
+    }
+    if (supportBraceCanvas && bracePositions.length > 0) {
+      ctx.globalAlpha = 0.45;
+      for (let i = 0; i < bracePositions.length; i += 3) {
+        if (bracePositions[i + 2] === 0) ctx.drawImage(supportBraceCanvas, bracePositions[i], bracePositions[i + 1]);
+      }
+      ctx.globalAlpha = 0.72;
+      for (let i = 0; i < bracePositions.length; i += 3) {
+        if (bracePositions[i + 2] === 1) ctx.drawImage(supportBraceCanvas, bracePositions[i], bracePositions[i + 1]);
+      }
+      ctx.globalAlpha = prevAlpha;
     }
   }
 
@@ -262,17 +268,18 @@
           const tileCanvas = autoCache[mat]?.[mask]?.[variant];
           if (tileCanvas) ctx.drawImage(tileCanvas, wx, wy);
 
-          // Mayan temple reliefs on STONE & subtle wear on DIRT/STEEL
+          // Mayan temple reliefs strictly on jungle/canyon STONE (clean masonry elsewhere!)
           if (t === SIM.T_STONE && decalSprites.length >= 5) {
             const h2 = PAL.hash2d(tx + 19, ty - 7);
+            const hasMayanCarvings = stageTheme === "jungle" || stageTheme === "canyon";
             if (hp >= 3) {
-              if (mask === 15 && h2 < 0.14) {
+              if (hasMayanCarvings && mask === 15 && h2 < 0.14) {
                 // Carved stone idol on interior temple blocks
                 ctx.drawImage(decalSprites[1], wx, wy);
-              } else if ((mask & 5) === 5 && h2 > 0.72) {
+              } else if (hasMayanCarvings && (mask & 5) === 5 && h2 > 0.72) {
                 // Mayan meander cornice / column relief
                 ctx.drawImage(decalSprites[0], wx, wy);
-              } else if (!n && h2 < 0.35 && stageTheme === "jungle") {
+              } else if (SIM.getTile(st, tx, ty - 1) === SIM.T_EMPTY && h2 < 0.35 && stageTheme === "jungle") {
                 ctx.drawImage(decalSprites[4], wx, wy);
               }
             } else if (hp === 2) {
@@ -280,7 +287,7 @@
             } else if (hp <= 1) {
               ctx.drawImage(decalSprites[3], wx, wy);
             }
-          } else if (t === SIM.T_DIRT && stageTheme === "jungle" && !n && decalSprites[4] && h > 0.74) {
+          } else if (t === SIM.T_DIRT && stageTheme === "jungle" && SIM.getTile(st, tx, ty - 1) === SIM.T_EMPTY && decalSprites[4] && h > 0.74) {
             ctx.drawImage(decalSprites[4], wx, wy);
           }
           continue;
@@ -320,7 +327,7 @@
         // Top grass blades on DIRT (and jungle exposed STONE)
         if (up === SIM.T_EMPTY && (t === SIM.T_DIRT || (t === SIM.T_STONE && stageTheme === "jungle" && hv < 0.45))) {
           const gc = grassCaps[Math.floor(hv * 4) % grassCaps.length];
-          if (gc) ctx.drawImage(gc, wx, wy - 3);
+          if (gc) ctx.drawImage(gc, wx, wy - 2);
         }
 
         // Hanging ceiling vines under overhanging DIRT, STONE, or WOOD_BRIDGE
@@ -328,6 +335,22 @@
           const vc = vineCaps[Math.floor(PAL.hash2d(tx + 3, ty + 9) * 4) % vineCaps.length];
           if (vc) ctx.drawImage(vc, wx, wy + T - 1);
         }
+      }
+    }
+
+    // Pass 3: Pixel-aligned scorch marks left by extinguished grass/wood/dirt fires
+    const scorched = st.scorchedTiles || [];
+    for (let i = 0; i < scorched.length; i++) {
+      const sc = scorched[i];
+      if (sc.tx < x0 || sc.tx > x1 || sc.ty < y0 || sc.ty > y1) continue;
+      if (SIM.getTile(st, sc.tx, sc.ty) === SIM.T_EMPTY) continue;
+      const sx = Math.round(sc.tx * T - camX);
+      const sy = Math.round(sc.ty * T - camY);
+      ctx.fillStyle = "rgba(24, 20, 37, 0.56)";
+      ctx.fillRect(sx, sy, T, 3);
+      if (Math.floor(time * 6 + i) % 3 === 0) {
+        ctx.fillStyle = "#ff7a2b";
+        ctx.fillRect(sx + ((i * 5) % (T - 2)), sy, 1, 1);
       }
     }
   }
@@ -341,16 +364,18 @@
     protoView: boolean
   ): void {
     init();
+    const T = SIM.TILE;
+    const half = Math.floor(T / 2);
     if (protoView) {
       ctx.fillStyle = "#96907c";
-      ctx.fillRect(Math.round(sx - 7), Math.round(sy - 7), 14, 14);
+      ctx.fillRect(Math.round(sx - half + 1), Math.round(sy - half + 1), T - 2, T - 2);
       ctx.strokeStyle = PAL.RIM_GOLD;
-      ctx.strokeRect(Math.round(sx - 7) + 0.5, Math.round(sy - 7) + 0.5, 13, 13);
+      ctx.strokeRect(Math.round(sx - half + 1) + 0.5, Math.round(sy - half + 1) + 0.5, T - 3, T - 3);
       return;
     }
     const jx = rumbling && Math.floor(time * 36) % 2 === 0 ? 1 : 0;
     const spr = rumbling ? extraSprites[8] : extraSprites[7];
-    if (spr) ctx.drawImage(spr, Math.round(sx - 8 + jx), Math.round(sy - 8));
+    if (spr) ctx.drawImage(spr, Math.round(sx - half + jx), Math.round(sy - half));
   }
 
   window.BroStrikeTileRenderer = {

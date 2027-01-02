@@ -442,50 +442,50 @@
     "commando_boss": {
       "file": "boss_commando_boss.png",
       "flashFile": "boss_commando_boss_flash.png",
-      "fw": 36,
-      "fh": 40,
+      "fw": 32,
+      "fh": 32,
       "count": 4
     },
     "pyro_boss": {
       "file": "boss_pyro_boss.png",
       "flashFile": "boss_pyro_boss_flash.png",
-      "fw": 38,
-      "fh": 42,
+      "fw": 32,
+      "fh": 32,
       "count": 4
     },
     "agent_boss": {
       "file": "boss_agent_boss.png",
       "flashFile": "boss_agent_boss_flash.png",
-      "fw": 34,
-      "fh": 40,
+      "fw": 32,
+      "fh": 32,
       "count": 4
     },
     "sniper_boss": {
       "file": "boss_sniper_boss.png",
       "flashFile": "boss_sniper_boss_flash.png",
-      "fw": 36,
-      "fh": 40,
+      "fw": 32,
+      "fh": 32,
       "count": 4
     },
     "ninja_boss": {
       "file": "boss_ninja_boss.png",
       "flashFile": "boss_ninja_boss_flash.png",
-      "fw": 36,
-      "fh": 40,
+      "fw": 32,
+      "fh": 32,
       "count": 4
     },
     "juggernaut_boss": {
       "file": "boss_juggernaut_boss.png",
       "flashFile": "boss_juggernaut_boss_flash.png",
-      "fw": 42,
-      "fh": 44,
+      "fw": 32,
+      "fh": 32,
       "count": 4
     },
     "overlord_boss": {
       "file": "boss_overlord_boss.png",
       "flashFile": "boss_overlord_boss_flash.png",
-      "fw": 44,
-      "fh": 48,
+      "fw": 32,
+      "fh": 32,
       "count": 4
     }
   },

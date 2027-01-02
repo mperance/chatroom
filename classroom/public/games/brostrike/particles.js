@@ -22,11 +22,27 @@
         hero: ["#ff5a4e", "#4b703d", "#ffe787"],
         dust: ["#b8ab9e", "#8f8378", "#dcd2c6"],
     };
+    const CIRCLE_SPANS = [];
+    for (let ir = 0; ir <= 32; ir++) {
+        const row = [];
+        for (let dy = -ir; dy <= ir; dy++) {
+            row.push(Math.floor(Math.sqrt(Math.max(0, ir * ir - dy * dy + 0.25))));
+        }
+        CIRCLE_SPANS.push(row);
+    }
     function drawSolidPixelCircle(ctx, cx, cy, r, color) {
         const ir = Math.max(1, Math.round(r));
         const ix = Math.round(cx);
         const iy = Math.round(cy);
         ctx.fillStyle = color;
+        if (ir <= 32) {
+            const spans = CIRCLE_SPANS[ir];
+            for (let k = 0; k < spans.length; k++) {
+                const span = spans[k];
+                ctx.fillRect(ix - span, iy + (k - ir), span * 2 + 1, 1);
+            }
+            return;
+        }
         for (let dy = -ir; dy <= ir; dy++) {
             const span = Math.floor(Math.sqrt(ir * ir - dy * dy + 0.25));
             ctx.fillRect(ix - span, iy + dy, span * 2 + 1, 1);
@@ -147,7 +163,7 @@
             p.color = "#FFE787";
             p.grounded = false;
         }
-        function spawnSmokePuff(x, y, vx, vy, size, life) {
+        function spawnSmokePuff(x, y, vx, vy, size, life, colorOverride) {
             const p = allocSlot();
             p.kind = "smoke";
             p.x = x;
@@ -155,15 +171,15 @@
             p.vx = vx;
             p.vy = vy;
             p.size = size;
-            p.endSize = Math.max(2, size * 1.4);
-            p.age = life * 0.52; // start directly in grey/purple smoke phase
+            p.endSize = Math.max(2, size * (colorOverride ? 1.55 : 1.4));
+            p.age = colorOverride ? 0 : life * 0.52; // custom smoke (e.g. crimson signal flare) renders full duration cleanly
             p.maxLife = life;
-            p.gravity = -28;
+            p.gravity = colorOverride ? -38 : -28;
             p.drag = 0.95;
             p.bounce = 0;
             p.rot = 0;
             p.vrot = 0;
-            p.color = "#554D5E";
+            p.color = colorOverride || "#554D5E";
             p.grounded = false;
         }
         function spawnExplosionCloud(x, y, radius = 36) {
@@ -213,6 +229,11 @@
         }
         function update(dt, isSolidAt) {
             let alive = 0;
+            const dt60 = dt * 60;
+            const drag99 = Math.pow(0.99, dt60);
+            const drag96 = Math.pow(0.96, dt60);
+            const drag95 = Math.pow(0.95, dt60);
+            const drag90 = Math.pow(0.90, dt60);
             for (let i = 0; i < capacity; i++) {
                 const p = slots[i];
                 if (!p.active)
@@ -226,7 +247,11 @@
                 if (!p.grounded) {
                     p.vy += p.gravity * dt;
                     if (p.drag < 1) {
-                        const dragPow = Math.pow(p.drag, dt * 60);
+                        const dragPow = p.drag === 0.99 ? drag99
+                            : p.drag === 0.96 ? drag96
+                                : p.drag === 0.95 ? drag95
+                                    : p.drag === 0.90 ? drag90
+                                        : Math.pow(p.drag, dt60);
                         p.vx *= dragPow;
                         if (p.kind === "smoke")
                             p.vy *= dragPow;
@@ -288,26 +313,34 @@
                     drawSolidPixelCircle(ctx, sx, sy, rad, "#FFFFFF");
                 }
                 else if (p.kind === "smoke") {
-                    // Pure integer pixel circle ramp:
-                    // 1-2f: pure white -> 3-6f: bright yellow/orange-red expanding -> 7-15f: shrinking dark-grey/dark-purple smoke
-                    let col = "#FFFFFF";
-                    let r = p.size;
-                    if (prog < 0.14) {
-                        col = "#FFFFFF";
-                        r = p.size * 0.9;
-                    }
-                    else if (prog < 0.42) {
-                        col = prog < 0.27 ? "#FFE787" : "#FF5E2B";
-                        const t = (prog - 0.14) / 0.28;
-                        r = p.size + (p.endSize - p.size) * t;
+                    if (p.color !== "#554D5E") {
+                        // Custom colored smoke plume (e.g. glowing crimson red signal flare smoke)
+                        const col = prog < 0.68 ? p.color : "#7a1228";
+                        const r = Math.max(1, (p.size + (p.endSize - p.size) * Math.min(1, prog * 1.3)) * (1 - prog * 0.42));
+                        drawSolidPixelCircle(ctx, sx, sy, r, col);
                     }
                     else {
-                        col = prog < 0.72 ? "#554D5E" : "#2A2233";
-                        const t = (prog - 0.42) / 0.58;
-                        r = Math.max(1, p.endSize * (1 - t * 0.78));
-                    }
-                    if (r >= 1) {
-                        drawSolidPixelCircle(ctx, sx, sy, r, col);
+                        // Pure integer pixel circle ramp:
+                        // 1-2f: pure white -> 3-6f: bright yellow/orange-red expanding -> 7-15f: shrinking dark-grey/dark-purple smoke
+                        let col = "#FFFFFF";
+                        let r = p.size;
+                        if (prog < 0.14) {
+                            col = "#FFFFFF";
+                            r = p.size * 0.9;
+                        }
+                        else if (prog < 0.42) {
+                            col = prog < 0.27 ? "#FFE787" : "#FF5E2B";
+                            const t = (prog - 0.14) / 0.28;
+                            r = p.size + (p.endSize - p.size) * t;
+                        }
+                        else {
+                            col = prog < 0.72 ? "#554D5E" : "#2A2233";
+                            const t = (prog - 0.42) / 0.58;
+                            r = Math.max(1, p.endSize * (1 - t * 0.78));
+                        }
+                        if (r >= 1) {
+                            drawSolidPixelCircle(ctx, sx, sy, r, col);
+                        }
                     }
                 }
                 else if (p.kind === "shell") {

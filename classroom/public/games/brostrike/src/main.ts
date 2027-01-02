@@ -31,8 +31,8 @@
     if (cw <= 0 || ch <= 0) return;
     const aspect = cw / ch;
     const active = typeof soloState !== "undefined" ? (mode === "solo" ? soloState : (mode === "online_play" ? onlineView : previewState)) : null;
-    const mapW = ((active && active.cols) || 120) * SIM.TILE;
-    const mapH = ((active && active.rows) || 30) * SIM.TILE;
+    const mapW = ((active && active.cols) || 192) * SIM.TILE;
+    const mapH = ((active && active.rows) || 48) * SIM.TILE;
 
     let nextW = SIM.VIEW_W;
     let nextH = SIM.VIEW_H;
@@ -103,6 +103,10 @@
   const playerPortraitStates = new Map<string, { state: PortraitState; lowHp: boolean }>();
   const bulletTrails = new Map<number, Array<{ x: number; y: number }>>();
   const prevBoulderPos = new Map<number, { x: number; y: number }>();
+  const activeBulletIds = new Set<number>();
+  const seenBoulderIds = new Set<number>();
+  let volcanoGlowGrad: CanvasGradient | null = null;
+  let volcanoGlowH = -1;
 
   let screenFlash = 0;
   let bannerTimer = 0;
@@ -118,6 +122,7 @@
   let introSpawnY = 256;
   let endHoldTimer = 0;
   let lastOnlineFxBeat = -1;
+  let onlineExtrapTime = 0;
 
   function getIntroChopperState(): { active: boolean; dropping: boolean; x: number; y: number; rope: number; tilt: number } {
     if (introElapsed >= INTRO_END_AT || (mode !== "solo" && mode !== "online_play")) {
@@ -462,11 +467,13 @@
       boss: full.boss ? { ...full.boss } : null,
       players: full.players || [],
       enemies: full.enemies || [],
+      corpses: full.corpses || [],
       props: full.props || [],
       boulders: full.boulders || [],
       bullets: full.bullets || [],
       grenades: full.grenades || [],
       firePools: full.firePools || [],
+      scorchedTiles: full.scorchedTiles || [],
     };
     prevHeroIds.clear();
     for (const p of onlineView.players) {
@@ -488,6 +495,7 @@
 
   function applyDeltaOnline(d: any): void {
     if (!onlineView) return;
+    onlineExtrapTime = 0;
     onlineView.camX += (d.cx - onlineView.camX) * 0.65;
     onlineView.camY += (d.cy - onlineView.camY) * 0.65;
     onlineView.phase = d.ph;
@@ -532,24 +540,47 @@
       alive: !!a[12], invuln: a[13], specialCharges: a[14], meleeAnim: a[15],
       hurtTimer: a[16], kills: a[17], rescues: a[18], deaths: a[19], anim: a[20],
       wallClimbing: !!a[21],
+      burnTimer: a[22] || 0,
+      grapple: a[23] ? { active: true, anchorX: a[23][0], anchorY: a[23][1] } : null,
+      hijack: a[24] ? { active: true, entityId: a[24][0], timer: a[24][1] } : null,
+      targetLocks: Array.isArray(a[25]) ? { active: true, targets: a[25].map((t: any[]) => ({ x: t[0], y: t[1], stacks: t[2] })) } : null,
+      stunTimer: a[26] ? 1 : 0,
+      cookActive: !!a[27],
+      cookElapsed: a[28] || 0,
+      t800Timer: a[29] || 0,
+      minigunSpin: a[30] || 0,
+      auto9ChargePct: a[31] || 0,
+      auto9Charging: (a[31] || 0) > 0,
+      lockScanActive: !!a[32],
+      mozCount: a[33] || 0,
+      dashTimer: a[34] || 0,
+      whipFx: a[35] ? { x0: a[35][0], y0: a[35][1], x1: a[35][2], y1: a[35][3], dir: a[35][4], timer: a[35][5] } : null,
+      wickTraceFx: Array.isArray(a[36]) ? a[36].map((w: any[]) => ({ x0: w[0], y0: w[1], x1: w[2], y1: w[3], timer: w[4] })) : [],
     }));
     onlineView.enemies = (d.en || []).map((a: any[]) => ({
       id: a[0], kind: a[1], x: a[2], y: a[3], dir: a[4], hp: a[5],
       alert: !!a[6], telegraph: a[7], burnTimer: a[8], hurtTimer: a[9], anim: a[10],
+      fearTimer: a[11] || 0, stunTimer: a[12] || 0,
+      launched: a[13] !== null && a[13] !== undefined ? { spinAngle: a[13] } : null,
+    }));
+    onlineView.corpses = (d.co || []).map((a: any[]) => ({
+      id: a[0], kind: a[1], x: a[2], y: a[3], dir: a[4], rot: a[5] || 0,
     }));
     onlineView.props = (d.pr || []).map((a: any[]) => ({
-      id: a[0], type: a[1], x: a[2], y: a[3], lit: !!a[4], ignited: !!a[4], raised: !!a[5], hp: a[6],
+      id: a[0], type: a[1], x: a[2], y: a[3], lit: !!a[4], ignited: !!a[4], raised: !!a[5], hp: a[6], rot: a[7] || 0,
     }));
     onlineView.boulders = (d.bl || []).map((a: any[]) => ({
       id: a[0], x: a[1], y: a[2], rumble: a[3],
     }));
     onlineView.bullets = (d.bu || []).map((a: any[]) => ({
-      x: a[0], y: a[1], vx: a[2], vy: a[3], kind: a[4], fromPlayer: !!a[5],
+      id: a[9], x: a[0], y: a[1], vx: a[2], vy: a[3], kind: a[4], fromPlayer: !!a[5],
+      frozen: !!a[6], reflected: !!a[7], controllable: !!a[8],
     }));
     onlineView.grenades = (d.gr || []).map((a: any[]) => ({
-      kind: a[0], x: a[1], y: a[2], fuse: a[3],
+      kind: a[0], x: a[1], y: a[2], fuse: a[3], stuck: !!a[4],
     }));
     onlineView.firePools = (d.fp || []).map((a: any[]) => ({ x: a[0], y: a[1], radius: a[2] }));
+    onlineView.scorchedTiles = (d.scT || []).map((a: any[]) => ({ tx: a[0], ty: a[1], timer: a[2] }));
     processEvents(d.evts, onlineView);
   }
 
@@ -616,9 +647,10 @@
       ctx.fillStyle = "#181425";
       ctx.fillRect(0, 0, viewW, viewH);
       ctx.fillStyle = "rgba(255,231,135,0.06)";
-      const offX = -(Math.round(camX) % 16);
-      for (let x = offX; x < viewW; x += 16) ctx.fillRect(x, 0, 1, viewH);
-      for (let y = 0; y < viewH; y += 16) ctx.fillRect(0, y, viewW, 1);
+      const gridStep = SIM.TILE;
+      const offX = -(Math.round(camX) % gridStep);
+      for (let x = offX; x < viewW; x += gridStep) ctx.fillRect(x, 0, 1, viewH);
+      for (let y = 0; y < viewH; y += gridStep) ctx.fillRect(0, y, viewW, 1);
       return;
     }
 
@@ -685,6 +717,53 @@
     }
   }
 
+  function drawAtmosphere(theme: StageTheme, camX: number, t: number): void {
+    if (protoView) return;
+    if (theme === "jungle") {
+      // Diagonal warm sunlight shafts drifting subtly through canopy
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 242, 180, 0.055)";
+      const shift = Math.round(camX * 0.12) % 160;
+      for (let x = -120 - shift; x < viewW + 120; x += 160) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + 34, 0);
+        ctx.lineTo(x - 42, viewH);
+        ctx.lineTo(x - 76, viewH);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (theme === "arctic") {
+      // Crisp pixel snowflakes drifting diagonally
+      ctx.fillStyle = "rgba(235, 248, 255, 0.85)";
+      for (let i = 0; i < 36; i++) {
+        const sx = ((i * 73 + Math.floor(t * (18 + (i % 5) * 4) + camX * 0.25)) % (viewW + 16) + viewW + 16) % (viewW + 16) - 8;
+        const sy = ((i * 41 + Math.floor(t * (26 + (i % 4) * 6))) % viewH + viewH) % viewH;
+        ctx.fillRect(sx, sy, i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1);
+      }
+    } else if (theme === "neoncity" || theme === "harbor") {
+      // Stylized moody pixel rain streaks
+      ctx.fillStyle = theme === "neoncity" ? "rgba(86, 255, 196, 0.26)" : "rgba(180, 224, 255, 0.28)";
+      for (let i = 0; i < 34; i++) {
+        const rx = ((i * 59 - Math.floor(t * 95 + camX * 0.4)) % viewW + viewW) % viewW;
+        const ry = ((i * 37 + Math.floor(t * 210)) % viewH + viewH) % viewH;
+        ctx.fillRect(rx, ry, 1, 7);
+        ctx.fillRect(rx + 1, ry + 5, 1, 3);
+      }
+    } else if (theme === "volcano") {
+      // Cached molten under-glow gradient (zero per-frame gradient allocation!)
+      if (!volcanoGlowGrad || volcanoGlowH !== viewH) {
+        volcanoGlowH = viewH;
+        volcanoGlowGrad = ctx.createLinearGradient(0, viewH - 54, 0, viewH);
+        volcanoGlowGrad.addColorStop(0, "rgba(255, 92, 24, 0)");
+        volcanoGlowGrad.addColorStop(1, "rgba(255, 92, 24, 0.16)");
+      }
+      ctx.fillStyle = volcanoGlowGrad;
+      ctx.fillRect(0, viewH - 54, viewW, 54);
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Main Render Pipeline
   // -------------------------------------------------------------------------
@@ -692,11 +771,18 @@
     if (!st) return 0;
     const maxCamX = Math.max(0, st.cols * SIM.TILE - viewW);
     if (viewW < SIM.VIEW_W) {
-      const alive = (st.players || []).filter((pl: any) => pl.alive);
-      if (alive.length > 0) {
-        let sx = 0;
-        for (let i = 0; i < alive.length; i++) sx += alive[i].x;
-        return Math.max(0, Math.min(maxCamX, sx / alive.length - viewW * 0.42));
+      const players = st.players || [];
+      let sx = 0;
+      let aliveN = 0;
+      for (let i = 0; i < players.length; i++) {
+        const pl = players[i];
+        if (!pl.alive) continue;
+        const focus = SIM.getPlayerCameraFocus ? SIM.getPlayerCameraFocus(st, pl) : { x: pl.x };
+        sx += focus.x;
+        aliveN++;
+      }
+      if (aliveN > 0) {
+        return Math.max(0, Math.min(maxCamX, sx / aliveN - viewW * 0.42));
       }
       return Math.max(0, Math.min(maxCamX, (st.spawnX || 64) - viewW * 0.42));
     }
@@ -747,9 +833,10 @@
     }
 
     // 4. Dynamic Falling Boulders
+    const halfTile = Math.round(SIM.TILE / 2);
     for (const b of st.boulders || []) {
       const bx = Math.round(b.x - camX);
-      const by = Math.round(b.y - camY) - 8;
+      const by = Math.round(b.y - camY) - halfTile;
       TILES.renderBoulderEntity(ctx, bx, by, (b.rumble || 0) > 0, ambientTime, protoView);
     }
 
@@ -779,10 +866,31 @@
     // 7. Pure-Pixel Explosions, 500-slot Particle Pool, Sparks, Bouncing Shells & Ambient Embers
     VFX.renderWorldVfx(ctx, camX, camY, viewW, viewH);
     VFX.renderAmbientParticles(ctx, camX, camY, viewW, viewH);
+    drawAtmosphere(theme, baseCamX, ambientTime);
 
     ctx.restore();
 
-    // 8. Rescue / Hero Swap Arcade Diagonal Cut-In Banner + Exfil Celebration Ribbon
+    // 8. RC Missile Hijack Telemetry HUD + Rescue Banner + Exfil Celebration Ribbon
+    const activeHijackPlayer = (st.players || []).find((pl: any) => pl.hijack?.active);
+    if (activeHijackPlayer && (mode === "solo" || mode === "online_play")) {
+      ctx.save();
+      ctx.fillStyle = "rgba(56, 223, 255, 0.05)";
+      for (let y = 0; y < viewH; y += 3) ctx.fillRect(0, y, viewW, 1);
+      ctx.strokeStyle = Math.floor(ambientTime * 10) % 2 === 0 ? "#ffe787" : "#38dfff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, viewW - 8, viewH - 8);
+      ctx.fillStyle = PAL.SHADOW_INK;
+      ctx.fillRect(Math.round(viewW / 2 - 96), 12, 192, 18);
+      ctx.fillStyle = "#38dfff";
+      ctx.fillRect(Math.round(viewW / 2 - 95), 13, 190, 16);
+      ctx.fillStyle = PAL.SHADOW_INK;
+      ctx.fillRect(Math.round(viewW / 2 - 93), 15, 186, 12);
+      ctx.fillStyle = "#ffe787";
+      ctx.font = "bold 9px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`RC MISSILE ${(activeHijackPlayer.hijack.timer || 0).toFixed(1)}s | [K/X] BOOST`, Math.round(viewW / 2), 24);
+      ctx.restore();
+    }
     PORTRAITS.renderRescueBanner(ctx, viewW, ambientTime);
     if ((mode === "solo" || mode === "online_play") && st.phase === "victory" && endHoldTimer < 3.05) {
       const cy = Math.round(viewH * 0.22);
@@ -862,13 +970,46 @@
       playerPortraitStates.set(p.userId, { state, lowHp });
     }
 
-    // Track 3-frame trails for enemy projectiles
-    const activeIds = new Set<number>();
+    // Track 3-frame trails for enemy projectiles + dense billowing smoke trails for RPG/Salvo rockets
+    activeBulletIds.clear();
     const bullets = st.bullets || [];
     for (let i = 0; i < bullets.length; i++) {
       const b = bullets[i];
+      if ((b.kind === "rocket" || b.kind === "airstrike_missile" || b.kind === "homing" || b.kind === "highex") && !b.frozen) {
+        const spd = Math.hypot(b.vx || 0, b.vy || 0) || 1;
+        const nx = (b.vx || 0) / spd;
+        const ny = (b.vy || 0) / spd;
+        const tailX = b.x - nx * 7;
+        const tailY = b.y - ny * 7;
+        VFX.pool.spawnSmokePuff(
+          tailX + (Math.random() - 0.5) * 2,
+          tailY + (Math.random() - 0.5) * 2,
+          -nx * 22 + (Math.random() - 0.5) * 14,
+          -14 - Math.random() * 14,
+          4.2 + Math.random() * 1.8,
+          0.42 + Math.random() * 0.16
+        );
+        VFX.pool.spawnSmokePuff(
+          tailX - nx * 4,
+          tailY - ny * 4,
+          -nx * 12,
+          -20,
+          5.0,
+          0.52
+        );
+        if (Math.floor(ambientTime * 30 + i) % 2 === 0) {
+          VFX.pool.spawnSparks(tailX, tailY, 1, -nx);
+        }
+      } else if (b.kind === "flame") {
+        if (Math.floor(ambientTime * 60 + i) % 2 === 0) {
+          VFX.pool.spawnSparks(b.x, b.y, 1, b.vx >= 0 ? 1 : -1);
+        }
+        if (Math.floor(ambientTime * 20 + i) % 3 === 0) {
+          VFX.pool.spawnSmokePuff(b.x, b.y - 2, (Math.random() - 0.5) * 16, -24 - Math.random() * 14, 3.0, 0.28);
+        }
+      }
       if (b.fromPlayer || !b.id) continue;
-      activeIds.add(b.id);
+      activeBulletIds.add(b.id);
       let tr = bulletTrails.get(b.id);
       if (!tr) {
         tr = [];
@@ -878,20 +1019,50 @@
       if (tr.length > 3) tr.shift();
     }
     for (const id of bulletTrails.keys()) {
-      if (!activeIds.has(id)) bulletTrails.delete(id);
+      if (!activeBulletIds.has(id)) bulletTrails.delete(id);
+    }
+
+    // Emit rising bright-red pixel smoke plume & crimson sparks from thrown/landed signal flares
+    const grenades = st.grenades || [];
+    for (let i = 0; i < grenades.length; i++) {
+      const g = grenades[i];
+      if (g.kind !== "flare") continue;
+      VFX.pool.spawnSmokePuff(
+        g.x + (Math.random() - 0.5) * 3,
+        g.y - 4,
+        (Math.random() - 0.5) * 18,
+        -48 - Math.random() * 26,
+        3.6 + Math.random() * 2.0,
+        0.74,
+        "#ff2b45"
+      );
+      if (Math.floor(ambientTime * 30 + i) % 2 === 0) {
+        VFX.pool.spawnSmokePuff(
+          g.x + (Math.random() - 0.5) * 4,
+          g.y - 7,
+          (Math.random() - 0.5) * 14,
+          -62 - Math.random() * 22,
+          4.2,
+          0.85,
+          "#ff5c6c"
+        );
+      }
+      if (Math.floor(ambientTime * 20 + i) % 3 === 0) {
+        VFX.pool.spawnSparks(g.x, g.y - 4, 1, 0);
+      }
     }
 
     // Track falling boulders to emit pixelfx ground_slam when they crush or land
     const curBoulders = st.boulders || [];
-    const seenB = new Set<number>();
+    seenBoulderIds.clear();
     for (let i = 0; i < curBoulders.length; i++) {
       const b = curBoulders[i];
-      seenB.add(b.id);
+      seenBoulderIds.add(b.id);
       prevBoulderPos.set(b.id, { x: b.x, y: b.y });
     }
     for (const [bid, pos] of prevBoulderPos.entries()) {
-      if (!seenB.has(bid)) {
-        VFX.triggerEffect?.("ground_slam", pos.x, pos.y + 8, false);
+      if (!seenBoulderIds.has(bid)) {
+        VFX.triggerEffect?.("ground_slam", pos.x, pos.y + Math.round(SIM.TILE / 2), false);
         prevBoulderPos.delete(bid);
       }
     }
@@ -987,6 +1158,25 @@
         HUD.update(soloState, ambientTime, playerPortraitStates);
       } else if (mode === "online_play") {
         sendOnlineInput(false);
+        // Smooth 60Hz dead-reckoning between 20Hz authoritative snapshots (clamped <= 55ms!)
+        if (onlineView && onlineView.phase === "playing" && onlineExtrapTime < 0.055) {
+          const stepDt = Math.min(dt, 0.055 - onlineExtrapTime);
+          onlineExtrapTime += stepDt;
+          const pls = onlineView.players;
+          for (let i = 0; i < pls.length; i++) {
+            const pl = pls[i];
+            if (!pl.alive) continue;
+            pl.x += pl.vx * stepDt;
+            if (!pl.onGround) pl.y += pl.vy * stepDt;
+          }
+          const bls = onlineView.bullets;
+          for (let i = 0; i < bls.length; i++) {
+            const bl = bls[i];
+            if (bl.frozen) continue;
+            bl.x += bl.vx * stepDt;
+            bl.y += bl.vy * stepDt;
+          }
+        }
         if (onlineView && (onlineView.phase === "victory" || onlineView.phase === "defeat")) {
           endHoldTimer += dt;
           showOverlays();
