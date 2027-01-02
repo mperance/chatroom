@@ -180,20 +180,24 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
   assert.match(shortcuts[3][0], /像素横版破坏闯关/);
   assert.ok(shortcuts[3][0].includes('src="/games/brostrike/assets/portrait_rambone.png?v=bs4"'));
   for (const script of ["app.js", "game-fullscreen.js", "sail-stage.js", "cases.js"]) {
-    assert.ok(html.includes('src="' + script + '?v=sail6_bs11"'), script);
+    assert.ok(html.includes('src="' + script + '?v=sail6_bs12"'), script);
   }
-  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail6_bs11"'));
+  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail6_bs12"'));
 
   for (const urlPath of [
     "/games/sail",
-    "/sail-stage.js?v=sail6_bs11",
-    "/games/sail/index.html?embed=chatroom&v=sail6_bs11",
-    "/games/sail/assets/game-manifest.js?v=sail6_bs11",
-    "/games/sail/js/config.js?v=sail6_bs11",
-    "/games/sail/js/world.js?v=sail6_bs11",
-    "/games/sail/js/net.js?v=sail6_bs11",
-    "/games/sail/js/renderer.js?v=sail6_bs11",
-    "/games/sail/js/audio.js?v=sail6_bs11",
+    "/sail-stage.js?v=sail6_bs12",
+    "/games/sail/index.html?embed=chatroom&v=sail6_bs12",
+    "/games/sail/assets/game-manifest.js?v=sail6_bs12",
+    "/games/sail/js/config.js?v=sail6_bs12",
+    "/games/sail/js/item-demos.js?v=sail6_bs12",
+    "/games/sail/js/world.js?v=sail6_bs12",
+    "/games/sail/js/net.js?v=sail6_bs12",
+    "/games/sail/js/renderer.js?v=sail6_bs12",
+    "/games/sail/js/audio.js?v=sail6_bs12",
+    "/games/sail/assets/gif/mod_prism_laser.gif",
+    "/games/sail/assets/gif/mod_smoke_gen.gif",
+    "/games/sail/assets/gif/ammo_t7.gif",
     "/games/sail/assets/art/bg_ocean_vault.png",
     "/games/sail/assets/art/bg_harbor_dusk.png",
     "/games/sail/assets/art/bg_core5_storm.png",
@@ -271,7 +275,7 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
-  assert.equal(stuWs.authAck.clientVersion, "2027-01-02-bs11");
+  assert.equal(stuWs.authAck.clientVersion, "2027-01-02-bs12");
 
   const stuUid = stuLogin.data.self.userId;
   const buyVoucher = (tier, headers = stuHeaders) =>
@@ -1148,7 +1152,7 @@ test("sail stage forwards only its open same-origin iframe's sail messages and l
   }
   window.syncEconomyFromAuthAck({ points: 300, unlimitedPoints: false, snapshotVersion: 1 });
   window.openSailStage();
-  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail6_bs11");
+  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail6_bs12");
   window.onmessage({ origin, source, data: { type: "SAIL_READY" } });
   assert.equal(posted.at(-1).type, "SAIL_INIT");
   assert.equal(posted.at(-1).csPoints, 300);

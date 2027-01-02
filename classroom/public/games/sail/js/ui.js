@@ -62,6 +62,7 @@ window.SailGame = window.SailGame || {};
       this._bindCallbacks();
       this._initDraggablePanels();
       this._initTabletopDrag();
+      this._initItemTooltipEngine();
     }
 
     _bindCallbacks() {
@@ -121,6 +122,7 @@ window.SailGame = window.SailGame || {};
         this._clearInputs();
         this._cancelItemDrag();
         this._endPanelDrag();
+        this._hideItemTooltip();
       });
 
       window.addEventListener('contextmenu', (e) => {
@@ -147,6 +149,7 @@ window.SailGame = window.SailGame || {};
         this.world.keys[e.code] = true;
 
         if (e.code === 'Escape') {
+          this._hideItemTooltip();
           if (this.dragState && this.dragState.active) { this._cancelItemDrag(); e.preventDefault(); return; }
           if (this.activeModal) { this.closeModal(); e.preventDefault(); return; }
           if (this.world.mode === 'harbor' && this.harborTab !== 'overview') {
@@ -256,6 +259,7 @@ window.SailGame = window.SailGame || {};
         if (e.code === 'KeyQ') { this.world.triggerSmokescreen(); }
         if (e.code === 'KeyE') { this.world.triggerMine(); }
         if (e.code === 'KeyF' && !e.repeat) { this.world.triggerRepair(); }
+        if (e.code === 'KeyX' && !e.repeat && this.world.getCombinedEval().stats.sonarBoost) { this.world.triggerSonar(); }
         if (e.code === 'KeyT') { this.world.triggerExtraction(); }
         if (e.code === 'KeyG' || e.code === 'Enter') {
           const crate = this.world.getSearchableTarget();
@@ -528,6 +532,7 @@ window.SailGame = window.SailGame || {};
     }
 
     syncModeUI() {
+      this._hideItemTooltip();
       this.syncResetPermissionUI();
       const hub = $('harbor-hub');
       const hud = $('hud');
@@ -575,6 +580,7 @@ window.SailGame = window.SailGame || {};
     }
 
     renderHarborUI() {
+      this._hideItemTooltip();
       const w = this.world;
       if ($('harbor-gold')) $('harbor-gold').innerHTML = G.goldHtml(w.gold);
       this.syncCsPointsUI();
@@ -976,7 +982,8 @@ window.SailGame = window.SailGame || {};
 
     // ==================== 母港 TAB 2: 军需市集（6档装备舱 / 6档货舱背包 / 7级火药 / 火炮配件 / 变现回收） ====================
     _craftOnlyCard(meta, data) {
-      return `<div class="m-item-card ${data.rainbow ? 'tier-7' : 'laser-card'}">
+      return `<div class="m-item-card tier-${data.rainbow ? 7 : this._itemTierNum(meta.id)} ${data.rainbow ? 'tier-7' : 'laser-card'}" data-tip-item="${meta.id}">
+        ${this._tipBadgeHtml(meta.id)}
         <div class="m-item-top"><img src="${meta.file}" alt="${meta.name}" />
           <div><strong>${meta.name} ${this._tierPillHtml(meta.id)}</strong>
           <small>🔒 庇护所限定${data.rainbow ? '制造' : '红武'} · 需军需工坊 Lv.${data.reqWorkshopLv}</small></div>
@@ -1002,6 +1009,7 @@ window.SailGame = window.SailGame || {};
     }
 
     renderHarborMarket() {
+      this._hideItemTooltip();
       const body = $('harbor-panel-body');
       if (!body) return;
       const w = this.world;
@@ -1028,9 +1036,10 @@ window.SailGame = window.SailGame || {};
         const itemChip = (id, text) => {
           const meta = this.assets.getItemMeta(id);
           const tierColor = G.getItemTier(id)?.color || '#cbd5e1';
-          return `<div style="display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;background:rgba(15,23,40,0.65);border:1px solid rgba(148,163,184,0.16);border-left:3px solid ${tierColor};font-size:11px;color:#dbeafe;">
+          return `<div class="voucher-item-chip" data-tip-item="${id}" style="display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;background:rgba(10,20,29,0.78);border:1px solid rgba(184,135,59,0.28);border-left:3px solid ${tierColor};font-size:11px;color:#dbeafe;">
             ${meta && meta.file ? `<img src="${meta.file}" alt="${text}" style="width:22px;height:22px;image-rendering:pixelated;object-fit:contain;" />` : ''}
             <span>${text}</span>
+            ${this._tipBadgeHtml(id, true)}
           </div>`;
         };
         contentHtml = `
@@ -1081,7 +1090,7 @@ window.SailGame = window.SailGame || {};
           const lock = w.getMarketUnlockState ? w.getMarketUnlockState(rg.id) : { unlocked: true };
           const canBuy = lock.unlocked && w.gold >= rg.price;
           return `
-            <div class="m-item-card ${isCur ? 'active-eq' : ''}" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+            <div class="m-item-card tier-${this._itemTierNum(rg.id)} ${isCur ? 'active-eq' : ''}" data-tip-item="${rg.id}" data-tip-w="${rg.cols}×${rg.rows} 装备格" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
               <div class="m-item-top">
                 <img src="${meta.file}" alt="${rg.name}" />
                 <div>
@@ -1110,7 +1119,7 @@ window.SailGame = window.SailGame || {};
           const lock = w.getMarketUnlockState ? w.getMarketUnlockState(pk.id) : { unlocked: true };
           const canBuy = lock.unlocked && w.gold >= pk.price;
           return `
-            <div class="m-item-card ${isCur ? 'active-eq' : ''}" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+            <div class="m-item-card tier-${this._itemTierNum(pk.id)} ${isCur ? 'active-eq' : ''}" data-tip-item="${pk.id}" data-tip-w="${pk.cols}×${pk.rows} 货舱格" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
               <div class="m-item-top">
                 <img src="${meta.file}" alt="${pk.name}" />
                 <div>
@@ -1142,7 +1151,8 @@ window.SailGame = window.SailGame || {};
           const lock = w.getMarketUnlockState ? w.getMarketUnlockState(aid) : { unlocked: true };
           const canBuy = lock.unlocked && w.gold >= ad.packPrice;
           return `
-            <div class="m-item-card" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+            <div class="m-item-card tier-${this._itemTierNum(aid)}" data-tip-item="${aid}" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+              ${this._tipBadgeHtml(aid)}
               <div class="m-item-top">
                 <img src="${meta.file}" alt="${ad.name}" />
                 <div>
@@ -1171,7 +1181,8 @@ window.SailGame = window.SailGame || {};
           const totalCnt = allKits.filter((e) => e.item.id === kid).length;
           const cureTxt = kt.cureSlow ? ' · 灭火+解减速' : (kt.cureBurn ? ' · 熄灭灼烧' : '');
           return `
-            <div class="m-item-card" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+            <div class="m-item-card tier-${this._itemTierNum(kid)}" data-tip-item="${kid}" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+              ${this._tipBadgeHtml(kid)}
               <div class="m-item-top">
                 <img src="${meta.file}" alt="${kt.name}" />
                 <div>
@@ -1206,7 +1217,8 @@ window.SailGame = window.SailGame || {};
             ? `伤害 ${md.dmg}${md.count > 1 ? `×${md.count}` : ''} · 冷却 ${md.cd}s · 射程 ${md.range} · 占 ${m.size[0]}×${m.size[1]}`
             : `战斗配件 · 占 ${m.size[0]}×${m.size[1]}`;
           return `
-            <div class="m-item-card" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+            <div class="m-item-card tier-${this._itemTierNum(m.id)}" data-tip-item="${m.id}" style="${lock.unlocked ? '' : 'opacity:0.62;'}">
+              ${this._tipBadgeHtml(m.id)}
               <div class="m-item-top">
                 <img src="${m.file}" alt="${m.name}" />
                 <div>
@@ -1427,7 +1439,8 @@ window.SailGame = window.SailGame || {};
         const unlocked = wsLv >= r.reqLv;
         const canCraft = unlocked && w.gold >= r.cost;
         return `
-          <div class="ws-card ${r.rainbow ? 'tier-7' : r.kind === 'module' ? 'laser-card' : ''} ${unlocked ? '' : 'locked'}">
+          <div class="ws-card tier-${r.itemId ? this._itemTierNum(r.itemId) : 1} ${r.rainbow ? 'tier-7' : r.kind === 'module' ? 'laser-card' : ''} ${unlocked ? '' : 'locked'}" ${r.itemId ? `data-tip-item="${r.itemId}"` : ''}>
+            ${r.itemId ? this._tipBadgeHtml(r.itemId) : ''}
             <div>
               ${r.itemId ? `<img class="recipe-icon" src="${this.assets.getItemMeta(r.itemId).file}" alt="" />` : ''}
               <strong class="${r.rainbow ? 'rainbow-pill' : ''}">${r.name}</strong>
@@ -1589,7 +1602,7 @@ window.SailGame = window.SailGame || {};
         const cnt = counts[aid] || 0;
         const active = selId === aid;
         return `
-          <button class="ammo-slot ${ad.rainbow ? 'rainbow' : ''} ${active ? 'active' : ''} ${cnt <= 0 ? 'empty' : ''}" data-sel-ammo="${aid}" title="[${idx + 1}] ${ad.name} · 伤害${Math.round(ad.dmgMult * 100)}% · 破甲${Math.round(ad.armorPen * 100)}%">
+          <button class="ammo-slot ${ad.rainbow ? 'rainbow' : ''} ${active ? 'active' : ''} ${cnt <= 0 ? 'empty' : ''}" data-sel-ammo="${aid}" data-tip-item="${aid}" aria-label="[${idx + 1}] ${ad.name} 发射药">
             <span class="a-key">${idx + 1}</span>
             <img src="${meta.file}" alt="${ad.short}" />
             <span class="a-cnt" style="color:${cnt > 0 ? ad.color : '#f25f5c'}">${cnt}</span>
@@ -1676,7 +1689,11 @@ window.SailGame = window.SailGame || {};
         }
       }
       const hpPct = Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100));
-      if ($('hud-hp-fill')) $('hud-hp-fill').style.width = hpPct + '%';
+      if ($('hud-hp-fill')) {
+        $('hud-hp-fill').style.width = hpPct + '%';
+        const hpWrap = $('hud-hp-fill').parentElement;
+        if (hpWrap && hpWrap.classList) hpWrap.classList.toggle('low-hp', hpPct <= 30 && p.hp > 0);
+      }
       if ($('hud-hp-text')) {
         $('hud-hp-text').textContent = (p.maxShield > 0 && p.shield > 0)
           ? `${Math.ceil(p.hp)} / ${p.maxHp} (+${Math.ceil(p.shield)}🔷)`
@@ -1709,8 +1726,27 @@ window.SailGame = window.SailGame || {};
       if (bossBar) {
         if (w.nearBoss && !w.nearBoss.dead && !this.activeModal) {
           bossBar.style.display = 'flex';
-          if ($('boss-name')) $('boss-name').textContent = `[${w.nearBoss.armorTier || 5}级甲] ${w.nearBoss.name}`;
+          bossBar.classList.toggle('enraged', !!w.nearBoss.enraged);
+          const bTier = w.nearBoss.armorTier || 5;
+          if ($('boss-name')) $('boss-name').textContent = `[${bTier}级甲] ${w.nearBoss.name}`;
           if ($('boss-hp-fill')) $('boss-hp-fill').style.width = Math.max(0, (w.nearBoss.hp / w.nearBoss.maxHp) * 100) + '%';
+          const bArmor = $('boss-armor-fill');
+          if (bArmor) {
+            const fallbackMax = (G.ARMOR_MAX_BY_TIER && G.ARMOR_MAX_BY_TIER[bTier]) || w.nearBoss.maxHp || 1;
+            const maxBArmor = Math.max(1, w.nearBoss.maxArmorHp || fallbackMax);
+            const bCur = Math.max(0, w.nearBoss.armorHp != null ? w.nearBoss.armorHp : maxBArmor);
+            bArmor.style.width = (100 * bCur / Math.max(1, maxBArmor)) + '%';
+            const tierColor = (G.AMMO_TYPES && G.AMMO_TYPES[`ammo_t${bTier}`] && G.AMMO_TYPES[`ammo_t${bTier}`].color) || '#38bdf8';
+            bArmor.style.backgroundColor = bCur > 0 ? tierColor : '#27313c';
+            if (bArmor.parentElement) {
+              bArmor.parentElement.setAttribute?.('aria-valuemax', Math.round(maxBArmor));
+              bArmor.parentElement.setAttribute?.('aria-valuenow', Math.round(bCur));
+            }
+            if ($('boss-armor-lbl')) {
+              $('boss-armor-lbl').textContent = bCur > 0 ? `🛡️ ${bTier}级甲` : '⚠️ 已破甲';
+              $('boss-armor-lbl').style.color = bCur > 0 ? '#e3f3ff' : '#ff8e8b';
+            }
+          }
         } else {
           bossBar.style.display = 'none';
         }
@@ -1767,6 +1803,12 @@ window.SailGame = window.SailGame || {};
         if (lbl) lbl.textContent = isChan ? `${armor ? '修甲' : '修血'} ${w.repairChannel.healPerSec}/s` : (kitsNow.length ? `${armor ? '修甲' : '维修'}×${kitsNow.length}` : '无修包');
       }
 
+      const dashModItem = (w.armory && w.armory.items || []).find((i) => G.MODULES_DATA[i.id] && G.MODULES_DATA[i.id].unlocksDash);
+      const dashTipId = dashModItem ? dashModItem.id : 'mod_sail';
+      if ($('btn-dash') && $('btn-dash').dataset && $('btn-dash').dataset.tipItem !== dashTipId) $('btn-dash').dataset.tipItem = dashTipId;
+      const bestKitId = this._bestRepairKitId();
+      if ($('btn-repair') && $('btn-repair').dataset && $('btn-repair').dataset.tipItem !== bestKitId) $('btn-repair').dataset.tipItem = bestKitId;
+
       this._setSkillCD('btn-dash', p.dashCd, 3.8);
       this._setSkillCD('btn-smoke', p.smokeCd, 13);
       this._setSkillCD('btn-mine', p.mineCd, 9.5);
@@ -1796,12 +1838,25 @@ window.SailGame = window.SailGame || {};
       if (!btn) return;
       const mask = btn.querySelector('.cd-mask');
       if (!mask) return;
+      this._skillCdPrev = this._skillCdPrev || {};
+      const prev = this._skillCdPrev[id] || 0;
+      this._skillCdPrev[id] = cd;
       if (cd > 0.05) {
-        mask.style.height = Math.min(100, (cd / maxCd) * 100) + '%';
+        const pct = Math.max(0, Math.min(100, (cd / Math.max(0.1, maxCd)) * 100));
+        mask.style.height = '100%';
+        if (mask.style.setProperty) mask.style.setProperty('--cdp', pct.toFixed(1) + '%');
         mask.textContent = cd.toFixed(1);
+        btn.classList.toggle('on-cd', true);
       } else {
         mask.style.height = '0%';
         mask.textContent = '';
+        btn.classList.toggle('on-cd', false);
+        if (prev > 0.05) {
+          btn.classList.remove('cd-ready');
+          btn.classList.add('cd-ready');
+          clearTimeout(this['_cdReadyTimer_' + id]);
+          this['_cdReadyTimer_' + id] = setTimeout(() => btn.classList.remove('cd-ready'), 900);
+        }
       }
     }
 
@@ -2055,6 +2110,7 @@ window.SailGame = window.SailGame || {};
 
     _beginItemDrag(opts, e) {
       if (!e || e.button !== 0) return;
+      this._hideItemTooltip();
       this._cancelItemDrag();
       const isDockShip = opts.source === 'dock_ship';
       const meta = isDockShip ? this.assets.getShipMeta(opts.itemId) : this.assets.getItemMeta(opts.itemId);
@@ -2092,8 +2148,7 @@ window.SailGame = window.SailGame || {};
       d.active = true;
       d.lastX = cx;
       d.lastY = cy;
-      const tip = $('cg-tooltip');
-      if (tip) tip.style.display = 'none';
+      this._hideItemTooltip();
       if (d.originEl) d.originEl.classList.add('is-lifted');
       for (const bid of ['stash-board', 'cg-board', 'safe-board', 'armory-board', 'crate-board', 'crate-armory-board']) {
         const b = this._scopeEl(bid);
@@ -2743,6 +2798,7 @@ window.SailGame = window.SailGame || {};
     }
 
     _refreshActiveCargoView() {
+      this._hideItemTooltip();
       if (this.world.mode === 'harbor' && !this.activeModal) {
         this.renderHarborUI();
         return;
@@ -2779,8 +2835,7 @@ window.SailGame = window.SailGame || {};
       }
       if ($('modal-body')) $('modal-body').innerHTML = '';
       this._clearInputs();
-      const tip = $('cg-tooltip');
-      if (tip) tip.style.display = 'none';
+      this._hideItemTooltip();
       this.world._recalcPlayerStats(false);
       this.world.saveGame();
     }
@@ -3017,9 +3072,9 @@ window.SailGame = window.SailGame || {};
           : (it.kind === 'kit' ? `<span class="cg-qty" style="color:${tier.color};">${Math.round(it.hpLeft || (G.REPAIR_KITS && G.REPAIR_KITS[it.id]?.maxHp) || 120)}HP</span>` : '');
         return `
           <div class="cg-item ${it.kind} tier-${tier.id} ${isSel ? 'selected' : ''} ${hasSyn ? 'synergized' : ''}"
-               data-uid="${it.uid}" data-size="${it.w}x${it.h}"
+               data-uid="${it.uid}" data-size="${it.w}x${it.h}" data-tip-item="${it.id}" data-tip-port="${portId || ''}"
                style="left:${it.x * cellPx + 2}px;top:${it.y * cellPx + 2}px;width:${it.w * cellPx - 4}px;height:${it.h * cellPx - 4}px;"
-               title="${meta.name} [${tier.name} · ${it.w}×${it.h}] — ${itemDescription(it.id, meta)}">
+               aria-label="${meta.name} ${tier.name}品质 ${it.w}×${it.h}格">
             ${priceBadge}
             ${qtyBadge}
             <img src="${meta.file}" class="${it.rotated ? 'rot90' : ''}" />
@@ -3048,7 +3103,7 @@ window.SailGame = window.SailGame || {};
             const tier = G.getItemTier ? G.getItemTier(it.id) : { id: 1, short: '白', color: '#cbd5e1' };
             const isSel = it.uid === this.selectedUid;
             return `
-              <div class="hold-chip ${isSel ? 'selected' : ''}" style="border-color:${tier.color};" data-uid="${it.uid}" data-tray-src="${opts.traySrc || 'tray'}">
+              <div class="hold-chip ${isSel ? 'selected' : ''}" style="border-color:${tier.color};" data-uid="${it.uid}" data-tray-src="${opts.traySrc || 'tray'}" data-tip-item="${it.id}">
                 <img src="${meta.file}" />
                 <span>${meta.name} (${it.baseW}×${it.baseH})</span>
               </div>`;
@@ -3107,6 +3162,325 @@ window.SailGame = window.SailGame || {};
         </div>`;
     }
 
+    // ==================== 全场景统一「悬停动图战术提示卡」引擎 ====================
+    _getTipEl() {
+      let tipEl = $('cg-tooltip');
+      if (!tipEl && typeof document !== 'undefined' && document.createElement) {
+        tipEl = document.createElement('div');
+        tipEl.id = 'cg-tooltip';
+        if (document.body && document.body.appendChild) document.body.appendChild(tipEl);
+      }
+      return tipEl || null;
+    }
+
+    _initItemTooltipEngine() {
+      this._tipLastKey = '';
+      this._tipRenderCount = 0;
+      if (this._tipEngineBound || typeof window === 'undefined' || !window.addEventListener) return;
+      this._tipEngineBound = true;
+      window.addEventListener('pointerover', (e) => this._onTipPointerOver(e));
+      window.addEventListener('pointermove', (e) => this._onTipPointerMove(e));
+      window.addEventListener('pointerout', (e) => this._onTipPointerOut(e));
+      window.addEventListener('scroll', () => this._hideItemTooltip(), true);
+    }
+
+    _getItemDemo(itemId) {
+      const demos = G.ITEM_DEMOS;
+      return (demos && typeof demos === 'object' && itemId && demos[itemId]) ? demos[itemId] : null;
+    }
+
+    _isDemoCapable(itemId) {
+      if (!itemId) return false;
+      return !!(G.MODULES_DATA[itemId] || (G.REPAIR_KITS && G.REPAIR_KITS[itemId]) || (G.AMMO_TYPES && G.AMMO_TYPES[itemId]));
+    }
+
+    _itemTierNum(id) {
+      const t = (id && G.getItemTier) ? G.getItemTier(id) : null;
+      return (t && t.id) || (G.MODULES_DATA[id] && G.MODULES_DATA[id].tier) || 1;
+    }
+
+    _tipBadgeHtml(id, compact = false) {
+      if (!this._isDemoCapable(id)) return '';
+      return compact
+        ? `<span class="tip-demo-chip" aria-hidden="true">▶</span>`
+        : `<span class="tip-demo-badge" aria-hidden="true">▶ 悬停预览</span>`;
+    }
+
+    _findTipHost(node) {
+      let el = node;
+      let guard = 0;
+      while (el && guard++ < 32) {
+        if (el.dataset && el.dataset.tipItem) return el;
+        el = el.parentElement || null;
+      }
+      return null;
+    }
+
+    _bestRepairKitId() {
+      const kits = this.world.getCarriedRepairKits ? this.world.getCarriedRepairKits(false) : [];
+      const top = kits && kits[0] && kits[0].item;
+      return (top && G.REPAIR_KITS && G.REPAIR_KITS[top.id]) ? top.id : 'kit_t2';
+    }
+
+    _resolveHostTipItem(host, itemId) {
+      if (!host) return itemId;
+      if (host.id === 'btn-dash' && this.world.armory) {
+        const equipped = (this.world.armory.items || []).find((i) => G.MODULES_DATA[i.id] && G.MODULES_DATA[i.id].unlocksDash);
+        return equipped ? equipped.id : (itemId || 'mod_sail');
+      }
+      if (host.id === 'btn-repair') return this._bestRepairKitId();
+      return itemId;
+    }
+
+    _findTipItemInstance(host) {
+      const uid = Number(host && (host.dataset.tipUid || host.dataset.uid || host.dataset.crateUid));
+      if (!uid) return null;
+      if (host.dataset.crateUid) {
+        const crate = this.world.getCrateById ? this.world.getCrateById(host.dataset.tipCrate || this.world.activeCrateId) : null;
+        const list = crate ? [...(crate.armoryItems || []), ...(crate.items || [])] : [];
+        return list.find((i) => i.uid === uid && i.revealed) || null;
+      }
+      const grids = [...(this.world.stashFloors || []), this.world.stash, this.world.cargo, this.world.safeBox, this.world.armory].filter(Boolean);
+      for (const g of grids) {
+        const found = (g.items || []).find((i) => i.uid === uid) || (g.holding || []).find((i) => i.uid === uid);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    _instanceTipDetail(it, portId) {
+      const gd = G.GOODS_DATA && G.GOODS_DATA[it.id];
+      const md = G.MODULES_DATA && G.MODULES_DATA[it.id];
+      const ad = G.AMMO_TYPES && G.AMMO_TYPES[it.id];
+      const kt = G.REPAIR_KITS && G.REPAIR_KITS[it.id];
+      let wgt = 1;
+      try { wgt = this.world.getItemWeight ? this.world.getItemWeight(it) : (gd ? gd.weight : (md ? md.weight : 1)); } catch (_) { wgt = (gd && gd.weight) || (md && md.weight) || 1; }
+      let valStr = `装备区模块 · ${wgt}t`;
+      if (it.kind === 'ammo' && ad) {
+        valStr = `弹药 ×${it.qty || 0} · ${ad.penTier || ad.tier}级穿甲 · 贴火炮享联动`;
+      } else if (it.kind === 'kit' && kt) {
+        valStr = `剩余 ${Math.round(it.hpLeft || kt.maxHp)}/${kt.maxHp}HP · 维修 ${kt.healPerSec}/s`;
+      } else if (it.kind === 'rig') {
+        valStr = `装备舱 · 拖入「⚔️ 装备舱」槽更换`;
+      } else if (it.kind === 'pack') {
+        valStr = `货舱背包 · 拖入「🎒 货舱槽」更换`;
+      } else if (it.kind === 'good' && this.world.getSellPriceAdjusted) {
+        const curP = this.world.getSellPriceAdjusted(it, portId || 'port_sunhaven', this.world.getCombinedEval());
+        valStr = portId && portId !== 'harbor' ? `本港估价 ${G.goldHtml(curP)}` : `基准估值约 ${G.goldHtml(curP)}`;
+      }
+      const dragHint = it.id === 'good_chest' && this.world.mode === 'harbor'
+        ? '（🎁 在仓库/船舱双击或点「开启藏宝箱」直接爆金币+惊喜珍宝！）'
+        : (it.kind === 'rig'
+          ? '（拖入右侧「⚔️ 装备舱」槽直接更换，或双击装备）'
+          : (it.kind === 'pack'
+            ? '（拖入右侧「🎒 货舱槽」直接更换，或双击装备）'
+            : (it.kind === 'kit'
+              ? '（按 F 修血，满血后再按 F 修甲）'
+              : (it.kind === 'ammo'
+                ? '（拖入装备区紧贴火炮触发射速/增伤联动！）'
+                : (it.kind === 'good' ? '（可拖入秘密保险箱）' : '')))));
+      let activeTags = [];
+      try {
+        const ev = this.world.getCombinedEval();
+        activeTags = ((ev.itemBonuses && ev.itemBonuses[it.uid] && ev.itemBonuses[it.uid].tags) || []).map(synergyLabel);
+      } catch (_) { activeTags = []; }
+      return { valStr, dragHint, activeTags };
+    }
+
+    _buildHostTipExtra(host, itemId) {
+      const extra = { uid: '' };
+      if (!host || !host.dataset) return extra;
+      if (host.dataset.crateUid) {
+        const it = this._findTipItemInstance(host);
+        if (it) {
+          const det = this._instanceTipDetail(it, null);
+          extra.uid = String(it.uid);
+          extra.valStr = det.valStr;
+          extra.activeTags = [];
+          extra.wText = `${it.w}×${it.h} 格`;
+          extra.subText = '🖱️ 按住拖入右侧对应舱位，或双击极速装走';
+        }
+        return this._finalizeTipExtra(host, extra);
+      }
+      if (host.dataset.uid && !host.dataset.selAmmo) {
+        const it = this._findTipItemInstance(host);
+        if (it) {
+          const portId = host.dataset.tipPort || (this.world.mode === 'harbor' ? 'harbor' : null);
+          const det = this._instanceTipDetail(it, portId);
+          extra.uid = String(it.uid);
+          extra.valStr = det.valStr;
+          extra.activeTags = det.activeTags;
+          extra.wText = `${it.w}×${it.h} 格`;
+          extra.subText = det.activeTags.length
+            ? `✋ 按住自由拖动 · R/右键原地旋转${det.dragHint}`
+            : `✋ 按住自由拖动${det.dragHint} · R/右键旋转`;
+          return this._finalizeTipExtra(host, extra);
+        }
+      }
+      if (host.dataset.selAmmo) {
+        const aid = host.dataset.selAmmo;
+        const ad = G.AMMO_TYPES && G.AMMO_TYPES[aid];
+        if (ad) {
+          const cnt = (this.world.getAmmoCounts(false) || {})[aid] || 0;
+          const idx = (G.AMMO_ORDER || []).indexOf(aid);
+          extra.wText = idx >= 0 ? `快捷键 [${idx + 1}]` : '弹药';
+          extra.valStr = `随船余量 ${cnt} 发 · ${ad.penTier || ad.tier}级穿甲 · 伤害 ${Math.round(ad.dmgMult * 100)}% · 破甲 ${Math.round((ad.armorPen || 0) * 100)}%`;
+          extra.subText = cnt > 0 ? '🖱️ 点击切换为该弹药 · 或按数字键 1~7 快速切换' : '⚠️ 弹药已耗尽！回港补充或工坊制造后可使用';
+        }
+        return this._finalizeTipExtra(host, extra);
+      }
+      if (host.id === 'btn-dash' || host.id === 'btn-smoke' || host.id === 'btn-mine' || host.id === 'btn-repair') {
+        const ev = this.world.getCombinedEval ? (this.world.getCombinedEval().stats || {}) : {};
+        const p = this.world.player || {};
+        if (host.id === 'btn-dash') {
+          extra.wText = 'Space';
+          extra.valStr = `疾驰突进 · 基础冷却 3.8s${p.dashCd > 0.05 ? ` · 当前冷却 ${p.dashCd.toFixed(1)}s` : ''}`;
+          extra.subText = ev.hasDashMod ? '✅ 模块已就绪：按 Space 或右键触发疾驰' : '🔒 未装备：在武器库放入【疾风副帆】或【蒸汽涡轮】解锁';
+        } else if (host.id === 'btn-smoke') {
+          extra.wText = '快捷键 Q';
+          extra.valStr = `海雾烟幕 · 基础冷却 13s${p.smokeCd > 0.05 ? ` · 当前冷却 ${p.smokeCd.toFixed(1)}s` : ''}`;
+          extra.subText = ev.hasSmokeMod ? '✅ 模块已就绪：按 Q 释放烟幕掩护维修或撤离' : '🔒 未装备：在武器库放入【海雾烟幕发生器】解锁';
+        } else if (host.id === 'btn-mine') {
+          extra.wText = '快捷键 E';
+          extra.valStr = `追踪鱼雷 · 基础冷却 9.5s${p.mineCd > 0.05 ? ` · 当前冷却 ${p.mineCd.toFixed(1)}s` : ''}`;
+          extra.subText = ev.hasTorpedoMod ? '✅ 模块已就绪：按 E 投放高爆追踪鱼雷' : '🔒 未装备：在武器库放入【潜航鱼雷水雷架】解锁';
+        } else {
+          const kits = this.world.getCarriedRepairKits ? this.world.getCarriedRepairKits(false) : [];
+          extra.wText = '快捷键 F';
+          extra.valStr = `携带维修包 ×${kits.length} · 自动消耗最高品质修包`;
+          extra.subText = (kits.length || (this.world.repairChannel && this.world.repairChannel.active))
+            ? '✅ 按 F 修血，满血后再按 F 修甲；读条中再按 F 取消'
+            : '🔒 未携带可用维修包：军需市集或工坊补给后可使用';
+        }
+        return this._finalizeTipExtra(host, extra);
+      }
+      return this._finalizeTipExtra(host, extra);
+    }
+
+    _finalizeTipExtra(host, extra) {
+      if (host && host.dataset) {
+        if (host.dataset.tipW) extra.wText = host.dataset.tipW;
+        if (host.dataset.tipVal) extra.valStr = host.dataset.tipVal;
+        if (host.dataset.tipSub) extra.subText = host.dataset.tipSub;
+      }
+      return extra;
+    }
+
+    _onTipPointerOver(e) {
+      if (this.dragState && this.dragState.active) { this._hideItemTooltip(); return; }
+      const host = this._findTipHost(e && e.target);
+      if (!host) return;
+      if (e.relatedTarget && this._findTipHost(e.relatedTarget) === host) return;
+      const rawId = host.dataset.tipItem;
+      const itemId = this._resolveHostTipItem(host, rawId);
+      this._showItemTooltip(itemId, e, this._buildHostTipExtra(host, itemId));
+    }
+
+    _onTipPointerMove(e) {
+      if (this.dragState && this.dragState.active) { this._hideItemTooltip(); return; }
+      const host = this._findTipHost(e && e.target);
+      if (!host) {
+        const tipEl = $('cg-tooltip');
+        if (tipEl && tipEl.style && tipEl.style.display === 'block') this._hideItemTooltip();
+        return;
+      }
+      const itemId = this._resolveHostTipItem(host, host.dataset.tipItem);
+      const tipEl = this._getTipEl();
+      const uidHint = String(host.dataset.uid || host.dataset.crateUid || '');
+      if (tipEl && tipEl.style && tipEl.style.display === 'block' && tipEl.dataset
+        && tipEl.dataset.itemId === itemId && (tipEl.dataset.tipUid || '') === uidHint) {
+        this._positionItemTooltip(e);
+        return;
+      }
+      this._showItemTooltip(itemId, e, this._buildHostTipExtra(host, itemId));
+    }
+
+    _onTipPointerOut(e) {
+      const host = this._findTipHost(e && e.target);
+      if (!host) return;
+      const nextHost = e && e.relatedTarget ? this._findTipHost(e.relatedTarget) : null;
+      if (nextHost === host) return;
+      if (!nextHost) this._hideItemTooltip();
+    }
+
+    _hideItemTooltip() {
+      this._tipLastKey = '';
+      const tipEl = $('cg-tooltip');
+      if (tipEl && tipEl.style) tipEl.style.display = 'none';
+    }
+
+    _positionItemTooltip(evt) {
+      const tipEl = this._getTipEl();
+      if (!tipEl) return;
+      const vw = (typeof window !== 'undefined' && window.innerWidth) || 1280;
+      const vh = (typeof window !== 'undefined' && window.innerHeight) || 720;
+      const tw = Math.min(tipEl.offsetWidth || 316, Math.max(120, vw - 16));
+      const th = Math.min(tipEl.offsetHeight || 320, Math.max(120, vh - 16));
+      const cx = (evt && typeof evt.clientX === 'number') ? evt.clientX : Math.round(vw / 2);
+      const cy = (evt && typeof evt.clientY === 'number') ? evt.clientY : Math.round(vh / 2);
+      const margin = 8, gap = 18;
+      let left = cx + gap;
+      if (left + tw > vw - margin) left = cx - tw - gap;
+      let top = cy + 14;
+      if (top + th > vh - margin) top = cy - th - 14;
+      left = Math.max(margin, Math.min(left, Math.max(margin, vw - tw - margin)));
+      top = Math.max(margin, Math.min(top, Math.max(margin, vh - th - margin)));
+      tipEl.style.left = Math.round(left) + 'px';
+      tipEl.style.top = Math.round(top) + 'px';
+    }
+
+    _showItemTooltip(itemId, evt, extra = {}) {
+      if (!itemId || (this.dragState && this.dragState.active)) { this._hideItemTooltip(); return; }
+      const tipEl = this._getTipEl();
+      if (!tipEl) return;
+      const meta = (this.assets && this.assets.getItemMeta) ? this.assets.getItemMeta(itemId) : null;
+      const demo = this._getItemDemo(itemId);
+      if (!meta && !demo) { this._hideItemTooltip(); return; }
+      const name = meta ? meta.name : itemId;
+      const tier = (G.getItemTier && G.getItemTier(itemId)) || { id: 1, name: '普通', color: '#cbd5e1' };
+      const valStr = extra.valStr || '';
+      const wText = extra.wText || (meta && meta.size ? `${meta.size[0]}×${meta.size[1]} 格` : '');
+      const activeTags = (extra.activeTags || []).map((s) => synergyLabel(String(s)));
+      const subText = extra.subText || '';
+      const safeGif = demo && demo.gif ? String(demo.gif).replace(/[^a-zA-Z0-9_\-./]/g, '') : '';
+      const demoKey = demo ? `${safeGif}~${demo.keyBadge || ''}~${demo.effectTag || ''}~${demo.howToUse || ''}~${Array.isArray(demo.stats) ? demo.stats.join(',') : ''}` : 'plain';
+      const key = [itemId, extra.uid || '', valStr, wText, activeTags.join(','), subText, demoKey].join('|');
+
+      if (key !== this._tipLastKey) {
+        const esc = (s) => escapeText(s).replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+        const desc = (meta ? itemDescription(itemId, meta) : '') || '';
+        const statList = demo && Array.isArray(demo.stats) ? demo.stats : [];
+        let html = `<div class="tip-qbar" style="background:linear-gradient(90deg, ${tier.color}, ${tier.color}88 60%, ${tier.color});"></div><div class="tip-pad">`;
+        html += `<div class="tip-hd"><b style="color:${tier.color}">[${esc(tier.name)}] ${esc(name)}</b><span>${esc(wText)}</span></div>`;
+        if (demo && safeGif) {
+          html += `<div class="tip-gif-stage"><img class="tip-gif-img" src="${esc(safeGif)}" alt="${esc(name)}" />`;
+          if (demo.keyBadge) html += `<span class="tip-gif-key">${esc(demo.keyBadge)}</span>`;
+          if (demo.effectTag) html += `<span class="tip-gif-tag">${esc(demo.effectTag)}</span>`;
+          html += `</div>`;
+          if (demo.howToUse) html += `<div class="tip-usage"><b>用法</b><span>${esc(demo.howToUse)}</span></div>`;
+          if (statList.length) html += `<div class="tip-stats">${statList.map((s) => `<i>${esc(s)}</i>`).join('')}</div>`;
+        } else if (demo) {
+          if (demo.effectTag || demo.keyBadge) html += `<div class="tip-stats">${demo.keyBadge ? `<i>${esc(demo.keyBadge)}</i>` : ''}${demo.effectTag ? `<i>${esc(demo.effectTag)}</i>` : ''}</div>`;
+          if (Array.isArray(demo.stats) && demo.stats.length) html += `<div class="tip-stats">${demo.stats.map((s) => `<i>${esc(s)}</i>`).join('')}</div>`;
+          if (demo.howToUse) html += `<div class="tip-usage"><b>用法</b><span>${esc(demo.howToUse)}</span></div>`;
+        }
+        if (desc) html += `<div class="tip-desc">${esc(desc)}</div>`;
+        if (valStr) html += `<div class="tip-val">${esc(valStr)}</div>`;
+        if (activeTags.length) html += `<div class="tip-act">✨ 已生效：${esc(activeTags.join(' · '))}</div>`;
+        if (subText) html += `<div class="tip-sub">${esc(subText)}</div>`;
+        html += `</div>`;
+        tipEl.innerHTML = html;
+        if (tipEl.dataset) {
+          tipEl.dataset.itemId = itemId;
+          tipEl.dataset.tipUid = String(extra.uid || '');
+        }
+        this._tipLastKey = key;
+        this._tipRenderCount = (this._tipRenderCount || 0) + 1;
+      }
+      if (tipEl.style) tipEl.style.display = 'block';
+      this._positionItemTooltip(evt);
+    }
+
     _bindGridEvents(opts) {
       const board = this._scopeEl(opts.boardId);
       if (!board) return;
@@ -3116,64 +3490,20 @@ window.SailGame = window.SailGame || {};
       const portId = opts.portId || null;
       const combEv = this.world.getCombinedEval();
 
-      let tipEl = $('cg-tooltip');
-      if (!tipEl) {
-        tipEl = document.createElement('div');
-        tipEl.id = 'cg-tooltip';
-        document.body.appendChild(tipEl);
-      }
-      const hideTip = () => { tipEl.style.display = 'none'; };
-      const showTip = (uid, evt) => {
-        if (this.dragState && this.dragState.active) { hideTip(); return; }
-        const it = grid.items.find((i) => i.uid === uid) || grid.holding.find((i) => i.uid === uid);
-        if (!it) { hideTip(); return; }
-        const meta = this.assets.getItemMeta(it.id);
-        const tier = G.getItemTier ? G.getItemTier(it.id) : { id: 1, name: '普通', color: '#cbd5e1' };
-        const gd = G.GOODS_DATA[it.id];
-        const md = G.MODULES_DATA[it.id];
-        const ad = G.AMMO_TYPES && G.AMMO_TYPES[it.id];
-        const kt = G.REPAIR_KITS && G.REPAIR_KITS[it.id];
-        const activeTags = (combEv.itemBonuses[it.uid]?.tags || []).map(synergyLabel);
-        const wgt = gd ? gd.weight : (md ? md.weight : 1);
-        let valStr = `装备区模块 · ${wgt}t`;
-        if (it.kind === 'ammo' && ad) {
-          valStr = `弹药 ×${it.qty || 0} · ${ad.penTier || ad.tier}级穿甲 · 贴火炮享联动`;
-        } else if (it.kind === 'kit' && kt) {
-          valStr = `剩余 ${Math.round(it.hpLeft || kt.maxHp)}/${kt.maxHp}HP · 维修 ${kt.healPerSec}/s`;
-        } else if (it.kind === 'rig') {
-          valStr = `装备舱 · 拖入「⚔️ 装备舱」槽更换`;
-        } else if (it.kind === 'pack') {
-          valStr = `货舱背包 · 拖入「🎒 货舱槽」更换`;
-        } else if (it.kind === 'good') {
-          const curP = this.world.getSellPriceAdjusted(it, portId || 'port_sunhaven', combEv);
-          valStr = portId ? `本港估价 ${G.goldHtml(curP)}` : `基准估值约 ${G.goldHtml(curP)}`;
-        }
-        const dragHint = it.id === 'good_chest' && this.world.mode === 'harbor'
-          ? '（🎁 在仓库/船舱双击或点「开启藏宝箱」直接爆金币+惊喜珍宝！）'
-          : (it.kind === 'rig'
-            ? '（拖入右侧「⚔️ 装备舱」槽直接更换，或双击装备）'
-            : (it.kind === 'pack'
-              ? '（拖入右侧「🎒 货舱槽」直接更换，或双击装备）'
-              : (it.kind === 'kit'
-                ? '（按 F 修血，满血后再按 F 修甲）'
-                : (it.kind === 'ammo'
-                  ? '（拖入装备区紧贴火炮触发射速/增伤联动！）'
-                  : (it.kind === 'good' ? '（可拖入秘密保险箱）' : '')))));
-        tipEl.innerHTML = `
-          <div class="tip-hd"><b style="color:${tier.color}">[${tier.name}] ${meta.name}</b><span>${it.w}×${it.h} · ${valStr}</span></div>
-          <div class="tip-desc">${itemDescription(it.id, meta)}</div>
-          ${activeTags.length ? `<div class="tip-act">✨ 已生效：${activeTags.join(' · ')}</div>` : `<div class="tip-sub">✋ 按住自由拖动${dragHint} · R/右键旋转</div>`}`;
-        tipEl.style.display = 'block';
-        const tx = Math.min((window.innerWidth || 1280) - 285, evt.clientX + 16);
-        const ty = Math.min((window.innerHeight || 720) - 135, evt.clientY + 14);
-        tipEl.style.left = Math.max(10, tx) + 'px';
-        tipEl.style.top = Math.max(10, ty) + 'px';
-      };
+      this._getTipEl();
+      const hideTip = () => this._hideItemTooltip();
 
       board.querySelectorAll('.cg-item').forEach((el) => {
         const uid = Number(el.dataset.uid);
-        el.onmouseenter = (e) => showTip(uid, e);
-        el.onmousemove = (e) => showTip(uid, e);
+        el.onmouseenter = (e) => {
+          const it = grid.items.find((i) => i.uid === uid) || grid.holding.find((i) => i.uid === uid);
+          if (!it) { hideTip(); return; }
+          this._showItemTooltip(it.id, e, this._buildHostTipExtra(el, it.id));
+        };
+        el.onmousemove = (e) => {
+          const tipEl = this._getTipEl();
+          if (tipEl && tipEl.style.display === 'block' && tipEl.dataset.itemId) this._positionItemTooltip(e);
+        };
         el.onmouseleave = () => hideTip();
         el.onmousedown = (e) => {
           if (e.button !== 0) return;
@@ -3243,8 +3573,15 @@ window.SailGame = window.SailGame || {};
         $(opts.trayId).querySelectorAll('.hold-chip').forEach((el) => {
           const uid = Number(el.dataset.uid);
           const traySrc = el.dataset.traySrc || 'tray';
-          el.onmouseenter = (e) => showTip(uid, e);
-          el.onmousemove = (e) => showTip(uid, e);
+          el.onmouseenter = (e) => {
+            const it = grid.holding.find((i) => i.uid === uid);
+            if (!it) { hideTip(); return; }
+            this._showItemTooltip(it.id, e, this._buildHostTipExtra(el, it.id));
+          };
+          el.onmousemove = (e) => {
+            const tipEl = this._getTipEl();
+            if (tipEl && tipEl.style.display === 'block' && tipEl.dataset.itemId) this._positionItemTooltip(e);
+          };
           el.onmouseleave = () => hideTip();
           el.onmousedown = (e) => {
             if (e.button !== 0) return;
@@ -4002,8 +4339,8 @@ window.SailGame = window.SailGame || {};
             : (it.kind === 'good' ? `<span class="cg-price-tag">${G.goldHtml(G.GOODS_DATA[it.id]?.basePrice || 0)}</span>` : ''));
         return `
           <div class="cg-item crate-item ${it.kind} tier-${tier.id} ${pop}"
-               data-crate-uid="${it.uid}" data-size="${it.w}x${it.h}" style="${style}"
-               title="[${tier.name}] ${meta.name} — 拖入右侧对应舱位，或双击极速装走！">
+               data-crate-uid="${it.uid}" data-size="${it.w}x${it.h}" data-tip-item="${it.id}" data-tip-crate="${crate.id}" style="${style}"
+               aria-label="[${tier.name}] ${meta.name}，拖入右侧对应舱位或双击极速装走">
             ${topBadge}
             <img src="${meta.file}" class="${it.rotated ? 'rot90' : ''}" />
             <span class="cg-lbl">${meta.name.slice(0, it.w >= 2 ? 6 : 4)}</span>
@@ -4152,6 +4489,7 @@ window.SailGame = window.SailGame || {};
     }
 
     renderCrateModal() {
+      this._hideItemTooltip();
       const crate = this.world.getCrateById(this.world.activeCrateId);
       if (!crate) { this.closeModal(); return; }
       const cargo = this.world.cargo;
