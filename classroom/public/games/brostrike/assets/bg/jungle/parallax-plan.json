@@ -1,0 +1,159 @@
+{
+  "schema": "generate2dmap.parallax_plan.v1",
+  "viewport": [
+    560,
+    352
+  ],
+  "camera": {
+    "x": [
+      0,
+      1232
+    ],
+    "y": [
+      0,
+      0
+    ],
+    "zoom": [
+      1,
+      1
+    ],
+    "pivot": "top-left"
+  },
+  "layers": [
+    {
+      "id": "sky",
+      "role": "sky",
+      "image": "sky.png",
+      "alpha": "opaque",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0,
+        0
+      ],
+      "repeat": [
+        false,
+        false
+      ],
+      "require_canvas_coverage": true,
+      "allow_empty": false,
+      "kind": "sky",
+      "sha256": "101520f89b216050aa27f135fa48404fc35f20ea0163705c504f7b44a7a833d3"
+    },
+    {
+      "id": "clouds",
+      "role": "far",
+      "image": "clouds.png",
+      "alpha": "transparent",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0.05,
+        0
+      ],
+      "repeat": [
+        true,
+        false
+      ],
+      "require_canvas_coverage": true,
+      "allow_empty": false,
+      "kind": "clouds",
+      "sha256": "dc7da55d7dfb68d60cf2414131bcf3754b4fc86dbd43aa637dd3bb7415675cf4"
+    },
+    {
+      "id": "far",
+      "role": "far",
+      "image": "far.png",
+      "alpha": "transparent",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0.14,
+        0
+      ],
+      "repeat": [
+        true,
+        false
+      ],
+      "require_canvas_coverage": false,
+      "allow_empty": false,
+      "kind": "image",
+      "sha256": "8357fa41beac7491d72c07bd914c89242de8cd909fa9bcf34a96c4e9a0ec50e3"
+    },
+    {
+      "id": "mid",
+      "role": "mid",
+      "image": "mid.png",
+      "alpha": "transparent",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0.34,
+        0
+      ],
+      "repeat": [
+        true,
+        false
+      ],
+      "require_canvas_coverage": false,
+      "allow_empty": false,
+      "kind": "image",
+      "sha256": "b48a00b42200a0ad195caa7c094aa403f988bac42d777d42ef61f84755b52c02"
+    },
+    {
+      "id": "deep",
+      "role": "mid",
+      "image": "deep.png",
+      "alpha": "transparent",
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "anchor_px": [
+        0,
+        0
+      ],
+      "scroll_factor": [
+        0.54,
+        0
+      ],
+      "repeat": [
+        true,
+        false
+      ],
+      "require_canvas_coverage": false,
+      "allow_empty": false,
+      "kind": "image",
+      "sha256": "555c30b43f44240bdc6616dd97d408aba42a2dc6f02c512a0a09f8a95d6c933a"
+    }
+  ]
+}

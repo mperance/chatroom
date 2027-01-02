@@ -17,6 +17,7 @@ const { WebSocketServer } = require("ws");
 const { createFps3dEngine, FPS3D_ROOM_ID } = require("./fps3d_server");
 const { createSpireRelay } = require("./spire_server");
 const { createMagePkEngine } = require("./magepk_server");
+const { createBroStrikeEngine } = require("./brostrike_server");
 const { createGunMayhemEngine, ARENA_ROOM_ID } = require("./gun_mayhem_server");
 const { createEconomyStore } = require("./economy_store");
 const { createTaskStore, sanitizeAttachment } = require("./task_store");
@@ -90,6 +91,7 @@ const gameConfig = {
   knowledgeDuelEnabled: true,
   squireEnabled: true,
   magepkEnabled: true,
+  brostrikeEnabled: true,
   vibeEnabled: true
 };
 const GAME_GRACE_MS = process.env.CHAT_GAME_GRACE_MS !== undefined
@@ -105,6 +107,7 @@ const gameGraceTimers = {
   knowledgeDuel: null,
   squire: null,
   magepk: null,
+  brostrike: null,
   vibe: null
 };
 const gameShutdownGenerations = {
@@ -117,6 +120,7 @@ const gameShutdownGenerations = {
   knowledgeDuel: 0,
   squire: 0,
   magepk: 0,
+  brostrike: 0,
   vibe: 0
 };
 const gameShutdownEndsAt = {
@@ -129,6 +133,7 @@ const gameShutdownEndsAt = {
   knowledgeDuel: 0,
   squire: 0,
   magepk: 0,
+  brostrike: 0,
   vibe: 0
 };
 const gameArchives = {
@@ -141,6 +146,7 @@ const gameArchives = {
   knowledgeDuel: null,
   squire: null,
   magepk: null,
+  brostrike: null,
   vibe: null
 };
 const GAME_CONFIG_KEYS = {
@@ -153,6 +159,7 @@ const GAME_CONFIG_KEYS = {
   knowledgeDuel: "knowledgeDuelEnabled",
   squire: "squireEnabled",
   magepk: "magepkEnabled",
+  brostrike: "brostrikeEnabled",
   vibe: "vibeEnabled"
 };
 const GAME_DISPLAY_NAMES = {
@@ -165,12 +172,14 @@ const GAME_DISPLAY_NAMES = {
   knowledgeDuel: "知识大乱斗",
   squire: "再派见习骑士来",
   magepk: "贵族魔法PK场",
+  brostrike: "武装突击队",
   vibe: "VibeCoding 实验室"
 };
 let currentServerLANIP = "127.0.0.1";
 let activeWss = null;
 const spireRelay = createSpireRelay({ safeSend });
 const magepkEngine = createMagePkEngine({ safeSend, isEnabled: () => !!gameConfig.magepkEnabled, preSerialize: true });
+const brostrikeEngine = createBroStrikeEngine({ safeSend, isEnabled: () => !!gameConfig.brostrikeEnabled, preSerialize: true });
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -692,6 +701,10 @@ function getGameShutdownSnapshot() {
     magepk: {
       active: !!gameGraceTimers.magepk,
       endsAt: gameShutdownEndsAt.magepk || 0
+    },
+    brostrike: {
+      active: !!gameGraceTimers.brostrike,
+      endsAt: gameShutdownEndsAt.brostrike || 0
     }
   };
 }
@@ -1781,6 +1794,7 @@ function kickUserFromAllGames(userId) {
       gunMayhemEngine.handleDisconnect(s, { explicit: true });
       spireRelay.disconnect(s);
       magepkEngine.handleDisconnect(s, uid);
+      brostrikeEngine.handleDisconnect(s, uid);
       unsubscribeSnakeViewer(s);
     }
   }
@@ -4690,6 +4704,23 @@ function finalizeMagepkShutdown(wss, generation) {
   });
 }
 
+function finalizeBrostrikeShutdown(wss, generation) {
+  if (generation !== gameShutdownGenerations.brostrike || gameConfig.brostrikeEnabled) return;
+  gameGraceTimers.brostrike = null;
+  gameShutdownEndsAt.brostrike = 0;
+  brostrikeEngine.pauseAll("老师已暂停【武装突击队】，所有进行中的对局已冻结。");
+  gameArchives.brostrike = { game: "brostrike", archivedAt: Date.now() };
+  safeBroadcastAll(wss, {
+    type: "admin_game_config_update",
+    payload: {
+      gameConfig: { ...gameConfig },
+      game: "brostrike",
+      phase: "locked",
+      archive: gameArchives.brostrike
+    }
+  });
+}
+
 function finalizeVibeShutdown(wss, generation) {
   if (generation !== gameShutdownGenerations.vibe || gameConfig.vibeEnabled) return;
   gameGraceTimers.vibe = null;
@@ -4717,6 +4748,7 @@ function finalizeGameShutdownByType(wss, gameType, generation) {
     knowledgeDuel: finalizeKnowledgeDuelShutdown,
     squire: finalizeSquireShutdown,
     magepk: finalizeMagepkShutdown,
+    brostrike: finalizeBrostrikeShutdown,
     vibe: finalizeVibeShutdown
   };
   const handler = finalizers[gameType];
@@ -4776,6 +4808,9 @@ function resumeGame(wss, gameType, operatorName) {
   if (gameType === "magepk") {
     magepkEngine.resumeAll();
   }
+  if (gameType === "brostrike") {
+    brostrikeEngine.resumeAll();
+  }
 
   safeBroadcastAll(wss, {
     type: "admin_game_config_update",
@@ -4828,7 +4863,10 @@ function startServer(port, remainingAttempts) {
       fps3dEngine.detachController(ws);
       spireRelay.disconnect(ws);
       const closingProfile = socketUser.get(ws);
-      if (closingProfile) magepkEngine.handleDisconnect(ws, closingProfile.userId);
+      if (closingProfile) {
+        magepkEngine.handleDisconnect(ws, closingProfile.userId);
+        brostrikeEngine.handleDisconnect(ws, closingProfile.userId);
+      }
       releaseIpAccount(clientIP, ws);
       console.warn(`[Client Warn] 来自 IP(${clientIP}) 的专线提示: ${err.message}`);
     });
@@ -4848,8 +4886,9 @@ function startServer(port, remainingAttempts) {
       const isLargeSpireState = messageType === "spire_net" && msg?.payload?.channel === "state" && rawBytes <= 128 * 1024;
       if (rawBytes > 16 * 1024 && !isLargeSpireState) return;
       const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
+      const isBrostrikeGameTraffic = messageType === "brostrike_input";
       const rateChannel =
-        (isSpireGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
+        (isSpireGameTraffic || isBrostrikeGameTraffic || messageType === "draw_game_stroke" || messageType === "snake_input" || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
           ? "game"
           : (messageType === "chat" || messageType === "send_msg" || messageType === "reaction" || messageType === "spire_invite" || messageType === "spire_match_result")
             ? "chat"
@@ -5639,6 +5678,17 @@ function startServer(port, remainingAttempts) {
         return;
       }
 
+      if (typeof msg.type === "string" && msg.type.startsWith("brostrike_")) {
+        const currentProfile = socketUser.get(ws);
+        if (!currentProfile) return;
+        if (isUserGameBanned(currentProfile) && msg.type !== "brostrike_leave" && msg.type !== "brostrike_leave_room" && msg.type !== "brostrike_lobby_unsub") {
+          safeSend(ws, { type: "warning", content: "老师已禁止你游玩游戏，请先专心完成课堂任务。", timestamp: Date.now() });
+          return;
+        }
+        brostrikeEngine.handleMessage(ws, currentProfile, msg);
+        return;
+      }
+
       if (typeof msg.type === "string" && msg.type.startsWith("arena_")) {
         const currentProfile = socketUser.get(ws);
         if (currentProfile && isUserGameBanned(currentProfile) && msg.type !== "arena_leave" && msg.type !== "arena_unwatch") {
@@ -6272,7 +6322,10 @@ function startServer(port, remainingAttempts) {
       fps3dEngine.detachController(ws);
       spireRelay.disconnect(ws);
       const closingProfile = socketUser.get(ws);
-      if (closingProfile) magepkEngine.handleDisconnect(ws, closingProfile.userId);
+      if (closingProfile) {
+        magepkEngine.handleDisconnect(ws, closingProfile.userId);
+        brostrikeEngine.handleDisconnect(ws, closingProfile.userId);
+      }
       unsubscribeSnakeViewer(ws);
       unsubscribeArenaViewer(ws);
       fps3dEngine.unsubscribeViewer(ws);
@@ -6435,5 +6488,6 @@ module.exports = {
   fps3dEngine,
   spireRelay,
   magepkEngine,
+  brostrikeEngine,
   gunMayhemEngine
 };

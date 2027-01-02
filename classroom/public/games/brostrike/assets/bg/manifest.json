@@ -1,0 +1,47 @@
+{
+  "jungle": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid",
+      "deep"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\jungle\\parallax-qa.json"
+  },
+  "canyon": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\canyon\\parallax-qa.json"
+  },
+  "citadel": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\citadel\\parallax-qa.json"
+  },
+  "bunker": {
+    "status": "pass",
+    "layers": [
+      "sky",
+      "clouds",
+      "far",
+      "mid"
+    ],
+    "failed_checks": [],
+    "qa": "c:\\Users\\Niezijie\\Desktop\\chatroom\\classroom\\.forge\\brostrike\\bg_v3\\bunker\\parallax-qa.json"
+  }
+}

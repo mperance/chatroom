@@ -1,0 +1,301 @@
+{
+  "schema": "codeart2d.codeart_meta.v1",
+  "art_source": "code",
+  "placeholder": false,
+  "disclosure": "code-drawn, no image model",
+  "generator": "parallax_build",
+  "spec_sha256": "a6af220e772c3faf607feb13c3095324f10d74b5aa23d67f9234bc281adee173",
+  "renderer": {
+    "name": "parallax_build",
+    "version": "1.2.1",
+    "pixel_art": true
+  },
+  "palette": {
+    "colors": {
+      "sky.color0": "#459ed4",
+      "sky.color1": "#66bce8",
+      "sky.color2": "#91d6f4",
+      "sky.color3": "#bceefd",
+      "clouds.fill": "#d8f4ff",
+      "clouds.shade": "#a8ddf2"
+    },
+    "variants": {}
+  },
+  "outputs": [
+    {
+      "path": "sky.png",
+      "sha256": "101520f89b216050aa27f135fa48404fc35f20ea0163705c504f7b44a7a833d3",
+      "bytes": 2944
+    },
+    {
+      "path": "clouds.png",
+      "sha256": "dc7da55d7dfb68d60cf2414131bcf3754b4fc86dbd43aa637dd3bb7415675cf4",
+      "bytes": 1609
+    },
+    {
+      "path": "far.png",
+      "sha256": "8357fa41beac7491d72c07bd914c89242de8cd909fa9bcf34a96c4e9a0ec50e3",
+      "bytes": 7434
+    },
+    {
+      "path": "mid.png",
+      "sha256": "b48a00b42200a0ad195caa7c094aa403f988bac42d777d42ef61f84755b52c02",
+      "bytes": 7109
+    },
+    {
+      "path": "deep.png",
+      "sha256": "555c30b43f44240bdc6616dd97d408aba42a2dc6f02c512a0a09f8a95d6c933a",
+      "bytes": 8230
+    },
+    {
+      "path": "parallax-plan.json",
+      "sha256": "0b0964bdeacc0b6c5c2502509ea89ac1905db1af37f14338a1497abe7565e8e0",
+      "bytes": 2822
+    },
+    {
+      "path": "validate-parallax.json",
+      "sha256": "11639d082269a3ae9864a96a095215559e58a520cf70d269ba2d7a1fbfd1d180",
+      "bytes": 21681
+    },
+    {
+      "path": "sweep-sheet.png",
+      "sha256": "9917e80f007bf5a8dc16390fc0926f21d7f2f29f0d43a9be71a7c2220778d4b3",
+      "bytes": 176803
+    },
+    {
+      "path": "sweep.webp",
+      "sha256": "9d461df918e6ab5dbfa6d58da21d471036c00c37780ff431bc266f1f27bf12ed",
+      "bytes": 174688
+    }
+  ],
+  "qa": {
+    "status": "pass",
+    "method": "parallax_build: generated layers rendered twice as wide must equal the layer tiled twice (exact periodicity); loop step = forge_core.seam_report over columns, wrap step <= p95 of the column steps; sibling generate2dmap validate_parallax.py on the plan; 9-frame camera sweep checked for transparency and canvas coverage",
+    "notProven": [
+      "How the layers look and read as depth: open sweep-sheet.png (or sweep.webp) and each layer PNG.",
+      "Runtime rendering: the sweep composites at integer pixel positions with a top-left zoom pivot; engines with another camera transform, rotation, culling or sub-pixel scrolling must be checked in the engine.",
+      "The sweep runs at the widest zoom (1) along the camera path from its minimum to its maximum; validate_parallax.py checks every camera and zoom extreme.",
+      "Image layers are the user's art: they are measured, never repaired."
+    ],
+    "checks": [
+      {
+        "id": "periodic:clouds",
+        "status": "pass",
+        "value": 0,
+        "threshold": 0
+      },
+      {
+        "id": "loop_step:clouds",
+        "status": "pass",
+        "value": 0.0,
+        "threshold": 1.0
+      },
+      {
+        "id": "loop_step:far",
+        "status": "pass",
+        "value": 0.0,
+        "threshold": 1.0
+      },
+      {
+        "id": "loop_step:mid",
+        "status": "pass",
+        "value": 0.0,
+        "threshold": 1.0
+      },
+      {
+        "id": "loop_step:deep",
+        "status": "pass",
+        "value": 0.0,
+        "threshold": 1.0
+      },
+      {
+        "id": "sweep_opaque",
+        "status": "pass",
+        "value": 0,
+        "threshold": 0
+      },
+      {
+        "id": "sweep_coverage",
+        "status": "pass",
+        "value": {},
+        "threshold": {}
+      },
+      {
+        "id": "sibling_validator",
+        "status": "pass",
+        "value": [],
+        "threshold": []
+      }
+    ],
+    "inputs": [
+      {
+        "path": "../jungle_spec.json",
+        "sha256": "a6af220e772c3faf607feb13c3095324f10d74b5aa23d67f9234bc281adee173",
+        "bytes": 1680
+      },
+      {
+        "path": "../src_jungle_far.png",
+        "sha256": "c5aaa98088739546e278e632527e8f024a201cb63018503418efa6c1e675f4a3",
+        "bytes": 8080
+      },
+      {
+        "path": "../src_jungle_mid.png",
+        "sha256": "54629aa5e0fd80a0482079b6f26e519b5fa21e39352207824b03348a90ab4230",
+        "bytes": 7672
+      },
+      {
+        "path": "../src_jungle_deep.png",
+        "sha256": "07a4259b2fcb5870903d52fabd45a5aa11db241d194a0af0416235e60cf00bd0",
+        "bytes": 8808
+      }
+    ],
+    "outputs": [
+      {
+        "path": "sky.png",
+        "sha256": "101520f89b216050aa27f135fa48404fc35f20ea0163705c504f7b44a7a833d3",
+        "bytes": 2944
+      },
+      {
+        "path": "clouds.png",
+        "sha256": "dc7da55d7dfb68d60cf2414131bcf3754b4fc86dbd43aa637dd3bb7415675cf4",
+        "bytes": 1609
+      },
+      {
+        "path": "far.png",
+        "sha256": "8357fa41beac7491d72c07bd914c89242de8cd909fa9bcf34a96c4e9a0ec50e3",
+        "bytes": 7434
+      },
+      {
+        "path": "mid.png",
+        "sha256": "b48a00b42200a0ad195caa7c094aa403f988bac42d777d42ef61f84755b52c02",
+        "bytes": 7109
+      },
+      {
+        "path": "deep.png",
+        "sha256": "555c30b43f44240bdc6616dd97d408aba42a2dc6f02c512a0a09f8a95d6c933a",
+        "bytes": 8230
+      },
+      {
+        "path": "parallax-plan.json",
+        "sha256": "0b0964bdeacc0b6c5c2502509ea89ac1905db1af37f14338a1497abe7565e8e0",
+        "bytes": 2822
+      },
+      {
+        "path": "validate-parallax.json",
+        "sha256": "11639d082269a3ae9864a96a095215559e58a520cf70d269ba2d7a1fbfd1d180",
+        "bytes": 21681
+      },
+      {
+        "path": "sweep-sheet.png",
+        "sha256": "9917e80f007bf5a8dc16390fc0926f21d7f2f29f0d43a9be71a7c2220778d4b3",
+        "bytes": 176803
+      },
+      {
+        "path": "sweep.webp",
+        "sha256": "9d461df918e6ab5dbfa6d58da21d471036c00c37780ff431bc266f1f27bf12ed",
+        "bytes": 174688
+      }
+    ],
+    "tool": {
+      "name": "parallax_build",
+      "version": "1.2.1"
+    },
+    "seams": {
+      "clouds": {
+        "frames": 560,
+        "seam": 0.0,
+        "adjacent_median": 0.0,
+        "adjacent_p95": 1.3778409090909092,
+        "adjacent_max": 6.140625,
+        "seam_over_median": 0.0,
+        "seam_over_p95": 0.0,
+        "method": "forge_core.seam_report over the layer's columns: seam = premultiplied RGBA mean absolute difference of the last and first column (0-255), steps between neighbours"
+      },
+      "far": {
+        "frames": 560,
+        "seam": 0.0,
+        "adjacent_median": 3.680397727272727,
+        "adjacent_p95": 8.890625,
+        "adjacent_max": 14.832386363636363,
+        "seam_over_median": 0.0,
+        "seam_over_p95": 0.0,
+        "method": "forge_core.seam_report over the layer's columns: seam = premultiplied RGBA mean absolute difference of the last and first column (0-255), steps between neighbours"
+      },
+      "mid": {
+        "frames": 560,
+        "seam": 0.0,
+        "adjacent_median": 2.563210227272727,
+        "adjacent_p95": 6.91768465909091,
+        "adjacent_max": 11.980823863636363,
+        "seam_over_median": 0.0,
+        "seam_over_p95": 0.0,
+        "method": "forge_core.seam_report over the layer's columns: seam = premultiplied RGBA mean absolute difference of the last and first column (0-255), steps between neighbours"
+      },
+      "deep": {
+        "frames": 560,
+        "seam": 0.0,
+        "adjacent_median": 2.772727272727273,
+        "adjacent_p95": 6.585227272727273,
+        "adjacent_max": 10.795454545454545,
+        "seam_over_median": 0.0,
+        "seam_over_p95": 0.0,
+        "method": "forge_core.seam_report over the layer's columns: seam = premultiplied RGBA mean absolute difference of the last and first column (0-255), steps between neighbours"
+      }
+    },
+    "sweep": {
+      "frames": 9,
+      "zoom": 1,
+      "frames_with_transparency": 0,
+      "uncovered": {},
+      "step_mae_median": 8.8438,
+      "step_mae_max": 8.9587
+    },
+    "layers": {
+      "sky": {
+        "size": [
+          560,
+          352
+        ],
+        "rolled_px": 0,
+        "pad_top": 0,
+        "pad_left": 0
+      },
+      "clouds": {
+        "size": [
+          560,
+          352
+        ],
+        "rolled_px": 2,
+        "pad_top": 0,
+        "pad_left": 0
+      },
+      "far": {
+        "size": [
+          560,
+          352
+        ],
+        "rolled_px": 0,
+        "pad_top": 0,
+        "pad_left": 0
+      },
+      "mid": {
+        "size": [
+          560,
+          352
+        ],
+        "rolled_px": 0,
+        "pad_top": 0,
+        "pad_left": 0
+      },
+      "deep": {
+        "size": [
+          560,
+          352
+        ],
+        "rolled_px": 0,
+        "pad_top": 0,
+        "pad_left": 0
+      }
+    }
+  }
+}

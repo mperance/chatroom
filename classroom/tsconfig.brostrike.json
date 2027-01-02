@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "None",
+    "lib": ["ES2020", "DOM"],
+    "rootDir": "public/games/brostrike/src",
+    "outDir": "public/games/brostrike",
+    "strict": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "noEmitOnError": true,
+    "skipLibCheck": true,
+    "removeComments": false,
+    "newLine": "lf"
+  },
+  "include": [
+    "public/games/brostrike/src/**/*.ts",
+    "public/games/brostrike/src/**/*.d.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

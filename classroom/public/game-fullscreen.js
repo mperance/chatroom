@@ -54,6 +54,12 @@
       button: document.getElementById("magepk-fullscreen-btn"),
       content: () => document.querySelector("#magepk-game-stage .spire-playfield"),
       canvas: () => null
+    },
+    {
+      stage: document.getElementById("brostrike-game-stage"),
+      button: document.getElementById("brostrike-fullscreen-btn"),
+      content: () => document.querySelector("#brostrike-game-stage .spire-playfield"),
+      canvas: () => null
     }
   ].filter((config) => config.stage && config.button);
 

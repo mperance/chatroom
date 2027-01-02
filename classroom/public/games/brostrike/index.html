@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>武装突击队 · BROSTRIKE</title>
+  <link rel="stylesheet" href="./style.css?v=bs8" />
+</head>
+<body>
+  <div class="bs-app">
+    <div class="bs-stage">
+      <canvas id="bs-canvas" width="480" height="270"></canvas>
+
+      <!-- Top-Right Stage Info & Controls -->
+      <div class="bs-hud-top" id="bs-hud-top">
+        <div class="bs-center-hud">
+          <span class="bs-stat-chip" id="bs-stage-chip">丛林哨站</span>
+          <span class="bs-stat-chip lives" id="bs-lives-chip">♥ 6</span>
+          <span class="bs-stat-chip score" id="bs-score-chip">0</span>
+          <button type="button" class="bs-icon-btn" id="bs-btn-proto" title="切换像素美术 / 纯色块原型视图 (V)">像素视图</button>
+          <button type="button" class="bs-icon-btn" id="bs-btn-mute" title="静音开关 (M)">音效</button>
+          <button type="button" class="bs-icon-btn" id="bs-btn-lobby" title="返回大厅">大厅</button>
+        </div>
+      </div>
+
+      <!-- Bottom-Left Broforce-Style Player / Hero Portrait Cards -->
+      <div class="bs-squad-strip" id="bs-squad-strip"></div>
+
+      <!-- Dynamic Event Banner -->
+      <div class="bs-banner" id="bs-banner"></div>
+
+      <!-- Boss HP Bar (Top-Center, with white delayed decay trail) -->
+      <div class="bs-boss-bar" id="bs-boss-bar">
+        <div class="bs-boss-title">
+          <span id="bs-boss-name">BOSS</span>
+          <span id="bs-boss-hp-text">0 / 0</span>
+        </div>
+        <div class="bs-boss-track">
+          <div class="bs-boss-trail" id="bs-boss-trail"></div>
+          <div class="bs-boss-fill" id="bs-boss-fill"></div>
+        </div>
+      </div>
+
+      <!-- Compact Control Key Legend (auto-collapses after 5s into [?] toggle) -->
+      <div class="bs-controls-bar" id="bs-controls-bar">
+        <span><span class="bs-kbd">A/D</span>移动</span>
+        <span><span class="bs-kbd">W/Space</span>跳跃(爬墙)</span>
+        <span><span class="bs-kbd">S+跳</span>下穿木桥</span>
+        <span><span class="bs-kbd">J/Z</span>开火</span>
+        <span><span class="bs-kbd">K/X</span>特技/炸药</span>
+        <span><span class="bs-kbd">L/C</span>近战/挖墙</span>
+      </div>
+      <button type="button" class="bs-controls-toggle" id="bs-controls-toggle" title="展开/收起操作按键说明">[?]</button>
+
+      <!-- Touch Controls -->
+      <div class="bs-touch" id="bs-touch">
+        <div class="bs-touch-group">
+          <button type="button" class="bs-touch-btn" data-key="left">◀</button>
+          <button type="button" class="bs-touch-btn" data-key="down">▼</button>
+          <button type="button" class="bs-touch-btn" data-key="right">▶</button>
+        </div>
+        <div class="bs-touch-group">
+          <button type="button" class="bs-touch-btn" data-key="melee">刀</button>
+          <button type="button" class="bs-touch-btn" data-key="special">雷</button>
+          <button type="button" class="bs-touch-btn" data-key="fire">火</button>
+          <button type="button" class="bs-touch-btn" data-key="jump">跳</button>
+        </div>
+      </div>
+
+      <!-- Lobby / Start Overlay -->
+      <div class="bs-overlay show" id="bs-lobby-overlay">
+        <div class="bs-card">
+          <div class="bs-title-row">
+            <div class="bs-logo">
+              <h1>武装突击队 · BROSTRIKE</h1>
+              <span>16-bit 像素横版破坏爆破闯关 · 支持单人速通 &amp; 最多 4 人实时联机</span>
+            </div>
+            <div class="bs-actions">
+              <button type="button" class="bs-btn bs-btn-primary" id="bs-btn-solo">▶ 单人立刻开战</button>
+              <button type="button" class="bs-btn bs-btn-coop" id="bs-btn-create-room">+ 创建四人小队</button>
+            </div>
+          </div>
+
+          <div class="bs-grid-2">
+            <div>
+              <p class="bs-section-label">选择你的突击英雄（救出战俘还可随机切换并回满特技）</p>
+              <div class="bs-heroes" id="bs-hero-picker"></div>
+
+              <p class="bs-section-label">选择战役关卡</p>
+              <div class="bs-stages" id="bs-stage-picker"></div>
+              <div class="bs-error" id="bs-lobby-error"></div>
+            </div>
+
+            <div class="bs-panel-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <p class="bs-section-label" style="margin:0;">联机小队大厅（最多 4 人/房）</p>
+                <span style="font-size:10px;color:#8ee8b0;" id="bs-net-status">单机就绪</span>
+              </div>
+              <div class="bs-room-list" id="bs-room-list">
+                <div style="font-size:12px;color:#9990aa;padding:12px 4px;text-align:center;">
+                  暂无联机小队，点右上角「创建四人小队」邀请同学吧！
+                </div>
+              </div>
+              <p class="bs-section-label" style="margin:4px 0 0;">本堂课突击荣耀榜</p>
+              <div class="bs-rank-list" id="bs-rank-list">
+                <div style="font-size:11px;color:#888099;">等待首支小队突破防线...</div>
+              </div>
+            </div>
+          </div>
+          <div class="bs-credit">2D 像素资产管线：CodeArt2D + PixelFX 程序化图集 · TypeScript 60Hz 物理 · 4-Bit 自动拼接地形 · 500 槽位粒子池</div>
+        </div>
+      </div>
+
+      <!-- Waiting Room Overlay -->
+      <div class="bs-overlay" id="bs-room-overlay">
+        <div class="bs-card" style="max-width:740px;">
+          <div class="bs-title-row">
+            <div class="bs-logo">
+              <h1 id="bs-room-title" style="font-size:20px;">突击小队</h1>
+              <span id="bs-room-meta">关卡：丛林哨站 · 1 / 4 人</span>
+            </div>
+            <div class="bs-actions">
+              <button type="button" class="bs-btn bs-btn-primary" id="bs-btn-room-start">▶ 立刻出发</button>
+              <button type="button" class="bs-btn bs-btn-danger" id="bs-btn-room-leave">离开小队</button>
+            </div>
+          </div>
+          <div class="bs-slots" id="bs-room-slots"></div>
+          <p class="bs-section-label">随时切换角色与关卡（房主可选关）</p>
+          <div class="bs-stages" id="bs-room-stages"></div>
+          <div class="bs-heroes" id="bs-room-heroes"></div>
+        </div>
+      </div>
+
+      <!-- Victory / Defeat Overlay -->
+      <div class="bs-overlay" id="bs-end-overlay">
+        <div class="bs-card" style="max-width:560px;text-align:center;">
+          <h2 id="bs-end-title" style="margin:0 0 6px;font-size:26px;color:#ffe054;">任务圆满完成！</h2>
+          <p id="bs-end-sub" style="margin:0 0 12px;font-size:13px;color:#d6cebf;">全员成功登上撤离直升机！</p>
+          <div class="bs-stats-grid" id="bs-end-stats"></div>
+          <div id="bs-end-players" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;"></div>
+          <div class="bs-actions" style="justify-content:center;">
+            <button type="button" class="bs-btn bs-btn-primary" id="bs-btn-next-stage">▶ 下一关</button>
+            <button type="button" class="bs-btn bs-btn-coop" id="bs-btn-retry">↻ 再战本关</button>
+            <button type="button" class="bs-btn bs-btn-ghost" id="bs-btn-end-lobby">返回大厅</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Teacher Hot-Pause Lock Overlay -->
+      <div class="bs-overlay" id="bs-lock-overlay">
+        <div class="bs-card" style="max-width:420px;text-align:center;">
+          <h2 style="margin:0 0 8px;color:#ff9e78;">🔒 武装突击队已暂停</h2>
+          <p id="bs-lock-msg" style="margin:0;color:#dfd7c8;font-size:13px;">老师已暂时关闭该游戏，请专心听讲。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./palette.js?v=bs8"></script>
+  <script src="./sim.js?v=bs8"></script>
+  <script src="./tileRenderer.js?v=bs8"></script>
+  <script src="./particles.js?v=bs8"></script>
+  <script src="./vfxManager.js?v=bs8"></script>
+  <script src="./spriteRenderer.js?v=bs8"></script>
+  <script src="./portraitRenderer.js?v=bs8"></script>
+  <script src="./hudRenderer.js?v=bs8"></script>
+  <script src="./audio.js?v=bs8"></script>
+  <script src="./main.js?v=bs8"></script>
+</body>
+</html>

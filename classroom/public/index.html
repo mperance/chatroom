@@ -91,6 +91,9 @@
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-magepk-btn" title="点击开关贵族魔法PK场服务">
             <span class="pill-label" id="hub-admin-magepk-text">魔法PK运行中</span>
           </button>
+          <button type="button" class="admin-pill-btn active-success" id="hub-admin-brostrike-btn" title="点击开关武装突击队服务">
+            <span class="pill-label" id="hub-admin-brostrike-text">突击队运行中</span>
+          </button>
           <button type="button" class="admin-pill-btn active-success" id="hub-admin-vibe-btn" title="点击开关 VibeCoding 实验室">
             <span class="pill-label" id="hub-admin-vibe-text">实验室开放中</span>
           </button>
@@ -563,6 +566,25 @@
             </div>
           </div>
         </button>
+
+        <button type="button" class="game-hub-card tone-arena spatial-tilt-card" id="game-hub-card-brostrike" data-game-route="brostrike" data-tilt="true">
+          <div class="cartridge-preview-layer" aria-hidden="true">
+            <img class="cartridge-gif" src="/games/brostrike/assets/cover.png?v=bs4" alt="" style="image-rendering:pixelated;">
+            <div class="cartridge-scrim"></div>
+          </div>
+          <div class="cartridge-content">
+            <div class="game-hub-card-top">
+              <span class="game-hub-icon"><img class="portal-feature-img" src="/games/brostrike/assets/portrait_rambone.png?v=bs4" alt="武装突击队图标" style="image-rendering:pixelated;"></span>
+              <span class="game-hub-state is-running" id="game-hub-state-brostrike">运行中</span>
+            </div>
+            <h3>武装突击队 · BROSTRIKE</h3>
+            <p>武装原型风 16-bit 像素横版 · 炸穿地形连锁油桶 · 4大突击英雄 · 营救战俘 · 3大Boss战与撤离直升机</p>
+            <div class="game-hub-card-foot">
+              <span id="game-hub-meta-brostrike">单人速通 · 最多 4 人联机</span>
+              <span class="game-hub-play">开始突击 →</span>
+            </div>
+          </div>
+        </button>
       </div>
     </div>
   </section>
@@ -770,6 +792,10 @@
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-magepk-btn" title="点击开关贵族魔法PK场服务">
                 <svg class="ui-icon pill-icon" id="admin-magepk-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
                 <span class="pill-label" id="admin-magepk-text">魔法PK运行中</span>
+              </button>
+              <button type="button" class="admin-pill-btn active-success" id="admin-toggle-brostrike-btn" title="点击开关武装突击队服务">
+                <svg class="ui-icon pill-icon" id="admin-brostrike-icon" aria-hidden="true"><use href="assets/icons.svg#icon-crosshair"></use></svg>
+                <span class="pill-label" id="admin-brostrike-text">突击队运行中</span>
               </button>
               <button type="button" class="admin-pill-btn active-success" id="admin-toggle-vibe-btn" title="点击开关 VibeCoding 实验室">
                 <svg class="ui-icon pill-icon" id="admin-vibe-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
@@ -1406,6 +1432,36 @@
             allow="autoplay"
             style="display:block;width:100%;height:100%;border:0;"
             data-src="/games/magepk/index.html?embed=chatroom&v=perf1"
+          ></iframe>
+        </div>
+      </section>
+
+      <!-- 💥 武装突击队 (BROSTRIKE) iframe 舞台（武装原型风 2D 像素横版破坏闯关 + 最多4人联机） -->
+      <section id="brostrike-game-stage" class="spire-game-stage" style="display:none;" aria-label="武装突击队">
+        <div class="game-stage-header spire-stage-header">
+          <div class="game-info-left">
+            <span class="game-badge-round">💥 武装突击队</span>
+            <span class="game-category-tag" id="brostrike-stage-status">武装原型风 2D 像素横版破坏爆破闯关 · 单人速通 &amp; 最多4人联机</span>
+          </div>
+          <div class="game-info-right">
+            <button type="button" class="game-btn game-btn-secondary" id="brostrike-back-games-btn">返回游戏中心</button>
+            <button type="button" class="game-btn game-btn-fullscreen" id="brostrike-fullscreen-btn" title="全屏" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-maximize"></use></svg>
+              <span class="fullscreen-label">全屏</span>
+            </button>
+            <button type="button" class="game-btn game-btn-close" id="brostrike-close-btn" title="收起">
+              <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-x"></use></svg>
+              收起
+            </button>
+          </div>
+        </div>
+        <div class="spire-playfield" id="brostrike-playfield">
+          <iframe
+            id="brostrike-game-frame"
+            title="武装突击队 · BROSTRIKE"
+            allow="autoplay"
+            style="display:block;width:100%;height:100%;border:0;"
+            data-src="/games/brostrike/index.html?embed=chatroom&v=bs8"
           ></iframe>
         </div>
       </section>
@@ -2875,13 +2931,14 @@
   <script src="vendor/three.min.js"></script>
   <script src="assets/audio/builtin-sfx.js?v=demo1"></script>
   <script src="fps3d-map.js?v=flash1_awp2"></script>
-  <script src="game-fullscreen.js?v=perf1"></script>
-  <script src="app.js?v=gm15"></script>
+  <script src="game-fullscreen.js?v=perf1_bs1"></script>
+  <script src="app.js?v=gm15_bs1"></script>
   <script src="vibe.js?v=vibe2"></script>
   <script src="spire.js"></script>
   <script src="knowledge-duel-stage.js?v=kd5"></script>
   <script src="squire-stage.js?v=perf1"></script>
   <script src="magepk-stage.js?v=perf1"></script>
+  <script src="brostrike-stage.js?v=bs1"></script>
   <script src="gun-mayhem-shared.js?v=gm15"></script>
   <script src="arena.js?v=gm15"></script>
 

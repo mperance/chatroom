@@ -5,10 +5,15 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "build:brostrike": "tsc -p tsconfig.brostrike.json",
+    "typecheck:brostrike": "tsc -p tsconfig.brostrike.json --noEmit"
   },
   "dependencies": {
     "express": "^4.19.2",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
   }
 }

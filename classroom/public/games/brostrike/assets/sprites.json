@@ -1,0 +1,271 @@
+{
+  "generator": "codeart2d-pixelspec-v4",
+  "art_source": "code",
+  "heroes": {
+    "rambone": {
+      "sheet": {
+        "file": "hero_rambone.png",
+        "flashFile": "hero_rambone_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_rambone.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u84dd\u6ce2"
+    },
+    "bazooker": {
+      "sheet": {
+        "file": "hero_bazooker.png",
+        "flashFile": "hero_bazooker_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_bazooker.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u7206\u7834\u738b"
+    },
+    "pyrobro": {
+      "sheet": {
+        "file": "hero_pyrobro.png",
+        "flashFile": "hero_pyrobro_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_pyrobro.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u70c8\u7130\u72c2"
+    },
+    "falcon": {
+      "sheet": {
+        "file": "hero_falcon.png",
+        "flashFile": "hero_falcon_flash.png",
+        "fw": 28,
+        "fh": 28,
+        "count": 11
+      },
+      "portrait": "portrait_falcon.png",
+      "anims": {
+        "idle": {
+          "start": 0,
+          "count": 2
+        },
+        "run": {
+          "start": 2,
+          "count": 4
+        },
+        "jump": {
+          "start": 6,
+          "count": 1
+        },
+        "fall": {
+          "start": 7,
+          "count": 1
+        },
+        "wall": {
+          "start": 8,
+          "count": 1
+        },
+        "melee": {
+          "start": 9,
+          "count": 2
+        }
+      },
+      "name": "\u82cd\u9e70"
+    }
+  },
+  "enemies": {
+    "rifle": {
+      "file": "enemy_rifle.png",
+      "flashFile": "enemy_rifle_flash.png",
+      "fw": 28,
+      "fh": 28,
+      "count": 6
+    },
+    "shotgun": {
+      "file": "enemy_shotgun.png",
+      "flashFile": "enemy_shotgun_flash.png",
+      "fw": 28,
+      "fh": 28,
+      "count": 6
+    },
+    "rocket": {
+      "file": "enemy_rocket.png",
+      "flashFile": "enemy_rocket_flash.png",
+      "fw": 28,
+      "fh": 28,
+      "count": 6
+    },
+    "shield": {
+      "file": "enemy_shield.png",
+      "flashFile": "enemy_shield_flash.png",
+      "fw": 28,
+      "fh": 28,
+      "count": 6
+    },
+    "kamikaze": {
+      "file": "enemy_kamikaze.png",
+      "flashFile": "enemy_kamikaze_flash.png",
+      "fw": 28,
+      "fh": 28,
+      "count": 6
+    },
+    "turret": {
+      "file": "enemy_turret.png",
+      "flashFile": "enemy_turret_flash.png",
+      "fw": 28,
+      "fh": 22,
+      "count": 2
+    }
+  },
+  "bosses": {
+    "tank": {
+      "file": "boss_tank.png",
+      "flashFile": "boss_tank_flash.png",
+      "fw": 64,
+      "fh": 44,
+      "count": 2
+    },
+    "mech": {
+      "file": "boss_mech.png",
+      "flashFile": "boss_mech_flash.png",
+      "fw": 56,
+      "fh": 60,
+      "count": 2
+    },
+    "gunship": {
+      "file": "boss_gunship.png",
+      "flashFile": "boss_gunship_flash.png",
+      "fw": 96,
+      "fh": 48,
+      "count": 2
+    }
+  },
+  "props": {
+    "barrel": {
+      "file": "prop_barrel.png",
+      "fw": 16,
+      "fh": 16,
+      "count": 2
+    },
+    "crate": {
+      "file": "prop_crate.png",
+      "fw": 16,
+      "fh": 16,
+      "count": 1
+    },
+    "propane": {
+      "file": "prop_propane.png",
+      "fw": 16,
+      "fh": 16,
+      "count": 1
+    },
+    "cage": {
+      "file": "prop_cage.png",
+      "fw": 20,
+      "fh": 22,
+      "count": 2
+    },
+    "flag": {
+      "file": "prop_flag.png",
+      "fw": 16,
+      "fh": 32,
+      "count": 3
+    },
+    "mine": {
+      "file": "prop_mine.png",
+      "fw": 16,
+      "fh": 16,
+      "count": 2
+    },
+    "projectiles": {
+      "file": "projectiles.png",
+      "fw": 16,
+      "fh": 8,
+      "count": 7
+    },
+    "chopper": {
+      "file": "prop_chopper.png",
+      "fw": 64,
+      "fh": 36,
+      "count": 2
+    }
+  }
+}
