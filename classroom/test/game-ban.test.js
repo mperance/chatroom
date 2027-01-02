@@ -13,7 +13,7 @@ process.env.CHAT_TEST_MODE = "1";
 process.env.CHAT_CLOUD_MODE = "1";
 process.env.CHAT_TEACHER_INITIAL_PASSWORD = "adminpass123";
 
-const { startServer, authStore } = require("../server.js");
+const { startServer, authStore, sailSeaEngine } = require("../server.js");
 
 async function requestJson(baseUrl, method, urlPath, body = null, headers = {}) {
   const res = await fetch(`${baseUrl}${urlPath}`, {
@@ -140,9 +140,15 @@ test("per-student game ban enforces authz, blocks all games, kicks live player, 
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(authStore.getAccountByUserId(s2.userId).gameBanned, false);
 
-  // s1 joins Snake before being banned
-  s1Conn.ws.send(JSON.stringify({ type: "snake_join", payload: { roomId: "grp_lobby" } }));
-  await waitForMsg(s1Conn.messages, (m) => m.type === "snake_joined_ack");
+  async function deploy(conn, userId, expectedOnline) {
+    const start = conn.messages.length;
+    conn.ws.send(JSON.stringify({ type: "sail_deploy", payload: {} }));
+    const joined = await waitForMsg(conn.messages, (m, i) => i >= start && m.type === "sail_joined");
+    assert.equal(joined.payload.selfUserId, userId);
+    assert.equal(joined.payload.onlineCount, expectedOnline);
+  }
+
+  await deploy(s1Conn, s1.userId, 1);
 
   // Teacher bans ONLY s1 via WS admin_game_ban_user
   teacherConn.ws.send(JSON.stringify({
@@ -158,26 +164,31 @@ test("per-student game ban enforces authz, blocks all games, kicks live player, 
   assert.equal(authStore.getAccountByUserId(s1.userId).gameBanned, true);
   assert.equal(authStore.getAccountByUserId(s2.userId).gameBanned, false);
 
-  // s1 is blocked across WS games while s2 can still join Snake!
-  const beforeWarnCount = s1Conn.messages.filter((m) => m.type === "warning").length;
-  s1Conn.ws.send(JSON.stringify({ type: "snake_join", payload: { roomId: "grp_lobby" } }));
-  s1Conn.ws.send(JSON.stringify({ type: "draw_game_start", payload: { roomId: "grp_lobby" } }));
-  s1Conn.ws.send(JSON.stringify({ type: "fps3d_join", payload: { roomId: "fps3d_dust2", team: "red" } }));
-  s1Conn.ws.send(JSON.stringify({ type: "arena_join", payload: { roomId: "arena_lobby" } }));
-  s1Conn.ws.send(JSON.stringify({ type: "magepk_join", payload: { roomId: "magepk_lobby" } }));
+  // Require a fresh ban warning for each request, so one game cannot mask another.
+  async function expectBanned(type, payload = {}) {
+    const start = s1Conn.messages.length;
+    s1Conn.ws.send(JSON.stringify({ type, payload }));
+    const warning = await waitForMsg(s1Conn.messages, (m, i) => i >= start && m.type === "warning");
+    assert.match(warning.content, /禁止你游玩游戏/, type);
+  }
+
+  assert.equal(sailSeaEngine.getLiveStats().onlineCount, 0);
+  const banStart = s1Conn.messages.length;
+  await expectBanned("sail_deploy");
+  assert.equal(sailSeaEngine.getLiveStats().onlineCount, 0);
+  await expectBanned("draw_game_start", { roomId: "grp_lobby" });
+  await expectBanned("fps3d_join", { roomId: "fps3d_dust2", team: "red" });
+  await expectBanned("arena_join", { roomId: "arena_lobby" });
+  await expectBanned("magepk_join", { roomId: "magepk_lobby" });
   s1Conn.ws.send(JSON.stringify({ type: "spire_list", payload: { requestId: "req1" } }));
   await waitForMsg(s1Conn.messages, (m) => m.type === "spire_room_list" && m.payload?.requestId === "req1");
-  await new Promise((r) => setTimeout(r, 80));
-  const afterWarnCount = s1Conn.messages.filter((m) => m.type === "warning").length;
-  assert.ok(afterWarnCount >= beforeWarnCount + 5, `expected >=5 game ban warnings, got ${afterWarnCount - beforeWarnCount}`);
 
   // 1v1 duel invite involving banned student is blocked in both directions
   s2Conn.ws.send(JSON.stringify({ type: "fps3d_duel_invite", payload: { targetUserId: s1.userId } }));
   await waitForMsg(s2Conn.messages, (m) => m.type === "warning" && String(m.content || "").includes("禁止游戏"));
 
-  // s2 is completely unaffected and can still join Snake
-  s2Conn.ws.send(JSON.stringify({ type: "snake_join", payload: { roomId: "grp_lobby" } }));
-  await waitForMsg(s2Conn.messages, (m) => m.type === "snake_joined_ack");
+  assert.equal(s1Conn.messages.slice(banStart).some((m) => m.type === "sail_joined"), false);
+  await deploy(s2Conn, s2.userId, 1);
 
   // HTTP game APIs return 403 GAME_BANNED for s1
   const kdSave = await requestJson(baseUrl, "PUT", "/api/knowledge-duel/profile", { profile: { coins: 99 } }, s1Headers);
@@ -222,10 +233,8 @@ test("per-student game ban enforces authz, blocks all games, kicks live player, 
   const s1UnbanEvt = await waitForMsg(s1Conn.messages, (m) => m.type === "admin_game_ban_update" && m.payload?.gameBanned === false);
   assert.equal(s1UnbanEvt.payload.gameBanned, false);
 
-  // s1 can join Snake again immediately after unbanning
-  s1Conn.messages.length = 0;
-  s1Conn.ws.send(JSON.stringify({ type: "snake_join", payload: { roomId: "grp_lobby" } }));
-  await waitForMsg(s1Conn.messages, (m) => m.type === "snake_joined_ack");
+  // Both students can sail together immediately after unbanning.
+  await deploy(s1Conn, s1.userId, 2);
 
   // Re-ban and flush to verify persistence on disk
   const rebanRes = await requestJson(baseUrl, "PATCH", `/api/admin/accounts/${s1.userId}`, {

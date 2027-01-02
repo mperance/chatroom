@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与你画我猜游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2026-12-27-gunmayhem-v15";
+const LOCAL_CLIENT_VERSION = "2026-12-31-sail-v5";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -312,7 +312,7 @@ function maybeAutoReloadForHotUpdate(serverVersion) {
 let cachedAdminSecret = sessionStorage.getItem("chat_admin_secret") || "";
 let isGlobalMuted = false;
 let mutedUsersSet = new Set();
-let gameConfig = { snakeEnabled: true, drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, magepkEnabled: true, brostrikeEnabled: true, vibeEnabled: true };
+let gameConfig = { drawEnabled: true, arenaEnabled: true, fps3dEnabled: true, pveEnabled: true, spireEnabled: true, knowledgeDuelEnabled: true, squireEnabled: true, magepkEnabled: true, brostrikeEnabled: true, sailEnabled: true, vibeEnabled: true };
 let adminRenameTargetUserId = null;
 let myMuteUntil = 0;
 let muteCountdownTimer = null;
@@ -321,7 +321,7 @@ let handRaiseCooldownUntil = 0;
 let adminPanelCollapsed = false;
 let gameShutdownTimer = null;
 let undoCountdownTimer = null;
-let pendingGameShutdowns = { snake: 0, draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, magepk: 0, brostrike: 0, vibe: 0 };
+let pendingGameShutdowns = { draw: 0, arena: 0, fps3d: 0, pve: 0, spire: 0, knowledgeDuel: 0, squire: 0, magepk: 0, brostrike: 0, sail: 0, vibe: 0 };
 let authBlockedReason = null;
 let explicitLogoutInProgress = false;
 let isOfflineRosterCollapsed = false;
@@ -556,7 +556,7 @@ function handleIncomingMessage(data) {
     if (typeof window.handleSquireLogout === "function") window.handleSquireLogout();
     if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
     if (typeof window.handleBrostrikeLogout === "function") window.handleBrostrikeLogout();
-    if (typeof closeSnakeStage === "function") closeSnakeStage();
+    if (typeof window.handleSailLogout === "function") window.handleSailLogout();
     if (typeof closeGameStage === "function") closeGameStage();
     resetLocalSessionState();
     openAuthGate(payload.message || "你的账号已下线，请重新登录。");
@@ -601,7 +601,6 @@ function handleIncomingMessage(data) {
       mutedUsersSet = new Set(payload.mutedUsers);
     }
     if (payload.gameShutdowns) {
-      pendingGameShutdowns.snake = payload.gameShutdowns.snake?.active ? payload.gameShutdowns.snake.endsAt : 0;
       pendingGameShutdowns.draw = payload.gameShutdowns.draw?.active ? payload.gameShutdowns.draw.endsAt : 0;
       pendingGameShutdowns.arena = payload.gameShutdowns.arena?.active ? payload.gameShutdowns.arena.endsAt : 0;
       pendingGameShutdowns.fps3d = payload.gameShutdowns.fps3d?.active ? payload.gameShutdowns.fps3d.endsAt : 0;
@@ -611,6 +610,7 @@ function handleIncomingMessage(data) {
       pendingGameShutdowns.squire = payload.gameShutdowns.squire?.active ? payload.gameShutdowns.squire.endsAt : 0;
       pendingGameShutdowns.magepk = payload.gameShutdowns.magepk?.active ? payload.gameShutdowns.magepk.endsAt : 0;
       pendingGameShutdowns.brostrike = payload.gameShutdowns.brostrike?.active ? payload.gameShutdowns.brostrike.endsAt : 0;
+      pendingGameShutdowns.sail = payload.gameShutdowns.sail?.active ? payload.gameShutdowns.sail.endsAt : 0;
     }
     if (typeof payload.globalMuteUndoUntil === "number") {
       globalMuteUndoUntil = payload.globalMuteUndoUntil;
@@ -683,6 +683,9 @@ function handleIncomingMessage(data) {
     }
     if (typeof window.handleBrostrikeAuthAck === "function") {
       window.handleBrostrikeAuthAck();
+    }
+    if (typeof window.handleSailAuthAck === "function") {
+      window.handleSailAuthAck();
     }
     if (currentSessionToken) {
       authFetch("/api/auth/me").catch(() => {});
@@ -801,6 +804,9 @@ function handleIncomingMessage(data) {
         if (game === "brostrike" && typeof window.handleBrostrikeGameConfig === "function") {
           window.handleBrostrikeGameConfig(true);
         }
+        if (game === "sail" && typeof window.handleSailGameConfig === "function") {
+          window.handleSailGameConfig(true);
+        }
       } else if (showFps3dArchive && typeof window.showFps3dArchiveModal === "function") {
         document.getElementById("game-shutdown-overlay")?.classList.remove("show");
         window.showFps3dArchiveModal(archive);
@@ -814,6 +820,8 @@ function handleIncomingMessage(data) {
         else if (game === "magepk" && typeof window.closeMagepkStage === "function") window.closeMagepkStage();
         else if (game === "brostrike" && typeof window.handleBrostrikeGameConfig === "function") window.handleBrostrikeGameConfig(false);
         else if (game === "brostrike" && typeof window.closeBrostrikeStage === "function") window.closeBrostrikeStage();
+        else if (game === "sail" && typeof window.handleSailGameConfig === "function") window.handleSailGameConfig(false);
+        else if (game === "sail" && typeof window.closeSailStage === "function") window.closeSailStage();
         else if (game === "vibe") {
           if (typeof window.VibeLab?.onLabToggled === "function") window.VibeLab.onLabToggled(false);
         }
@@ -827,7 +835,7 @@ function handleIncomingMessage(data) {
 
   if (data.type === "admin_game_phased_shutdown") {
     const game = data.payload?.game;
-    if (game === "snake" || game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "magepk" || game === "brostrike") {
+    if (game === "draw" || game === "arena" || game === "fps3d" || game === "pve" || game === "spire" || game === "knowledgeDuel" || game === "squire" || game === "magepk" || game === "brostrike" || game === "sail") {
       pendingGameShutdowns[game] = Number(data.payload?.endsAt || Date.now());
       showGameShutdownOverlay(game, "countdown", data.payload?.endsAt);
       updateGameControlsUI();
@@ -1237,6 +1245,10 @@ function handleIncomingMessage(data) {
     }
     return;
   }
+  if (data.type.startsWith("sail_")) {
+    if (typeof window.handleSailMessage === "function") window.handleSailMessage(data);
+    return;
+  }
 
   // ======================================================================
   // 💥 混乱大枪战客户端信令接收
@@ -1280,24 +1292,6 @@ function handleIncomingMessage(data) {
     if (typeof window.handleFps3dMessage === "function") {
       window.handleFps3dMessage(data);
     }
-    return;
-  }
-
-  // ======================================================================
-  // 🐍 贪吃蛇大作战客户端信令接收
-  // ======================================================================
-  if (data.type === "snake_tick") {
-    handleSnakeTick(data.payload);
-    return;
-  }
-
-  if (data.type === "snake_joined_ack") {
-    handleSnakeJoined(data.payload);
-    return;
-  }
-
-  if (data.type === "snake_died") {
-    handleSnakeDied(data.payload);
     return;
   }
 
@@ -2046,7 +2040,7 @@ function renderGroupsSidebar() {
 
   container.textContent = "";
   const list = Array.from(myGroupsMap.values())
-    .filter((group) => group.groupId !== "snake_lobby" && group.groupId !== "draw_lobby" && group.groupId !== "arena_lobby" && group.groupId !== "fps3d_lobby");
+    .filter((group) => group.groupId !== "draw_lobby" && group.groupId !== "arena_lobby" && group.groupId !== "fps3d_lobby");
 
   if (list.length === 0) {
     const tip = document.createElement("div");
@@ -2927,7 +2921,6 @@ if (gameCtx) {
 
 function openGameStage() {
   if (!gameStage) return;
-  if (typeof closeSnakeStage === "function") closeSnakeStage();
   if (typeof window.closeArenaStage === "function") window.closeArenaStage();
   if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
   gameStage.style.display = "flex";
@@ -3482,7 +3475,6 @@ async function fetchServerInfo() {
       }
       if (typeof data.isGlobalMuted === "boolean") isGlobalMuted = data.isGlobalMuted;
       if (data.gameShutdowns) {
-        pendingGameShutdowns.snake = data.gameShutdowns.snake?.active ? data.gameShutdowns.snake.endsAt : 0;
         pendingGameShutdowns.draw = data.gameShutdowns.draw?.active ? data.gameShutdowns.draw.endsAt : 0;
         pendingGameShutdowns.arena = data.gameShutdowns.arena?.active ? data.gameShutdowns.arena.endsAt : 0;
         pendingGameShutdowns.fps3d = data.gameShutdowns.fps3d?.active ? data.gameShutdowns.fps3d.endsAt : 0;
@@ -3492,6 +3484,7 @@ async function fetchServerInfo() {
         pendingGameShutdowns.squire = data.gameShutdowns.squire?.active ? data.gameShutdowns.squire.endsAt : 0;
         pendingGameShutdowns.magepk = data.gameShutdowns.magepk?.active ? data.gameShutdowns.magepk.endsAt : 0;
         pendingGameShutdowns.brostrike = data.gameShutdowns.brostrike?.active ? data.gameShutdowns.brostrike.endsAt : 0;
+        pendingGameShutdowns.sail = data.gameShutdowns.sail?.active ? data.gameShutdowns.sail.endsAt : 0;
       }
       if (typeof data.globalMuteUndoUntil === "number") {
         globalMuteUndoUntil = data.globalMuteUndoUntil;
@@ -3726,12 +3719,12 @@ async function performLogout() {
   }
   if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
   if (typeof window.closeArenaStage === "function") window.closeArenaStage();
-  if (typeof closeSnakeStage === "function") closeSnakeStage();
   if (typeof closeGameStage === "function") closeGameStage();
   if (typeof window.handleKnowledgeDuelLogout === "function") window.handleKnowledgeDuelLogout();
   if (typeof window.handleSquireLogout === "function") window.handleSquireLogout();
   if (typeof window.handleMagepkLogout === "function") window.handleMagepkLogout();
   if (typeof window.handleBrostrikeLogout === "function") window.handleBrostrikeLogout();
+  if (typeof window.handleSailLogout === "function") window.handleSailLogout();
   const wasHost = !!(currentServerInfo && currentServerInfo.isHost);
   try {
     if (currentSessionToken) {
@@ -3772,137 +3765,10 @@ async function initClientApp() {
 
 initClientApp().catch(() => openAuthGate());
 
-
-// ======================================================================
-// 15. 🐍 多人贪吃蛇大作战前端引擎 (Snake Battle Client Engine)
-// ======================================================================
-const snakeStage = document.getElementById("snake-game-stage");
-const snakeCanvas = document.getElementById("snake-canvas");
-const snakeCtx = snakeCanvas ? snakeCanvas.getContext("2d") : null;
-
-const snakeAlivePill = document.getElementById("snake-alive-pill");
-const snakeMyScoreTag = document.getElementById("snake-my-score-tag");
-const snakePromptTip = document.getElementById("snake-prompt-tip");
-const snakeJoinBtn = document.getElementById("snake-join-btn");
-const snakeCloseStageBtn = document.getElementById("snake-close-stage-btn");
-const snakeLeaderboardList = document.getElementById("snake-leaderboard-list");
-const snakeDeathOverlay = document.getElementById("snake-death-overlay");
-const snakeDeathStats = document.getElementById("snake-death-stats");
-const snakeRespawnBtn = document.getElementById("snake-respawn-btn");
-
-const railSnakeBtn = document.getElementById("rail-snake-btn");
-const headerToggleSnakeBtn = document.getElementById("header-toggle-snake-btn");
-const btnToggleSnake = document.getElementById("btn-toggle-snake");
-const channelCardSnake = document.getElementById("channel-card-snake");
 const channelCardDraw = document.getElementById("channel-card-draw");
-
-const dpadUp = document.getElementById("dpad-up");
-const dpadDown = document.getElementById("dpad-down");
-const dpadLeft = document.getElementById("dpad-left");
-const dpadRight = document.getElementById("dpad-right");
-
-let isSnakeStageOpen = false;
-let isMySnakeAlive = false;
-let lastKnownSnakeScore = 0;
-let lastKnownSnakeLength = 4;
-let latestSnakeTickData = null;
-let snakePreviousFrame = null;
-let snakeCurrentFrame = null;
-let snakePreviousFrameById = new Map();
-let snakeCurrentFrameById = new Map();
-let snakeFrameStartedAt = 0;
-let snakeLastTickReceivedAt = 0;
-let snakeInterpolationMs = 50;
-let snakeRenderFrameId = null;
-let snakeFrameDirty = true;
-let snakeMyHeadCache = null;
-let lastSnakeAliveCount = -1;
-let lastSnakeBadgeCount = -1;
-let lastSnakeSidebarStatus = "";
-let lastSnakeScoreLabel = "";
-let snakeLeaderboardSignature = "";
-const SNAKE_ROOM_ID = "snake_lobby";
-
-function startSnakeRenderLoop() {
-  if (snakeRenderFrameId !== null) return;
-  snakeRenderFrameId = requestAnimationFrame(renderSnakeFrame);
-}
-
-function stopSnakeRenderLoop() {
-  if (snakeRenderFrameId === null) return;
-  cancelAnimationFrame(snakeRenderFrameId);
-  snakeRenderFrameId = null;
-}
-
-function openSnakeStage() {
-  if (!snakeStage) return;
-  snakeStage.style.display = "flex";
-  isSnakeStageOpen = true;
-  snakeFrameDirty = true;
-  startSnakeRenderLoop();
-
-  if (typeof closeGameStage === "function") closeGameStage();
-  if (typeof window.closeArenaStage === "function") window.closeArenaStage();
-  if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
-
-  if (channelCardSnake) channelCardSnake.classList.add("active");
-  if (channelCardDraw) channelCardDraw.classList.remove("active");
-
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({
-      type: "snake_sync",
-      payload: { roomId: SNAKE_ROOM_ID }
-    }));
-  }
-}
-
-function closeSnakeStage() {
-  if (!snakeStage) return;
-  const wasOpen = isSnakeStageOpen || snakeStage.style.display !== "none";
-  if (typeof window.exitGameFullscreen === "function") {
-    window.exitGameFullscreen(snakeStage);
-  }
-  snakeStage.style.display = "none";
-  isSnakeStageOpen = false;
-  stopSnakeRenderLoop();
-  if (channelCardSnake) channelCardSnake.classList.remove("active");
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({
-      type: "snake_unwatch",
-      payload: { roomId: SNAKE_ROOM_ID }
-    }));
-  }
-  if (wasOpen && typeof window.AppRouter?.onStageClosed === "function") {
-    window.AppRouter.onStageClosed("snake");
-  }
-}
-
-function toggleSnakeStage() {
-  if (snakeStage && snakeStage.style.display === "none") {
-    openSnakeStage();
-  } else {
-    closeSnakeStage();
-  }
-}
-
-if (railSnakeBtn) railSnakeBtn.addEventListener("click", toggleSnakeStage);
-if (headerToggleSnakeBtn) headerToggleSnakeBtn.addEventListener("click", toggleSnakeStage);
-if (btnToggleSnake) btnToggleSnake.addEventListener("click", toggleSnakeStage);
-if (snakeCloseStageBtn) snakeCloseStageBtn.addEventListener("click", closeSnakeStage);
-
-if (channelCardSnake) {
-  channelCardSnake.addEventListener("click", () => {
-    closeGameStage();
-    switchSession("group", "snake_lobby", "多人贪吃蛇大作战", "蛇", "实时云课堂对战 · 冲刺吃光点 · 争夺最高分");
-    openSnakeStage();
-    sound.playPop();
-    closeSidebar();
-  });
-}
 
 if (channelCardDraw) {
   channelCardDraw.addEventListener("click", () => {
-    closeSnakeStage();
     switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
     openGameStage();
     channelCardDraw.classList.add("active");
@@ -3910,549 +3776,6 @@ if (channelCardDraw) {
     closeSidebar();
   });
 }
-
-function joinSnakeGame() {
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
-    alert("聊天室正在连接中，请稍候...");
-    return;
-  }
-  if (!gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now()) {
-    showToast("贪吃蛇正在封盘冲刺，暂时不能加入新挑战。", "info", 3000);
-    return;
-  }
-  ws.send(JSON.stringify({
-    type: "snake_join",
-    payload: { roomId: SNAKE_ROOM_ID }
-  }));
-  sound.playPop();
-}
-
-function respawnSnakeGame() {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({
-    type: "snake_respawn",
-    payload: { roomId: SNAKE_ROOM_ID }
-  }));
-  if (snakeDeathOverlay) snakeDeathOverlay.style.display = "none";
-  sound.playPop();
-}
-
-if (snakeJoinBtn) snakeJoinBtn.addEventListener("click", joinSnakeGame);
-if (snakeRespawnBtn) snakeRespawnBtn.addEventListener("click", respawnSnakeGame);
-
-let myLastSnakeAngle = 0;
-let isSnakeBoosting = false;
-let pendingSnakeAngle = null;
-let snakeAngleSendTimer = null;
-let lastSnakeAngleSentAt = 0;
-const SNAKE_ANGLE_SEND_INTERVAL_MS = 50;
-
-function sendSnakeAngleNow(angle) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  if (Math.abs(angle - myLastSnakeAngle) < 0.04) return;
-  myLastSnakeAngle = angle;
-  lastSnakeAngleSentAt = Date.now();
-  ws.send(JSON.stringify({
-    type: "snake_input",
-    payload: {
-      roomId: SNAKE_ROOM_ID,
-      angle: Number(angle.toFixed(3))
-    }
-  }));
-}
-
-function flushPendingSnakeAngle() {
-  if (snakeAngleSendTimer !== null) {
-    clearTimeout(snakeAngleSendTimer);
-    snakeAngleSendTimer = null;
-  }
-  const angle = pendingSnakeAngle;
-  pendingSnakeAngle = null;
-  if (angle !== null) sendSnakeAngleNow(angle);
-}
-
-function sendSnakeAngle(angle) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  const latestAngle = pendingSnakeAngle === null ? myLastSnakeAngle : pendingSnakeAngle;
-  if (Math.abs(angle - latestAngle) < 0.04) return;
-
-  pendingSnakeAngle = angle;
-  const elapsed = Date.now() - lastSnakeAngleSentAt;
-  const wait = Math.max(0, SNAKE_ANGLE_SEND_INTERVAL_MS - elapsed);
-  if (wait === 0) {
-    flushPendingSnakeAngle();
-  } else if (snakeAngleSendTimer === null) {
-    snakeAngleSendTimer = setTimeout(flushPendingSnakeAngle, wait);
-  }
-}
-
-function sendSnakeBoost(isBoosting) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  if (isSnakeBoosting === isBoosting) return;
-  isSnakeBoosting = isBoosting;
-  ws.send(JSON.stringify({
-    type: "snake_input",
-    payload: {
-      roomId: SNAKE_ROOM_ID,
-      isBoosting
-    }
-  }));
-}
-
-function sendSnakeDirection(dir) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({
-    type: "snake_input",
-    payload: {
-      roomId: SNAKE_ROOM_ID,
-      dir
-    }
-  }));
-}
-
-if (snakeCanvas) {
-  // 🖱️ 鼠标全向游动引导
-  snakeCanvas.addEventListener("mousemove", (e) => {
-    if (!isSnakeStageOpen || !isMySnakeAlive) return;
-    const rect = snakeCanvas.getBoundingClientRect();
-    const mouseX = (e.clientX - rect.left) / rect.width * 1200;
-    const mouseY = (e.clientY - rect.top) / rect.height * 800;
-
-    if (snakeMyHeadCache) {
-      const angle = Math.atan2(mouseY - snakeMyHeadCache.y, mouseX - snakeMyHeadCache.x);
-      sendSnakeAngle(angle);
-    }
-  });
-
-  // 🖱️ 鼠标左键长按冲刺加速
-  snakeCanvas.addEventListener("mousedown", (e) => {
-    if (e.button === 0) sendSnakeBoost(true);
-  });
-  window.addEventListener("mouseup", () => {
-    sendSnakeBoost(false);
-  });
-
-  // 📱 触屏滑动全向游动 (手机/平板移动端兼容)
-  snakeCanvas.addEventListener("touchmove", (e) => {
-    if (!isSnakeStageOpen || !isMySnakeAlive || !e.touches[0]) return;
-    e.preventDefault();
-    const touch = e.touches[0];
-    const rect = snakeCanvas.getBoundingClientRect();
-    const touchX = (touch.clientX - rect.left) / rect.width * 1200;
-    const touchY = (touch.clientY - rect.top) / rect.height * 800;
-
-    if (snakeMyHeadCache) {
-      const angle = Math.atan2(touchY - snakeMyHeadCache.y, touchX - snakeMyHeadCache.x);
-      sendSnakeAngle(angle);
-    }
-  }, { passive: false });
-}
-
-// ⚡ 冲刺按钮绑定 (手机端与桌面兼具)
-const snakeBoostBtn = document.getElementById("snake-boost-btn");
-if (snakeBoostBtn) {
-  snakeBoostBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    sendSnakeBoost(true);
-  });
-  snakeBoostBtn.addEventListener("pointerup", () => sendSnakeBoost(false));
-  snakeBoostBtn.addEventListener("pointerleave", () => sendSnakeBoost(false));
-  snakeBoostBtn.addEventListener("pointercancel", () => sendSnakeBoost(false));
-}
-
-// ⌨️ 键盘控制 (WASD / 方向键 / 空格冲刺)
-window.addEventListener("keydown", (e) => {
-  if (!isSnakeStageOpen) return;
-  if (document.activeElement === msgInput || document.activeElement?.tagName === "INPUT") return;
-
-  if (e.code === "Space") {
-    e.preventDefault();
-    sendSnakeBoost(true);
-    return;
-  }
-  const k = e.key.toLowerCase();
-  if (k === "arrowup" || k === "w") {
-    e.preventDefault();
-    sendSnakeDirection("up");
-  } else if (k === "arrowdown" || k === "s") {
-    e.preventDefault();
-    sendSnakeDirection("down");
-  } else if (k === "arrowleft" || k === "a") {
-    e.preventDefault();
-    sendSnakeDirection("left");
-  } else if (k === "arrowright" || k === "d") {
-    e.preventDefault();
-    sendSnakeDirection("right");
-  }
-});
-
-window.addEventListener("keyup", (e) => {
-  if (e.code === "Space") {
-    sendSnakeBoost(false);
-  }
-});
-
-if (dpadUp) dpadUp.addEventListener("click", () => sendSnakeDirection("up"));
-if (dpadDown) dpadDown.addEventListener("click", () => sendSnakeDirection("down"));
-if (dpadLeft) dpadLeft.addEventListener("click", () => sendSnakeDirection("left"));
-if (dpadRight) dpadRight.addEventListener("click", () => sendSnakeDirection("right"));
-
-function handleSnakeJoined(payload) {
-  isMySnakeAlive = true;
-  if (snakeDeathOverlay) snakeDeathOverlay.style.display = "none";
-  if (snakeJoinBtn) {
-    snakeJoinBtn.textContent = "战斗中";
-    snakeJoinBtn.style.opacity = "0.7";
-  }
-  if (snakePromptTip) {
-    snakePromptTip.textContent = "已进入游戏：吞食光点变长，注意不要撞到其他同学。";
-  }
-}
-
-function handleSnakeDied(payload) {
-  isMySnakeAlive = false;
-  sound.playDeath();
-  if (snakeDeathOverlay) {
-    snakeDeathOverlay.style.display = "flex";
-  }
-  if (snakeDeathStats) {
-    snakeDeathStats.textContent = `最终得分: ${payload.score || 0} · 终局长度: ${payload.length || 4} 节`;
-  }
-  if (snakeJoinBtn) {
-    snakeJoinBtn.textContent = "重新加入";
-    snakeJoinBtn.style.opacity = "1";
-  }
-}
-
-function handleSnakeTick(payload) {
-  if (payload && payload.foods === undefined && snakeCurrentFrame?.foods) {
-    payload.foods = snakeCurrentFrame.foods;
-  }
-  if (payload && payload.leaderboard === undefined && snakeCurrentFrame?.leaderboard) {
-    payload.leaderboard = snakeCurrentFrame.leaderboard;
-  }
-  latestSnakeTickData = payload;
-  const receivedAt = performance.now();
-  if (snakeLastTickReceivedAt > 0) {
-    const observedInterval = receivedAt - snakeLastTickReceivedAt;
-    if (observedInterval >= 20 && observedInterval <= 150) {
-      snakeInterpolationMs = snakeInterpolationMs * 0.65 + observedInterval * 0.35;
-    }
-  }
-  snakeLastTickReceivedAt = receivedAt;
-
-  const frameById = new Map();
-  for (const snake of payload.snakes || []) {
-    frameById.set(snake.userId, snake);
-  }
-  snakePreviousFrame = snakeCurrentFrame;
-  snakePreviousFrameById = snakeCurrentFrameById;
-  snakeCurrentFrame = payload;
-  snakeCurrentFrameById = frameById;
-  snakeFrameStartedAt = receivedAt;
-  snakeFrameDirty = true;
-
-  const mySnake = frameById.get(myIdentity.userId);
-  if (mySnake) {
-    if (mySnake.length > lastKnownSnakeLength) {
-      sound.playEat();
-    }
-    lastKnownSnakeLength = mySnake.length;
-    lastKnownSnakeScore = mySnake.score;
-    snakeMyHeadCache = mySnake.body && mySnake.body[0]
-      ? { x: mySnake.body[0].x, y: mySnake.body[0].y }
-      : null;
-
-    const scoreLabel = `${mySnake.length} · ${mySnake.score}分`;
-    if (snakeMyScoreTag && scoreLabel !== lastSnakeScoreLabel) {
-      snakeMyScoreTag.textContent = scoreLabel;
-      lastSnakeScoreLabel = scoreLabel;
-    }
-  } else {
-    snakeMyHeadCache = null;
-  }
-
-  const aliveCount = payload.aliveCount || 0;
-  if (snakeAlivePill && aliveCount !== lastSnakeAliveCount) {
-    snakeAlivePill.textContent = `${aliveCount} 人`;
-    lastSnakeAliveCount = aliveCount;
-  }
-
-  const badgeSnake = document.getElementById("badge-snake-count");
-  if (badgeSnake && aliveCount !== lastSnakeBadgeCount) {
-    badgeSnake.textContent = `${aliveCount}条`;
-    badgeSnake.style.display = aliveCount > 0 ? "inline-flex" : "none";
-    lastSnakeBadgeCount = aliveCount;
-  }
-
-  const sidebarSnakeStatus = document.getElementById("sidebar-snake-status");
-  if (sidebarSnakeStatus) {
-    const sidebarStatus = aliveCount > 0 ? `${aliveCount} 人` : "";
-    if (sidebarStatus !== lastSnakeSidebarStatus) {
-      sidebarSnakeStatus.textContent = sidebarStatus;
-      sidebarSnakeStatus.style.display = sidebarStatus ? "block" : "none";
-      lastSnakeSidebarStatus = sidebarStatus;
-    }
-  }
-
-  updateSnakeLeaderboard(payload.leaderboard);
-
-  if (isSnakeStageOpen && snakeCtx && snakeCanvas) {
-    startSnakeRenderLoop();
-  }
-}
-
-function updateSnakeLeaderboard(leaderboard) {
-  if (!snakeLeaderboardList) return;
-  const nextSignature = (leaderboard || [])
-    .map((item) => `${item.userId}:${item.score}:${item.length}:${item.isAlive ? 1 : 0}`)
-    .join("|");
-  if (nextSignature === snakeLeaderboardSignature) return;
-  snakeLeaderboardSignature = nextSignature;
-  snakeLeaderboardList.textContent = "";
-
-  if (!leaderboard || leaderboard.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "scores-empty";
-    empty.textContent = "还没有同学加入";
-    snakeLeaderboardList.appendChild(empty);
-    return;
-  }
-
-  leaderboard.forEach((item, idx) => {
-    const row = document.createElement("div");
-    row.className = "score-item";
-
-    const userBox = document.createElement("div");
-    userBox.className = "score-item-user";
-
-    const rank = String(idx + 1).padStart(2, "0");
-    const isMe = item.userId === myIdentity.userId;
-    userBox.textContent = `${rank}  ${item.username || "同学"}${isMe ? "（我）" : ""}`;
-    if (isMe) userBox.style.color = "#2f6b5b";
-
-    const pts = document.createElement("span");
-    pts.className = "score-item-pts";
-    pts.textContent = `${item.score}分`;
-
-    row.appendChild(userBox);
-    row.appendChild(pts);
-    snakeLeaderboardList.appendChild(row);
-  });
-}
-
-let snakeBackgroundCache = null;
-const snakeLabelMetrics = new Map();
-
-function getSnakeBackground(w, h) {
-  if (snakeBackgroundCache && snakeBackgroundCache.width === w && snakeBackgroundCache.height === h) {
-    return snakeBackgroundCache.canvas;
-  }
-
-  const background = document.createElement("canvas");
-  background.width = w;
-  background.height = h;
-  const bgCtx = background.getContext("2d");
-
-  bgCtx.fillStyle = "#090d16";
-  bgCtx.fillRect(0, 0, w, h);
-  bgCtx.strokeStyle = "rgba(16, 185, 129, 0.08)";
-  bgCtx.lineWidth = 1;
-  const gridStep = Math.max(24, w / 20);
-  bgCtx.beginPath();
-  for (let x = 0; x <= w; x += gridStep) {
-    bgCtx.moveTo(x, 0);
-    bgCtx.lineTo(x, h);
-  }
-  for (let y = 0; y <= h; y += gridStep) {
-    bgCtx.moveTo(0, y);
-    bgCtx.lineTo(w, y);
-  }
-  bgCtx.stroke();
-  bgCtx.strokeStyle = "rgba(16, 185, 129, 0.4)";
-  bgCtx.lineWidth = 2;
-  bgCtx.strokeRect(1, 1, w - 2, h - 2);
-
-  snakeBackgroundCache = { width: w, height: h, canvas: background };
-  return background;
-}
-
-function interpolateSnakeAngle(previousAngle, currentAngle, alpha) {
-  let diff = (currentAngle || 0) - (previousAngle || 0);
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return (previousAngle || 0) + diff * alpha;
-}
-
-function renderSnakeFrame(now) {
-  snakeRenderFrameId = null;
-  if (!isSnakeStageOpen || !snakeCtx || !snakeCanvas || !snakeCurrentFrame) return;
-
-  const tickMs = Math.max(33, Math.min(120, snakeInterpolationMs || Number(snakeCurrentFrame.tickMs) || 50));
-  const alpha = snakePreviousFrame
-    ? Math.max(0, Math.min(1, (now - snakeFrameStartedAt) / tickMs))
-    : 1;
-  const hasInvincibleSnake = (snakeCurrentFrame.snakes || []).some((snake) => snake.isInvincible);
-  if (snakeFrameDirty || alpha < 1 || hasInvincibleSnake) {
-    renderSnakeCanvas(snakeCurrentFrame, snakePreviousFrame, alpha, now);
-    snakeFrameDirty = false;
-  }
-  if (alpha < 1 || hasInvincibleSnake) {
-    snakeRenderFrameId = requestAnimationFrame(renderSnakeFrame);
-  }
-}
-
-function renderSnakeCanvas(data, previousData, alpha, frameNow = performance.now()) {
-  if (!snakeCtx || !snakeCanvas) return;
-  const w = snakeCanvas.width;
-  const h = snakeCanvas.height;
-  const arenaW = data.arenaWidth || 1200;
-  const arenaH = data.arenaHeight || 800;
-  const scaleX = w / arenaW;
-  const scaleY = h / arenaH;
-  const previousById = previousData ? snakePreviousFrameById : null;
-
-  snakeCtx.globalAlpha = 1;
-  snakeCtx.drawImage(getSnakeBackground(w, h), 0, 0);
-
-  const foodsByColor = new Map();
-  const specialFoods = [];
-  for (const food of data.foods || []) {
-    const color = food.color || "#f59e0b";
-    let group = foodsByColor.get(color);
-    if (!group) {
-      group = [];
-      foodsByColor.set(color, group);
-    }
-    group.push(food);
-    if (food.value > 1) specialFoods.push(food);
-  }
-
-  for (const [color, foods] of foodsByColor) {
-    snakeCtx.fillStyle = color;
-    snakeCtx.beginPath();
-    for (const food of foods) {
-      const fx = food.x * scaleX;
-      const fy = food.y * scaleY;
-      const rad = Math.max(2.2, (food.rad || 3.5) * scaleX * 1.65);
-      snakeCtx.moveTo(fx + rad, fy);
-      snakeCtx.arc(fx, fy, rad, 0, Math.PI * 2);
-    }
-    snakeCtx.fill();
-  }
-
-  if (specialFoods.length > 0) {
-    snakeCtx.strokeStyle = "rgba(255, 255, 255, 0.6)";
-    snakeCtx.lineWidth = 1;
-    snakeCtx.beginPath();
-    for (const food of specialFoods) {
-      const fx = food.x * scaleX;
-      const fy = food.y * scaleY;
-      const rad = Math.max(3.4, (food.rad || 5.5) * scaleX * 1.9);
-      snakeCtx.moveTo(fx + rad, fy);
-      snakeCtx.arc(fx, fy, rad, 0, Math.PI * 2);
-    }
-    snakeCtx.stroke();
-  }
-
-  const bodyWidth = Math.max(5.5, 17 * scaleX);
-  const headR = Math.max(4.5, 11 * scaleX);
-  const blinkBlue = Math.floor(frameNow / 150) % 2 === 0;
-  snakeCtx.lineCap = "round";
-  snakeCtx.lineJoin = "round";
-
-  for (const snake of data.snakes || []) {
-    if (!snake.body || snake.body.length === 0) continue;
-    const isMe = snake.userId === myIdentity.userId;
-    const baseColor = snake.color || "#10b981";
-    const bodyColor = snake.isInvincible && blinkBlue ? "#60a5fa" : baseColor;
-    const previousSnake = previousById ? previousById.get(snake.userId) : null;
-    const previousBody = previousSnake?.body;
-    const currentBody = snake.body;
-    const currentHead = currentBody[0];
-    const previousHead = previousBody?.[0] || currentHead;
-    const hx = (previousHead.x + (currentHead.x - previousHead.x) * alpha) * scaleX;
-    const hy = (previousHead.y + (currentHead.y - previousHead.y) * alpha) * scaleY;
-
-    snakeCtx.beginPath();
-    snakeCtx.moveTo(hx, hy);
-    for (let i = 1; i < currentBody.length; i++) {
-      const current = currentBody[i];
-      const previous = previousBody?.[Math.min(i, previousBody.length - 1)] || current;
-      const sx = (previous.x + (current.x - previous.x) * alpha) * scaleX;
-      const sy = (previous.y + (current.y - previous.y) * alpha) * scaleY;
-      snakeCtx.lineTo(sx, sy);
-    }
-    snakeCtx.strokeStyle = "rgba(2, 6, 23, 0.62)";
-    snakeCtx.lineWidth = bodyWidth + 2.5;
-    snakeCtx.stroke();
-    snakeCtx.strokeStyle = bodyColor;
-    snakeCtx.lineWidth = bodyWidth;
-    snakeCtx.stroke();
-
-    if (isMe) {
-      snakeCtx.strokeStyle = "rgba(52, 211, 153, 0.72)";
-      snakeCtx.lineWidth = 2;
-      snakeCtx.beginPath();
-      snakeCtx.arc(hx, hy, headR + 3.5, 0, Math.PI * 2);
-      snakeCtx.stroke();
-    }
-
-    snakeCtx.fillStyle = snake.isInvincible ? "#93c5fd" : baseColor;
-    snakeCtx.beginPath();
-    snakeCtx.arc(hx, hy, headR, 0, Math.PI * 2);
-    snakeCtx.fill();
-    if (snake.isInvincible) {
-      snakeCtx.strokeStyle = "rgba(255, 255, 255, 0.88)";
-      snakeCtx.lineWidth = 1.5;
-      snakeCtx.stroke();
-    }
-
-    const angle = interpolateSnakeAngle(previousSnake?.angle, snake.angle, alpha);
-    const eyeDist = headR * 0.55;
-    const ex1 = hx + Math.cos(angle + 0.6) * eyeDist;
-    const ey1 = hy + Math.sin(angle + 0.6) * eyeDist;
-    const ex2 = hx + Math.cos(angle - 0.6) * eyeDist;
-    const ey2 = hy + Math.sin(angle - 0.6) * eyeDist;
-
-    snakeCtx.fillStyle = "#ffffff";
-    snakeCtx.beginPath();
-    snakeCtx.arc(ex1, ey1, headR * 0.32, 0, Math.PI * 2);
-    snakeCtx.moveTo(ex2 + headR * 0.32, ey2);
-    snakeCtx.arc(ex2, ey2, headR * 0.32, 0, Math.PI * 2);
-    snakeCtx.fill();
-
-    const pupilDist = headR * 0.12;
-    const pupilR = headR * 0.18;
-    const px1 = ex1 + Math.cos(angle) * pupilDist;
-    const py1 = ey1 + Math.sin(angle) * pupilDist;
-    const px2 = ex2 + Math.cos(angle) * pupilDist;
-    const py2 = ey2 + Math.sin(angle) * pupilDist;
-    snakeCtx.fillStyle = "#020617";
-    snakeCtx.beginPath();
-    snakeCtx.arc(px1, py1, pupilR, 0, Math.PI * 2);
-    snakeCtx.moveTo(px2 + pupilR, py2);
-    snakeCtx.arc(px2, py2, pupilR, 0, Math.PI * 2);
-    snakeCtx.fill();
-
-    const label = `${snake.username || "神秘同学"} (${snake.score || 0})`;
-    let labelWidth = snakeLabelMetrics.get(label);
-    if (labelWidth === undefined) {
-      snakeCtx.font = "bold 11px sans-serif";
-      labelWidth = snakeCtx.measureText(label).width;
-      if (snakeLabelMetrics.size > 240) snakeLabelMetrics.clear();
-      snakeLabelMetrics.set(label, labelWidth);
-    }
-    const tagY = hy - headR - 6;
-    snakeCtx.font = "bold 11px sans-serif";
-    snakeCtx.textAlign = "center";
-    snakeCtx.fillStyle = "rgba(15, 23, 42, 0.78)";
-    snakeCtx.fillRect(hx - labelWidth / 2 - 4, tagY - 11, labelWidth + 8, 14);
-    snakeCtx.fillStyle = isMe ? "#6ee7b7" : "#f8fafc";
-    snakeCtx.fillText(label, hx, tagY);
-  }
-}
-
 
 // ======================================================================
 // 👑 管理员控制台与管控前端逻辑 (Admin Management Engine)
@@ -4613,9 +3936,15 @@ function showGameShutdownOverlay(game, phase, endsAt = 0) {
     gameShutdownTimer = null;
   }
 
-  const gameName = game === "snake"
-    ? "贪吃蛇大作战"
-    : (game === "arena" ? "混乱大枪战" : (game === "fps3d" ? "3D团队死斗" : (game === "knowledgeDuel" ? "知识大乱斗" : (game === "squire" ? "再派见习骑士来" : (game === "magepk" ? "贵族魔法PK场" : (game === "brostrike" ? "武装突击队" : "你画我猜"))))));
+  const gameName = {
+    arena: "混乱大枪战",
+    fps3d: "3D团队死斗",
+    knowledgeDuel: "知识大乱斗",
+    squire: "再派见习骑士来",
+    magepk: "贵族魔法PK场",
+    brostrike: "武装突击队",
+    sail: "三角舟行动"
+  }[game] || "你画我猜";
   overlay.classList.add("show");
 
   if (phase === "countdown") {
@@ -4690,22 +4019,6 @@ function updateAdminUI() {
     } else {
       drawBtn.className = "admin-pill-btn active-danger";
       drawText.textContent = "画画已关闭";
-    }
-  }
-
-  const snakeBtn = document.getElementById("admin-toggle-snake-btn");
-  const snakeText = document.getElementById("admin-snake-text");
-  if (snakeBtn && snakeText) {
-    const pending = pendingGameShutdowns.snake > Date.now();
-    if (pending) {
-      snakeBtn.className = "admin-pill-btn active-danger";
-      snakeText.textContent = "贪吃蛇封盘中";
-    } else if (gameConfig.snakeEnabled) {
-      snakeBtn.className = "admin-pill-btn active-success";
-      snakeText.textContent = "贪吃蛇运行中";
-    } else {
-      snakeBtn.className = "admin-pill-btn active-danger";
-      snakeText.textContent = "贪吃蛇已关闭";
     }
   }
 
@@ -4815,6 +4128,21 @@ function updateAdminUI() {
       brostrikeText.textContent = "突击队已关闭";
     }
   }
+  const sailBtn = document.getElementById("admin-toggle-sail-btn");
+  const sailText = document.getElementById("admin-sail-text");
+  if (sailBtn && sailText) {
+    const pending = pendingGameShutdowns.sail > Date.now();
+    if (pending) {
+      sailBtn.className = "admin-pill-btn active-danger";
+      sailText.textContent = "三角舟行动封盘中";
+    } else if (gameConfig.sailEnabled !== false) {
+      sailBtn.className = "admin-pill-btn active-success";
+      sailText.textContent = "三角舟行动运行中";
+    } else {
+      sailBtn.className = "admin-pill-btn active-danger";
+      sailText.textContent = "三角舟行动已关闭";
+    }
+  }
   const vibeBtn = document.getElementById("admin-toggle-vibe-btn");
   const vibeText = document.getElementById("admin-vibe-text");
   if (vibeBtn && vibeText) {
@@ -4836,31 +4164,18 @@ function updateGlobalMuteUI() {
 }
 
 function updateGameControlsUI() {
-  const snakeBtn = document.getElementById("header-toggle-snake-btn");
   const drawBtn = document.getElementById("header-toggle-game-btn");
   const arenaBtn = document.getElementById("header-toggle-arena-btn");
   const fps3dBtn = document.getElementById("header-toggle-fps3d-btn");
-  const snakeCard = document.getElementById("channel-card-snake");
   const drawCard = document.getElementById("channel-card-draw");
   const arenaCard = document.getElementById("channel-card-arena");
   const fps3dCard = document.getElementById("channel-card-fps3d");
-  const snakePending = pendingGameShutdowns.snake > Date.now();
   const drawPending = pendingGameShutdowns.draw > Date.now();
   const arenaPending = pendingGameShutdowns.arena > Date.now();
   const fps3dPending = pendingGameShutdowns.fps3d > Date.now();
-  const snakeUnavailable = !gameConfig.snakeEnabled || snakePending;
   const drawUnavailable = !gameConfig.drawEnabled || drawPending;
   const arenaUnavailable = !gameConfig.arenaEnabled || arenaPending;
   const fps3dUnavailable = !gameConfig.fps3dEnabled || fps3dPending;
-
-  if (snakeBtn) {
-    if (snakeUnavailable) {
-      snakeBtn.classList.add("game-disabled");
-      if (!gameConfig.snakeEnabled && !snakePending && isSnakeStageOpen) closeSnakeStage();
-    } else {
-      snakeBtn.classList.remove("game-disabled");
-    }
-  }
 
   if (drawBtn) {
     if (drawUnavailable) {
@@ -4882,16 +4197,6 @@ function updateGameControlsUI() {
     }
   }
 
-  if (snakeJoinBtn) snakeJoinBtn.disabled = snakeUnavailable;
-
-  if (snakeCard) {
-    const status = document.getElementById("sidebar-snake-status");
-    if (status) {
-      if (snakePending) status.textContent = "封盘冲刺中 · 停止新加入";
-      else if (!gameConfig.snakeEnabled) status.textContent = "管理员已关闭该游戏";
-      else status.textContent = "多人争霸 · 吃光点变长";
-    }
-  }
   if (drawCard) {
     const status = document.getElementById("sidebar-draw-status");
     if (status) {
@@ -4950,6 +4255,10 @@ function updateGameControlsUI() {
   if (gameConfig.brostrikeEnabled === false && !brostrikePending && typeof window.handleBrostrikeGameConfig === "function") {
     window.handleBrostrikeGameConfig(false);
   }
+  const sailPending = pendingGameShutdowns.sail > Date.now();
+  if (gameConfig.sailEnabled === false && !sailPending && typeof window.handleSailGameConfig === "function") {
+    window.handleSailGameConfig(false);
+  }
   if (typeof window.AppRouter?.syncPortalUI === "function") {
     window.AppRouter.syncPortalUI();
   }
@@ -4958,7 +4267,6 @@ function updateGameControlsUI() {
 // 👑 管理员控制按钮绑定
 const adminGlobalMuteBtn = document.getElementById("admin-global-mute-btn");
 const adminToggleDrawBtn = document.getElementById("admin-toggle-draw-btn");
-const adminToggleSnakeBtn = document.getElementById("admin-toggle-snake-btn");
 const adminToggleArenaBtn = document.getElementById("admin-toggle-arena-btn");
 const adminToggleFps3dBtn = document.getElementById("admin-toggle-fps3d-btn");
 const adminTogglePveBtn = document.getElementById("admin-toggle-pve-btn");
@@ -4966,6 +4274,7 @@ const adminToggleKdBtn = document.getElementById("admin-toggle-kd-btn");
 const adminToggleSquireBtn = document.getElementById("admin-toggle-squire-btn");
 const adminToggleMagepkBtn = document.getElementById("admin-toggle-magepk-btn");
 const adminToggleBrostrikeBtn = document.getElementById("admin-toggle-brostrike-btn");
+const adminToggleSailBtn = document.getElementById("admin-toggle-sail-btn");
 const adminToggleVibeBtn = document.getElementById("admin-toggle-vibe-btn");
 const adminPanelToggle = document.getElementById("admin-panel-toggle");
 const adminUndoBtn = document.getElementById("admin-undo-btn");
@@ -5012,24 +4321,6 @@ if (adminToggleDrawBtn) {
         type: "admin_toggle_game",
         payload: {
           game: "draw",
-          enable: currentlyUnavailable
-        }
-      }));
-      sound.playPop();
-    }
-  });
-}
-
-if (adminToggleSnakeBtn) {
-  adminToggleSnakeBtn.addEventListener("click", () => {
-    if (!myIdentity.isAdmin) return;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      const currentlyUnavailable =
-        !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
-      ws.send(JSON.stringify({
-        type: "admin_toggle_game",
-        payload: {
-          game: "snake",
           enable: currentlyUnavailable
         }
       }));
@@ -5156,6 +4447,24 @@ if (adminToggleBrostrikeBtn) {
         type: "admin_toggle_game",
         payload: {
           game: "brostrike",
+          enable: currentlyUnavailable
+        }
+      }));
+      sound.playPop();
+    }
+  });
+}
+
+if (adminToggleSailBtn) {
+  adminToggleSailBtn.addEventListener("click", () => {
+    if (!myIdentity.isAdmin) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const currentlyUnavailable =
+        gameConfig.sailEnabled === false || pendingGameShutdowns.sail > Date.now();
+      ws.send(JSON.stringify({
+        type: "admin_toggle_game",
+        payload: {
+          game: "sail",
           enable: currentlyUnavailable
         }
       }));
@@ -6381,7 +5690,7 @@ let activeManageGroupInitialMembers = new Set();
 function syncHeaderGroupAndTaskButtons() {
   const inGroup = activeSession.type === "group";
   const isCustomGroup = inGroup && activeSession.targetId && activeSession.targetId !== "grp_lobby"
-    && !["snake_lobby", "draw_lobby", "arena_lobby", "fps3d_lobby"].includes(activeSession.targetId);
+    && !["draw_lobby", "arena_lobby", "fps3d_lobby"].includes(activeSession.targetId);
   if (btnManageGroup) {
     btnManageGroup.style.display = myIdentity.isAdmin && isCustomGroup ? "inline-flex" : "none";
   }
@@ -7214,7 +6523,7 @@ if (reviewTaskDeleteBtn) {
 // 20. 🚦 单页路由大厅控制器 (SPA Portal & Game Center Router)
 // ======================================================================
 window.AppRouter = (() => {
-  const VALID_GAMES = new Set(["fps3d", "arena", "snake", "draw", "spire", "knowledge-duel", "squire", "magepk", "brostrike"]);
+  const VALID_GAMES = new Set(["fps3d", "arena", "sail", "draw", "spire", "knowledge-duel", "squire", "magepk", "brostrike"]);
   let intendedPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
   let hasAppliedInitialRoute = false;
   let currentRoute = "hub";
@@ -7224,7 +6533,7 @@ window.AppRouter = (() => {
   let isRoutingTransition = false;
   let latestEcoSnapshot = null;
   let pendingDuelAlert = null;
-  let latestLiveGames = { fps3d: 0, arena: 0, snake: 0, drawStatus: "idle", drawPlayers: 0, spireRooms: 0, spirePlayers: 0 };
+  let latestLiveGames = { fps3d: 0, arena: 0, drawStatus: "idle", drawPlayers: 0, spireRooms: 0, spirePlayers: 0 };
   let lastLiveFetchAt = 0;
 
   async function refreshLiveGamesSummary(force = false) {
@@ -7437,13 +6746,13 @@ window.AppRouter = (() => {
     if (myIdentity.gameBanned && !myIdentity.isAdmin) return true;
     if (gameId === "fps3d") return !gameConfig.fps3dEnabled || pendingGameShutdowns.fps3d > Date.now();
     if (gameId === "arena") return !gameConfig.arenaEnabled || pendingGameShutdowns.arena > Date.now();
-    if (gameId === "snake") return !gameConfig.snakeEnabled || pendingGameShutdowns.snake > Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled || pendingGameShutdowns.draw > Date.now();
     if (gameId === "spire") return !gameConfig.spireEnabled || pendingGameShutdowns.spire > Date.now();
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false || pendingGameShutdowns.knowledgeDuel > Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false || pendingGameShutdowns.squire > Date.now();
     if (gameId === "magepk") return gameConfig.magepkEnabled === false || pendingGameShutdowns.magepk > Date.now();
     if (gameId === "brostrike") return gameConfig.brostrikeEnabled === false || pendingGameShutdowns.brostrike > Date.now();
+    if (gameId === "sail") return gameConfig.sailEnabled === false || pendingGameShutdowns.sail > Date.now();
     return false;
   }
 
@@ -7451,13 +6760,13 @@ window.AppRouter = (() => {
     if (myIdentity.gameBanned && !myIdentity.isAdmin) return true;
     if (gameId === "fps3d") return !gameConfig.fps3dEnabled && pendingGameShutdowns.fps3d <= Date.now();
     if (gameId === "arena") return !gameConfig.arenaEnabled && pendingGameShutdowns.arena <= Date.now();
-    if (gameId === "snake") return !gameConfig.snakeEnabled && pendingGameShutdowns.snake <= Date.now();
     if (gameId === "draw") return !gameConfig.drawEnabled && pendingGameShutdowns.draw <= Date.now();
     if (gameId === "spire") return !gameConfig.spireEnabled && pendingGameShutdowns.spire <= Date.now();
     if (gameId === "knowledge-duel") return gameConfig.knowledgeDuelEnabled === false && pendingGameShutdowns.knowledgeDuel <= Date.now();
     if (gameId === "squire") return gameConfig.squireEnabled === false && pendingGameShutdowns.squire <= Date.now();
     if (gameId === "magepk") return gameConfig.magepkEnabled === false && pendingGameShutdowns.magepk <= Date.now();
     if (gameId === "brostrike") return gameConfig.brostrikeEnabled === false && pendingGameShutdowns.brostrike <= Date.now();
+    if (gameId === "sail") return gameConfig.sailEnabled === false && pendingGameShutdowns.sail <= Date.now();
     return false;
   }
 
@@ -7468,7 +6777,6 @@ window.AppRouter = (() => {
   function closeAllStagesSilently() {
     isRoutingTransition = true;
     try {
-      if (typeof closeSnakeStage === "function") closeSnakeStage();
       if (typeof closeGameStage === "function") closeGameStage();
       if (typeof window.closeArenaStage === "function") window.closeArenaStage();
       if (typeof window.closeFps3dStage === "function") window.closeFps3dStage();
@@ -7477,6 +6785,7 @@ window.AppRouter = (() => {
       if (typeof window.closeSquireStage === "function") window.closeSquireStage();
       if (typeof window.closeMagepkStage === "function") window.closeMagepkStage();
       if (typeof window.closeBrostrikeStage === "function") window.closeBrostrikeStage();
+      if (typeof window.closeSailStage === "function") window.closeSailStage();
     } finally {
       isRoutingTransition = false;
     }
@@ -7487,8 +6796,6 @@ window.AppRouter = (() => {
       window.openFps3dStage();
     } else if (gameId === "arena" && typeof window.openArenaStage === "function") {
       window.openArenaStage();
-    } else if (gameId === "snake" && typeof openSnakeStage === "function") {
-      openSnakeStage();
     } else if (gameId === "spire" && typeof window.openSpireStage === "function") {
       window.openSpireStage();
     } else if (gameId === "knowledge-duel" && typeof window.openKnowledgeDuelStage === "function") {
@@ -7499,6 +6806,8 @@ window.AppRouter = (() => {
       window.openMagepkStage();
     } else if (gameId === "brostrike" && typeof window.openBrostrikeStage === "function") {
       window.openBrostrikeStage();
+    } else if (gameId === "sail" && typeof window.openSailStage === "function") {
+      window.openSailStage();
     } else if (gameId === "draw" && typeof openGameStage === "function") {
       if (typeof switchSession === "function") {
         switchSession("group", "draw_lobby", "你画我猜趣味画板", "画", "轮流作画 · 实时画笔同步 · 猜中积分");
@@ -7817,13 +7126,13 @@ window.AppRouter = (() => {
     };
     syncAdminBtnPair("hub-admin-mute-btn", "hub-admin-mute-text", "admin-global-mute-btn", "admin-mute-text");
     syncAdminBtnPair("hub-admin-draw-btn", "hub-admin-draw-text", "admin-toggle-draw-btn", "admin-draw-text");
-    syncAdminBtnPair("hub-admin-snake-btn", "hub-admin-snake-text", "admin-toggle-snake-btn", "admin-snake-text");
     syncAdminBtnPair("hub-admin-fps3d-btn", "hub-admin-fps3d-text", "admin-toggle-fps3d-btn", "admin-fps3d-text");
     syncAdminBtnPair("hub-admin-arena-btn", "hub-admin-arena-text", "admin-toggle-arena-btn", "admin-arena-text");
     syncAdminBtnPair("hub-admin-kd-btn", "hub-admin-kd-text", "admin-toggle-kd-btn", "admin-kd-text");
     syncAdminBtnPair("hub-admin-squire-btn", "hub-admin-squire-text", "admin-toggle-squire-btn", "admin-squire-text");
     syncAdminBtnPair("hub-admin-magepk-btn", "hub-admin-magepk-text", "admin-toggle-magepk-btn", "admin-magepk-text");
     syncAdminBtnPair("hub-admin-brostrike-btn", "hub-admin-brostrike-text", "admin-toggle-brostrike-btn", "admin-brostrike-text");
+    syncAdminBtnPair("hub-admin-sail-btn", "hub-admin-sail-text", "admin-toggle-sail-btn", "admin-sail-text");
     syncAdminBtnPair("hub-admin-vibe-btn", "hub-admin-vibe-text", "admin-toggle-vibe-btn", "admin-vibe-text");
 
     const vibeBanner = document.getElementById("hub-vibe-banner");
@@ -7853,13 +7162,6 @@ window.AppRouter = (() => {
         pendingGameShutdowns.arena > Date.now(),
         latestLiveGames.arena > 0 ? `${latestLiveGames.arena} 人同场竞技` : "2D 跳跃射击",
         latestLiveGames.arena > 0 ? `${latestLiveGames.arena} 人同场竞技` : "最多 8 人同场竞技"
-      ],
-      [
-        "snake",
-        gameConfig.snakeEnabled,
-        pendingGameShutdowns.snake > Date.now(),
-        latestLiveGames.snake > 0 ? `${latestLiveGames.snake} 条蛇在线` : "实时加速抢分",
-        latestLiveGames.snake > 0 ? `${latestLiveGames.snake} 人激战中` : "实时多人积分榜"
       ],
       [
         "draw",
@@ -7912,6 +7214,15 @@ window.AppRouter = (() => {
         gameConfig.brostrikeEnabled !== false
           ? "单人速通 · 最多 4 人联机"
           : "老师已暂停该游戏"
+      ],
+      [
+        "sail",
+        gameConfig.sailEnabled !== false,
+        pendingGameShutdowns.sail > Date.now(),
+        "九宫海域 · 海上搜打撤",
+        gameConfig.sailEnabled !== false
+          ? "免登录直进 · 九宫格搜打撤 · 云存档"
+          : "老师已暂停该游戏"
       ]
     ];
     let runningCount = 0;
@@ -7948,7 +7259,7 @@ window.AppRouter = (() => {
       quickFpsBtn.disabled = isGameUnavailable("fps3d");
     }
     const hubGamesCount = document.getElementById("hub-games-active-count");
-    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/6 运行中`;
+    if (hubGamesCount) hubGamesCount.textContent = `${runningCount}/${gameMeta.length} 运行中`;
     if (typeof window.syncSpireAdminUI === "function") window.syncSpireAdminUI();
 
     // Asymmetric KPI telemetry + Holographic Dock badges
@@ -7959,7 +7270,7 @@ window.AppRouter = (() => {
       const cnt = Math.max(1, onlineUsersMap.size || 1);
       kpiOnline.textContent = String(cnt).padStart(2, "0");
     }
-    if (kpiGames) kpiGames.textContent = `${runningCount}/6`;
+    if (kpiGames) kpiGames.textContent = `${runningCount}/${gameMeta.length}`;
     if (kpiPoints) {
       kpiPoints.textContent = latestEcoSnapshot?.unlimitedPoints ? "∞" : String(latestEcoSnapshot?.points || 0);
     }
@@ -8152,13 +7463,13 @@ window.AppRouter = (() => {
     };
     bindProxyClick("hub-admin-mute-btn", "admin-global-mute-btn");
     bindProxyClick("hub-admin-draw-btn", "admin-toggle-draw-btn");
-    bindProxyClick("hub-admin-snake-btn", "admin-toggle-snake-btn");
     bindProxyClick("hub-admin-fps3d-btn", "admin-toggle-fps3d-btn");
     bindProxyClick("hub-admin-arena-btn", "admin-toggle-arena-btn");
     bindProxyClick("hub-admin-kd-btn", "admin-toggle-kd-btn");
     bindProxyClick("hub-admin-squire-btn", "admin-toggle-squire-btn");
     bindProxyClick("hub-admin-magepk-btn", "admin-toggle-magepk-btn");
     bindProxyClick("hub-admin-brostrike-btn", "admin-toggle-brostrike-btn");
+    bindProxyClick("hub-admin-sail-btn", "admin-toggle-sail-btn");
     bindProxyClick("hub-admin-vibe-btn", "admin-toggle-vibe-btn");
     bindProxyClick("hub-admin-accounts-btn", "admin-accounts-btn");
     bindProxyClick("hub-quick-admin-btn", "admin-accounts-btn");
