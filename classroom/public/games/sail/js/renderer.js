@@ -2216,7 +2216,7 @@ window.SailGame = window.SailGame || {};
     }
 
     _drawBoss(ctx, b) {
-      const img = this.assets.get(b.id);
+      const img = this.assets.get(b.id) || (b.spriteId ? this.assets.get(b.spriteId) : null);
       const bob = Math.sin((b.phase || 0) * 1.4) * 5;
       const scale = 2.0;
       const dw = img ? Math.round(img.width * scale) : 160, dh = img ? Math.round(img.height * scale) : 160;

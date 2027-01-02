@@ -180,20 +180,20 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
   assert.match(shortcuts[3][0], /像素横版破坏闯关/);
   assert.ok(shortcuts[3][0].includes('src="/games/brostrike/assets/portrait_rambone.png?v=bs4"'));
   for (const script of ["app.js", "game-fullscreen.js", "sail-stage.js", "cases.js"]) {
-    assert.ok(html.includes('src="' + script + '?v=sail6_bs10"'), script);
+    assert.ok(html.includes('src="' + script + '?v=sail6_bs11"'), script);
   }
-  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail6_bs10"'));
+  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail6_bs11"'));
 
   for (const urlPath of [
     "/games/sail",
-    "/sail-stage.js?v=sail6_bs10",
-    "/games/sail/index.html?embed=chatroom&v=sail6_bs10",
-    "/games/sail/assets/game-manifest.js?v=sail6_bs10",
-    "/games/sail/js/config.js?v=sail6_bs10",
-    "/games/sail/js/world.js?v=sail6_bs10",
-    "/games/sail/js/net.js?v=sail6_bs10",
-    "/games/sail/js/renderer.js?v=sail6_bs10",
-    "/games/sail/js/audio.js?v=sail6_bs10",
+    "/sail-stage.js?v=sail6_bs11",
+    "/games/sail/index.html?embed=chatroom&v=sail6_bs11",
+    "/games/sail/assets/game-manifest.js?v=sail6_bs11",
+    "/games/sail/js/config.js?v=sail6_bs11",
+    "/games/sail/js/world.js?v=sail6_bs11",
+    "/games/sail/js/net.js?v=sail6_bs11",
+    "/games/sail/js/renderer.js?v=sail6_bs11",
+    "/games/sail/js/audio.js?v=sail6_bs11",
     "/games/sail/assets/art/bg_ocean_vault.png",
     "/games/sail/assets/art/bg_harbor_dusk.png",
     "/games/sail/assets/art/bg_core5_storm.png",
@@ -271,7 +271,7 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
-  assert.equal(stuWs.authAck.clientVersion, "2027-01-02-bs10");
+  assert.equal(stuWs.authAck.clientVersion, "2027-01-02-bs11");
 
   const stuUid = stuLogin.data.self.userId;
   const buyVoucher = (tier, headers = stuHeaders) =>
@@ -599,6 +599,78 @@ async function exerciseSharedSea(t, teacher, a, b, c) {
     assert.deepEqual(await receive(teacher, "sail_lobby_state"), { enabled: true, players: [], onlineCount: 0 });
     send(teacher, "sail_lobby_unsub");
   });
+
+  await t.test("two WebSockets share island claims, boss damage, contributors and AI kills", async () => {
+    const clients = [a, c];
+    for (const client of clients) {
+      client.messages.length = 0;
+      send(client, "sail_deploy", ship);
+    }
+    const [ja, jc] = await Promise.all(clients.map(client => receive(client, "sail_joined")));
+    assert.equal(ja.seaSeed, jc.seaSeed);
+    assert.deepEqual(ja.bosses.map(b => b.id), jc.bosses.map(b => b.id));
+    const islandId = "isle_7_10";
+    for (const client of clients) send(client, "sail_island_open", {
+      islandId, sectorNum: 5, isCore: true, x: 1500, y: 550, slots: [{ id: "good_seawater_filter" }, { id: "good_rum" }]
+    });
+    const replies = await Promise.all(clients.map(client => receive(client, "sail_island_open_ack")));
+    assert.ok(replies.every(r => r.ok));
+    const island = replies[0].crate;
+    assert.deepEqual(island, replies[1].crate);
+    assert.equal(island.sectorNum, 7);
+    assert.deepEqual(island.slots.map(s => s.id), ["good_rum"]);
+    assert.equal(sailSeaEngine.getLiveStats().crateCount, 1);
+    async function race(crate) {
+      for (const client of clients) send(client, "sail_crate_take", { crateId: crate.id, slotUid: crate.slots[0].uid });
+      const acks = await Promise.all(clients.map(client => receive(client, "sail_crate_take_ack", p => p.crateId === crate.id)));
+      assert.equal(acks.filter(r => r.ok).length, 1);
+    }
+    await race(island);
+    for (const client of clients) {
+      assert.deepEqual(await receive(client, "sail_island_state", p => p.searched), { islandId, searched: true, crateId: null });
+    }
+    send(c, "sail_island_open", { islandId });
+    assert.equal((await receive(c, "sail_island_open_ack")).ok, false);
+
+    const boss = ja.bosses.find(b => b.id === "monster_kraken");
+    for (const client of clients) send(client, "sail_state", { x: boss.x, y: boss.y });
+    await receive(a, "sail_world_state", f => f.players.length === 2 && f.players.every(p => p.x === boss.x && p.y === boss.y));
+    const shot = { entityKind: "boss", entityId: boss.id, ammoTier: 7, dmg: 150 };
+    for (const client of clients) send(client, "sail_pve_hit", shot);
+    for (const client of clients) {
+      const first = await receive(client, "sail_pve_hit_fx");
+      const second = await receive(client, "sail_pve_hit_fx");
+      assert.deepEqual([first.hpDmg, first.hp, first.armorHp, first.enragedNow], [480, 1320, 398, false]);
+      assert.deepEqual([second.hp, second.armorHp, second.shattered, second.enragedNow], [840, 0, true, true]);
+    }
+    send(a, "sail_pve_hit", { ...shot, dmg: 300 });
+    const kill = await receive(c, "sail_pve_killed");
+    assert.deepEqual(await receive(a, "sail_pve_killed"), kill);
+    assert.deepEqual(new Set(kill.contributors), new Set([aId, cId]));
+    assert.equal(kill.rewardGold, 35000);
+    assert.match(kill.crateId, /^bosswreck_monster_kraken_/);
+    const wreck = (await receive(a, "sail_crate_spawn", p => p.crate.id === kill.crateId)).crate;
+    assert.ok(wreck.isBossDrop && wreck.isShared && !wreck.isPlayerWreck);
+    assert.ok(["ammo_t5","ammo_t6"].every(id => wreck.slots.some(slot => slot.id === id)));
+    await race(wreck);
+    for (const client of clients) send(client, "sail_state", { x: 5400, y: 3600 });
+    await receive(a, "sail_world_state", f => f.players.length === 2 && f.players.every(p => p.x === 5400 && p.y === 3600));
+    for (const client of clients) client.messages.length = 0;
+    const frames = await Promise.all(clients.map(client => receive(client, "sail_pve_state",
+      p => p.bosses.some(b => b.dead) && p.ships.length >= 4)));
+    const enemy = frames[0].ships.find(s => Math.hypot(s.x-5400, s.y-3600) < 1800 && frames[1].ships.some(o => o.uid === s.uid));
+    assert.ok(enemy);
+    for (let i = 0; i < 2; i++) send(a, "sail_pve_hit", { entityKind: "ship", entityId: enemy.uid, dmg: 900, ammoTier: 7 });
+    const aiCrate = (await receive(c, "sail_crate_spawn", p => p.crate.id === "aiwreck_" + enemy.uid)).crate;
+    assert.ok(aiCrate.isShared && !aiCrate.isBossDrop && !aiCrate.isPlayerWreck);
+    assert.ok(!aiCrate.slots.some(s => s.id === "good_seawater_filter"));
+    for (const client of clients) {
+      await receive(client, "sail_pve_killed", p => p.entityId === enemy.uid);
+      const frame = await receive(client, "sail_pve_state", p => p.removedShips?.includes(enemy.uid));
+      assert.ok(!frame.ships.some(s => s.uid === enemy.uid));
+      send(client, "sail_leave");
+    }
+  });
 }
 
 test("sea tick runs only while occupied, expires silent players, and prunes idle wrecks on reentry", t => {
@@ -695,6 +767,362 @@ test("wreck storage caps drops at 24, slots at 28, and retains only the newest 3
   act("sail_leave");
 });
 
+function simulatedSea(t, seed = 17, observe) {
+  let now = 1798891200000;
+  t.mock.method(Math, "random", () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2**32));
+  t.mock.method(Date, "now", () => now);
+  const intervals = new Set();
+  t.mock.method(global, "setInterval", (fn, ms) => {
+    assert.equal(ms, 67);
+    intervals.add(fn);
+    return fn;
+  });
+  t.mock.method(global, "clearInterval", fn => intervals.delete(fn));
+  const engine = createSailSeaEngine({
+    isEnabled: () => true, preSerialize: true,
+    safeSend(ws, data, volatile) {
+      const msg = typeof data === "string" ? JSON.parse(data) : structuredClone(data);
+      if (msg.type === "sail_pve_state" && ws.drop) return false;
+      if (observe) observe(msg, volatile);
+      if (msg.type !== "sail_world_state") ws.inbox.push({ ...msg, volatile });
+    }
+  });
+  t.after(() => engine.pauseAll());
+  const client = id => {
+    const ws = { userId: id, username: "船长" + id, inbox: [] };
+    ws.act = (type, payload = {}) => engine.handleMessage(ws, ws, { type, payload });
+    ws.all = type => ws.inbox.filter(m => m.type === type).map(m => m.payload);
+    ws.last = type => ws.all(type).at(-1);
+    ws.join = () => { ws.act("sail_deploy"); return ws.last("sail_joined"); };
+    ws.move = (x, y, inSmoke = true) => ws.act("sail_state", { x, y, inSmoke });
+    return ws;
+  };
+  function tick(n = 4) {
+    for (let i = 0; i < n; i++) {
+      now += 67;
+      for (const fn of intervals) fn();
+    }
+  }
+  return { engine, client, tick, intervals, jump(ms) { now += ms; } };
+}
+
+test("PvE armor matches penetration, shattering, overkill and flesh formulas", () => {
+  const { resolveArmorDamage: damage } = require("../sail_sea_pve");
+  assert.deepEqual([1,2,3,4,5].map(gap => damage(120, 6, 950, 6-gap).armorDmg), [96,90,60,40,24]);
+  assert.deepEqual(damage(100, 4, 20, 1), { hpDmg: 60, armorDmg: 50, newArmorHp: 0, shattered: true });
+  assert.deepEqual([4,5,6,7].map(tier => damage(100, 4, 200, tier).hpDmg), [85,95,100,100]);
+  assert.equal(damage(0.2, 6, 0, 1).hpDmg, 1);
+});
+
+test("one sea clock drives four bosses, 20 tiered ships, AOI hysteresis and recoverable deltas", t => {
+  const { client, engine, intervals, tick } = simulatedSea(t);
+  const a = client("a");
+  assert.equal(intervals.size, 0);
+  const j = a.join();
+  assert.equal(intervals.size, 1);
+  assert.ok(j.seaSeed > 0 && j.seaSeed === (j.seaSeed >>> 0));
+  assert.deepEqual(j.searchedIslands, []);
+  assert.equal(new Set(j.bosses.map(b => b.id)).size, 4);
+  assert.equal(new Set(j.bosses.map(b => b.sectorNum)).size, 4);
+  for (const b of j.bosses) {
+    assert.equal(b.sectorNum, 7 + Math.floor(b.x/3600) - 3*Math.floor(b.y/2400));
+    if (b.id === "monster_kraken") assert.deepEqual([b.sectorNum,b.armorTier,b.maxHp,b.maxArmorHp], [5,6,1800,950]);
+    else assert.ok([2,4,6,8].includes(b.sectorNum) && b.armorTier === 5 && b.hp >= 1150 && b.hp <= 1400);
+  }
+  assert.ok(j.ships.length > 0 && j.ships.every(s => s.shipId && Math.abs(s.x-j.x) <= 1850 && Math.abs(s.y-j.y) <= 1850));
+  tick(3);
+  assert.equal(a.last("sail_pve_state"), undefined);
+  tick(1);
+  assert.equal(a.all("sail_pve_state").length, 1);
+  const ship = j.ships[0], state = () => a.last("sail_pve_state");
+  const local = () => state().ships.find(s => s.uid === ship.uid);
+  assert.deepEqual(Object.keys(local()).sort(), ["uid","x","y","vx","vy","angle","hp","armorHp","alerted","faction"].sort());
+  const dir = ship.x < 5400 ? 1 : -1;
+  a.move(local().x + dir*1990, local().y);
+  tick();
+  assert.ok(local() && !local().shipId);
+  a.move(local().x + dir*2300, local().y);
+  tick();
+  assert.ok(!local() && state().removedShips.includes(ship.uid));
+  a.move(ship.x, ship.y);
+  a.drop = true;
+  tick();
+  a.drop = false;
+  tick();
+  assert.equal(local().shipId, ship.shipId);
+  tick();
+  assert.equal(local().shipId, undefined);
+  assert.ok(a.inbox.filter(m => m.type === "sail_pve_state").every(m => m.volatile));
+  const b = client("b");
+  const seen = new Map(b.join().ships.map(s => [s.uid,s]));
+  for (let i = 0; i < 9; i++) {
+    b.move(1800 + 3600*(i%3), 1200 + 2400*Math.floor(i/3));
+    tick();
+    for (const s of b.last("sail_pve_state").ships) if (s.shipId) seen.set(s.uid, s);
+  }
+  assert.equal(seen.size, 20);
+  for (let n = 1; n <= 9; n++) {
+    const tiers = [...seen.values()].filter(s => s.homeSectorNum === n).map(s => s.armorTier).sort();
+    assert.deepEqual(tiers, n === 5 ? [5,5,6,6] : n%2 ? [1,2] : [3,4]);
+  }
+  assert.equal(intervals.size, 1);
+  engine.pauseAll();
+  assert.equal(intervals.size, 0);
+  engine.resumeAll();
+  assert.notEqual(a.join().seaSeed, j.seaSeed);
+  a.act("sail_leave");
+  assert.equal(intervals.size, 0);
+  assert.deepEqual(engine.getLiveStats(), { onlineCount: 0, crateCount: 0 });
+});
+
+test("island validation, server fallback, expiry, idle refresh and independent crate caps", t => {
+  const { client, jump, engine, tick } = simulatedSea(t);
+  const a = client("a"), b = client("b");
+  a.join();
+  const open = (islandId, slots) => {
+    a.act("sail_island_open", { islandId, slots, isCore: true, sectorNum: 5 });
+    return a.last("sail_island_open_ack");
+  };
+  for (const id of ["isle_0_2", "isle_7_0", "isle_1_11", "isle_4_01", "isle_5_1x", null]) assert.equal(open(id).ok, false);
+  const first = open("isle_2_10", []).crate;
+  assert.equal(first.slots.length, 4);
+  a.act("sail_crate_put", { crateId: first.id, item: { id: "good_seawater_filter" } });
+  assert.ok(a.last("sail_error"));
+  jump(240000);
+  assert.deepEqual(b.join().searchedIslands, [first.islandId]);
+  assert.equal(open(first.islandId).ok, false);
+  jump(299731);
+  a.move(1500, 1500);
+  tick();
+  assert.equal(open(first.islandId).ok, false);
+  tick();
+  assert.deepEqual(a.last("sail_island_state"), { islandId: first.islandId, searched: false, crateId: null });
+  assert.notEqual(open(first.islandId).crate.id, first.id);
+  const core = open("isle_5_1", Array(14).fill({ id: "good_seawater_filter", qty: 10000 })).crate;
+  assert.equal(core.grade, "boss");
+  assert.equal(core.slots.length, 12);
+  assert.equal(new Set(core.slots.map(s => s.uid)).size, 12);
+  assert.ok(core.slots.every(s => s.id === "good_seawater_filter" && s.qty === 9999));
+  a.act("sail_pve_hit", { entityKind: "boss", entityId: "monster_kraken", ammoTier: 7, dmg: 900 });
+  for (let i = 0; i < 31; i++) {
+    b.join();
+    b.act("sail_player_sunk", { lootItems: [{ id: "good_rum" }] });
+  }
+  for (let n = 1; n <= 9; n++) for (let i = 1; i <= 10; i++) open(`isle_${n}_${i}`);
+  const j = b.join();
+  assert.equal(j.crates.filter(c => c.isPlayerWreck).length, 30);
+  assert.equal(j.crates.filter(c => c.isIslandLoot).length, 49);
+  assert.equal(j.crates.filter(c => c.isBossDrop).length, 1);
+  assert.equal(j.searchedIslands.length, 41);
+  assert.deepEqual(engine.getLiveStats(), { onlineCount: 2, crateCount: 80 });
+  a.act("sail_leave");
+  b.act("sail_leave");
+  jump(540000);
+  assert.deepEqual(a.join().searchedIslands, []);
+  assert.equal(engine.getLiveStats().crateCount, 0);
+});
+
+test("boss attacks respect smoke and distance, hits throttle, burn ticks and respawn resets", t => {
+  const { client, jump, tick } = simulatedSea(t);
+  const a = client("a"), b = client("b");
+  const initial = a.join().bosses;
+  b.join();
+  const boss = initial.find(e => e.id === "monster_kraken");
+  b.move(0, 0);
+  a.move(boss.x, boss.y);
+  tick(28);
+  assert.equal(a.all("sail_pve_attack").length, 0);
+  a.move(boss.x, boss.y, false);
+  tick();
+  const slam = a.all("sail_pve_attack").find(p => p.entityId === boss.id);
+  assert.deepEqual(slam.telegraphs.map(tg => tg.kind), ["tentacle", "tentacle"]);
+  assert.equal(b.all("sail_pve_attack").length, 0);
+  const hit = { entityKind: "boss", entityId: boss.id, dmg: 1, ammoTier: 1 };
+  for (let i = 0; i < 41; i++) a.act("sail_pve_hit", hit);
+  assert.equal(a.all("sail_pve_hit_fx").length, 40);
+  assert.equal(a.last("sail_pve_hit_fx").armorHp, 910);
+  assert.equal(b.last("sail_pve_hit_fx"), undefined);
+  jump(1000);
+  a.act("sail_pve_hit", { ...hit, burnDps: 900, burnTier: 6 });
+  tick(12);
+  assert.deepEqual([a.last("sail_pve_hit_fx").hpDmg, a.last("sail_pve_hit_fx").armorDmg], [38,45]);
+  jump(31000);
+  b.move(boss.x, boss.y);
+  a.move(0, 0);
+  tick();
+  jump(31000);
+  b.move(boss.x, boss.y);
+  tick();
+  b.act("sail_pve_hit", { ...hit, dmg: 10000, ammoTier: 7 });
+  assert.equal(b.last("sail_pve_hit_fx").hpDmg, 2880);
+  assert.deepEqual(b.last("sail_pve_killed").contributors, ["b"]);
+  tick();
+  const snapshot = () => b.last("sail_pve_state").bosses.find(e => e.id === boss.id);
+  assert.equal(snapshot().respawnSec, 110);
+  jump(110000 - 268*2 - 1);
+  b.move(boss.x, boss.y);
+  tick();
+  assert.equal(snapshot().respawnSec, 1);
+  tick();
+  assert.deepEqual(b.last("sail_pve_boss_respawn").boss, boss);
+  assert.equal(b.last("sail_sea_event").kind, "boss_respawn");
+  for (const mid of initial.filter(e => e.id !== boss.id)) {
+    b.move(mid.x, mid.y, false);
+    tick();
+    const attack = b.all("sail_pve_attack").find(p => p.entityId === mid.id);
+    const types = { monster_lavaturtle: ["flame_bolt","magma_ring"], monster_serpent: ["ghost_orb","lightning"],
+      monster_frostcrab: ["frost_shard","frost_ring"], monster_whale_phantom: ["ghost_orb","maelstrom"] };
+    assert.deepEqual([attack.projectiles[0].kind, attack.telegraphs[0].kind], types[mid.id]);
+    b.act("sail_pve_hit", { ...hit, entityId: mid.id, dmg: 900, ammoTier: 7 });
+    const crate = b.last("sail_crate_spawn").crate;
+    assert.ok(crate.isBossDrop && crate.sectorNum !== 5 && !crate.slots.some(s => s.id === "good_seawater_filter"));
+  }
+});
+
+test("AI fires its loadout, drops it once, refills in 11s and removes temporary interceptors without wrecks", t => {
+  const { client, engine, jump, tick } = simulatedSea(t);
+  const a = client("a");
+  a.join();
+  a.move(5400,3600);
+  tick();
+  const frame = () => a.last("sail_pve_state");
+  const core = frame().ships.filter(s => s.homeSectorNum === 5);
+  const s = core[0];
+  a.move(s.x,s.y,false);
+  tick(12);
+  assert.ok(a.all("sail_pve_attack").some(p => p.entityId === s.uid && s.loadoutWeapons.includes(p.weaponId)));
+  a.move(s.x,s.y,true);
+  tick();
+  assert.equal(frame().ships.find(e => e.uid === s.uid).alerted, false);
+  for (let i = 0; i < 3; i++) a.act("sail_pve_hit", { entityKind: "ship", entityId: s.uid, dmg: 900, ammoTier: 7 });
+  const crate = a.last("sail_crate_spawn").crate;
+  assert.deepEqual(crate.slots.filter(it => it.kind === "armory").map(it => it.id), [...s.loadoutWeapons,...s.loadoutMods,s.ammoId]);
+  assert.equal(a.all("sail_pve_killed").length, 1);
+  tick();
+  assert.ok(frame().removedShips.includes(s.uid));
+  a.move(5400,3600);
+  jump(11000);
+  tick();
+  assert.ok(frame().ships.some(e => e.homeSectorNum === 5 && e.armorTier === s.armorTier && !core.some(o => o.uid === e.uid)));
+  a.act("sail_extract_start", { x: 4340, y: 3040, buoyId: "buoy_5" });
+  tick();
+  const fleet = frame().ships.filter(e => e.name?.includes("拦截舰"));
+  assert.equal(fleet.length, 2);
+  jump(45000);
+  a.move(4340,3040);
+  tick();
+  assert.ok(fleet.every(e => frame().removedShips.includes(e.uid)));
+  assert.deepEqual(engine.getLiveStats(), { onlineCount: 1, crateCount: 1 });
+});
+
+test("merchant hostility, capped slow and burn share a single AI death and removal", t => {
+  const { client, tick, engine } = simulatedSea(t);
+  const a = client("a"), b = client("b");
+  const s = a.join().ships.find(s => s.role === "merchant");
+  assert.equal(s.faction, "neutral");
+  b.join();
+  b.move(s.x, s.y);
+  tick();
+  const frame = () => b.last("sail_pve_state");
+  const local = () => frame().ships.find(e => e.uid === s.uid);
+  assert.equal(local().faction, "neutral");
+  const shot = { entityKind: "ship", entityId: s.uid, dmg: 1, ammoTier: 2, slow: 50 };
+  a.act("sail_pve_hit", shot);
+  assert.equal(b.last("sail_pve_hit_fx").faction, "hostile");
+  tick();
+  assert.equal(local().faction, "hostile");
+  assert.ok(Math.hypot(local().vx, local().vy) < 80);
+  tick(56);
+  assert.ok(Math.hypot(local().vx, local().vy) > 110);
+  a.act("sail_pve_hit", { ...shot, dmg: local().hp - 10, ammoTier: 7, burnDps: 60, burnTier: 2 });
+  b.drop = true;
+  tick(12);
+  assert.equal(a.last("sail_pve_killed").killerUserId, "a");
+  b.drop = false;
+  tick();
+  assert.ok(frame().removedShips.includes(s.uid));
+  assert.equal(engine.getLiveStats().crateCount, 1);
+  tick();
+  assert.ok(!frame().removedShips?.includes(s.uid));
+});
+
+test("boss homes avoid static islands and buoys, and the enraged serpent targets the closest visible player", t => {
+  const { client, tick, engine } = simulatedSea(t, 1);
+  const a = client("a"), b = client("b");
+  const initial = a.join();
+  const serpent = initial.bosses.find(e => e.id === "monster_serpent");
+  b.join();
+  a.move(serpent.x+90, serpent.y, false);
+  b.move(serpent.x-60, serpent.y, false);
+  a.act("sail_pve_hit", { entityKind: "boss", entityId: serpent.id, ammoTier: 7, dmg: 250 });
+  tick(12);
+  const shot = a.all("sail_pve_attack").find(p => p.entityId === serpent.id);
+  assert.equal(shot.enraged, true);
+  assert.equal(shot.projectiles.length, 5);
+  assert.ok(shot.projectiles.every(p => p.kind === "ghost_orb"));
+  assert.equal(shot.telegraphs[0].kind, "lightning");
+  assert.equal(shot.telegraphs[0].x, serpent.x-60);
+  const islands = [[1420,1180],[2780,1820],[5380,1340],[8940,1260],[1980,3580],[5400,3560],
+    [6460,4140],[8420,3260],[9380,4180],[1660,5920],[5380,5860],[8940,5880]];
+  const buoys = [[760,620],[5400,540],[10040,620],[620,3600],[4340,3040],[10180,3600],[760,6580],[5400,6660],[10040,6580]];
+  for (let i = 0; i < 32; i++) {
+    engine.pauseAll();
+    engine.resumeAll();
+    for (const { x, y } of a.join().bosses) {
+      assert.ok(islands.every(([ix, iy]) => Math.hypot(x-ix, y-iy) >= (iy === 3560 ? 108 : 126) + 280));
+      assert.ok(buoys.every(([bx, by]) => Math.hypot(x-bx, y-by) >= 520));
+    }
+  }
+});
+
+function measurePveTraffic(t, clustered) {
+  const zlib = require("node:zlib");
+  let bytes = 0, attackBytes = 0, frames = 0, sample;
+  const { client, tick } = simulatedSea(t, 125, (msg, volatile) => {
+    if (!["sail_pve_state", "sail_pve_attack", "sail_pve_hit_fx"].includes(msg.type)) return;
+    assert.equal(volatile, true);
+    const json = JSON.stringify(msg);
+    // ws 移除 Z_SYNC_FLUSH 的 4 字节尾部，另加 4 字节服务端帧头。
+    const raw = Buffer.byteLength(json);
+    const size = raw < 512 ? raw + (raw < 126 ? 2 : 4)
+      : zlib.deflateRawSync(json, { level: 1, memLevel: 7, finishFlush: zlib.constants.Z_SYNC_FLUSH }).length;
+    if (msg.type !== "sail_pve_state") {
+      attackBytes += size;
+      return;
+    }
+    bytes += size;
+    frames++;
+    if (!sample && msg.payload.ships.length === 4 && msg.payload.ships.every(s => !s.shipId)) {
+      sample = { raw, compressed: size };
+    }
+  });
+  const fleet = Array.from({ length: 30 }, (_, i) => client(String(i)));
+  for (const c of fleet) c.join();
+  if (clustered) {
+    const kraken = fleet[0].last("sail_joined").bosses.find(b => b.id === "monster_kraken");
+    for (const c of fleet) c.move(kraken.x, kraken.y, false);
+  }
+  tick(4*40);
+  assert.equal(frames, 1200);
+  const mbps = bytes * 8 * 3.75 / 40 / 1e6;
+  const total = (bytes + attackBytes) * 8 * 3.75 / 40 / 1e6;
+  return { sample, mbps, total };
+}
+
+test("30 distributed clients stay within the compressed PvE state budget", t => {
+  const { sample, mbps, total } = measurePveTraffic(t, false);
+  assert.ok(sample.raw < 1400);
+  t.diagnostic(`4 bosses + 4 deltas: ${sample.raw}B JSON, ${sample.compressed}B WS. 30 clients: ${mbps.toFixed(4)} Mbps`);
+  t.diagnostic(`With nearby AI attack messages: ${total.toFixed(4)} Mbps`);
+  assert.ok(total < 0.4);
+});
+
+test("30 clients at the kraken receive all scheduled states and nearby attacks", t => {
+  const { mbps, total } = measurePveTraffic(t, true);
+  assert.ok(total > mbps);
+  t.diagnostic(`Clustered: ${mbps.toFixed(4)} Mbps state, ${total.toFixed(4)} Mbps with attacks`);
+});
+
 test("sail stage forwards only its open same-origin iframe's sail messages and leaves on close", () => {
   const vm = require("node:vm");
   const sent = [], posted = [];
@@ -720,7 +1148,7 @@ test("sail stage forwards only its open same-origin iframe's sail messages and l
   }
   window.syncEconomyFromAuthAck({ points: 300, unlimitedPoints: false, snapshotVersion: 1 });
   window.openSailStage();
-  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail6_bs10");
+  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail6_bs11");
   window.onmessage({ origin, source, data: { type: "SAIL_READY" } });
   assert.equal(posted.at(-1).type, "SAIL_INIT");
   assert.equal(posted.at(-1).csPoints, 300);

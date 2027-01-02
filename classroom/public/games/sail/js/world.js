@@ -11,6 +11,17 @@ window.SailGame = window.SailGame || {};
     return d - Math.PI;
   }
 
+  function makeSeededRand(seed) {
+    let a = Number(seed) >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  G.makeSeededRand = makeSeededRand;
+
   function pointToSegmentDist(px, py, x0, y0, x1, y1) {
     const dx = x1 - x0, dy = y1 - y0;
     const t = clamp(((px - x0) * dx + (py - y0) * dy) / (dx * dx + dy * dy || 1), 0, 1);
@@ -1443,14 +1454,16 @@ window.SailGame = window.SailGame || {};
     }
 
     applyAssignedSector(num) {
-      if (!G.SPAWN_SECTOR_NUMS.includes(num) || num === this.raidStats.startSector) return;
+      if (!G.SPAWN_SECTOR_NUMS.includes(num) || (this.raidStats && num === this.raidStats.startSector)) return;
       const city = this.islands.find(i => i.dockRadius > 0 && G.getSectorAt(i.x, i.y).num === num);
       if (!city) return;
-      this.raidStats.startSector = num;
+      if (this.raidStats) this.raidStats.startSector = num;
       this._placeRaidShip(city, G.SECTOR_BY_NUM[num]);
-      for (const isle of this.lootIslands) {
-        if (!isle.crateId && dist(isle.x, isle.y, this.player.x, this.player.y) < 170) {
-          Object.assign(isle, this._openSeaPoint(G.getSectorByNum(num)));
+      if (!this.mpConnected) {
+        for (const isle of this.lootIslands) {
+          if (!isle.crateId && dist(isle.x, isle.y, this.player.x, this.player.y) < 170) {
+            Object.assign(isle, this._openSeaPoint(G.getSectorByNum(num)));
+          }
         }
       }
       this.logVoyage(`共享海域部署至 [${num}号出生角]「${city.name}」`);
@@ -2013,20 +2026,25 @@ window.SailGame = window.SailGame || {};
       };
     }
 
-    _openSeaPoint(sec, boss = false) {
+    _openSeaPoint(sec, boss = false, rand = null, staticOnly = false) {
+      const rng = typeof rand === 'function' ? rand : Math.random;
       const margin = boss ? 420 : 180;
       const clear = (x, y) =>
-        this.islands.every(i => dist(x, y, i.x, i.y) >= Math.max(280, i.islandRadius + (boss ? 280 : 120))) &&
+        this.islands.every(i => dist(x, y, i.x, i.y) >= (staticOnly
+          ? Math.max(300, i.islandRadius + 240)
+          : Math.max(280, i.islandRadius + (boss ? 280 : 120)))) &&
         this.buoys.every(b => dist(x, y, b.x, b.y) >= (boss ? 560 : 210)) &&
         this.reefs.every(r => dist(x, y, r.x, r.y) >= r.radius + (boss ? 260 : 100)) &&
         this.whirlpools.every(w => dist(x, y, w.x, w.y) >= w.radius + 150) &&
-        this.bosses.every(b => dist(x, y, b.x, b.y) >= 300) &&
         this.lootIslands.every(i => dist(x, y, i.x, i.y) >= 240) &&
-        this.wreckCrates.every(c => dist(x, y, c.x, c.y) >= 170) &&
-        dist(x, y, this.player.x, this.player.y) >= 170;
+        (staticOnly || (
+          this.bosses.every(b => dist(x, y, b.x, b.y) >= 300) &&
+          this.wreckCrates.every(c => dist(x, y, c.x, c.y) >= 170) &&
+          dist(x, y, this.player.x, this.player.y) >= 170
+        ));
       for (let n = 0; n < 100; n++) {
-        const x = sec.x0 + margin + Math.random() * (G.SECTOR_W - margin * 2);
-        const y = sec.y0 + margin + Math.random() * (G.SECTOR_H - margin * 2);
+        const x = sec.x0 + margin + rng() * (G.SECTOR_W - margin * 2);
+        const y = sec.y0 + margin + rng() * (G.SECTOR_H - margin * 2);
         if (clear(x, y)) return { x, y };
       }
       // 连续随机点被挡时，逐行找空位，保证不会少岛或死循环。
@@ -2038,7 +2056,9 @@ window.SailGame = window.SailGame || {};
       throw new Error(`海区 ${sec.num} 没有空余海面`);
     }
 
-    _generateLootIslands() {
+    _generateLootIslands(seed = null) {
+      const useSeeded = seed !== null && seed !== undefined;
+      const rand = useSeeded ? makeSeededRand(seed) : Math.random;
       this.lootIslands = [];
       for (const sec of G.SEA_REGIONS) {
         const sprites = sec.isCore ? ['prop_storm_spires', 'prop_sunken_ship_arch', 'prop_skull_totem_flame', 'prop_treasure_vault']
@@ -2047,9 +2067,9 @@ window.SailGame = window.SailGame || {};
         for (let n = 1; n <= 10; n++) {
           this.lootIslands.push({
             id: `isle_${sec.num}_${n}`, name: `[${sec.num}] 无人岛 ${n}`, sectorNum: sec.num, isCore: sec.isCore,
-            ...this._openSeaPoint(sec), radius: 52, searchRadius: 112,
-            spriteId: sprites[Math.floor(Math.random() * sprites.length)],
-            searched: false, crateId: null, phase: Math.random() * Math.PI * 2,
+            ...this._openSeaPoint(sec, false, rand, useSeeded), radius: 52, searchRadius: 112,
+            spriteId: sprites[Math.floor(rand() * sprites.length)],
+            searched: false, crateId: null, phase: rand() * Math.PI * 2,
           });
         }
       }
@@ -2059,10 +2079,11 @@ window.SailGame = window.SailGame || {};
       if (crate?.searchRadius) {
         const isle = crate;
         if (isle.searched) return null;
-        crate = this.getCrateById(isle.crateId) || this.spawnWreckCrate(isle.x, isle.y, {
+        crate = this.getCrateById(isle.crateId) || (this.mpConnected ? null : this.spawnWreckCrate(isle.x, isle.y, {
           isIslandLoot: true, islandId: isle.id, grade: isle.isCore ? 'boss' : 'std',
           isCore: isle.isCore, redRate: isle.isCore ? 0.10 : 0.05, name: isle.name, skipCap: true,
-        });
+        }));
+        if (!crate) return null;
         isle.crateId = crate.id;
       }
       if (!crate) return null;
@@ -2077,17 +2098,40 @@ window.SailGame = window.SailGame || {};
     }
 
     upsertSharedCrate(raw) {
-      if (!raw?.id) return;
+      if (!raw?.id) return null;
+      const isBoss = raw.grade === 'boss' || raw.isPlayerWreck;
+      const radius = raw.isIslandLoot ? 112 : (isBoss ? 148 : 132);
+      const cols = isBoss ? 7 : 6;
+      const rows = isBoss ? 6 : 5;
       let c = this.getCrateById(raw.id);
       if (!c) {
         c = {
-          id: raw.id, name: raw.name || '玩家沉船残骸', x: raw.x, y: raw.y,
-          grade: raw.grade || 'elite', radius: 148, age: 0, life: raw.life || 240,
-          isShared: true, isPlayerWreck: true, ownerName: raw.ownerName, killerName: raw.killerName,
-          cols: 8, rows: 5, armoryCols: 8, armoryRows: 4, items: [], armoryItems: [],
+          id: raw.id, name: raw.name || (raw.isIslandLoot ? '无人岛宝箱' : '沉船残骸'), x: raw.x, y: raw.y,
+          grade: raw.grade || 'elite', radius, age: 0, life: raw.life || (raw.isIslandLoot ? Infinity : 240),
+          isShared: true,
+          isPlayerWreck: !!raw.isPlayerWreck, isBossDrop: !!raw.isBossDrop,
+          isIslandLoot: !!raw.isIslandLoot, islandId: raw.islandId ?? null,
+          ownerName: raw.ownerName, killerName: raw.killerName,
+          cols, rows, armoryCols: 7, armoryRows: 4, items: [], armoryItems: [],
           priorityUid: null, phase: Math.random() * 6,
         };
         this.wreckCrates.push(c);
+      } else {
+        Object.assign(c, {
+          name: raw.name ?? c.name, x: raw.x ?? c.x, y: raw.y ?? c.y, grade: raw.grade || c.grade,
+          isPlayerWreck: !!raw.isPlayerWreck, isBossDrop: !!raw.isBossDrop,
+          isIslandLoot: !!raw.isIslandLoot, islandId: raw.islandId ?? c.islandId ?? null,
+          radius,
+        });
+        c.cols = Math.max(c.cols || cols, cols);
+        c.rows = Math.max(c.rows || rows, rows);
+      }
+      if (c.isIslandLoot && c.islandId) {
+        const isle = this.lootIslands.find(i => i.id === c.islandId);
+        if (isle) {
+          isle.crateId = c.id;
+          isle.searched = false;
+        }
       }
       const slots = raw.slots || [
         ...(raw.items || []).map(it => ({ ...it, kind: 'loot' })),
@@ -2125,8 +2169,13 @@ window.SailGame = window.SailGame || {};
     }
 
     removeSharedCrate(id) {
-      if (!this.getCrateById(id)?.isShared) return;
+      const removed = this.getCrateById(id);
+      if (!removed?.isShared) return;
       this.wreckCrates = this.wreckCrates.filter(c => c.id !== id);
+      if (removed.isIslandLoot && removed.islandId) {
+        const isle = this.lootIslands.find(i => i.id === removed.islandId);
+        if (isle && isle.crateId === id) isle.crateId = null;
+      }
       if (this.activeCrateId === id) {
         this.activeCrateId = null;
         this.callbacks.onCrateClosed?.('empty');
@@ -2136,6 +2185,452 @@ window.SailGame = window.SailGame || {};
     removeSharedSlot(c, slotUid) {
       const it = [...c.items, ...c.armoryItems].find(i => i.slotUid === slotUid);
       if (it) this.removeCrateItem(c.id, it.uid);
+    }
+
+    // ==================== 进阶档轻量化分层同步：共享 Boss / AOI AI 船 / 无人岛 ====================
+    applySharedSeaInit(d = {}) {
+      this.mpConnected = true;
+      this.applyAssignedSector(d.assignedSector);
+      this.enemies = this.enemies.filter(e => e.isLocalOnly);
+      this.bosses = [];
+      this.wreckCrates = [];
+      if (this.activeCrateId) {
+        this.activeCrateId = null;
+        this.callbacks.onCrateClosed?.('empty');
+      }
+      this.projectiles = this.projectiles.filter(p => p.from !== 'enemy');
+      this.telegraphs = [];
+
+      this._generateLootIslands(d.seaSeed ?? 1);
+      const searched = new Set(d.searchedIslands || []);
+      for (const isle of this.lootIslands) {
+        if (searched.has(isle.id)) isle.searched = true;
+      }
+      this.syncSharedBosses(d.bosses || [], true);
+      this.syncSharedShips(d.ships || [], [], true);
+      for (const c of d.crates || []) this.upsertSharedCrate(c);
+      this.logVoyage(`已同步共享海域世界（种子 ${d.seaSeed ?? 1}，4 只世界 Boss 与全服无人岛就绪）`);
+    }
+
+    handleSharedPveState(d = {}) {
+      this.syncSharedBosses(d.bosses || [], false);
+      this.syncSharedShips(d.ships || [], d.removedShips || [], false);
+    }
+
+    syncSharedBosses(list = [], full = false) {
+      const now = Date.now();
+      for (const raw of list || []) {
+        if (!raw || raw.id == null) continue;
+        let b = this.bosses.find(x => x.id === raw.id);
+        if (!b) {
+          if (!full && raw.maxHp == null) continue;
+          const armorTier = raw.armorTier || 5;
+          const maxArmorHp = raw.maxArmorHp ?? G.ARMOR_MAX_BY_TIER[armorTier] ?? 650;
+          const maxHp = raw.maxHp ?? 1400;
+          b = {
+            id: raw.id, name: raw.name || raw.id, sectorNum: raw.sectorNum ?? G.getSectorAt(raw.x || 0, raw.y || 0).num,
+            armorTier, maxArmorHp, armorHp: raw.armorHp ?? maxArmorHp, maxHp, hp: raw.hp ?? maxHp,
+            x: raw.x || 0, y: raw.y || 0, homeX: raw.homeX ?? raw.x ?? 0, homeY: raw.homeY ?? raw.y ?? 0,
+            vx: raw.vx || 0, vy: raw.vy || 0, radius: raw.radius || 56,
+            attackCd: 99, hitFlash: 0, respawnTimer: raw.respawnSec ?? 0,
+            dead: !!raw.dead, enraged: !!raw.enraged, phase: Math.random() * 10, burnTimer: 0,
+            isShared: true, targetX: raw.x || 0, targetY: raw.y || 0, lastUpdateAt: now,
+          };
+          this.bosses.push(b);
+        }
+        b.isShared = true;
+        if (raw.name != null) b.name = raw.name;
+        if (raw.sectorNum != null) b.sectorNum = raw.sectorNum;
+        if (raw.armorTier != null) b.armorTier = raw.armorTier;
+        if (raw.maxHp != null) b.maxHp = raw.maxHp;
+        if (raw.maxArmorHp != null) b.maxArmorHp = raw.maxArmorHp;
+        if (Number.isFinite(raw.x)) b.targetX = raw.x;
+        if (Number.isFinite(raw.y)) b.targetY = raw.y;
+        if (full) {
+          if (Number.isFinite(raw.x)) b.x = raw.x;
+          if (Number.isFinite(raw.y)) b.y = raw.y;
+        }
+        if (raw.homeX != null) b.homeX = raw.homeX;
+        if (raw.homeY != null) b.homeY = raw.homeY;
+        if (Number.isFinite(raw.vx)) b.vx = raw.vx;
+        if (Number.isFinite(raw.vy)) b.vy = raw.vy;
+        if (raw.hp != null) b.hp = raw.hp;
+        if (raw.armorHp != null) b.armorHp = raw.armorHp;
+        if (raw.dead !== undefined) b.dead = !!raw.dead;
+        if (raw.enraged !== undefined) b.enraged = !!raw.enraged;
+        if (raw.respawnSec != null) b.respawnTimer = raw.respawnSec;
+        b.lastUpdateAt = now;
+      }
+    }
+
+    handleSharedBossRespawn(raw) {
+      if (!raw) return;
+      if (!this.bosses.some(b => b.id === raw.id)) this.syncSharedBosses([raw], true);
+      const b = this.bosses.find(x => x.id === raw.id);
+      if (!b) return;
+      b.isShared = true;
+      b.dead = false;
+      b.enraged = false;
+      b.maxHp = raw.maxHp ?? b.maxHp;
+      b.maxArmorHp = raw.maxArmorHp ?? b.maxArmorHp;
+      b.hp = raw.hp ?? b.maxHp;
+      b.armorHp = raw.armorHp ?? b.maxArmorHp;
+      b.x = raw.x ?? b.homeX;
+      b.y = raw.y ?? b.homeY;
+      b.targetX = b.x; b.targetY = b.y;
+      b.homeX = raw.homeX ?? b.x;
+      b.homeY = raw.homeY ?? b.y;
+      b.vx = raw.vx || 0; b.vy = raw.vy || 0;
+      b.respawnTimer = 0;
+      b.burnTimer = b.burnTick = 0;
+      b.lastUpdateAt = Date.now();
+      this.vfx.spawn('fx_boss_shockwave', b.x, b.y, { scale: 1.8, layer: 'top' });
+      this.logVoyage(`⚠️ 「${b.name}」已重整旗鼓，重返海域！`);
+    }
+
+    _makeSharedShip(raw) {
+      const x = Number.isFinite(raw.x) ? raw.x : 1800;
+      const y = Number.isFinite(raw.y) ? raw.y : 1800;
+      const role = raw.role || 'pirate';
+      const armorTier = clamp(Math.round(raw.armorTier || 1), 1, 6);
+      const shipId = raw.shipId || (role === 'merchant' ? 'ship_sloop' : 'ship_pirate');
+      const loadoutWeapons = Array.isArray(raw.loadoutWeapons) && raw.loadoutWeapons.length ? raw.loadoutWeapons : ['mod_swivel'];
+      const loadoutMods = Array.isArray(raw.loadoutMods) ? raw.loadoutMods : [];
+      const ammoId = raw.ammoId || 'ammo_t' + Math.min(6, armorTier);
+      const ammoQty = raw.ammoQty ?? 28;
+      const firstMeta = this.assets.getItemMeta(loadoutWeapons[0]);
+      const ammoMeta = G.AMMO_TYPES && G.AMMO_TYPES[ammoId];
+      const weaponLabel = raw.weaponLabel || `${firstMeta ? firstMeta.name.slice(0, 6) : '舷炮'}·${ammoMeta ? ammoMeta.short : '1级弹'}`;
+      const maxWeaponRange = raw.maxWeaponRange || loadoutWeapons.reduce((mx, wid) => Math.max(mx, G.MODULES_DATA[wid]?.range || 380), 340);
+      const hpByTier = { 1: 115, 2: 185, 3: 300, 4: 450, 5: 660, 6: 920 };
+      const maxHp = raw.maxHp ?? hpByTier[armorTier] ?? 200;
+      const maxArmorHp = raw.maxArmorHp ?? G.ARMOR_MAX_BY_TIER[armorTier] ?? 100;
+      return {
+        uid: raw.uid, isShared: true, role, shipId, armorTier,
+        homeSectorNum: raw.homeSectorNum ?? G.getSectorAt(x, y).num,
+        name: raw.name || shipId,
+        faction: raw.faction || (role === 'merchant' ? 'neutral' : 'hostile'),
+        danger: raw.danger ?? G.getSectorAt(x, y).danger,
+        loadoutWeapons, loadoutMods, ammoId, ammoQty,
+        weaponSlots: loadoutWeapons.map((id, idx) => ({ id, timer: 0.45 + idx * 0.3 })),
+        weaponLabel, maxWeaponRange,
+        x, y, targetX: x, targetY: y,
+        vx: raw.vx || 0, vy: raw.vy || 0,
+        angle: raw.angle || 0, targetAngle: raw.angle || 0,
+        hp: raw.hp ?? maxHp, maxHp, armorHp: raw.armorHp ?? maxArmorHp, maxArmorHp,
+        chaseTimer: 0, smokeTimer: 0, returnTimer: 0, fireCd: 1.2,
+        speed: 150, radius: armorTier >= 5 ? 38 : 34,
+        alerted: !!raw.alerted, destX: x, destY: y,
+        lootPool: ['good_rum', 'good_spice', 'good_silk', 'good_pearl'],
+        pulledOnce: false, hitFlash: 0, slowTimer: 0, wakePhase: 0,
+        lastUpdateAt: Date.now(),
+      };
+    }
+
+    syncSharedShips(list = [], removedShips = [], full = false) {
+      if (removedShips && removedShips.length) {
+        const removedSet = new Set(removedShips);
+        this.enemies = this.enemies.filter(e => !(e.isShared && removedSet.has(e.uid)));
+      }
+      const now = Date.now();
+      for (const s of list || []) {
+        if (!s || s.uid == null) continue;
+        let e = this.enemies.find(x => x.uid === s.uid);
+        if (!e) {
+          const ship = this._makeSharedShip(s);
+          this.enemies.push(ship);
+          continue;
+        }
+        if (e.isShared || full) e.isShared = true;
+        if (Number.isFinite(s.x)) e.targetX = s.x;
+        if (Number.isFinite(s.y)) e.targetY = s.y;
+        if (full && Number.isFinite(s.x)) e.x = s.x;
+        if (full && Number.isFinite(s.y)) e.y = s.y;
+        if (Number.isFinite(s.vx)) e.vx = s.vx;
+        if (Number.isFinite(s.vy)) e.vy = s.vy;
+        if (Number.isFinite(s.angle)) {
+          e.targetAngle = s.angle;
+          if (full) e.angle = s.angle;
+        }
+        if (s.hp != null) e.hp = s.hp;
+        if (s.armorHp != null) e.armorHp = s.armorHp;
+        if (s.maxHp != null) e.maxHp = s.maxHp;
+        if (s.maxArmorHp != null) e.maxArmorHp = s.maxArmorHp;
+        if (s.alerted != null) e.alerted = !!s.alerted;
+        if (s.faction) e.faction = s.faction;
+        if (s.shipId) e.shipId = s.shipId;
+        if (s.role) e.role = s.role;
+        if (s.name) e.name = s.name;
+        if (s.armorTier != null) e.armorTier = s.armorTier;
+        if (Array.isArray(s.loadoutWeapons) && s.loadoutWeapons.length) {
+          e.loadoutWeapons = s.loadoutWeapons;
+          e.weaponSlots = s.loadoutWeapons.map((id, idx) => ({ id, timer: 0.4 + idx * 0.3 }));
+        }
+        if (s.loadoutMods) e.loadoutMods = s.loadoutMods;
+        if (s.ammoId) e.ammoId = s.ammoId;
+        if (s.ammoQty != null) e.ammoQty = s.ammoQty;
+        if (s.weaponLabel) e.weaponLabel = s.weaponLabel;
+        if (s.maxWeaponRange) e.maxWeaponRange = s.maxWeaponRange;
+        e.lastUpdateAt = now;
+      }
+    }
+
+    handleSharedPveAttack(d = {}) {
+      if (d.entityKind === 'boss') {
+        const b = this.bosses.find(x => x.id === d.entityId);
+        if (b) {
+          if (Number.isFinite(d.x)) b.targetX = d.x;
+          if (Number.isFinite(d.y)) b.targetY = d.y;
+        }
+        const ax = Number.isFinite(d.x) ? d.x : (b ? b.x : 0);
+        const ay = Number.isFinite(d.y) ? d.y : (b ? b.y : 0);
+        if (dist(ax, ay, this.player.x, this.player.y) <= 950) {
+          if (b?.id === 'monster_serpent' || (!b && d.armorTier >= 6)) {
+            if (this.sound.playCannon) this.sound.playCannon(true);
+          } else if (this.sound.playBossRoar) this.sound.playBossRoar();
+        }
+        for (const pr of d.projectiles || []) {
+          const p = { kind: 'ghost_orb', ammoTier: d.armorTier || 5, ...pr, from: 'enemy', traveled: pr.traveled || 0 };
+          if (!Number.isFinite(p.range)) p.range = 520;
+          if (!Number.isFinite(p.radius)) p.radius = 11;
+          if (!Number.isFinite(p.dmg)) p.dmg = 20;
+          if (!Number.isFinite(p.vx)) p.vx = Math.cos(p.angle || 0) * 320;
+          if (!Number.isFinite(p.vy)) p.vy = Math.sin(p.angle || 0) * 320;
+          if (!Number.isFinite(p.x)) p.x = ax;
+          if (!Number.isFinite(p.y)) p.y = ay;
+          if (p.angle == null) p.angle = Math.atan2(p.vy, p.vx);
+          this.projectiles.push(p);
+        }
+        for (const tg of d.telegraphs || []) {
+          const t = { kind: 'tentacle', ...tg, age: 0, eruptAge: 0, erupted: false };
+          if (!Number.isFinite(t.fuse)) t.fuse = 1.05;
+          if (!Number.isFinite(t.dmg)) t.dmg = 26;
+          if (!Number.isFinite(t.radius)) t.radius = 72;
+          if (t.ammoTier == null) t.ammoTier = d.armorTier || 5;
+          this.telegraphs.push(t);
+        }
+        return;
+      }
+      if (d.entityKind === 'ship') {
+        const e = this.enemies.find(x => x.isShared && x.uid === d.entityId) || this.enemies.find(x => x.uid === d.entityId);
+        if (!e) return;
+        if (Number.isFinite(d.x)) { e.x += (d.x - e.x) * 0.5; e.targetX = d.x; }
+        if (Number.isFinite(d.y)) { e.y += (d.y - e.y) * 0.5; e.targetY = d.y; }
+        const tx = Number.isFinite(d.tx) ? d.tx : e.x + Math.cos(e.angle) * 300;
+        const ty = Number.isFinite(d.ty) ? d.ty : e.y + Math.sin(e.angle) * 300;
+        this._fireSharedAIShipWeapon(e, tx, ty, d.weaponId);
+        if (dist(e.x, e.y, this.player.x, this.player.y) <= 900 && this.sound.playCannon) this.sound.playCannon(false);
+      }
+    }
+
+    handleSharedPveHitFx(d = {}) {
+      const isBoss = d.entityKind === 'boss';
+      const target = isBoss
+        ? this.bosses.find(b => b.id === d.entityId)
+        : this.enemies.find(e => e.uid === d.entityId && e.isShared) || this.enemies.find(e => e.uid === d.entityId);
+      if (!target) return;
+      if (d.hp != null) target.hp = d.hp;
+      if (d.armorHp != null) target.armorHp = d.armorHp;
+      if (d.faction) target.faction = d.faction;
+      target.hitFlash = 0.16;
+      const selfId = this.net?.selfUserId || '';
+      const isMine = !!selfId && d.attackerId === selfId;
+      const hx = Number.isFinite(d.hx) ? d.hx : target.x;
+      const hy = Number.isFinite(d.hy) ? d.hy : target.y;
+      const near = dist(hx, hy, this.player.x, this.player.y) <= 900;
+      if (isMine || near) {
+        const y = target.y - (target.radius || 32) - 8;
+        if (d.shattered) {
+          this.sound.playArmorBreak();
+          this.spawnParticles(hx, hy, 16, '#97e5ff', 205, 5);
+          this.addFloatText(target.x, y - 18, '💥 碎甲!', '#97e5ff', 1.15);
+        } else if (d.armorDmg > 0) {
+          this.sound.playRicochet();
+          this.spawnParticles(hx, hy, 5, '#94a3b8', 110, 3);
+          this.addFloatText(target.x, y - (d.hpDmg > 0 ? 18 : 0), `🛡️ -${d.armorDmg}`, '#93c5fd');
+        }
+        if (d.isCrit) {
+          if (isMine) this.critsLanded++;
+          this.sound.playCrit();
+          this.vfx.spawn('fx_crit_burst', hx, hy, { scale: 1, layer: 'top' });
+        }
+        if (d.hpDmg > 0) {
+          if (!d.shattered) this.sound.playHit(d.hpDmg >= 40);
+          this.vfx.spawn('fx_hull_hit', hx, hy, { scale: d.isCrit ? 0.65 : 0.48, layer: 'top' });
+          const slayer = d.ammoTier >= 7 && isBoss;
+          if (slayer) this.addFloatText(target.x, y, `🌈 弑神 -${d.hpDmg}`, 'rainbow', d.isCrit ? 1.65 : 1.4);
+          else this.addFloatText(target.x, y, `${d.isCrit ? '💥 ' : ''}-${d.hpDmg}`, '#ffe57f', d.isCrit ? 1.2 : 1);
+        } else if (!d.shattered && !(d.armorDmg > 0)) {
+          this.sound.playRicochet();
+          this.spawnParticles(hx, hy, 4, '#cbd5e1', 90, 3);
+        }
+      }
+      if (d.enragedNow === true && isBoss) {
+        target.enraged = true;
+        this.sound.playBossRoar();
+        this.vfx.spawn('fx_boss_shockwave', target.x, target.y + 12, { scale: 2.35, layer: 'top' });
+        this.cam.shake = Math.max(this.cam.shake, 14);
+        this.addFloatText(target.x, target.y - 76, '🔥 狂暴', '#ff5e57', 1.32);
+        const pd = dist(this.player.x, this.player.y, target.x, target.y);
+        if (pd < 240 && pd > 1) {
+          const ka = Math.atan2(this.player.y - target.y, this.player.x - target.x);
+          this.player.vx += Math.cos(ka) * 260;
+          this.player.vy += Math.sin(ka) * 260;
+        }
+      }
+    }
+
+    handleSharedPveKilled(d = {}) {
+      const selfId = this.net?.selfUserId || '';
+      const isKiller = !!selfId && d.killerUserId === selfId;
+      const isContributor = Array.isArray(d.contributors) && !!selfId && d.contributors.includes(selfId);
+      const fmt = v => G.formatGold ? G.formatGold(v) : String(v);
+      if (d.entityKind === 'boss') {
+        const b = this.bosses.find(x => x.id === d.entityId);
+        const bx = Number.isFinite(d.x) ? d.x : (b ? b.x : this.player.x);
+        const by = Number.isFinite(d.y) ? d.y : (b ? b.y : this.player.y);
+        if (b) {
+          b.dead = true; b.enraged = false; b.hp = 0; b.armorHp = 0; b.respawnTimer = 110;
+          b.vx = 0; b.vy = 0; b.x = bx; b.y = by;
+        }
+        const near = dist(this.player.x, this.player.y, bx, by) <= 1400;
+        if (near || isKiller || isContributor) {
+          this.vfx.spawn('fx_boss_shockwave', bx, by + 12, { scale: 2.65, layer: 'top' });
+          this.vfx.spawn('fx_gold_fountain', bx, by - 16, { scale: 1.5, layer: 'top' });
+          this.vfx.spawn('fx_victory_fireworks', bx, by - 36, { scale: 1.75, layer: 'top' });
+          this.vfx.spawn('fx_ship_sink', bx, by, { scale: 0.95, layer: 'top' });
+          this.sound.playHorn(true);
+          this.sound.playFireworks();
+          this.cam.shake = Math.max(this.cam.shake, 14);
+        }
+        if (isKiller || isContributor) {
+          const reward = Number.isFinite(d.rewardGold) ? d.rewardGold : 35000;
+          this.gold += reward;
+          if (this.raidStats) this.raidStats.shipsSunk++;
+          this.economy.recordEvent('slay_boss', 1);
+          this.economy.recordEvent('gold', this.gold);
+          if (d.entityId === 'monster_whale_phantom' || b?.id === 'monster_whale_phantom' || b?.monsterId === 'monster_whale_phantom') this.whaleSlain = true;
+          this.sound.playCoin(4);
+          this.addFloatText(bx, by - 68, `👑 +${fmt(reward)}`, '#ffe57f', 1.3);
+          this.checkStoryAndAchievements();
+          this.logVoyage(`👑 ${isKiller ? '击杀' : '助攻击杀'}「${d.name || b?.name || '深海巨兽'}」 +${fmt(reward)} G`);
+        }
+        return;
+      }
+      if (d.entityKind === 'ship') {
+        const idx = this.enemies.findIndex(e => e.isShared && e.uid === d.entityId);
+        const ship = idx >= 0 ? this.enemies[idx] : null;
+        const sx = Number.isFinite(d.x) ? d.x : (ship ? ship.x : this.player.x);
+        const sy = Number.isFinite(d.y) ? d.y : (ship ? ship.y : this.player.y);
+        if (idx >= 0) this.enemies.splice(idx, 1);
+        const near = dist(this.player.x, this.player.y, sx, sy) <= 1200;
+        this.vfx.spawn('fx_ship_sink', sx, sy, { scale: 0.65, layer: 'top' });
+        this.spawnRipple(sx, sy, 68, '#ffe57f');
+        this.spawnParticles(sx, sy, 16, '#b87a4b', 160, 5);
+        this.spawnParticles(sx, sy, 14, '#ffe57f', 180, 4);
+        if (near) this.sound.playExplosion();
+        if (isKiller) {
+          const reward = Number.isFinite(d.rewardGold) ? d.rewardGold : 850;
+          this.killCombo++;
+          if (this.killCombo > this.maxKillCombo) this.maxKillCombo = this.killCombo;
+          this.killComboTimer = this.flagId === 'flag_crimson' ? 23 : 18;
+          this.gold += reward;
+          if (this.raidStats) this.raidStats.shipsSunk++;
+          this.sound.playCoin(this.killCombo >= 3 ? 4 : 3);
+          this.vfx.spawn('fx_coin_spin', sx, sy - 24, { scale: 0.75, layer: 'top', vy: -24, life: 1.1 });
+          this.addFloatText(sx, sy - 56, `+${fmt(reward)} G`, '#ffe57f', 1.15);
+          const role = d.role || ship?.role || '';
+          if (role === 'pirate' || role === 'raider') this.economy.recordEvent('sink_pirate', 1);
+          this.economy.recordEvent('gold', this.gold);
+          this.checkStoryAndAchievements();
+          this.logVoyage(`击沉「${d.name || ship?.name || '海盗船'}」 +${fmt(reward)} G`);
+        }
+      }
+    }
+
+    requestSharedIslandOpen(isle, onOpened) {
+      if (!isle) { onOpened?.(null); return; }
+      if (!this.mpConnected) {
+        const crate = this.beginCrateSearch(isle);
+        onOpened?.(crate || null);
+        return;
+      }
+      if (isle.searched) {
+        this.callbacks.onToast?.('该无人岛已被全服搜刮一空', 'warn');
+        onOpened?.(null);
+        return;
+      }
+      const existing = isle.crateId ? this.getCrateById(isle.crateId) : null;
+      if (existing) {
+        const crate = this.beginCrateSearch(existing);
+        onOpened?.(crate || null);
+        return;
+      }
+      if (this.pendingIsland) {
+        if (this.pendingIsland.islandId === isle.id) {
+          this.pendingIsland.cbs.push(onOpened);
+        } else {
+          this.callbacks.onToast?.('正在开启另一座岛屿宝箱，请稍候…', 'warn');
+          onOpened?.(null);
+        }
+        return;
+      }
+      const sector = G.getSectorAt(isle.x, isle.y);
+      const isCore = !!isle.isCore;
+      const grade = isCore ? 'boss' : 'std';
+      const itemIds = this._rollDeltaCrateItems(grade, this.getHideoutBonuses().luckBonus, [], sector?.danger ?? 0, isCore ? 0.10 : 0.05, isCore, { isIslandLoot: true, isBossDrop: false });
+      const slots = [];
+      const pushSlot = (id, kind, qty = 1) => {
+        const meta = this.assets.getItemMeta(id);
+        slots.push({
+          uid: `is_${Math.random().toString(36).slice(2, 9)}_${slots.length}`,
+          id, kind, qty: qty || 1, tier: G.getItemTier(id).id, name: meta?.name || id,
+        });
+      };
+      for (const id of itemIds) {
+        if (G.GOODS_DATA[id] || (G.REPAIR_KITS && G.REPAIR_KITS[id])) pushSlot(id, 'loot', 1);
+      }
+      const supplies = this._rollIslandSupplies(isCore);
+      for (const mid of (supplies.modules || [])) if (G.MODULES_DATA[mid]) pushSlot(mid, 'armory', 1);
+      for (const am of (supplies.ammo || [])) if (G.AMMO_TYPES?.[am.id]) pushSlot(am.id, 'armory', am.qty || 18);
+
+      this.pendingIsland = { islandId: isle.id, cbs: [onOpened], at: Date.now() };
+      if (!this.net?.openIsland(isle, slots, (res) => this.handleSharedIslandOpenAck(res))) {
+        const pending = this.pendingIsland;
+        this.pendingIsland = null;
+        this.callbacks.onToast?.('共享海域未连接', 'warn');
+        for (const cb of (pending?.cbs || [])) cb?.(null);
+      }
+    }
+
+    handleSharedIslandOpenAck(d = {}) {
+      const pending = this.pendingIsland;
+      this.pendingIsland = null;
+      if (this.net) this.net.pendingIsland = null;
+      const islandId = d.islandId || d.crate?.islandId || pending?.islandId;
+      const isle = this.lootIslands.find(i => i.id === islandId);
+      if (d.ok && d.crate) {
+        const crate = this.upsertSharedCrate(d.crate);
+        if (crate) {
+          if (isle) { isle.crateId = crate.id; isle.searched = false; }
+          const opened = this.beginCrateSearch(crate);
+          for (const cb of (pending?.cbs || [])) cb?.(opened);
+          return;
+        }
+      }
+      if (isle && (d.searched === true || (d.ok === false && /搜|空/.test(d.reason || '')))) {
+        isle.searched = true;
+        isle.crateId = null;
+      }
+      this.callbacks.onToast?.(d.reason || (d.timeout ? '无人岛宝箱开启确认超时，请重试' : '无人岛宝箱数据异常，请重试'), 'warn');
+      for (const cb of (pending?.cbs || [])) cb?.(null);
+    }
+
+    handleSharedIslandState(d = {}) {
+      const isle = this.lootIslands.find(i => i.id === d.islandId);
+      if (!isle) return;
+      isle.searched = !!d.searched;
+      isle.crateId = d.crateId || null;
     }
 
     takeSharedItem(crate, it, dest = null, action = {}, next = null) {
@@ -2195,7 +2690,7 @@ window.SailGame = window.SailGame || {};
         }
       }
       for (const isle of this.lootIslands) {
-        if (isle.searched || isle.crateId) continue;
+        if (isle.searched || (isle.crateId && this.getCrateById(isle.crateId))) continue;
         const d = dist(this.player.x, this.player.y, isle.x, isle.y);
         if (d <= isle.searchRadius + extraRange && d < bestD) {
           best = isle;
@@ -3798,14 +4293,16 @@ window.SailGame = window.SailGame || {};
       const sec = G.getSectorAt(nearBuoy.x, nearBuoy.y);
       this.addFloatText(nearBuoy.x, nearBuoy.y - 60, `撤离倒计时 8 秒`, '#ffe38f', 1.2);
       // 拦截舰严格匹配当前区块等级（四角仅刷 1 艘 1~2 级轻船，不会太强！）
-      const interceptCount = sec.isCore ? 2 : 1;
-      for (let k = 0; k < interceptCount; k++) {
-        const ang = (k === 0 ? 0.25 : -2.6) + (Math.random() - 0.5) * 0.5;
-        const ix = clamp(nearBuoy.x + Math.cos(ang) * 460, sec.x0 + 180, sec.x1 - 180);
-        const iy = clamp(nearBuoy.y + Math.sin(ang) * 420, sec.y0 + 180, sec.y1 - 180);
-        const ic = this._spawnShipForSector(sec.num, { x: ix, y: iy, forceHostile: true, name: `[${sec.num}区]撤离拦截舰` });
-        ic.alerted = true;
-        ic.isExtractionInterceptor = true;
+      if (!this.mpConnected) {
+        const interceptCount = sec.isCore ? 2 : 1;
+        for (let k = 0; k < interceptCount; k++) {
+          const ang = (k === 0 ? 0.25 : -2.6) + (Math.random() - 0.5) * 0.5;
+          const ix = clamp(nearBuoy.x + Math.cos(ang) * 460, sec.x0 + 180, sec.x1 - 180);
+          const iy = clamp(nearBuoy.y + Math.sin(ang) * 420, sec.y0 + 180, sec.y1 - 180);
+          const ic = this._spawnShipForSector(sec.num, { x: ix, y: iy, forceHostile: true, name: `[${sec.num}区]撤离拦截舰` });
+          ic.alerted = true;
+          ic.isExtractionInterceptor = true;
+        }
       }
       return true;
     }
@@ -3896,6 +4393,7 @@ window.SailGame = window.SailGame || {};
       roles.forEach((role, idx) => {
         const ang = (idx / roles.length) * Math.PI * 2 + wave * 0.8;
         const sh = this._spawnAIShip(role);
+        sh.isLocalOnly = true;
         sh.x = clamp(gb.x + Math.cos(ang) * 320, 200, G.WORLD_W - 200);
         sh.y = clamp(gb.y + Math.sin(ang) * 260, 200, G.WORLD_H - 200);
         sh.name = `⚔️ 试炼W${wave}·${sh.name}`;
@@ -4006,7 +4504,7 @@ window.SailGame = window.SailGame || {};
 
       const hit = (target, remote = false) => {
         if (target.dead || target.hp <= 0 || pointToSegmentDist(target.x, target.y, x, y, x2, y2) > (target.radius || 30) + shot.radius) return false;
-        if (!remote && burnDmg) {
+        if (!remote && burnDmg && !target.isShared) {
           target.burnTimer = 4;
           target.burnDps = burnDmg;
           target.burnTier = ammoTier;
@@ -4016,8 +4514,8 @@ window.SailGame = window.SailGame || {};
         return true;
       };
       // 击沉会立即从 enemies 删除目标，使用快照避免漏击相邻船。
-      for (const e of [...this.enemies]) if (hit(e)) this._damageEnemy(e, dmg, e.x, e.y, isCrit, armorPen, ammoTier);
-      for (const b of this.bosses) if (hit(b)) this._damageBoss(b, dmg, isCrit, armorPen, ammoTier);
+      for (const e of [...this.enemies]) if (hit(e)) this._damageEnemy(e, dmg, e.x, e.y, isCrit, armorPen, ammoTier, { burnDps: burnDmg || 0, burnTier: ammoTier });
+      for (const b of this.bosses) if (hit(b)) this._damageBoss(b, dmg, isCrit, armorPen, ammoTier, { burnDps: burnDmg || 0, burnTier: ammoTier });
       for (const f of (this.forts || [])) if (hit(f)) this._damageFort(f, dmg, isCrit, armorPen);
       if (this.mpConnected) {
         for (const p of this.remotePlayers) {
@@ -4770,8 +5268,12 @@ window.SailGame = window.SailGame || {};
     }
 
     // AI 船只实装武器开火：全面强化 AI 射速、弹速与精准度，并携带真实弹药穿甲等级！
-    _fireAIShipWeapons(e, targetX, targetY) {
-      if (!e.weaponSlots || e.weaponSlots.length === 0) return false;
+    // 传入 onlyWeaponId 时（服务端 sail_pve_attack 还原共享 AI 船开火）：跳过冷却/射程门控直接发射指定武器。
+    _fireAIShipWeapons(e, targetX, targetY, onlyWeaponId = null) {
+      const slots = onlyWeaponId
+        ? [{ id: onlyWeaponId, timer: 0 }]
+        : (e.weaponSlots || []);
+      if (slots.length === 0) return false;
       const dToTarget = dist(e.x, e.y, targetX, targetY);
       const ammo = (G.AMMO_TYPES && G.AMMO_TYPES[e.ammoId]) || { tier: 1, penTier: 1, short: '1级弹', dmgMult: 1.00, armorPen: 0, burn: false };
       const hasPowder = Array.isArray(e.loadoutMods) && e.loadoutMods.includes('mod_powder');
@@ -4783,17 +5285,17 @@ window.SailGame = window.SailGame || {};
       const armorPen = ammo.armorPen || 0;
       let firedAny = false;
 
-      for (const slot of e.weaponSlots) {
-        if (slot.timer > 0) continue;
+      for (const slot of slots) {
+        if (!onlyWeaponId && slot.timer > 0) continue;
         const md = G.MODULES_DATA && G.MODULES_DATA[slot.id];
         if (!md || md.kind !== 'weapon') continue;
         const effRange = Math.max(300, (md.range || 380) * 1.08);
-        if (dToTarget > effRange) continue;
+        if (!onlyWeaponId && dToTarget > effRange) continue;
 
-        slot.timer = Math.max(0.62, (md.cd * 1.18) / powderRate);
+        if (!onlyWeaponId) slot.timer = Math.max(0.62, (md.cd * 1.18) / powderRate);
         firedAny = true;
 
-        const aim = Math.atan2(targetY - e.y, targetX - e.x) + (Math.random() - 0.5) * 0.07;
+        const aim = Math.atan2(targetY - e.y, targetX - e.x) + (onlyWeaponId ? 0 : (Math.random() - 0.5) * 0.07);
         const mx = e.x + Math.cos(aim) * 26;
         const my = e.y + Math.sin(aim) * 26;
         const shotDmg = Math.max(5, Math.round(md.dmg * aiAmmoScale * powderDmg * enemyDmgFactor));
@@ -4870,7 +5372,7 @@ window.SailGame = window.SailGame || {};
           const rad = md.weaponType === 'musket' ? 5 : (md.weaponType === 'swivel' ? 6 : (md.weaponType === 'scatter' ? 6 : 9));
           for (let k = 0; k < count; k++) {
             const off = count === 1 ? 0 : ((k / (count - 1)) - 0.5) * (md.spread || 0.22);
-            const a = aim + off + (Math.random() - 0.5) * 0.025;
+            const a = aim + off + (onlyWeaponId ? 0 : (Math.random() - 0.5) * 0.025);
             this.projectiles.push({
               from: 'enemy', kind: projKind, ownerShip: e, weaponId: slot.id, sourceLabel, ammoTier, armorPen,
               x: mx, y: my,
@@ -4887,15 +5389,36 @@ window.SailGame = window.SailGame || {};
       return firedAny;
     }
 
+    _fireSharedAIShipWeapon(e, tx, ty, weaponId) {
+      return this._fireAIShipWeapons(e, tx, ty, weaponId || e.weaponSlots?.[0]?.id || e.loadoutWeapons?.[0] || 'mod_swivel');
+    }
+
     _updateAIShips(dt, ev) {
       const p = this.player;
       const cargoVal = this.cargo.estimateCargoValue(this.economy);
       const inSmoke = this._playerInSmoke();
+      const now = Date.now();
+      const sharedA = 1 - Math.exp(-10 * dt);
 
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const e = this.enemies[i];
         e.hitFlash = Math.max(0, e.hitFlash - dt);
         e.slowTimer = Math.max(0, e.slowTimer - dt);
+        if (this.mpConnected && e.isShared) {
+          const lead = Math.min(0.28, Math.max(0, (now - (e.lastUpdateAt || now)) / 1000));
+          const tx = (e.targetX ?? e.x) + (e.vx || 0) * lead;
+          const ty = (e.targetY ?? e.y) + (e.vy || 0) * lead;
+          e.x += (tx - e.x) * sharedA;
+          e.y += (ty - e.y) * sharedA;
+          e.angle += angleDiff(e.angle || 0, e.targetAngle ?? e.angle ?? 0) * sharedA;
+          e.wakePhase = ((e.wakePhase || 0) + dt * 16) % 29;
+          e.wakeTimer = (e.wakeTimer || 0) - dt;
+          if (e.wakeTimer <= 0 && Math.hypot(e.vx || 0, e.vy || 0) > 35 && dist(e.x, e.y, p.x, p.y) < 1500) {
+            e.wakeTimer = 0.2;
+            this.spawnRipple(e.x, e.y, 18, '#b2f7f4');
+          }
+          continue;
+        }
         e.fireCd = Math.max(0, e.fireCd - dt);
         if (e.weaponSlots) {
           for (const sl of e.weaponSlots) sl.timer = Math.max(0, sl.timer - dt);
@@ -5008,7 +5531,28 @@ window.SailGame = window.SailGame || {};
     _updateBosses(dt, ev) {
       const p = this.player;
       const inSmoke = this._playerInSmoke();
+      const now = Date.now();
+      const sharedA = 1 - Math.exp(-10 * dt);
       for (const b of this.bosses) {
+        if (this.mpConnected && b.isShared) {
+          b.phase = (b.phase || 0) + dt * 2.64;
+          b.hitFlash = Math.max(0, (b.hitFlash || 0) - dt);
+          if (b.dead) {
+            b.respawnTimer = Math.max(0, (b.respawnTimer || 0) - dt);
+            continue;
+          }
+          const lead = Math.min(0.28, Math.max(0, (now - (b.lastUpdateAt || now)) / 1000));
+          const tx = (b.targetX ?? b.x) + (b.vx || 0) * lead;
+          const ty = (b.targetY ?? b.y) + (b.vy || 0) * lead;
+          b.x += (tx - b.x) * sharedA;
+          b.y += (ty - b.y) * sharedA;
+          b.wakeTimer = (b.wakeTimer || 0) - dt;
+          if (b.wakeTimer <= 0 && dist(b.x, b.y, p.x, p.y) < 1400) {
+            b.wakeTimer = 0.35;
+            this.spawnRipple(b.x, b.y, 34, '#b2f7f4');
+          }
+          continue;
+        }
         if (b.dead) {
           b.respawnTimer -= dt;
           if (b.respawnTimer <= 0) {
@@ -5190,10 +5734,10 @@ window.SailGame = window.SailGame || {};
               this._hitRemoteShips(pr, pr.aoe, true);
               for (let j = this.enemies.length - 1; j >= 0; j--) {
                 const e = this.enemies[j];
-                if (dist(pr.tx, pr.ty, e.x, e.y) <= pr.aoe + e.radius) this._damageEnemy(e, pr.dmg, pr.tx, pr.ty, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0);
+                if (dist(pr.tx, pr.ty, e.x, e.y) <= pr.aoe + e.radius) this._damageEnemy(e, pr.dmg, pr.tx, pr.ty, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0, { burnDps: pr.burnDmg || 0, burnTier: pr.ammoTier || 0 });
               }
               for (const b of this.bosses) {
-                if (!b.dead && dist(pr.tx, pr.ty, b.x, b.y) <= pr.aoe + b.radius) this._damageBoss(b, pr.dmg, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0);
+                if (!b.dead && dist(pr.tx, pr.ty, b.x, b.y) <= pr.aoe + b.radius) this._damageBoss(b, pr.dmg, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0, { burnDps: pr.burnDmg || 0, burnTier: pr.ammoTier || 0 });
               }
               for (const ft of this.forts) {
                 if (!ft.dead && dist(pr.tx, pr.ty, ft.x, ft.y) <= pr.aoe + ft.radius) this._damageFort(ft, pr.dmg, !!pr.isCrit, pr.armorPen || 0);
@@ -5244,7 +5788,7 @@ window.SailGame = window.SailGame || {};
           for (let j = this.enemies.length - 1; j >= 0; j--) {
             const e = this.enemies[j];
             if (dist(pr.x, pr.y, e.x, e.y) < e.radius + pr.radius) {
-              if (pr.slow) e.slowTimer = 3.2;
+              if (pr.slow && !e.isShared) e.slowTimer = 3.2;
               if (pr.kind === 'frost_shard') this.vfx.spawn('fx_frost_nova', pr.x, pr.y, { scale: 0.72, layer: 'top' });
               if (pr.kind === 'soul_bolt') {
                 this.vfx.spawn('fx_soul_leech', pr.x, pr.y, { scale: 0.85, layer: 'top' });
@@ -5256,8 +5800,8 @@ window.SailGame = window.SailGame || {};
                 this.vfx.spawn('fx_chain_lightning', pr.x, pr.y, { scale: 0.85, layer: 'top' });
                 this._triggerChainLightning(e.x, e.y, e, pr.dmg, pr.chainCount || 2, pr.ammoTier);
               }
-              if (pr.burnDmg) { e.burnTimer = 4.0; e.burnDps = pr.burnDmg; e.burnTier = pr.ammoTier; }
-              if (pr.knockback) {
+              if (pr.burnDmg && !e.isShared) { e.burnTimer = 4.0; e.burnDps = pr.burnDmg; e.burnTier = pr.ammoTier; }
+              if (pr.knockback && !e.isShared) {
                 const ka = Math.atan2(pr.vy || 0, pr.vx || 1);
                 e.x = clamp(e.x + Math.cos(ka) * (pr.knockback * 0.24), 160, G.WORLD_W - 160);
                 e.y = clamp(e.y + Math.sin(ka) * (pr.knockback * 0.24), 160, G.WORLD_H - 160);
@@ -5265,12 +5809,12 @@ window.SailGame = window.SailGame || {};
               }
               if (pr.phoenixNova) this.vfx.spawn('fx_phoenix_nova', pr.x, pr.y, { scale: 0.92, layer: 'top' });
               // 夺宝鱼叉核心爽点：命中敌船直接扯落一件可打捞浮货！
-              if (pr.pullLoot && !e.pulledOnce) {
+              if (pr.pullLoot && !e.pulledOnce && e.lootPool?.length) {
                 e.pulledOnce = true;
                 const item = e.lootPool[Math.floor(Math.random() * e.lootPool.length)];
                 this.spawnLoot((e.x + p.x) * 0.5, (e.y + p.y) * 0.5, item, false);
               }
-              this._damageEnemy(e, pr.dmg, pr.x, pr.y, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0);
+              this._damageEnemy(e, pr.dmg, pr.x, pr.y, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0, { burnDps: pr.burnDmg || 0, burnTier: pr.ammoTier || 0, slow: pr.slow ? 3.2 : 0 });
               hit = true; break;
             }
           }
@@ -5288,8 +5832,8 @@ window.SailGame = window.SailGame || {};
                   this.vfx.spawn('fx_chain_lightning', pr.x, pr.y, { scale: 0.95, layer: 'top' });
                   this._triggerChainLightning(b.x, b.y, b, pr.dmg, pr.chainCount || 2, pr.ammoTier);
                 }
-                if (pr.burnDmg) { b.burnTimer = 4.0; b.burnDps = pr.burnDmg; b.burnTier = pr.ammoTier; }
-                this._damageBoss(b, pr.dmg, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0);
+                if (pr.burnDmg && !b.isShared) { b.burnTimer = 4.0; b.burnDps = pr.burnDmg; b.burnTier = pr.ammoTier; }
+                this._damageBoss(b, pr.dmg, !!pr.isCrit, pr.armorPen || 0, pr.ammoTier || 0, { burnDps: pr.burnDmg || 0, burnTier: pr.ammoTier || 0 });
                 hit = true; break;
               }
             }
@@ -5505,8 +6049,19 @@ window.SailGame = window.SailGame || {};
       return hit.hpDmg;
     }
 
-    _damageEnemy(e, dmg, hx, hy, isCrit = false, armorPen = 0, ammoTier = 0) {
+    _damageEnemy(e, dmg, hx, hy, isCrit = false, armorPen = 0, ammoTier = 0, extra = null) {
       if (e.hp <= 0) return;
+      if (this.mpConnected && e.isShared) {
+        e.hitFlash = 0.12;
+        const x = Number.isFinite(hx) ? hx : e.x, y = Number.isFinite(hy) ? hy : e.y;
+        this.spawnParticles(x, y, 6, ammoTier >= 7 ? '#62ffef' : '#ffd166', 125, 3.5);
+        this.vfx.spawn('fx_hull_hit', x, y, { scale: isCrit ? 0.55 : 0.4, layer: 'top' });
+        this.net?.sendPveHit('ship', e.uid, {
+          dmg, ammoTier, pen: armorPen, isCrit, hx: x, hy: y,
+          burnDps: extra?.burnDps || 0, burnTier: extra?.burnTier || 0, slow: extra?.slow || 0,
+        });
+        return;
+      }
       e.hp -= this._hitArmor(e, dmg, ammoTier, armorPen, hx, hy, isCrit);
       if (!e.returnTimer && e.smokeTimer <= 1.2 && dist(e.x, e.y, this.player.x, this.player.y) <= 460) e.alerted = true;
       if (e.faction === 'neutral') {
@@ -5556,10 +6111,25 @@ window.SailGame = window.SailGame || {};
       }
     }
 
-    _damageBoss(b, dmg, isCrit = false, armorPen = 0, ammoTier = 0) {
+    _damageBoss(b, dmg, isCrit = false, armorPen = 0, ammoTier = 0, extra = null) {
       if (b.dead) return;
+      const figMult = this.figureheadId === 'fig_kraken' ? 1.15 : 1;
+      if (this.mpConnected && b.isShared) {
+        b.hitFlash = 0.12;
+        if (ammoTier >= 7) {
+          for (const color of ['#ff4080', '#ffc540', '#48ffe6', '#b378ff']) this.spawnParticles(b.x, b.y, 2, color, 210, 4);
+        } else {
+          this.spawnParticles(b.x, b.y, 4, '#ffd166', 120, 3);
+        }
+        // 7 级彩弹 3.2× Boss 倍率由服务端统一乘算，这里只带船首像加成，避免双倍乘算。
+        this.net?.sendPveHit('boss', b.id, {
+          dmg: Math.round(dmg * figMult * 100) / 100, ammoTier, pen: armorPen, isCrit, hx: b.x, hy: b.y,
+          burnDps: extra?.burnDps || 0, burnTier: extra?.burnTier || 0,
+        });
+        return;
+      }
       const bossDmgMult = ammoTier >= 7 ? (G.AMMO_TYPES.ammo_t7?.bossDmgMult || 3.2) : 1;
-      const raw = dmg * bossDmgMult * (this.figureheadId === 'fig_kraken' ? 1.15 : 1);
+      const raw = dmg * bossDmgMult * figMult;
       if (ammoTier >= 7) {
         for (const color of ['#ff4080', '#ffc540', '#48ffe6', '#b378ff']) this.spawnParticles(b.x, b.y, 5, color, 210, 4);
       }
@@ -5818,6 +6388,7 @@ window.SailGame = window.SailGame || {};
     }
 
     _updateSpawners(dt) {
+      if (this.mpConnected) return; // 联网共享海域的敌舰与船队奇遇全部由服务端统一刷新
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnTimer = 11;

@@ -1,16 +1,10 @@
 "use strict";
 
 // shared_sea 共用一张数字盘海图。坐标原点在左上角，第一行是 7、8、9。
-const WIDTH = 10800;
-const HEIGHT = 7200;
-const CORNERS = [1, 3, 7, 9];
+const { createWorld, WIDTH, HEIGHT, CORNERS, clamp, sectorAt, cargo, FILTER_ID } = require("./sail_sea_pve");
 const TICK_MS = Math.round(1000 / 15);
 const TIMEOUT_MS = 20000;
 const CRATE_LIFE = 240;
-
-function clamp(value, min, max, fallback = min) {
-  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
-}
 
 function clean(value, limit, fallback = "") {
   if (typeof value !== "string") return fallback;
@@ -19,12 +13,6 @@ function clean(value, limit, fallback = "") {
 
 function tier(value, fallback = 1) {
   return Math.trunc(clamp(value, 1, 7, fallback));
-}
-
-function sectorAt(x, y) {
-  const col = Math.min(2, Math.floor(x / (WIDTH / 3)));
-  const row = Math.min(2, Math.floor(y / (HEIGHT / 3)));
-  return 7 + col - 3 * row;
 }
 
 function updateShip(s, p) {
@@ -55,6 +43,8 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
   const subscribers = new Set();
   const shotHistory = new WeakMap(); // 同一连接离海再部署也不能重置一秒限额。
   const crates = new Map();
+  const searchedIslands = new Map();
+  let seaSeed = 0, world = null, tickCount = 0;
   let sequence = 0;
   let tickTimer = null;
   let lobbyDirty = false;
@@ -65,10 +55,12 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     return preSerialize ? JSON.stringify(data) : data;
   }
 
-  function broadcast(type, payload, { except, include, volatile = false } = {}) {
+  function broadcast(type, payload, { except, include, volatile = false, near, radius, always } = {}) {
     const out = packet(type, payload);
     for (const player of players.values()) {
       if (player === except) continue;
+      const s = player.state;
+      if (near && s.userId !== always && (s.x-near.x)**2 + (s.y-near.y)**2 > radius**2) continue;
       for (const ws of player.sockets) safeSend(ws, out, volatile);
     }
     // 沉船、撤离结算时，当事人已离海，仍需收到本次事件。
@@ -104,16 +96,73 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     else broadcastLobby();
   }
 
-  function removeCrate(crateId) {
+  function removeCrate(crateId, now) {
+    const { islandId } = crates.get(crateId);
     crates.delete(crateId);
     broadcast("sail_crate_remove", { crateId });
+    if (islandId) {
+      searchedIslands.set(islandId, now);
+      broadcast("sail_island_state", { islandId, searched: true, crateId: null });
+    }
+  }
+
+  function storeCrate(crate) {
+    const group = [...crates.values()].filter(c => c.isPlayerWreck === crate.isPlayerWreck);
+    if (group.length >= (crate.isPlayerWreck ? 30 : 50)) {
+      const oldest = group.find(c => !c.isBossDrop) || group[0];
+      removeCrate(oldest.id, crate.createdAt);
+    }
+    crates.set(crate.id, crate);
   }
 
   // 空海图不维持定时器。再次进入或查询时同样按创建时间清理。
   function expireCrates(now) {
     for (const crate of crates.values()) {
-      if (now - crate.createdAt >= crate.life * 1000) removeCrate(crate.id);
+      const deadline = crate.createdAt + crate.life * 1000;
+      if (now >= deadline) removeCrate(crate.id, deadline);
     }
+    for (const [islandId, at] of searchedIslands) {
+      if (now - at < 300000) continue;
+      searchedIslands.delete(islandId);
+      broadcast("sail_island_state", { islandId, searched: false, crateId: null });
+    }
+  }
+
+  function cleanSlot(raw) {
+    return cleanItem(raw, `slot_${++sequence}`, "loot");
+  }
+
+  function openIsland(ws, player, p, now) {
+    expireCrates(now);
+    const islandId = typeof p.islandId === "string" ? p.islandId.slice(0, 32) : "";
+    const ack = data => safeSend(ws, { type: "sail_island_open_ack", payload: { islandId, ...data } });
+    if (!/^isle_[1-9]_(?:[1-9]|10)$/.test(islandId)) return ack({ ok: false, reason: "无效的无人岛编号" });
+    if (searchedIslands.has(islandId)) {
+      ack({ ok: false, reason: "该无人岛已被其他船长搜刮完毕" });
+      return safeSend(ws, { type: "sail_island_state", payload: { islandId, searched: true, crateId: null } });
+    }
+    for (const crate of crates.values()) {
+      if (crate.islandId === islandId) return ack({ ok: true, crate });
+    }
+    const sectorNum = Number(islandId.split("_")[1]), core = sectorNum === 5;
+    const slots = [];
+    if (Array.isArray(p.slots)) {
+      for (const raw of p.slots.slice(0, 12)) {
+        const item = cleanSlot(raw);
+        if (!item || (!core && item.id === FILTER_ID)) continue;
+        slots.push(item);
+      }
+    }
+    if (!slots.length) slots.push(...cargo(sectorNum, "island").map(cleanSlot));
+    const crate = {
+      id: `islecrate_${islandId}_${++sequence}`, isShared: true, isIslandLoot: true, isPlayerWreck: false,
+      islandId, sectorNum, x: clamp(p.x, 0, WIDTH, player.state.x), y: clamp(p.y, 0, HEIGHT, player.state.y),
+      name: clean(p.name, 60, "无人岛宝箱"), grade: core ? "boss" : "std", createdAt: now, life: CRATE_LIFE, slots
+    };
+    storeCrate(crate);
+    ack({ ok: true, crate });
+    broadcast("sail_crate_spawn", { crate }, { except: player });
+    broadcast("sail_island_state", { islandId, searched: false, crateId: crate.id });
   }
 
   function tick() {
@@ -139,6 +188,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     if (lobbyDirty) broadcastLobby();
     if (list.length) {
       broadcast("sail_world_state", { t, onlineCount: list.length, players: list }, { volatile: true });
+      if (++tickCount % 4 === 0) world.step(t);
     }
   }
 
@@ -175,7 +225,16 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     sockets.add(ws);
     const shots = previous?.shots || shotHistory.get(ws) || [];
     shotHistory.set(ws, shots);
-    const player = { state, sockets, lastSeenAt: now, shots };
+    const player = { state, sockets, lastSeenAt: now, shots, views: previous?.views || new Map() };
+    if (!world) {
+      const seed = Math.floor(Math.random() * 0xffffffff) + 1;
+      seaSeed = seed === seaSeed ? seed % 0xffffffff + 1 : seed;
+      world = createWorld({
+        players, broadcast, storeCrate, cleanSlot, nextId: () => ++sequence,
+        sendFrame: (socket, payload) => safeSend(socket, packet("sail_pve_state", payload), true)
+      }, now);
+    }
+    const initial = world.join(player, ws, now);
     players.set(userId, player);
     if (tickTimer === null) {
       tickTimer = setInterval(tick, TICK_MS);
@@ -184,7 +243,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     safeSend(ws, { type: "sail_joined", payload: {
       selfUserId: userId, assignedSector: sectorNum, x, y, onlineCount: players.size,
       players: Array.from(players.values()).filter(other => other !== player).map(other => other.state),
-      crates: Array.from(crates.values())
+      crates: Array.from(crates.values()), seaSeed, searchedIslands: [...searchedIslands.keys()], ...initial
     } });
     broadcast("sail_player_join", { player: state, onlineCount: players.size }, { except: player });
     broadcastLobby();
@@ -268,8 +327,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
       createdAt: now, life: CRATE_LIFE, slots
     };
     leave(player, "sunk");
-    if (crates.size >= 30) removeCrate(crates.keys().next().value);
-    crates.set(crate.id, crate);
+    storeCrate(crate);
     broadcast("sail_crate_spawn", { crate }, { include: player });
     broadcast("sail_sea_event", {
       kind: "pvp_sunk", userId: s.userId, username: s.username, killerName, sectorNum: crate.sectorNum,
@@ -277,7 +335,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     }, { include: player });
   }
 
-  function take(ws, player, p) {
+  function take(ws, player, p, now) {
     const crateId = typeof p.crateId === "string" && p.crateId.length <= 80 ? p.crateId : "";
     const slotUid = typeof p.slotUid === "string" && p.slotUid.length <= 80 ? p.slotUid : "";
     const crate = crates.get(crateId);
@@ -290,19 +348,19 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     }
     // 同一轮事件循环内先移除再回包，后续请求只能看到更新后的槽位。
     const [item] = crate.slots.splice(index, 1);
-    if (!crate.slots.length) crates.delete(crateId);
     safeSend(ws, { type: "sail_crate_take_ack", payload: { ok: true, crateId, slotUid, item } });
     broadcast("sail_crate_update", {
       crateId, removedSlotUid: slotUid, remainingCount: crate.slots.length
     }, { except: player });
-    if (!crate.slots.length) broadcast("sail_crate_remove", { crateId });
+    if (!crate.slots.length) removeCrate(crateId, now);
   }
 
   function put(ws, p) {
     const crate = crates.get(p.crateId);
     // 放回时使用新的槽位标识，旧 take 请求重放不会命中新物品。
     const addedSlot = cleanItem(p.item, `put_${++sequence}`, "loot");
-    if (!crate || !addedSlot || crate.slots.length >= 28) {
+    if (!crate || !addedSlot || crate.slots.length >= 28 ||
+        (addedSlot.id === FILTER_ID && !crate.isPlayerWreck && (crate.sectorNum !== 5 || !(crate.isBossDrop || crate.isIslandLoot)))) {
       safeSend(ws, { type: "sail_error", payload: { message: "残骸箱不存在、已满或物品无效。" } });
       return;
     }
@@ -310,7 +368,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     broadcast("sail_crate_update", { crateId: crate.id, addedSlot });
   }
 
-  function startExtract(s, p) {
+  function startExtract(s, p, now) {
     const buoyId = clean(p.buoyId, 64);
     const buoyName = clean(p.buoyName, 40, "撤离信标");
     s.extracting = true;
@@ -319,6 +377,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     const x = clamp(p.x, 0, WIDTH, s.x);
     const y = clamp(p.y, 0, HEIGHT, s.y);
     const sectorNum = sectorAt(x, y);
+    world.intercept(s.userId, x, y, sectorNum, now);
     broadcast("sail_sea_event", {
       kind: "extract_start", userId: s.userId, username: s.username, sectorNum,
       buoyId, buoyName, x, y, text: `${s.username} 已在 ${sectorNum} 区启动${buoyName}！`
@@ -370,16 +429,18 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
         break;
       case "sail_fire": fire(player, p, now); break;
       case "sail_pvp_hit": hit(player, p); break;
+      case "sail_pve_hit": world.hit(player.state, p, now); break;
+      case "sail_island_open": openIsland(ws, player, p, now); break;
       case "sail_player_sunk": sink(player, p, now); break;
       case "sail_crate_take":
         expireCrates(now);
-        take(ws, player, p);
+        take(ws, player, p, now);
         break;
       case "sail_crate_put":
         expireCrates(now);
         put(ws, p);
         break;
-      case "sail_extract_start": startExtract(player.state, p); break;
+      case "sail_extract_start": startExtract(player.state, p, now); break;
       case "sail_extract_complete": completeExtract(player, p); break;
       case "sail_leave": leave(player, "leave"); break;
       default: return false;
@@ -391,6 +452,7 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     subscribers.delete(ws);
     shotHistory.delete(ws);
     const player = players.get(userId);
+    player?.views.delete(ws);
     if (player?.sockets.delete(ws) && !player.sockets.size) leave(player, "disconnect");
   }
 
@@ -403,6 +465,9 @@ function createSailSeaEngine({ safeSend, isEnabled, preSerialize = false }) {
     }
     players.clear();
     crates.clear();
+    searchedIslands.clear();
+    world = null;
+    tickCount = 0;
     const out = packet("sail_paused", { reason });
     for (const ws of recipients) safeSend(ws, out);
   }

@@ -22,6 +22,9 @@ window.SailGame = window.SailGame || {};
       this.enabled = true;
       this.pendingTake = null;
       this.pendingPut = null;
+      this.pendingIsland = null;
+      this._islandOpenCb = null;
+      this._islandOpenAt = 0;
       if (!this.isChatroomEmbed) return;
 
       window.addEventListener('message', (e) => {
@@ -62,7 +65,12 @@ window.SailGame = window.SailGame || {};
       w.mpConnected = this.joining = false;
       this.remotePlayers.length = this.remoteProjectiles.length = this.remoteBeacons.length = 0;
       this.pendingTake = this.pendingPut = null;
-      for (const c of w.wreckCrates) if (c.isShared) w.removeSharedCrate(c.id);
+      this.pendingIsland = w.pendingIsland = null;
+      this._islandOpenCb = null;
+      this._islandOpenAt = 0;
+      for (const c of [...w.wreckCrates]) if (c.isShared) w.removeSharedCrate(c.id);
+      w.enemies = w.enemies.filter(e => !e.isShared);
+      w.bosses = w.bosses.filter(b => !b.isShared);
     }
 
     leave() {
@@ -149,6 +157,31 @@ window.SailGame = window.SailGame || {};
       this.reset();
     }
 
+    sendPveHit(entityKind, entityId, data = {}) {
+      if (!this.world.mpConnected) return;
+      this.send('sail_pve_hit', { entityKind, entityId, ...data });
+    }
+
+    openIsland(isle, slots = [], cb = null) {
+      if (!this.world.mpConnected || !isle) {
+        cb?.({ ok: false, reason: '共享海域未连接' });
+        return false;
+      }
+      this._islandOpenCb = cb || ((res) => this.world.handleSharedIslandOpenAck(res));
+      this._islandOpenAt = Date.now();
+      this.pendingIsland = { islandId: isle.id, at: this._islandOpenAt };
+      this.send('sail_island_open', {
+        islandId: isle.id,
+        name: isle.name,
+        x: isle.x,
+        y: isle.y,
+        sectorNum: isle.sectorNum,
+        isCore: !!isle.isCore,
+        slots,
+      });
+      return true;
+    }
+
     upsertPlayer(s) {
       if (!s) return;
       if (s.userId === this.selfUserId) {
@@ -206,12 +239,11 @@ window.SailGame = window.SailGame || {};
       if (w.mode !== 'raid') return;
       if (type === 'sail_joined' && this.joining) {
         this.reset();
-        this.selfUserId = d.selfUserId;
+        this.selfUserId = d.selfUserId || this.selfUserId;
         w.mpConnected = true;
         this.lastPacketAt = Date.now();
-        w.applyAssignedSector(d.assignedSector);
+        w.applySharedSeaInit(d);
         for (const p of d.players || []) this.upsertPlayer(p);
-        for (const c of d.crates || []) w.upsertSharedCrate(c);
         this.sendState();
         return;
       }
@@ -280,6 +312,26 @@ window.SailGame = window.SailGame || {};
         }
         case 'sail_crate_take_ack': this.finishTake(d); break;
         case 'sail_sea_event': this.seaEvent(d); break;
+        case 'sail_pve_state':
+          this.lastPacketAt = Date.now();
+          w.handleSharedPveState(d);
+          break;
+        case 'sail_pve_boss_respawn':
+          w.handleSharedBossRespawn(d.boss || d);
+          break;
+        case 'sail_pve_attack': w.handleSharedPveAttack(d); break;
+        case 'sail_pve_hit_fx': w.handleSharedPveHitFx(d); break;
+        case 'sail_pve_killed': w.handleSharedPveKilled(d); break;
+        case 'sail_island_open_ack': {
+          const cb = this._islandOpenCb;
+          this._islandOpenCb = null;
+          this._islandOpenAt = 0;
+          this.pendingIsland = null;
+          if (cb) cb(d);
+          else w.handleSharedIslandOpenAck(d);
+          break;
+        }
+        case 'sail_island_state': w.handleSharedIslandState(d); break;
       }
     }
 
@@ -349,6 +401,14 @@ window.SailGame = window.SailGame || {};
         t.item.pending = false;
         w.callbacks.onSharedChange?.(t.crateId);
         w.callbacks.onToast?.('拿取确认超时，请重试', 'warn');
+      }
+      if (this._islandOpenAt && now - this._islandOpenAt > 4500) {
+        const cb = this._islandOpenCb;
+        this._islandOpenCb = null;
+        this._islandOpenAt = 0;
+        this.pendingIsland = w.pendingIsland = null;
+        if (cb) cb({ ok: false, timeout: true });
+        else w.callbacks.onToast?.('无人岛宝箱开启确认超时，请重试', 'warn');
       }
       if (this.pendingPut && now - this.pendingPut.at > 5000) {
         // 放回没有独立 ACK。缺失广播时重新拉取全量箱快照，不能重复提交。

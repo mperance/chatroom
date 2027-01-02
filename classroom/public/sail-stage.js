@@ -64,7 +64,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail6_bs10";
+    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail6_bs11";
   }
 
   function openSailStage() {

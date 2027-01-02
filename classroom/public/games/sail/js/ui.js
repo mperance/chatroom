@@ -2851,6 +2851,12 @@ window.SailGame = window.SailGame || {};
 
     openCrateModal(crate) {
       if (!crate) return;
+      if (crate.searchRadius && this.world.mpConnected && !this.world.getCrateById(crate.crateId)) {
+        this.world.requestSharedIslandOpen(crate, (opened) => {
+          if (opened) this.openCrateModal(opened);
+        });
+        return;
+      }
       crate = this.world.beginCrateSearch(crate);
       if (!crate) return;
       this.activeModal = 'crate';

@@ -79,7 +79,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2027-01-02-bs10";
+const CLIENT_BUILD_VERSION = "2027-01-02-bs11";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -3837,7 +3837,7 @@ function safeSend(ws, dataObj, volatile = false) {
     try { ws.terminate(); } catch (_) {}
     return;
   }
-  if (volatile && ws.bufferedAmount > WS_SOFT_BUFFER_LIMIT) return;
+  if (volatile && ws.bufferedAmount > WS_SOFT_BUFFER_LIMIT) return false;
   try {
     const payload = typeof dataObj === "string" ? dataObj : JSON.stringify(dataObj);
     if (volatile) {
@@ -3849,7 +3849,7 @@ function safeSend(ws, dataObj, volatile = false) {
         }
       });
     }
-  } catch (_) {}
+  } catch (_) { return false; }
 }
 
 function safeSendUser(userId, dataObj, volatile = false) {
@@ -4276,7 +4276,8 @@ function startServer(port, remainingAttempts) {
       if (rawBytes > 16 * 1024 && !isLargeSpireState) return;
       const isSpireGameTraffic = messageType.startsWith("spire_") && !["spire_invite", "spire_match_result"].includes(messageType);
       const isBrostrikeGameTraffic = messageType === "brostrike_input";
-      const isSailGameTraffic = messageType === "sail_state" || messageType === "sail_fire" || messageType === "sail_pvp_hit";
+      const isSailGameTraffic = messageType === "sail_state" || messageType === "sail_fire" ||
+        messageType === "sail_pvp_hit" || messageType === "sail_pve_hit";
       const rateChannel =
         (isSpireGameTraffic || isBrostrikeGameTraffic || isSailGameTraffic || messageType === "arena_input" || messageType === "fps3d_input" || messageType === "fps3d_interact")
           ? "game"
