@@ -14,7 +14,7 @@ process.env.CHAT_CLOUD_MODE = "1";
 process.env.CHAT_GAME_GRACE_MS = "0";
 process.env.CHAT_TEACHER_INITIAL_PASSWORD = "adminpass123";
 
-const { startServer, authStore, sailProfileStore, sailSeaEngine } = require("../server.js");
+const { startServer, authStore, economyStore, sailProfileStore, sailSeaEngine } = require("../server.js");
 const { createSailSeaEngine } = require("../sail_sea_server.js");
 const { createSailProfileStore } = require("../sail_profile_store.js");
 
@@ -81,6 +81,30 @@ async function receive(client, type, matches = () => true) {
   return msg.payload;
 }
 
+test("spendPoints rejects invalid amounts and persists only successful student charges", () => {
+  const { createEconomyStore } = require("../economy_store.js");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sail-points-"));
+  const store = createEconomyStore({ dataDir, isUnlimitedUser: id => id === "teacher" });
+  try {
+    store.adjustPoints("student", 100);
+    for (const amount of [0, -1, 1.5, NaN, Infinity, 50001, true, [1]]) {
+      assert.equal(store.spendPoints("student", amount).code, "INVALID_AMOUNT");
+    }
+    assert.equal(store.spendPoints("student", 50000).code, "INSUFFICIENT_POINTS");
+    const charge = store.spendPoints("student", 1, "test");
+    assert.equal(charge.reason, "test");
+    assert.equal(charge.snapshot.points, 99);
+    assert.equal(store.spendPoints("teacher", 50000).spent, 0);
+    store.flushSync();
+    const reloaded = createEconomyStore({ dataDir });
+    reloaded.loadInitialState();
+    assert.equal(reloaded.getUserSnapshot("student").points, 99);
+  } finally {
+    store.flushSync();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("sail_profile_store saves, reloads, validates, and resets student saves cleanly", () => {
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "sail-store-"));
   try {
@@ -127,6 +151,7 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
     try { wss.close(); } catch (_) {}
     try { server.close(); } catch (_) {}
     authStore.flushSync();
+    economyStore.flushSync();
     sailProfileStore.flushSync();
     fs.rmSync(TEST_DATA_DIR, { recursive: true, force: true });
   });
@@ -154,21 +179,21 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
   assert.match(shortcuts[3][0], /id="hub-mini-state-brostrike"/);
   assert.match(shortcuts[3][0], /像素横版破坏闯关/);
   assert.ok(shortcuts[3][0].includes('src="/games/brostrike/assets/portrait_rambone.png?v=bs4"'));
-  for (const [script, ver] of [["app.js", "sail5_bs9"], ["game-fullscreen.js", "sail5_bs9"], ["sail-stage.js", "sail5"]]) {
-    assert.ok(html.includes('src="' + script + '?v=' + ver + '"'), script);
+  for (const script of ["app.js", "game-fullscreen.js", "sail-stage.js", "cases.js"]) {
+    assert.ok(html.includes('src="' + script + '?v=sail6_bs10"'), script);
   }
-  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail5"'));
+  assert.ok(html.includes('data-src="/games/sail/index.html?embed=chatroom&v=sail6_bs10"'));
 
   for (const urlPath of [
     "/games/sail",
-    "/sail-stage.js?v=sail5",
-    "/games/sail/index.html?embed=chatroom&v=sail5",
-    "/games/sail/assets/game-manifest.js?v=sail5",
-    "/games/sail/js/config.js?v=sail5",
-    "/games/sail/js/world.js?v=sail5",
-    "/games/sail/js/net.js?v=sail5",
-    "/games/sail/js/renderer.js?v=sail5",
-    "/games/sail/js/audio.js?v=sail5",
+    "/sail-stage.js?v=sail6_bs10",
+    "/games/sail/index.html?embed=chatroom&v=sail6_bs10",
+    "/games/sail/assets/game-manifest.js?v=sail6_bs10",
+    "/games/sail/js/config.js?v=sail6_bs10",
+    "/games/sail/js/world.js?v=sail6_bs10",
+    "/games/sail/js/net.js?v=sail6_bs10",
+    "/games/sail/js/renderer.js?v=sail6_bs10",
+    "/games/sail/js/audio.js?v=sail6_bs10",
     "/games/sail/assets/art/bg_ocean_vault.png",
     "/games/sail/assets/art/bg_harbor_dusk.png",
     "/games/sail/assets/art/bg_core5_storm.png",
@@ -246,7 +271,70 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
     try { stuWs.ws.close(); } catch (_) {}
   });
   assert.equal(stuWs.authAck.gameConfig.sailEnabled, true);
-  assert.equal(stuWs.authAck.clientVersion, "2027-01-02-bs9");
+  assert.equal(stuWs.authAck.clientVersion, "2027-01-02-bs10");
+
+  const stuUid = stuLogin.data.self.userId;
+  const buyVoucher = (tier, headers = stuHeaders) =>
+    requestJson(baseUrl, "POST", "/api/sail/voucher", { tier }, headers);
+  const getBalance = async () => {
+    const me = await requestJson(baseUrl, "GET", "/api/economy/me", null, stuHeaders);
+    assert.equal(me.status, 200);
+    return me.data.snapshot;
+  };
+  await t.test("Sail vouchers spend the CS balance and sync all sessions at server prices", async (t) => {
+    const secondTab = await connectWsAndAuth(wsUrl, stuLogin.data.sessionToken);
+    t.after(() => secondTab.ws.close());
+    assert.equal((await buyVoucher(1, {})).status, 401);
+    const grant = await requestJson(baseUrl, "POST", "/api/admin/points/adjust", {
+      userId: stuUid, delta: 300
+    }, teacherHeaders);
+    assert.equal(grant.status, 200);
+    const profile = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
+    assert.equal(profile.status, 200);
+    assert.equal(profile.data.csPoints, 300);
+    assert.equal(profile.data.unlimitedPoints, false);
+    assert.equal(profile.data.economySnapshot.points, 300);
+    assert.deepEqual(profile.data.economySnapshot, await getBalance());
+
+    for (const tier of [0, 1.5, 4, true, [1]]) {
+      const invalid = await buyVoucher(tier);
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.data.code, "INVALID_VOUCHER_TIER");
+    }
+    const first = await requestJson(baseUrl, "POST", "/api/sail/voucher", { tier: 1, cost: 1 }, {
+      Cookie: "chat_session_token=" + encodeURIComponent(stuLogin.data.sessionToken)
+    });
+    assert.equal(first.status, 200);
+    const snapshot = await getBalance();
+    assert.equal(snapshot.points, 250);
+    assert.ok(snapshot.snapshotVersion > profile.data.economySnapshot.snapshotVersion);
+    assert.deepEqual(first.data, {
+      status: "ok", tier: 1, cost: 50, spent: 50, csPoints: 250,
+      unlimitedPoints: false, economySnapshot: snapshot
+    });
+    for (const tab of [stuWs, secondTab]) {
+      const sync = await receive(tab, "economy_sync", p => p.snapshot.points === 250);
+      assert.deepEqual(sync.snapshot, snapshot);
+    }
+
+    const second = await buyVoucher(2);
+    assert.equal(second.status, 200);
+    assert.equal(second.data.spent, 200);
+    assert.equal(second.data.csPoints, 50);
+    const denied = await buyVoucher(3);
+    assert.equal(denied.status, 400);
+    assert.equal(denied.data.code, "INSUFFICIENT_POINTS");
+    assert.equal(denied.data.csPoints, 50);
+    assert.equal(denied.data.unlimitedPoints, false);
+    assert.equal((await getBalance()).points, 50);
+
+    const teacher = await buyVoucher(3, teacherHeaders);
+    assert.equal(teacher.status, 200);
+    assert.equal(teacher.data.cost, 1000);
+    assert.equal(teacher.data.unlimitedPoints, true);
+    assert.equal(teacher.data.spent, 0);
+    assert.equal(teacher.data.csPoints, teacherWs.authAck.economy.points);
+  });
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_toggle_game",
@@ -262,6 +350,10 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
 
   const lockedGet = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
   assert.equal(lockedGet.data.gameEnabled, false);
+  const lockedBuy = await buyVoucher(1);
+  assert.equal(lockedBuy.status, 403);
+  assert.equal(lockedBuy.data.code, "GAME_DISABLED");
+  assert.equal((await getBalance()).points, 50);
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_toggle_game",
@@ -274,7 +366,6 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
   assert.equal(resumeMsg.payload.phase, "resumed");
 
   // 5b. Per-student game ban blocks /api/sail/profile saving with 403 GAME_BANNED
-  const stuUid = stuLogin.data.self.userId;
   send(stuWs, "sail_deploy");
   await receive(stuWs, "sail_joined");
   teacherWs.ws.send(JSON.stringify({
@@ -294,12 +385,30 @@ test("Sail Raiders (三角舟行动) classroom integration: assets, 7d cache, cl
   }, stuHeaders);
   assert.equal(bannedPut.status, 403);
   assert.equal(bannedPut.data.code, "GAME_BANNED");
+  const bannedBuy = await buyVoucher(1);
+  assert.equal(bannedBuy.status, 403);
+  assert.equal(bannedBuy.data.code, "GAME_BANNED");
+  assert.equal((await getBalance()).points, 50);
 
   teacherWs.ws.send(JSON.stringify({
     type: "admin_game_ban_user",
     payload: { targetUserId: stuUid, gameBanned: false }
   }));
   await waitForMsg(stuWs.messages, (m) => m.type === "admin_game_ban_update" && m.payload?.gameBanned === false);
+
+  await t.test("a CS key and a Sail voucher cannot both spend the last 50 points", async () => {
+    const [key, voucher] = await Promise.all([
+      requestJson(baseUrl, "POST", "/api/economy/shop/buy-key", { quantity: 1 }, stuHeaders),
+      buyVoucher(1)
+    ]);
+    assert.deepEqual([key.status, voucher.status].sort(), [200, 400]);
+    assert.equal((key.status === 400 ? key : voucher).data.code, "INSUFFICIENT_POINTS");
+    const sync = await receive(stuWs, "economy_sync", p => p.snapshot.points === 0);
+    const profile = await requestJson(baseUrl, "GET", "/api/sail/profile", null, stuHeaders);
+    assert.equal(profile.data.csPoints, 0);
+    assert.deepEqual(profile.data.economySnapshot, sync.snapshot);
+    assert.deepEqual(sync.snapshot, await getBalance());
+  });
 
   // 6. Only teachers can reset their own profile.
   for (const method of ["PUT", "POST"]) {
@@ -597,14 +706,38 @@ test("sail stage forwards only its open same-origin iframe's sail messages and l
   };
   const window = {
     location: { origin },
-    addEventListener: (type, fn) => { if (type === "message") window.onmessage = fn; }
+    addEventListener: (type, fn) => { window["on" + type] = fn; },
+    dispatchEvent: event => window["on" + event.type]?.(event)
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../public/sail-stage.js"), "utf8"), {
-    window, document: { getElementById: id => elements[id] },
+  const context = vm.createContext({
+    window, CustomEvent,
+    document: { getElementById: id => elements[id], querySelectorAll: () => [], addEventListener() {} },
+    myIdentity: { userId: "sail_stu1" }, currentSessionToken: "test-token",
     WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: str => sent.push(JSON.parse(str)) }
   });
+  for (const script of ["sail-stage.js", "cases.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../public", script), "utf8"), context);
+  }
+  window.syncEconomyFromAuthAck({ points: 300, unlimitedPoints: false, snapshotVersion: 1 });
   window.openSailStage();
-  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail5");
+  assert.equal(elements["sail-game-frame"].src, "/games/sail/index.html?embed=chatroom&v=sail6_bs10");
+  window.onmessage({ origin, source, data: { type: "SAIL_READY" } });
+  assert.equal(posted.at(-1).type, "SAIL_INIT");
+  assert.equal(posted.at(-1).csPoints, 300);
+  assert.equal(posted.at(-1).unlimitedPoints, false);
+  const purchase = { type: "SAIL_ECONOMY_SYNC", snapshot: { points: 250, unlimitedPoints: false, snapshotVersion: 2 } };
+  window.onmessage({ origin: "https://elsewhere.example", source, data: purchase });
+  window.onmessage({ origin, source: {}, data: purchase });
+  assert.equal(window.getEconomySnapshot().points, 300);
+  window.onmessage({ origin, source, data: purchase });
+  assert.equal(window.getEconomySnapshot(), purchase.snapshot);
+  assert.deepEqual({ ...posted.at(-1) }, { type: "SAIL_POINTS_SYNC", csPoints: 250, unlimitedPoints: false });
+  window.handleEconomyWsMessage({
+    type: "economy_sync", payload: { snapshot: { points: 0, unlimitedPoints: true, snapshotVersion: 3 } }
+  });
+  window.onmessage({ origin, source, data: purchase });
+  assert.equal(window.getEconomySnapshot().points, 0);
+  assert.deepEqual({ ...posted.at(-1) }, { type: "SAIL_POINTS_SYNC", csPoints: 0, unlimitedPoints: true });
   const data = { type: "SAIL_WS_SEND", wsType: "sail_state", payload: { x: 10 } };
   window.onmessage({ origin: "https://elsewhere.example", source, data });
   window.onmessage({ origin, source: {}, data });

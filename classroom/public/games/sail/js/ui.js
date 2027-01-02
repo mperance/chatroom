@@ -41,7 +41,9 @@ window.SailGame = window.SailGame || {};
 
       this.activeModal = null; // null | 'cargo' | 'crate' | 'map' | 'summary'
       this.harborTab = 'overview'; // 'overview' | 'loadout' | 'market' | 'facilities' | 'ships'
-      this.harborMarketSub = 'packs'; // 'packs' | 'ammo' | 'weapons' | 'sell'
+      this.harborMarketSub = 'vouchers'; // 'vouchers' | 'rigs' | 'packs' | 'ammo' | 'kits' | 'weapons' | 'sell'
+      this._voucherRedeeming = false;
+      this._csSyncSnap = { points: world.csPoints, unlimited: world.unlimitedCsPoints, gPoints: G.csPoints, gUnlimited: !!G.unlimitedCsPoints };
       this.portTab = 'market';
       this.codexTab = 'medals';
       this.selectedUid = null;
@@ -100,6 +102,10 @@ window.SailGame = window.SailGame || {};
       };
       this.world.callbacks.onCrateClosed = () => {
         if (this.activeModal === 'crate') this.closeModal();
+      };
+      this.world.callbacks.onCsPointsChange = () => {
+        this.syncCsPointsUI();
+        if (this.world.mode === 'harbor' && this.harborTab === 'market' && this.harborMarketSub === 'vouchers') this.renderHarborMarket();
       };
     }
 
@@ -356,7 +362,7 @@ window.SailGame = window.SailGame || {};
           if (!res.ok) {
             this.showToast(res.msg, 'warn');
             this.harborTab = 'market';
-            this.harborMarketSub = 'packs';
+            this.harborMarketSub = 'vouchers';
             this.syncModeUI();
             return;
           }
@@ -548,9 +554,30 @@ window.SailGame = window.SailGame || {};
       }
     }
 
+    syncCsPointsUI() {
+      const w = this.world;
+      const snap = this._csSyncSnap || { points: w.csPoints, unlimited: w.unlimitedCsPoints, gPoints: G.csPoints, gUnlimited: !!G.unlimitedCsPoints };
+      if ((G.csPoints !== snap.gPoints || !!G.unlimitedCsPoints !== snap.gUnlimited)
+        && w.csPoints === snap.points && !!w.unlimitedCsPoints === snap.unlimited) {
+        w.csPoints = Math.max(0, Math.floor(Number(G.csPoints) || 0));
+        w.unlimitedCsPoints = !!G.unlimitedCsPoints;
+      } else {
+        G.csPoints = w.csPoints;
+        G.unlimitedCsPoints = !!w.unlimitedCsPoints;
+      }
+      this._csSyncSnap = { points: w.csPoints, unlimited: w.unlimitedCsPoints, gPoints: G.csPoints, gUnlimited: !!G.unlimitedCsPoints };
+      const pill = $('harbor-cs-points');
+      if (pill) {
+        const txt = w.unlimitedCsPoints ? '🏆 无限积分' : `🏆 ${w.csPoints} 积分`;
+        if (pill.textContent !== txt) pill.textContent = txt;
+        pill.title = '与 CS 武器库与开箱中心实时同步';
+      }
+    }
+
     renderHarborUI() {
       const w = this.world;
       if ($('harbor-gold')) $('harbor-gold').innerHTML = G.goldHtml(w.gold);
+      this.syncCsPointsUI();
       const tabsEl = $('harbor-tabs');
       if (tabsEl && tabsEl.querySelectorAll) {
         tabsEl.querySelectorAll('.h-tab').forEach((b) => {
@@ -584,7 +611,7 @@ window.SailGame = window.SailGame || {};
       const wCount = w.getEquippedWeaponCount ? w.getEquippedWeaponCount() : 0;
       const ammoTotal = w.getAmmoCounts(false).total;
       const activeAmmo = w.getActiveAmmo();
-      const needsKit = w.needsRecruitKit();
+      const needsVoucher = !activeShip || !rig || !pack || wCount <= 0 || ammoTotal <= 0;
       const fleetLen = (w.shipyardFleet || []).length;
       const fleetCap = w.getShipyardCapacity ? w.getShipyardCapacity() : 3;
 
@@ -621,15 +648,15 @@ window.SailGame = window.SailGame || {};
             <button id="btn-ov-loadout" class="px-btn sm">整备仓换装</button>
             <button id="btn-ov-ships" class="px-btn sm">造船厂(${fleetLen}/${fleetCap})</button>
             <button id="btn-ov-market" class="px-btn sm cyan">买舱 / 火药 / 维修包</button>
-            ${needsKit ? `<button id="btn-ov-kit" class="px-btn sm gold">免费领新兵包</button>` : ''}
+            ${needsVoucher ? `<button id="btn-ov-voucher" class="px-btn sm gold">🎟️ 制式卷整备</button>` : ''}
           </div>`;
         if ($('btn-ov-loadout')) $('btn-ov-loadout').onclick = () => { this.harborTab = 'loadout'; this.syncModeUI(); };
         if ($('btn-ov-ships')) $('btn-ov-ships').onclick = () => { this.harborTab = 'ships'; this.syncModeUI(); };
         if ($('btn-ov-market')) $('btn-ov-market').onclick = () => { this.harborTab = 'market'; this.harborMarketSub = !rig ? 'rigs' : (!pack ? 'packs' : 'ammo'); this.syncModeUI(); };
-        if ($('btn-ov-kit')) $('btn-ov-kit').onclick = () => {
-          const res = w.claimRecruitKit();
-          this.showToast(res.msg, res.ok ? 'gold' : 'warn');
-          this.renderHarborUI();
+        if ($('btn-ov-voucher')) $('btn-ov-voucher').onclick = () => {
+          this.harborTab = 'market';
+          this.harborMarketSub = 'vouchers';
+          this.syncModeUI();
         };
       }
       const depBtn = $('btn-harbor-deploy');
@@ -754,7 +781,7 @@ window.SailGame = window.SailGame || {};
                   <strong style="font-size:12.5px;color:#ffe494;">造船厂泊位 (${fleet.length}/${fleetCap} 艘 · 火药 ${ammoTotal} 发 · 修包 ${carriedKitCnt} 个)</strong>
                   <div style="display:flex;gap:5px;">
                     <button id="btn-go-shipyard" class="px-btn sm cyan">造船厂</button>
-                    ${w.needsRecruitKit() ? `<button id="btn-ld-kit" class="px-btn sm gold">免费新兵包</button>` : ''}
+                    ${(!activeShip || !rig || !pack || w.getEquippedWeaponCount() === 0 || ammoTotal <= 0) ? `<button id="btn-ld-voucher" class="px-btn sm gold">🎟️ 制式卷整备</button>` : ''}
                   </div>
                 </div>
                 <div class="ship-bars-3">
@@ -772,7 +799,7 @@ window.SailGame = window.SailGame || {};
                   </div>
                 </div>
                 <div class="dock-mini-strip" id="ship-dock-strip">
-                  ${dockStripHtml || `<span style="font-size:11.5px;color:#ff8e8b;">造船厂已空！请领取免费新兵包或购船</span>`}
+                  ${dockStripHtml || `<span style="font-size:11.5px;color:#ff8e8b;">造船厂已空！请前往「军需市集 → 制式卷」整备或购船</span>`}
                 </div>
               </div>
             </div>
@@ -822,7 +849,7 @@ window.SailGame = window.SailGame || {};
                   </div>
                 </div>
                 <div class="board-stage-cargo">
-                  ${cargoPack ? cargoPack.boardHtml : `<div class="empty-tip" style="padding:18px;border:1.5px dashed #f25f5c;border-radius:10px;width:100%;">请从左侧仓库拖入货舱背包到「🎒 货舱槽」，或点击「买货舱 / 免费新兵包」！</div>`}
+                  ${cargoPack ? cargoPack.boardHtml : `<div class="empty-tip" style="padding:18px;border:1.5px dashed #f25f5c;border-radius:10px;width:100%;">请从左侧仓库拖入货舱背包到「🎒 货舱槽」，或点击「买货舱」、前往「制式卷」整备！</div>`}
                 </div>
               </div>
             </div>
@@ -934,10 +961,10 @@ window.SailGame = window.SailGame || {};
       if ($('btn-go-shipyard')) $('btn-go-shipyard').onclick = () => { this.harborTab = 'ships'; this.syncModeUI(); };
       if ($('btn-go-rigs')) $('btn-go-rigs').onclick = () => { this.harborTab = 'market'; this.harborMarketSub = 'rigs'; this.syncModeUI(); };
       if ($('btn-go-packs')) $('btn-go-packs').onclick = () => { this.harborTab = 'market'; this.harborMarketSub = 'packs'; this.syncModeUI(); };
-      if ($('btn-ld-kit')) $('btn-ld-kit').onclick = () => {
-        const res = w.claimRecruitKit();
-        this.showToast(res.msg, res.ok ? 'gold' : 'warn');
-        this.renderHarborUI();
+      if ($('btn-ld-voucher')) $('btn-ld-voucher').onclick = () => {
+        this.harborTab = 'market';
+        this.harborMarketSub = 'vouchers';
+        this.syncModeUI();
       };
       if ($('btn-auto-armory')) $('btn-auto-armory').onclick = () => {
         w.armory.smartAutoPack(); w._recalcPlayerStats(false); this.sound.playSnap(true); this.renderHarborLoadout();
@@ -981,6 +1008,7 @@ window.SailGame = window.SailGame || {};
       const sub = this.harborMarketSub || 'rigs';
 
       const subs = [
+        ['vouchers', '🎟️ 制式卷'],
         ['rigs', '装备舱 (6档)'],
         ['packs', '货舱背包 (6档)'],
         ['ammo', '1~7级火药'],
@@ -993,11 +1021,60 @@ window.SailGame = window.SailGame || {};
           <div class="harbor-subtabs" style="margin-bottom:0;">
             ${subs.map(([k, lbl]) => `<button class="sub-pill ${sub === k ? 'active' : ''}" data-msub="${k}">${lbl}</button>`).join('')}
           </div>
-          ${w.needsRecruitKit() ? `<button id="btn-mk-kit" class="px-btn sm gold">免费领取新兵战备包</button>` : ''}
         </div>`;
 
       let contentHtml = '';
-      if (sub === 'rigs') {
+      if (sub === 'vouchers') {
+        const itemChip = (id, text) => {
+          const meta = this.assets.getItemMeta(id);
+          const tierColor = G.getItemTier(id)?.color || '#cbd5e1';
+          return `<div style="display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;background:rgba(15,23,40,0.65);border:1px solid rgba(148,163,184,0.16);border-left:3px solid ${tierColor};font-size:11px;color:#dbeafe;">
+            ${meta && meta.file ? `<img src="${meta.file}" alt="${text}" style="width:22px;height:22px;image-rendering:pixelated;object-fit:contain;" />` : ''}
+            <span>${text}</span>
+          </div>`;
+        };
+        contentHtml = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 14px;margin-bottom:12px;border-radius:10px;background:linear-gradient(90deg,rgba(14,116,144,0.22),rgba(15,23,40,0.9));border:1.5px solid rgba(56,189,248,0.45);">
+            <strong style="color:#7dd3fc;font-size:13.5px;">🏆 当前 CS 积分：${w.unlimitedCsPoints ? '无限积分' : w.csPoints}（与聊天室 CS 开箱积分 100% 实时同步）</strong>
+          </div>
+          <div class="market-grid-3">${(G.LOADOUT_VOUCHERS || []).map((v) => {
+            const sm = this.assets.getShipMeta(v.shipId);
+            const rg = (G.ARMORY_RIGS || []).find((r) => r.id === v.rigId);
+            const pk = (G.CARGO_PACKS || []).find((p) => p.id === v.packId);
+            const rgMeta = this.assets.getRigMeta(v.rigId);
+            const pkMeta = this.assets.getPackMeta(v.packId);
+            const icons = [
+              `<div style="display:flex;align-items:center;gap:5px;padding:4px 6px;border-radius:6px;background:rgba(15,23,40,0.65);font-size:11px;color:#fff;"><img src="${rgMeta.file}" alt="${rg.name}" style="width:22px;height:22px;image-rendering:pixelated;object-fit:contain;" /><span>装备舱 ${rg.cols}×${rg.rows}</span></div>`,
+              `<div style="display:flex;align-items:center;gap:5px;padding:4px 6px;border-radius:6px;background:rgba(15,23,40,0.65);font-size:11px;color:#fff;"><img src="${pkMeta.file}" alt="${pk.name}" style="width:22px;height:22px;image-rendering:pixelated;object-fit:contain;" /><span>背包 ${pk.cols}×${pk.rows}</span></div>`,
+              ...v.armoryModules.map((id) => itemChip(id, this.assets.getItemMeta(id)?.name || id)),
+              itemChip(v.armoryAmmo.id, `${G.AMMO_TYPES[v.armoryAmmo.id].short}×${v.armoryAmmo.qty}（武器库）`),
+              ...(v.cargoAmmo ? [itemChip(v.cargoAmmo.id, `${G.AMMO_TYPES[v.cargoAmmo.id].short}×${v.cargoAmmo.qty}（背包）`)] : []),
+              ...(v.cargoKits || []).map((k) => itemChip(k.id, `${G.REPAIR_KITS[k.id].short}×${k.qty}（背包）`)),
+            ].join('');
+            const tierIcon = v.tier === 1 ? '⚪' : (v.tier === 2 ? '🟢' : '🔵');
+            const cur = w.shipId === v.shipId && w.equippedRigId === v.rigId && w.equippedPackId === v.packId;
+            return `
+              <div class="m-item-card ${cur ? 'active-eq' : ''}" style="border-top:3px solid ${v.color};">
+                <div>
+                  <div style="height:4px;border-radius:99px;background:${v.color};margin:-4px -4px 10px -4px;"></div>
+                  <div class="m-item-top">
+                    <img src="${sm.file}" alt="${sm.name}" style="width:56px;height:48px;" />
+                    <div>
+                      <strong style="color:${v.color};font-size:15px;">${tierIcon} ${v.name}</strong>
+                      <small>${v.subtitle} · <b style="color:${v.color};">${v.costPoints} 积分</b></small>
+                    </div>
+                  </div>
+                  <div style="margin-top:8px;font-size:12px;color:#e2e8f0;">旗舰：<b>${sm.name}</b>（${sm.tier || v.tier} 级船）</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">${icons}</div>
+                  <div class="m-item-desc" style="margin-top:8px;">${v.desc}<br>旧装备 100% 自动转存 4 层母港仓库，绝不丢弃。</div>
+                </div>
+                <div class="m-item-foot">
+                  <b style="color:${v.color};font-size:13px;">${v.costPoints} CS 积分</b>
+                  <button class="px-btn sm gold" data-buy-voucher="${v.tier}" ${this._voucherRedeeming ? 'disabled' : ''}>${this._voucherRedeeming ? '⏳ 兑换处理中…' : `🎟️ 消耗 ${v.costPoints} 积分兑换`}</button>
+                </div>
+              </div>`;
+          }).join('')}</div>`;
+      } else if (sub === 'rigs') {
         contentHtml = `<div class="market-grid-3">${(G.ARMORY_RIGS || []).map((rg) => {
           const meta = this.assets.getRigMeta(rg.id);
           const isCur = w.equippedRigId === rg.id;
@@ -1193,11 +1270,23 @@ window.SailGame = window.SailGame || {};
       body.querySelectorAll('[data-msub]').forEach((b) => {
         b.onclick = () => { this.harborMarketSub = b.dataset.msub; this.renderHarborMarket(); };
       });
-      if ($('btn-mk-kit')) $('btn-mk-kit').onclick = () => {
-        const res = w.claimRecruitKit();
-        this.showToast(res.msg, res.ok ? 'gold' : 'warn');
-        this.renderHarborUI();
-      };
+      body.querySelectorAll('[data-buy-voucher]').forEach((b) => {
+        b.onclick = async () => {
+          if (this._voucherRedeeming) return;
+          const tier = Number(b.dataset.buyVoucher);
+          this._voucherRedeeming = tier;
+          this.renderHarborMarket();
+          try {
+            const res = await w.buyVoucher(tier);
+            this.showToast(res.msg, res.ok ? 'gold' : 'warn');
+          } finally {
+            this._voucherRedeeming = false;
+            this.syncCsPointsUI();
+            if (this.harborTab === 'market' && this.harborMarketSub === 'vouchers') this.renderHarborMarket();
+            else this.renderHarborUI();
+          }
+        };
+      });
       body.querySelectorAll('[data-buy-rig]').forEach((b) => {
         b.onclick = () => {
           const res = w.buyRig(b.dataset.buyRig, false);
@@ -1554,6 +1643,7 @@ window.SailGame = window.SailGame || {};
       }
       if (this.world.mode === 'harbor') {
         if ($('harbor-gold')) $('harbor-gold').innerHTML = G.goldHtml(this.world.gold);
+        this.syncCsPointsUI();
         return;
       }
 

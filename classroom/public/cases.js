@@ -205,6 +205,8 @@
   }
 
   function updateGlobalEconomyState(snap) {
+    // 购买回执可能晚于下一次 WebSocket 推送到达。
+    if (snap?.snapshotVersion < ecoState?.snapshotVersion) return;
     ecoState = snap || null;
     if (typeof window.syncFps3dEconomy === "function") {
       window.syncFps3dEconomy(ecoState);
@@ -2372,6 +2374,7 @@
   window.openClassmateShowcase = openClassmateShowcase;
   window.openInspectModalFromChat = (item) => openInspectModal(item, { fromUnbox: false });
   window.syncEconomyFromAuthAck = updateGlobalEconomyState;
+  window.getEconomySnapshot = () => ecoState;
   window.handleEconomyWsMessage = handleEconomyWsMessage;
   window.refreshEconomyState = refreshEconomyMe;
 })();

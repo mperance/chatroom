@@ -632,4 +632,40 @@ window.SailGame = window.SailGame || {};
     { id: 'b_slay_boss', title: '讨伐深海霸主', desc: '在风暴区击败「深海海盗章鱼王」或「翡翠海龙王」', type: 'slay_boss', target: 1, reward: 3200, npc: 'npc_ghost_captain' },
     { id: 'b_mogul', title: '碧海黄金大亨', desc: '单局累计拥有或赚取达到 15,000 金币，购置传奇旗舰！', type: 'total_gold', target: 15000, reward: 5000, npc: 'npc_captain' },
   ];
+
+  G.csPoints = Math.max(0, Math.floor(Number(G.csPoints) || 0));
+  G.unlimitedCsPoints = !!G.unlimitedCsPoints;
+
+  G.LOADOUT_VOUCHERS = [
+    {
+      tier: 1, id: 'voucher_t1', name: '一级制式卷', subtitle: '纯白基础整备套',
+      costPoints: 50, color: '#cbd5e1',
+      shipId: 'ship_skiff', rigId: 'rig_t1', packId: 'pack_t1',
+      armoryModules: ['mod_swivel', 'mod_musket_rack'],
+      armoryAmmo: { id: 'ammo_t1', qty: 60 },
+      cargoAmmo: null,
+      cargoKits: [],
+      desc: '50 CS 积分兑换全套白色装备：1级轻木帆艇 + 1级武装舱 + 1级背包 + 白色双炮 + 1级黑火药×60'
+    },
+    {
+      tier: 2, id: 'voucher_t2', name: '二级制式卷', subtitle: '全绿标准突击套',
+      costPoints: 200, color: '#4ade80',
+      shipId: 'ship_sloop', rigId: 'rig_t2', packId: 'pack_t2',
+      armoryModules: ['mod_cannon', 'mod_culverin', 'mod_smoke_gen', 'mod_powder', 'mod_repair'],
+      armoryAmmo: { id: 'ammo_t2', qty: 60 },
+      cargoAmmo: null,
+      cargoKits: [{ id: 'kit_t2', qty: 2 }],
+      desc: '200 CS 积分兑换全套绿色装备：2级翡翠轻帆船 + 2级武装舱 + 2级背包 + 绿阶双炮/烟幕/火药桶/修船台 + 绿修包×2 + 2级弹×60'
+    },
+    {
+      tier: 3, id: 'voucher_t3', name: '三级制式卷', subtitle: '全蓝精锐重装套',
+      costPoints: 1000, color: '#38bdf8',
+      shipId: 'ship_clipper', rigId: 'rig_t3', packId: 'pack_t3',
+      armoryModules: ['mod_twin_brass', 'mod_carronade', 'mod_sail', 'mod_armor'],
+      armoryAmmo: { id: 'ammo_t3', qty: 60 },
+      cargoAmmo: { id: 'ammo_t3', qty: 60 },
+      cargoKits: [{ id: 'kit_t3', qty: 2 }],
+      desc: '1000 CS 积分兑换全套蓝色精锐装备：3级极速飞剪快船 + 3级武装舱 + 3级背包 + 蓝阶双联炮/臼炮/副帆/铁甲 + 蓝修箱×2 + 3级蓝弹×120'
+    }
+  ];
 })(window.SailGame);

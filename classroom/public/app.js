@@ -285,7 +285,7 @@ function updateProfileUI() {
 // ======================================================================
 // 3. 多会话与游戏状态 (Sessions & Mini Game State)
 // ======================================================================
-const LOCAL_CLIENT_VERSION = "2027-01-02-bs9";
+const LOCAL_CLIENT_VERSION = "2027-01-02-bs10";
 const gameConfigChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("qionglang_game_config") : null;
 
 function broadcastGameConfigAcrossTabs() {
@@ -655,14 +655,14 @@ function handleIncomingMessage(data) {
     if (typeof window.handleBrostrikeAuthAck === "function") {
       window.handleBrostrikeAuthAck();
     }
-    if (typeof window.handleSailAuthAck === "function") {
-      window.handleSailAuthAck();
-    }
     if (currentSessionToken) {
       authFetch("/api/auth/me").catch(() => {});
     }
     if (payload.economy && typeof window.syncEconomyFromAuthAck === "function") {
       window.syncEconomyFromAuthAck(payload.economy);
+    }
+    if (typeof window.handleSailAuthAck === "function") {
+      window.handleSailAuthAck();
     }
     if (payload.liveGames && typeof window.AppRouter?.setLiveGames === "function") {
       window.AppRouter.setLiveGames(payload.liveGames);

@@ -7,6 +7,16 @@
   const statusEl = document.getElementById("sail-stage-status");
   let isOpen = false;
   let frameReady = false;
+  let latestEconomy = null;
+
+  function pointFields(snapshot) {
+    return { csPoints: snapshot?.points ?? 0, unlimitedPoints: !!snapshot?.unlimitedPoints };
+  }
+
+  window.addEventListener("chatroom:economy-updated", (ev) => {
+    latestEconomy = ev.detail;
+    if (frameReady) postToGame({ type: "SAIL_POINTS_SYNC", ...pointFields(latestEconomy) });
+  });
 
   function postToGame(message) {
     if (!frame?.contentWindow) return false;
@@ -34,8 +44,10 @@
     const token = (typeof currentSessionToken === "string" && currentSessionToken)
       ? currentSessionToken
       : (sessionStorage.getItem("chat_session_token") || "");
+    latestEconomy = window.getEconomySnapshot?.() ?? latestEconomy;
     postToGame({
       type: "SAIL_INIT",
+      ...pointFields(latestEconomy),
       user: {
         userId: String(myIdentity.userId),
         id: String(myIdentity.userId),
@@ -52,7 +64,7 @@
 
   function ensureFrame() {
     if (!frame || frame.getAttribute("src")) return;
-    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail5";
+    frame.src = frame.dataset.src || "/games/sail/index.html?embed=chatroom&v=sail6_bs10";
   }
 
   function openSailStage() {
@@ -105,6 +117,8 @@
       postToGame({ type: "SAIL_SET_ACTIVE", active: isOpen && !locked });
       if (!isOpen || locked) postToGame({ type: "SAIL_SET_MUTE", muted: true });
       sendInit();
+    } else if (msg.type === "SAIL_ECONOMY_SYNC" && msg.snapshot) {
+      window.syncEconomyFromAuthAck?.(msg.snapshot);
     } else if (isOpen && msg.type === "SAIL_WS_SEND" && typeof msg.wsType === "string" && msg.wsType.startsWith("sail_")) {
       sendToSea(msg.wsType, msg.payload || {});
     }
@@ -142,5 +156,6 @@
     postToGame({ type: "SAIL_LOGOUT" });
     if (frame) frame.removeAttribute("src");
     frameReady = false;
+    latestEconomy = null;
   };
 })();

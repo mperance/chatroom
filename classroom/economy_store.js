@@ -72,6 +72,7 @@ function createEconomyStore(options = {}) {
 
   let dirty = false;
   let flushTimer = null;
+  let snapshotVersion = Date.now();
 
   function randomFloatUnit() {
     const val = Number(rng());
@@ -116,6 +117,8 @@ function createEconomyStore(options = {}) {
   }
 
   function scheduleFlush() {
+    // 同一毫秒内的多次变更也要能区分先后，供 HTTP 和 WS 共享。
+    snapshotVersion = Math.max(Date.now(), snapshotVersion + 1);
     dirty = true;
     if (writeDebounceMs === 0) {
       flushSync();
@@ -381,6 +384,7 @@ function createEconomyStore(options = {}) {
       ownedSkinsMap[wId] = Array.from(set);
     }
     return {
+      snapshotVersion,
       points: rec.points,
       unlimitedPoints: !!isUnlimitedUser(userId),
       keys: rec.keys,
@@ -598,6 +602,37 @@ function createEconomyStore(options = {}) {
       totalPoints,
       casesGained,
       skinsGained,
+      snapshot: getUserSnapshot(userId)
+    };
+  }
+
+  function spendPoints(userId, amountRaw, reason = "") {
+    const rec = ensureUser(userId);
+    if (!rec) return { ok: false, code: "INVALID_USER", message: "无效的用户账号" };
+    const amount = typeof amountRaw === "string" ? Number(amountRaw) : amountRaw;
+    if (!Number.isInteger(amount) || amount < 1 || amount > 50000) {
+      return { ok: false, code: "INVALID_AMOUNT", message: "消费积分数量无效（需为 1 ~ 50000 的整数）" };
+    }
+    const unlimited = !!isUnlimitedUser(userId);
+    if (!unlimited && rec.points < amount) {
+      return {
+        ok: false,
+        code: "INSUFFICIENT_POINTS",
+        message: `CS 武器库积分不足：需要 ${amount} 积分（当前 ${rec.points} 积分）`,
+        points: rec.points,
+        unlimitedPoints: false
+      };
+    }
+    if (!unlimited) {
+      rec.points -= amount;
+      scheduleFlush();
+    }
+    return {
+      ok: true,
+      spent: unlimited ? 0 : amount,
+      points: rec.points,
+      unlimitedPoints: unlimited,
+      reason: String(reason || ""),
       snapshot: getUserSnapshot(userId)
     };
   }
@@ -1465,6 +1500,7 @@ function createEconomyStore(options = {}) {
     adjustPoints,
     exchangePoints,
     claimDrops,
+    spendPoints,
     buyKeys,
     buyCases,
     setCaseCounts,

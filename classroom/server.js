@@ -79,7 +79,7 @@ let currentPort = 3000;
 // 管理员安全凭据与课堂管控状态机
 // ============================================================================
 const SERVER_ADMIN_SECRET = crypto.randomBytes(32).toString("hex");
-const CLIENT_BUILD_VERSION = "2027-01-02-bs9";
+const CLIENT_BUILD_VERSION = "2027-01-02-bs10";
 const KD_INTERNAL_PORT = Math.max(1, Number(process.env.KD_INTERNAL_PORT || process.env.KD_PORT) || 3088);
 const mutedUsers = new Set();
 const muteCoolingTimers = new Map();
@@ -1187,11 +1187,11 @@ function applyUserGameBan(targetUserId, gameBanned, actor = { isSuperAdmin: true
   return { ok: true, account: result.account, cached, gameBanned: banned };
 }
 
-function forceDisconnectUserSockets(userId, payload, closeCode = 4008, exceptWs = null) {
+function forceDisconnectUserSockets(userId, payload, closeCode = 4008, keepSession = null) {
   const socks = userSockets.get(String(userId));
   if (!socks) return;
   for (const s of Array.from(socks)) {
-    if (exceptWs && s === exceptWs) continue;
+    if (keepSession && s.__sessionToken === keepSession.token && s.__clientIp === keepSession.clientIP) continue;
     s.__sessionKicked = true;
     safeSend(s, { type: "session_kicked", payload });
     detachArenaController(s);
@@ -1800,8 +1800,10 @@ app.put("/api/squire/profile", handleSaveSquireProfile);
 app.post("/api/squire/profile", handleSaveSquireProfile);
 
 // ============================================================================
-// 《三角舟行动 · 像素大航海》云端存档 API（九宫格搜打撤独立进度，不发放 CS 积分）
+// 《三角舟行动 · 像素大航海》云端存档与制式卷（独立进度，共用 CS 积分）
 // ============================================================================
+const SAIL_VOUCHER_COSTS = { 1: 50, 2: 200, 3: 1000 };
+
 app.get("/api/sail/profile", (req, res) => {
   res.set("Cache-Control", "no-store, private");
   const token = extractSessionTokenAllowCookie(req);
@@ -1826,13 +1828,55 @@ app.get("/api/sail/profile", (req, res) => {
     isAdmin: isTeacher,
     isSuperAdmin
   });
+  const ecoSnap = economyStore.getUserSnapshot(auth.account.userId);
   return res.json({
     status: "ok",
     authenticated: true,
     self: { ...self, isTeacher, isSuperAdmin },
     profile: sailProfileStore.getProfile(auth.account.userId),
+    csPoints: ecoSnap.points,
+    unlimitedPoints: !!ecoSnap.unlimitedPoints,
+    economySnapshot: ecoSnap,
     gameEnabled: !!gameConfig.sailEnabled && !isUserGameBanned(auth.account),
     gameBanned: isUserGameBanned(auth.account)
+  });
+});
+
+app.post("/api/sail/voucher", (req, res) => {
+  res.set("Cache-Control", "no-store, private");
+  const auth = requireAuthSessionAllowCookie(req, res);
+  if (!auth) return;
+  if (isUserGameBanned(auth.account)) {
+    return res.status(403).json({ status: "error", code: "GAME_BANNED", message: "老师已禁止你游玩游戏，当前不可购买制式卷" });
+  }
+  if (gameConfig.sailEnabled === false) {
+    return res.status(403).json({ status: "error", code: "GAME_DISABLED", message: "老师已暂停【三角舟行动】，当前不可购买制式卷" });
+  }
+  const rawTier = req.body?.tier;
+  const tier = typeof rawTier === "string" ? Number(rawTier) : rawTier;
+  if (![1, 2, 3].includes(tier)) {
+    return res.status(400).json({ status: "error", code: "INVALID_VOUCHER_TIER", message: "制式卷档位无效" });
+  }
+  const cost = SAIL_VOUCHER_COSTS[tier];
+  const spendRes = economyStore.spendPoints(auth.account.userId, cost, `sail_voucher_t${tier}`);
+  if (!spendRes.ok) {
+    return res.status(400).json({
+      status: "error",
+      code: spendRes.code,
+      message: spendRes.message,
+      csPoints: spendRes.points,
+      unlimitedPoints: !!spendRes.unlimitedPoints
+    });
+  }
+  syncUserEconomy(auth.account.userId, spendRes.snapshot);
+  return res.json({
+    status: "ok",
+    tier,
+    cost,
+    spent: spendRes.spent,
+    csPoints: spendRes.points,
+    unlimitedPoints: !!spendRes.unlimitedPoints,
+    economySnapshot: spendRes.snapshot
   });
 });
 
@@ -2251,6 +2295,11 @@ app.post("/api/admin/points/adjust", (req, res) => {
   });
 });
 
+// HTTP 响应只更新发起操作的页面，其他已登录页面通过同一份快照同步。
+function syncUserEconomy(userId, snapshot) {
+  safeSendUser(userId, { type: "economy_sync", payload: { snapshot } });
+}
+
 app.get("/api/economy/me", (req, res) => {
   const auth = requireAuthSession(req, res);
   if (!auth) return;
@@ -2266,6 +2315,7 @@ app.post("/api/economy/drops/claim", (req, res) => {
   if (!result.ok) {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
+  syncUserEconomy(auth.account.userId, result.snapshot);
   res.json({ status: "ok", ...result });
 });
 
@@ -2277,6 +2327,7 @@ app.post("/api/economy/shop/buy-key", (req, res) => {
   if (!result.ok) {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
+  syncUserEconomy(auth.account.userId, result.snapshot);
   res.json({ status: "ok", ...result });
 });
 
@@ -2289,6 +2340,7 @@ app.post("/api/economy/shop/buy-case", (req, res) => {
   if (!result.ok) {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
+  syncUserEconomy(auth.account.userId, result.snapshot);
   res.json({ status: "ok", ...result });
 });
 
@@ -2317,6 +2369,7 @@ app.post("/api/economy/cases/open", (req, res) => {
   if (!result.ok) {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
+  if (result.boughtKeyWithPoints) syncUserEconomy(auth.account.userId, result.snapshot);
 
   const ecoCfg = economyStore.getConfig();
   const won = result.wonItem;
@@ -2376,6 +2429,7 @@ app.post("/api/economy/inventory/recycle", (req, res) => {
   if (!result.ok) {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
+  syncUserEconomy(auth.account.userId, result.snapshot);
   res.json({ status: "ok", ...result });
 });
 
@@ -2548,6 +2602,7 @@ app.post("/api/economy/market/buy", (req, res) => {
   if (!result.ok) {
     return res.status(400).json({ status: "error", code: result.code, message: result.message });
   }
+  syncUserEconomy(auth.account.userId, result.buyerSnapshot);
   const wName = FPS3D_SHARED.WEAPONS[result.purchasedItem.weaponId]?.shortName || result.purchasedItem.weaponId;
   const sName = FPS3D_SHARED.SKINS[result.purchasedItem.skinId]?.name || result.purchasedItem.skinId;
   safeSendUser(result.sellerId, {
@@ -4281,11 +4336,11 @@ function startServer(port, remainingAttempts) {
           return;
         }
 
-        // 同一账号在别处或旧标签页重连时，先清理旧连接再绑定新连接
+        // 同一 IP、同一登录会话的标签页共享实时推送，其他会话仍被顶下线。
         forceDisconnectUserSockets(userId, {
           code: "SESSION_TAKEN_OVER",
           message: "你的账号已在其他位置登录，当前连接已自动下线。"
-        }, 4005, ws);
+        }, 4005, { token: sessionToken, clientIP });
 
         ws.__sessionToken = sessionToken;
         const profile = syncUserCache(acct);

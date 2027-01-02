@@ -979,6 +979,11 @@
     color: var(--brass-hi); font-variant-numeric: tabular-nums;
   }
   .gold-pill .coin-ico { width: 17px; height: 17px; margin-left: 4px; }
+  .cs-points-pill {
+    border-color: rgba(56, 189, 248, 0.55); color: #7dd3fc;
+    background: rgba(12, 28, 48, 0.94); font-size: 12.5px; padding: 5px 11px;
+    cursor: help; white-space: nowrap;
+  }
   .hb .coin-ico { width: 13px; height: 13px; margin-left: 2px; }
   .px-btn .coin-ico { width: 13px; height: 13px; margin-left: 2px; }
   .cg-price-tag .coin-ico { width: 10px; height: 10px; margin-left: 1px; vertical-align: -1px; }
@@ -1527,6 +1532,7 @@
     </nav>
     <div class="harbor-nav-r">
       <div class="gold-pill" id="harbor-gold">2,500</div>
+      <div class="gold-pill cs-points-pill" id="harbor-cs-points" title="与 CS 武器库与开箱中心实时同步">🏆 0 积分</div>
       <button class="icon-btn" id="harbor-music" title="开关背景配乐 (N)">🎵</button>
       <button class="icon-btn" id="harbor-mute" title="开关全部音效 (M)">🔊</button>
       <button class="icon-btn" id="harbor-title" title="返回开始界面">标题</button>
@@ -1644,16 +1650,16 @@
 </div>
 
 <!-- 100% 离线/云课堂双模脚本顺序加载 -->
-<script src="assets/game-manifest.js?v=sail6"></script>
-<script src="js/config.js?v=sail6"></script>
-<script src="js/audio.js?v=sail6"></script>
-<script src="js/assets.js?v=sail6"></script>
-<script src="js/cargo.js?v=sail6"></script>
-<script src="js/economy.js?v=sail6"></script>
-<script src="js/net.js?v=sail6"></script>
-<script src="js/world.js?v=sail6"></script>
-<script src="js/renderer.js?v=sail6"></script>
-<script src="js/ui.js?v=sail6"></script>
+<script src="assets/game-manifest.js?v=sail6_bs10"></script>
+<script src="js/config.js?v=sail6_bs10"></script>
+<script src="js/audio.js?v=sail6_bs10"></script>
+<script src="js/assets.js?v=sail6_bs10"></script>
+<script src="js/cargo.js?v=sail6_bs10"></script>
+<script src="js/economy.js?v=sail6_bs10"></script>
+<script src="js/net.js?v=sail6_bs10"></script>
+<script src="js/world.js?v=sail6_bs10"></script>
+<script src="js/renderer.js?v=sail6_bs10"></script>
+<script src="js/ui.js?v=sail6_bs10"></script>
 <script>
 (function () {
   const G = window.SailGame;
@@ -1684,6 +1690,67 @@
   let chatToken = '';
   let cloudSaveTimer = null;
   let cloudLoadedUserId = '';
+
+  function applySyncedCsPoints(pts, unlimited) {
+    if (pts === undefined || pts === null) return;
+    const cleanPts = Math.max(0, Math.floor(Number(pts) || 0));
+    const cleanUnl = !!unlimited;
+    G.csPoints = cleanPts;
+    G.unlimitedCsPoints = cleanUnl;
+    if (world && typeof world.setCsPoints === 'function') {
+      world.setCsPoints(cleanPts, cleanUnl);
+    }
+    if (ui && typeof ui.syncCsPointsUI === 'function') {
+      ui.syncCsPointsUI();
+    }
+  }
+
+  if (isChatroomEmbed) {
+    G.purchaseVoucherBridge = async function (tier) {
+      if (!chatToken) {
+        return { ok: false, msg: '云课堂登录态尚未就绪，请稍候重试！' };
+      }
+      try {
+        const resp = await fetch('/api/sail/voucher', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + chatToken,
+          },
+          body: JSON.stringify({ tier: Number(tier) }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (data && data.csPoints !== undefined) {
+          applySyncedCsPoints(data.csPoints, data.unlimitedPoints);
+        }
+        if (data && data.economySnapshot) {
+          try {
+            window.parent.postMessage({ type: 'SAIL_ECONOMY_SYNC', snapshot: data.economySnapshot }, window.location.origin);
+          } catch (_) {}
+        }
+        if (!resp.ok || !data || data.status !== 'ok') {
+          return {
+            ok: false,
+            code: data?.code || 'VOUCHER_ERROR',
+            csPoints: data?.csPoints,
+            unlimitedPoints: !!data?.unlimitedPoints,
+            msg: data?.message || '制式卷购买失败，请重试！',
+          };
+        }
+        return {
+          ok: true,
+          tier: data.tier,
+          cost: data.cost,
+          spent: data.spent,
+          csPoints: data.csPoints,
+          unlimitedPoints: !!data.unlimitedPoints,
+        };
+      } catch (_) {
+        return { ok: false, msg: '网络连接异常，制式卷扣分未生效，请重试！' };
+      }
+    };
+  }
 
   function shouldRunLoop() {
     if (!world || !renderer || !ui) return false;
@@ -1799,6 +1866,14 @@
           G.isTeacher = !!(data.self.isTeacher || data.self.isSuperAdmin || data.self.isAdmin);
           if (typeof ui.syncResetPermissionUI === 'function') ui.syncResetPermissionUI();
         }
+        if (data.csPoints !== undefined) {
+          applySyncedCsPoints(data.csPoints, data.unlimitedPoints);
+        }
+        if (data.economySnapshot) {
+          try {
+            window.parent.postMessage({ type: 'SAIL_ECONOMY_SYNC', snapshot: data.economySnapshot }, window.location.origin);
+          } catch (_) {}
+        }
         if (data.gameEnabled === false || data.gameBanned) {
           stageLocked = true;
           applyStageMute(true);
@@ -1833,7 +1908,12 @@
       if (event.origin !== window.location.origin) return;
       const msg = event.data || {};
       if (msg.type === 'SAIL_INIT' && msg.user) {
+        if (msg.csPoints !== undefined) {
+          applySyncedCsPoints(msg.csPoints, msg.unlimitedPoints);
+        }
         syncCloudProfileForUser(msg.user, msg.sessionToken || '');
+      } else if (msg.type === 'SAIL_POINTS_SYNC') {
+        applySyncedCsPoints(msg.csPoints, msg.unlimitedPoints);
       } else if (msg.type === 'SAIL_SET_ACTIVE') {
         stageActive = !!msg.active;
         if (!stageActive && world && world.saveGame) world.saveGame();

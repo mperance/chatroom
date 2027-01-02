@@ -46,6 +46,8 @@ window.SailGame = window.SailGame || {};
 
       // 玩家核心状态
       this.gold = STARTING_GOLD;
+      this.csPoints = Number(G.csPoints) || 0;
+      this.unlimitedCsPoints = !!G.unlimitedCsPoints;
       this.bankBestHaul = 0;
       this.insuranceActive = false;
       this.wantedHeat = 0; // 0..100 悬赏热度
@@ -959,98 +961,157 @@ window.SailGame = window.SailGame || {};
       return this.armory.items.filter((it) => G.MODULES_DATA[it.id] && G.MODULES_DATA[it.id].kind === 'weapon').length;
     }
 
-    _hasSmokeGenerator() {
-      return [this.armory, this.cargo].some(grid => grid.items.some(it => it.id === 'mod_smoke_gen'));
+    setCsPoints(points, unlimited = false) {
+      this.csPoints = Math.max(0, Math.floor(Number(points) || 0));
+      this.unlimitedCsPoints = !!unlimited;
+      G.csPoints = this.csPoints;
+      G.unlimitedCsPoints = this.unlimitedCsPoints;
+      this.callbacks.onCsPointsChange?.(this.csPoints, this.unlimitedCsPoints);
     }
 
-    _equipRecruitSmoke(grants) {
-      const rig = this.armory;
-      const smoke = rig.holding.find(i => i.id === 'mod_smoke_gen') || rig.makeItem('mod_smoke_gen');
-      if (!rig.placeAuto(smoke)) {
-        // 满舱时选择需要挪动最少装备的相邻两格，优先保留火炮。
-        let best = null;
-        let cost = Infinity;
-        for (const [w, h] of [[2, 1], [1, 2]]) {
-          for (let y = 0; y <= rig.rows - h; y++) {
-            for (let x = 0; x <= rig.cols - w; x++) {
-              const occupied = rig.items.filter(i => i.x < x + w && i.x + i.w > x && i.y < y + h && i.y + i.h > y);
-              const score = occupied.reduce((n, i) => n + (G.MODULES_DATA[i.id]?.kind === 'weapon' ? 10 : i.kind === 'module' ? 3 : 1), 0);
-              if (score < cost) { best = occupied; cost = score; }
-            }
-          }
-        }
-        for (const item of best) rig.moveToHolding(item.uid);
-        rig.placeAuto(smoke);
-        for (const item of best) {
-          if (rig.placeAuto(item)) continue;
-          if (this.cargo.placeAuto(item)) rig.removeItem(item.uid);
-          else grants.push(`${this.assets.getItemMeta(item.id).name}已移至托盘`);
-        }
+    _voucherTransferItems() {
+      const maker = (this.stashFloors && this.stashFloors[0]) || this.armory;
+      const list = [];
+      if (this.equippedRigId) list.push(maker.makeItem(this.equippedRigId));
+      if (this.equippedPackId) list.push(maker.makeItem(this.equippedPackId));
+      for (const grid of [this.armory, this.cargo]) {
+        if (!grid) continue;
+        for (const it of [...grid.items, ...grid.holding]) list.push({ ...it });
       }
-      grants.push('海雾烟幕器');
+      return list;
     }
 
-    needsRecruitKit() {
-      const hasShip = !!this.getActiveShipInstance();
-      const hasRig = !!this.equippedRigId;
-      const hasPack = !!this.equippedPackId;
-      const hasWeapon = this.getEquippedWeaponCount() > 0;
-      const ammoTotal = this.getAmmoCounts(false).total;
-      return !hasShip || !hasRig || !hasPack || !hasWeapon || ammoTotal <= 0 || !this._hasSmokeGenerator();
+    _placeIntoStashFloors(floors, item) {
+      if (!item || !floors || !floors.length) return false;
+      const cur = clamp(this.activeStashFloor || 0, 0, floors.length - 1);
+      const ordered = [floors[cur], ...floors.filter((_, i) => i !== cur)];
+      for (const fl of ordered) {
+        if (fl.placeAuto(item)) return true;
+      }
+      return false;
     }
 
-    claimRecruitKit() {
-      if (this.mode !== 'harbor') return { ok: false, msg: '仅可在母港领取新兵战备包！' };
-      const grants = [];
-      if (!this.getActiveShipInstance()) {
-        if (this.shipyardFleet.length > 0) {
-          this.selectDockedShip(this.shipyardFleet[0].uid);
-        } else {
-          const freeShip = { uid: this._makeShipUid(), shipId: 'ship_skiff' };
-          this.shipyardFleet.push(freeShip);
-          this.activeShipUid = freeShip.uid;
-          this.shipId = freeShip.shipId;
-          this._syncOwnedShipsSet();
-          grants.push('白阶轻木帆艇');
+    _fillVoucherArmory(armory, v) {
+      if (!armory || !v) return false;
+      armory.items = [];
+      armory.holding = [];
+      armory.invalidate();
+      for (const mid of v.armoryModules) armory.addItem(mid);
+      const expectedMods = v.armoryModules.length;
+      if (armory.holding.length || armory.items.length < expectedMods) armory.smartAutoPack();
+      const ammoGot = v.armoryAmmo ? armory.addAmmo(v.armoryAmmo.id, v.armoryAmmo.qty) : 0;
+      return armory.holding.length === 0
+        && armory.items.length === expectedMods + (ammoGot > 0 ? 1 : 0)
+        && v.armoryModules.every((id) => armory.items.some((it) => it.id === id))
+        && (!v.armoryAmmo || (ammoGot === v.armoryAmmo.qty && armory.getAmmoCount(v.armoryAmmo.id) === v.armoryAmmo.qty));
+    }
+
+    _fillVoucherCargo(cargo, v) {
+      if (!cargo || !v) return false;
+      cargo.items = [];
+      cargo.holding = [];
+      cargo.invalidate();
+      if (v.cargoAmmo && cargo.addAmmo(v.cargoAmmo.id, v.cargoAmmo.qty) !== v.cargoAmmo.qty) return false;
+      for (const kit of (v.cargoKits || [])) {
+        for (let i = 0; i < kit.qty; i++) {
+          if (!cargo.addItem(kit.id)) return false;
         }
       }
-      if (!this.equippedRigId) {
-        this.equippedRigId = 'rig_t1';
-        this.syncGridCapacities();
-        grants.push('1级木架轻型武装舱(3×3)');
+      return cargo.holding.length === 0
+        && (!v.cargoAmmo || cargo.getAmmoCount(v.cargoAmmo.id) === v.cargoAmmo.qty)
+        && (v.cargoKits || []).every((k) => cargo.items.filter((it) => it.id === k.id).length === k.qty);
+    }
+
+    canRedeemVoucher(tier) {
+      if (this.mode !== 'harbor') return { ok: false, msg: '仅可在母港兑换制式卷！' };
+      const v = (G.LOADOUT_VOUCHERS || []).find((x) => x.tier === Number(tier));
+      if (!v) return { ok: false, msg: '无效的制式卷档位！' };
+      if ((this.shipyardFleet || []).length >= this.getShipyardCapacity()) {
+        return { ok: false, msg: '造船厂泊位已满，请先退役 1 艘旧船或扩建泊位再兑换制式卷！' };
       }
-      if (!this.equippedPackId) {
-        this.equippedPackId = 'pack_t1';
-        this.syncGridCapacities();
-        grants.push('1级帆布轻舱袋(4×3)');
-      }
-      if (this.getEquippedWeaponCount() === 0) {
-        if (this.armory.addItem('mod_swivel')) grants.push('白装·铁制回旋小炮');
-      }
-      if (this.getAmmoCounts(false).total <= 0) {
-        const added = this.armory.addAmmo('ammo_t1', 40) || this.cargo.addAmmo('ammo_t1', 40) || this.safeBox.addAmmo('ammo_t1', 40);
-        if (added > 0) {
-          this.selectedAmmoId = 'ammo_t1';
-          grants.push(`1级黑火药×${added}`);
+      const simFloors = (this.stashFloors || []).map((fl) => G.CargoGrid.deserialize(fl.serialize(), 'any'));
+      for (const it of this._voucherTransferItems()) {
+        if (!this._placeIntoStashFloors(simFloors, it)) {
+          return { ok: false, msg: '母港仓库空间不足，无法暂存当前已装备物品，请先整理或清理仓库空位后再兑换制式卷！' };
         }
       }
-      if (!this._hasSmokeGenerator()) this._equipRecruitSmoke(grants);
-      if (!this.getCarriedRepairKits(false).some(k => k.item.id === 'kit_t2')) {
-        if (!this.cargo.addItem('kit_t2') && !this.armory.addItem('kit_t2') && !this.safeBox.addItem('kit_t2')) {
-          const spare = this.cargo.items.at(-1);
-          this.cargo.moveToHolding(spare.uid);
-          this.cargo.addItem('kit_t2');
-          grants.push(`${this.assets.getItemMeta(spare.id).name}已移至托盘`);
+      const rg = (G.ARMORY_RIGS || []).find((r) => r.id === v.rigId);
+      const pk = (G.CARGO_PACKS || []).find((p) => p.id === v.packId);
+      const simArmory = rg ? new G.CargoGrid(rg.cols, rg.rows, 'module') : null;
+      const simCargo = pk ? new G.CargoGrid(pk.cols, pk.rows, 'good') : null;
+      if (!this._fillVoucherArmory(simArmory, v) || !this._fillVoucherCargo(simCargo, v)) {
+        return { ok: false, msg: '制式卷物资无法完整装入目标装备舱/背包，暂不可兑换！' };
+      }
+      if (!this.unlimitedCsPoints && this.csPoints < v.costPoints) {
+        return { ok: false, code: 'INSUFFICIENT_POINTS', msg: `CS 积分不足！兑换「${v.name}」需要 ${v.costPoints} 积分（当前 ${this.csPoints} 积分）` };
+      }
+      return { ok: true, voucher: v };
+    }
+
+    applyVoucherLoadout(tier) {
+      const v = (G.LOADOUT_VOUCHERS || []).find((x) => x.tier === Number(tier));
+      if (!v) return { ok: false, msg: '无效的制式卷档位！' };
+      if (this.mode !== 'harbor') return { ok: false, msg: '仅可在母港整备制式卷！' };
+      const transferItems = this._voucherTransferItems();
+      const simFloors = (this.stashFloors || []).map((fl) => G.CargoGrid.deserialize(fl.serialize(), 'any'));
+      for (const it of transferItems) {
+        if (!this._placeIntoStashFloors(simFloors, it)) {
+          return { ok: false, msg: '母港仓库空间不足，无法安全转存当前装备！' };
         }
-        grants.push('绿阶简易维修包');
       }
-      if (grants.length === 0) {
-        return { ok: false, msg: '当前已有战船、装备舱、背包、火炮与火药，无需领取应急新兵包！' };
-      }
+      const realItems = this._voucherTransferItems();
+      for (const it of realItems) this._placeIntoStashFloors(this.stashFloors, it);
+
+      this.armory.items = [];
+      this.armory.holding = [];
+      this.cargo.items = [];
+      this.cargo.holding = [];
+      this.equippedRigId = v.rigId;
+      this.equippedPackId = v.packId;
+      this.syncGridCapacities();
+
+      this._fillVoucherArmory(this.armory, v);
+      this._fillVoucherCargo(this.cargo, v);
+      this.selectedAmmoId = v.armoryAmmo.id;
+
+      const inst = { uid: this._makeShipUid(), shipId: v.shipId };
+      this.shipyardFleet.push(inst);
+      this.activeShipUid = inst.uid;
+      this.shipId = inst.shipId;
+      this._syncOwnedShipsSet();
+
       this._recalcPlayerStats(true);
-      this.sound.playSnap(true);
+      this.sound.playHorn(true);
+      this.sound.playCoin(3);
+      this.logVoyage(`🎟️ 兑换「${v.name}」，已一键整备上舰`);
       this.saveGame();
-      return { ok: true, msg: `免费领取新兵战备包：${grants.join(' + ')}！` };
+      return { ok: true, voucher: v, msg: `🎟️ 成功兑换「${v.name}」并一键整备上舰！旧装备已安全转存母港仓库！` };
+    }
+
+    async buyVoucher(tier) {
+      const pre = this.canRedeemVoucher(tier);
+      if (!pre.ok) return pre;
+      if (typeof G.purchaseVoucherBridge === 'function') {
+        let remote = null;
+        try {
+          remote = await G.purchaseVoucherBridge(pre.voucher.tier);
+        } catch (err) {
+          return { ok: false, msg: `制式卷购买失败：${err && err.message ? err.message : '网络异常'}` };
+        }
+        if (!remote || !remote.ok) {
+          if (remote && remote.csPoints != null) this.setCsPoints(remote.csPoints, remote.unlimitedPoints);
+          return { ok: false, msg: (remote && remote.msg) || '制式卷购买失败，请重试' };
+        }
+        if (remote.csPoints != null || typeof remote.unlimitedPoints === 'boolean') {
+          this.setCsPoints(remote.csPoints != null ? remote.csPoints : this.csPoints, remote.unlimitedPoints);
+        }
+        return this.applyVoucherLoadout(pre.voucher.tier);
+      }
+      if (!this.unlimitedCsPoints) {
+        this.csPoints -= pre.voucher.costPoints;
+        this.setCsPoints(this.csPoints, false);
+      }
+      return this.applyVoucherLoadout(pre.voucher.tier);
     }
 
     getAmmoCounts(includeStash = false) {
@@ -1401,13 +1462,13 @@ window.SailGame = window.SailGame || {};
       if (this.mode === 'raid') return { ok: false, msg: '已在战区航行中！' };
       if (this.mpEnabled && !this.net.enabled) return { ok: false, msg: '老师已暂停共享海域' };
       if (!this.getActiveShipInstance()) {
-        return { ok: false, msg: '出航前必须在造船厂指派 1 艘出航战船（或免费领取新兵战备包）！' };
+        return { ok: false, msg: '出航前必须在造船厂指派 1 艘出航战船！可前往「军需市集 → 制式卷」兑换整备套，或购置战船。' };
       }
       if (!this.equippedRigId) {
-        return { ok: false, msg: '出航前必须装备武装舱（装备区）！请从仓库拖入装备舱槽，或在军需市集购置。' };
+        return { ok: false, msg: '出航前必须装备武装舱（装备区）！可前往「军需市集 → 制式卷」兑换整备套，或购置装备舱。' };
       }
       if (!this.equippedPackId) {
-        return { ok: false, msg: '出航前必须装备货舱背包！请从仓库拖入货舱槽，或在军需市集购置。' };
+        return { ok: false, msg: '出航前必须装备货舱背包！可前往「军需市集 → 制式卷」兑换整备套，或购置货舱背包。' };
       }
       const ev = this.getCombinedEval();
       const weapons = ev.stats.weapons || [];
